@@ -1,0 +1,29 @@
+[tools]
+bun = "1.4.5"
+
+[tasks.setup]
+description = "Install dependencies"
+run = "bun install --frozen-lockfile"
+
+[tasks.dev]
+description = "Build and run Horse from this checkout"
+depends = ["setup"]
+run = "bun run dev"
+
+[tasks.check]
+description = "Lint, format check, typecheck, unit and feature tests"
+depends = ["setup"]
+run = ["bun run check", "bunx playwright install --with-deps chromium", "bun run test:features"]
+
+[tasks.install]
+description = "Build Horse and install it into ~/Applications"
+depends = ["setup"]
+run = '''
+set -eu
+bun run release
+mkdir -p "$HOME/Applications"
+# Replace the bundle rather than merging into an older one.
+rm -rf "$HOME/Applications/Horse.app"
+ditto build/stable-macos-arm64/Horse.app "$HOME/Applications/Horse.app"
+echo "Installed ~/Applications/Horse.app"
+'''

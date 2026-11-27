@@ -1,0 +1,31 @@
+Feature: Read and reply in threads
+
+  Scenario: Opening a thread shows its messages
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    Then I see the message "Feels odd at first"
+
+  Scenario: A reply appears in the open thread
+    Given the app is open
+    When I reply "Ship it"
+    Then I see the message "Ship it"
+
+  Scenario: Asking the agent about a message answers below it, not in the thread
+    Given the app is open
+    When I ask the agent "Is this fixed?" about the message "Nice, can you open a PR?"
+    Then the agent answers below that message
+    And the thread still has 4 messages
+
+  Scenario: Following up keeps the conversation with the agent
+    Given the app is open
+    When I ask the agent "Is this fixed?" about the message "Nice, can you open a PR?"
+    And I follow up with "Who fixed it?"
+    Then the agent conversation shows "Is this fixed?" and "Who fixed it?"
+
+  Scenario: Collapsing and expanding the agent conversation
+    Given the app is open
+    When I ask the agent "Is this fixed?" about the message "Nice, can you open a PR?"
+    And I toggle the agent conversation
+    Then I do not see the agent conversation
+    When I toggle the agent conversation
+    Then the agent conversation shows "Is this fixed?"

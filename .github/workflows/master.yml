@@ -1,0 +1,82 @@
+name: Master
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - run: mise run check
+
+  version:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Resolve version
+        id: version
+        # Commit time keeps reruns of the same commit on the same version.
+        # Patch is seconds since the start of the UTC month, so versions sort by commit time.
+        run: |
+          ts=$(git show -s --format=%ct HEAD)
+          month_start=$(date -u -d "$(date -u -d "@$ts" +%Y-%m-01)" +%s)
+          echo "version=$(date -u -d "@$ts" +%Y.%m).$((ts - month_start))" >> "$GITHUB_OUTPUT"
+
+  app:
+    needs: [check, version]
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      HORSE_VERSION: ${{ needs.version.outputs.version }}
+      # shortcut: ad-hoc signature, so Gatekeeper offers "Open Anyway" instead of "damaged"; use a Developer ID once notarizing.
+      ELECTROBUN_DEVELOPER_ID: "-"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - run: mise run setup
+      - run: bun run release
+      - run: mv artifacts/macos-arm64-Horse.dmg "Horse-${HORSE_VERSION}-macos-arm64.dmg"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: app
+          path: Horse-${{ env.HORSE_VERSION }}-macos-arm64.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [version, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish GitHub release
+        run: |
+          gh release create "v${VERSION}" release/* \
+            --target "$GITHUB_SHA" --title "Horse ${VERSION}" --notes "Built from ${GITHUB_SHA}."
+      - name: Keep the 5 newest master releases
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | test("^v[0-9]{4}\\.[0-9]{2}\\."))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
+            | xargs -r -n1 gh release delete --yes --cleanup-tag
