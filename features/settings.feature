@@ -1,0 +1,35 @@
+Feature: Settings from the command palette
+
+  Scenario: Double Shift opens settings through the palette
+    Given the app is open
+    When I press Shift twice
+    And I run the command "Settings"
+    Then I see the settings "Appearance"
+
+  Scenario: Choosing the light theme
+    Given the app is open
+    When I press Shift twice
+    And I run the command "Settings"
+    And I choose the "Light" theme
+    Then the app is light
+
+  Scenario: Connecting to a Mattermost server
+    Given the app is open
+    When I press Shift twice
+    And I run the command "Settings"
+    And I connect to "https://chat.example.com" with the token "secret"
+    And I reopen the settings
+    Then the Mattermost server is "https://chat.example.com"
+
+  Scenario: Without a server the app asks to connect
+    Given Mattermost is not set up
+    When I click "Open Settings"
+    Then I see the settings "Mattermost"
+
+  Scenario: Turning on debug logging
+    Given the app is open
+    When I press Shift twice
+    And I run the command "Settings"
+    And I turn on debug logging
+    And I reopen the settings
+    Then debug logging is on

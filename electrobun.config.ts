@@ -16,9 +16,19 @@ export default {
       codesign: Boolean(process.env.ELECTROBUN_DEVELOPER_ID),
       bundleCEF: true,
       defaultRenderer: "cef",
+      // Rendered from assets/icon.svg with rsvg-convert.
+      icons: "assets/icon.iconset",
     },
-    linux: { bundleCEF: true, defaultRenderer: "cef" },
-    win: { bundleCEF: true, defaultRenderer: "cef" },
+    linux: {
+      bundleCEF: true,
+      defaultRenderer: "cef",
+      icon: "assets/icon.iconset/icon_512x512@2x.png",
+    },
+    win: {
+      bundleCEF: true,
+      defaultRenderer: "cef",
+      icon: "assets/icon.iconset/icon_512x512@2x.png",
+    },
   },
   runtime: { exitOnLastWindowClosed: true },
 } satisfies ElectrobunConfig;

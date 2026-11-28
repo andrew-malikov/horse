@@ -33,13 +33,18 @@ export default defineConfig({
         replacement: path.resolve(import.meta.dirname, "src/view"),
       },
       {
+        find: "@shared",
+        replacement: path.resolve(import.meta.dirname, "src/shared"),
+      },
+      {
         find: "@domain",
         replacement: path.resolve(import.meta.dirname, "src/domain"),
       },
     ],
   },
   build: { outDir: "dist" },
-  test: { include: ["src/**/*.test.ts"] },
+  // The host process runs on Bun, so its tests run under `bun test`.
+  test: { include: ["src/**/*.test.ts"], exclude: ["src/bun/**"] },
   lint: {
     plugins: ["typescript", "oxc", "react", "vitest"],
     categories: { correctness: "error", suspicious: "error", perf: "error" },

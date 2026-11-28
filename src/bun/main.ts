@@ -1,17 +1,98 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
 import * as ApplicationMenu from "electrobun/main/app-menu";
 import { BrowserView } from "electrobun/main/browser-view";
 import { BrowserWindow } from "electrobun/main/browser-window";
-import { quit } from "electrobun/main/utils";
+import { Updater } from "electrobun/main/updater";
+import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/events";
+import { openExternal, paths, quit } from "electrobun/main/utils";
 
+import { type Connection, isConfigured } from "@domain/settings";
+import type { Question } from "@domain/thread";
+import { doublePress } from "@shared/double-press";
 import type { HorseRPC } from "@shared/rpc";
-import { doublePress } from "./double-press";
-import { mockBackend } from "./mock";
+import { log, openLog, setDebug } from "./log";
+import { connectMattermost } from "./mattermost";
+import { openStore } from "./store";
 
-const backend = mockBackend();
+const channel = await Updater.localInfo.channel();
+openLog(paths.userLogs, { echo: channel === "dev" });
+log.info("main", "Starting", { channel, version: await Updater.localInfo.version() });
+
+mkdirSync(paths.userData, { recursive: true });
+const store = openStore(join(paths.userData, "horse.sqlite"));
+
+const start = (connection: Connection) => {
+  const session = isConfigured(connection)
+    ? connectMattermost(
+        connection,
+        (thread) => rpc.send.thread(thread),
+        (threadId, message) => rpc.send.message({ threadId, message }),
+        (session) => {
+          log.info("mattermost", "The gateway refreshed the session cookie");
+          store
+            .setConnection({ ...connection, session })
+            .catch((error) => log.error("store", "Saving the refreshed session failed", { error }));
+        },
+      )
+    : Promise.resolve(null);
+  // Awaited on the next request; until then a failure is not unhandled.
+  session.catch(() => {});
+  return session;
+};
+const settings = await store.settings();
+setDebug(settings.debug);
+let session = start(settings);
+
+const mattermost = async () => {
+  const connected = await session;
+  if (!connected) throw new Error("Connect to Mattermost in Settings: press Shift twice.");
+  return connected;
+};
+
+// shortcut: no agent yet, it echoes the question; wire the agent harness here.
+const agent = async ({ text }: Question) => `You asked "${text}". A real agent would answer here.`;
+
+// The view shows a failed request's message only; the log keeps the whole error.
+const logged = <T extends Record<string, (...args: never[]) => unknown>>(handlers: T): T =>
+  Object.fromEntries(
+    Object.entries(handlers).map(([name, handler]) => [
+      name,
+      async (...args: never[]) => {
+        try {
+          const started = performance.now();
+          const result = await handler(...args);
+          log.debug("rpc", name, { ms: Math.round(performance.now() - started) });
+          return result;
+        } catch (error) {
+          log.error("rpc", name, { error });
+          throw error;
+        }
+      },
+    ]),
+  ) as T;
 
 const rpc = BrowserView.defineRPC<HorseRPC>({
   handlers: {
-    requests: { threads: backend.threads, reply: backend.reply, ask: backend.ask },
+    requests: logged({
+      settings: store.settings,
+      setPreferences: (preferences) => {
+        store.setPreferences(preferences);
+        if (preferences.debug !== undefined) setDebug(preferences.debug);
+      },
+      connect: async (connection) => {
+        await store.setConnection(connection);
+        (await session.catch(() => null))?.close();
+        session = start(connection);
+        await mattermost();
+      },
+      threads: async ({ cursor }) => (await mattermost()).threads(cursor),
+      messages: async ({ threadId }) => (await mattermost()).messages(threadId),
+      asks: store.asks,
+      reply: async (params) => (await mattermost()).reply(params),
+      ask: (question) => store.ask(question, agent),
+    }),
     messages: {},
   },
 });
@@ -24,6 +105,14 @@ new BrowserWindow({
   titleBarStyle: "hiddenInset",
   trafficLightOffset: { x: 4, y: 4 },
 });
+
+// Links in posts open in the system browser, never inside the app's webview.
+electrobunEventEmitter.on(
+  "new-window-open",
+  ({ data: { detail } }: ElectrobunEvent<{ detail: string | { url: string } }, unknown>) => {
+    if (typeof detail === "object") openExternal(detail.url);
+  },
+);
 
 const quitPressed = doublePress(1000);
 ApplicationMenu.setApplicationMenu([

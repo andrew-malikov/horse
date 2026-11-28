@@ -1,42 +1,66 @@
 import { describe, expect, it } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
-import type { Message, Question, Thread } from "@domain/thread";
+import type { Settings } from "@domain/settings";
+import type { Message, Question, Thread, ThreadPage } from "@domain/thread";
 import { appMachine } from "./app-machine";
 
-const thread = (id: string): Thread => ({ id, channel: "c", messages: [] });
+const thread = (id: string): Thread => ({ id, channel: "c", text: "", replies: 0, lastAt: 0 });
 
 const start = (
   reply: (input: { threadId: string; text: string }) => Promise<Message>,
   ask: (question: Question) => Promise<string> = async () => "",
+  {
+    threads = async () => ({ threads: [] }),
+    messages = async () => [],
+  }: {
+    threads?: (cursor: string) => Promise<ThreadPage>;
+    messages?: (threadId: string) => Promise<Message[]>;
+  } = {},
 ) =>
   createActor(
     appMachine.provide({
       actors: {
-        threads: fromPromise(async () => [thread("a"), thread("b")]),
+        settings: fromPromise<Settings>(async () => ({
+          theme: "dark",
+          debug: false,
+          server: "s",
+          token: "t",
+          session: "",
+          antibot: "",
+          userAgent: "",
+        })),
+        load: fromPromise(async () => ({
+          page: { threads: [thread("a"), thread("b")], cursor: "next" } as ThreadPage,
+          asks: {},
+        })),
+        threads: fromPromise(({ input }) => threads(input)),
+        messages: fromPromise(({ input }) => messages(input)),
         reply: fromPromise(({ input }) => reply(input)),
         ask: fromPromise(({ input }) => ask(input)),
       },
     }),
   ).start();
 
+const noReply = async () => ({ id: "m", user: "me", at: 0, text: "" });
+
 describe("appMachine", () => {
   it("adds a reply to the thread it was sent from after the user switches threads", async () => {
     // Arrange
     let resolve!: (m: Message) => void;
     const actor = start(() => new Promise((r) => (resolve = r)));
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => s.context.messages.a !== undefined);
 
     // Act
     actor.send({ type: "reply", text: "hi" });
     actor.send({ type: "select", threadId: "b" });
     resolve({ id: "m", user: "me", at: 0, text: "hi" });
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => s.matches("ready") && s.context.messages.b !== undefined);
 
     // Assert
-    const [a, b] = actor.getSnapshot().context.threads;
-    expect(a?.messages.map((m) => m.text)).toEqual(["hi"]);
-    expect(b?.messages).toEqual([]);
+    const { a, b } = actor.getSnapshot().context.messages;
+    expect(a?.map((m) => m.text)).toEqual(["hi"]);
+    expect(b).toEqual([]);
   });
 
   it("reports a failed reply", async () => {
@@ -113,5 +137,107 @@ describe("appMachine", () => {
       { question: "why?", answer: "re: why?" },
       { question: "and then?", answer: "re: and then?" },
     ]);
+  });
+});
+
+describe("appMachine with a live server", () => {
+  it("does not repeat a reply the server already pushed", async () => {
+    // Arrange
+    let resolve!: (m: Message) => void;
+    const actor = start(() => new Promise((r) => (resolve = r)));
+    await waitFor(actor, (s) => s.context.messages.a !== undefined);
+    const posted = { id: "m", user: "me", at: 0, text: "hi" };
+
+    // Act
+    actor.send({ type: "reply", text: "hi" });
+    actor.send({ type: "message", threadId: "a", message: posted });
+    resolve(posted);
+    await waitFor(actor, (s) => s.matches("ready"));
+
+    // Assert
+    expect(actor.getSnapshot().context.messages.a).toEqual([posted]);
+  });
+
+  it("puts a new thread on top and keeps the open one", async () => {
+    // Arrange
+    const actor = start(noReply);
+    await waitFor(actor, (s) => s.matches("ready"));
+
+    // Act
+    actor.send({ type: "thread", thread: thread("c") });
+
+    // Assert
+    const { threads, selectedId } = actor.getSnapshot().context;
+    expect(threads.map((t) => t.id)).toEqual(["c", "a", "b"]);
+    expect(selectedId).toBe("a");
+  });
+
+  it("lists the next page once, without the threads the server pushed meanwhile", async () => {
+    // Arrange
+    const cursors: string[] = [];
+    let resolve!: (page: ThreadPage) => void;
+    const actor = start(noReply, undefined, {
+      threads: (cursor) => {
+        cursors.push(cursor);
+        return new Promise((r) => (resolve = r));
+      },
+    });
+    await waitFor(actor, (s) => s.matches("ready"));
+
+    // Act
+    actor.send({ type: "more" });
+    actor.send({ type: "more" });
+    actor.send({ type: "thread", thread: thread("c") });
+    resolve({ threads: [thread("c"), thread("d")] });
+    await waitFor(actor, (s) => s.context.cursor === undefined);
+    actor.send({ type: "more" });
+
+    // Assert
+    expect(cursors).toEqual(["next"]);
+    expect(actor.getSnapshot().context.threads.map((t) => t.id)).toEqual(["c", "a", "b", "d"]);
+  });
+});
+
+describe("appMachine opening threads", () => {
+  it("loads each opened thread's messages once", async () => {
+    // Arrange
+    const loads: string[] = [];
+    const pending = new Map<string, (messages: Message[]) => void>();
+    const actor = start(noReply, undefined, {
+      messages: (threadId) => {
+        loads.push(threadId);
+        return new Promise((r) => pending.set(threadId, r));
+      },
+    });
+    await waitFor(actor, (s) => s.matches("ready"));
+
+    // Act
+    actor.send({ type: "select", threadId: "b" });
+    actor.send({ type: "select", threadId: "a" });
+    actor.send({ type: "select", threadId: "b" });
+    pending.get("b")!([{ id: "m", user: "u", at: 0, text: "hello" }]);
+    await waitFor(actor, (s) => s.context.messages.b !== undefined);
+    actor.send({ type: "select", threadId: "a" });
+    actor.send({ type: "select", threadId: "b" });
+
+    // Assert
+    expect(loads).toEqual(["a", "b"]);
+    expect(actor.getSnapshot().context.messages.b?.map((m) => m.text)).toEqual(["hello"]);
+  });
+
+  it("leaves a post for an unopened thread to load with the rest", async () => {
+    // Arrange
+    const actor = start(noReply);
+    await waitFor(actor, (s) => s.context.messages.a !== undefined);
+
+    // Act
+    actor.send({
+      type: "message",
+      threadId: "b",
+      message: { id: "m", user: "u", at: 0, text: "" },
+    });
+
+    // Assert
+    expect(actor.getSnapshot().context.messages.b).toBeUndefined();
   });
 });

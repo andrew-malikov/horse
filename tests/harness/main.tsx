@@ -6,21 +6,35 @@ import { App } from "@view/App";
 
 import type { Backend } from "@view/backend";
 
-// Playwright exposes the mock host through `page.exposeFunction`.
+type Host = Omit<Backend, "subscribe">;
+
+// Playwright exposes the mock host through `page.exposeFunction`, one `horse<Name>` per call.
 declare global {
   interface Window {
-    horseThreads: Backend["threads"];
-    horseReply: Backend["reply"];
-    horseAsk: Backend["ask"];
+    horseSettings: Host["settings"];
+    horseSetPreferences: Host["setPreferences"];
+    horseConnect: Host["connect"];
+    horseThreads: Host["threads"];
+    horseMessages: Host["messages"];
+    horseAsks: Host["asks"];
+    horseReply: Host["reply"];
+    horseAsk: Host["ask"];
   }
 }
 
 createRoot(document.getElementById("root")!).render(
   <App
     backend={{
-      threads: () => window.horseThreads(),
+      settings: () => window.horseSettings(),
+      setPreferences: (preferences) => window.horseSetPreferences(preferences),
+      connect: (connection) => window.horseConnect(connection),
+      threads: (p) => window.horseThreads(p),
+      messages: (p) => window.horseMessages(p),
+      asks: () => window.horseAsks(),
       reply: (p) => window.horseReply(p),
       ask: (q) => window.horseAsk(q),
+      // shortcut: the mock server never changes threads on its own.
+      subscribe: () => () => {},
     }}
   />,
 );

@@ -1,0 +1,25 @@
+export type Theme = "system" | "light" | "dark";
+
+/** Chrome's User-Agent on a Mac; a gateway may only accept the one of the browser its cookies came from. */
+export const defaultUserAgent =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+
+/** Where Horse reads threads from, with the cookies of a signed-in browser session. */
+export type Connection = {
+  readonly server: string;
+  /** The `MMAUTHTOKEN` cookie: the Mattermost login. */
+  readonly token: string;
+  /** The `__Secure-ETC` and `abt_data` cookies a gateway in front of the server may ask for. */
+  readonly session: string;
+  readonly antibot: string;
+  /** Empty for {@link defaultUserAgent}. */
+  readonly userAgent: string;
+};
+
+/** Horse can only reach Mattermost with both. */
+export const isConfigured = ({ server, token }: Connection) => server !== "" && token !== "";
+
+/** Choices that apply as soon as they change. */
+export type Preferences = { readonly theme: Theme; readonly debug: boolean };
+
+export type Settings = Connection & Preferences;

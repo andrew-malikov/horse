@@ -5,6 +5,11 @@ Feature: Read and reply in threads
     When I open the thread "Thread list on the right"
     Then I see the message "Feels odd at first"
 
+  Scenario: Older threads load at the end of the list
+    Given the app is open
+    When I open the thread "Who's writing the release notes"
+    Then I see the message "On it, 14 PRs merged so far."
+
   Scenario: A reply appears in the open thread
     Given the app is open
     When I reply "Ship it"

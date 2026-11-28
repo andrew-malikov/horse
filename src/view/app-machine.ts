@@ -1,18 +1,35 @@
-import type { Message, Question, Thread } from "@domain/thread";
-import { assign, enqueueActions, fromPromise, setup } from "xstate";
+import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
+import type { Ask, Message, Question, Thread, ThreadPage } from "@domain/thread";
+import type { Update } from "./backend";
+import { assertEvent, assign, enqueueActions, fromCallback, fromPromise, setup } from "xstate";
 
 type Reply = { threadId: string; text: string };
+type Loaded = { page: ThreadPage; asks: Record<string, Ask[]> };
 
-/** One question to the agent and its result; pending until answered or failed. */
-export type Ask = { question: string; answer?: string; error?: string };
+const defaults: Settings = {
+  theme: "dark",
+  debug: false,
+  server: "",
+  token: "",
+  session: "",
+  antibot: "",
+  userAgent: "",
+};
 
 // Child id per message, so concurrent asks route their results back by id.
 const askPrefix = "ask.";
+// Child id per thread whose messages are loading.
+const messagesPrefix = "messages.";
 
 export const appMachine = setup({
   types: {
     context: {} as {
+      settings: Settings;
       threads: Thread[];
+      /** Where the next page of threads starts; undefined once all are listed. */
+      cursor: string | undefined;
+      /** Messages of the threads opened so far, keyed by thread id. */
+      messages: Record<string, readonly Message[]>;
       selectedId: string | null;
       pending: Reply | null;
       error: string | null;
@@ -21,14 +38,41 @@ export const appMachine = setup({
     },
     events: {} as
       | { type: "select"; threadId: string }
+      | { type: "more" }
       | { type: "reply"; text: string }
       | { type: "ask"; messageId: string; text: string }
-      | { type: `xstate.done.actor.${string}`; actorId: string; output: string }
+      | { type: "preferences"; preferences: Partial<Preferences> }
+      | { type: "connect"; connection: Connection }
+      | Update
+      | { type: `xstate.done.actor.ask.${string}`; actorId: string; output: string }
+      | { type: `xstate.done.actor.messages.${string}`; actorId: string; output: Message[] }
+      | { type: "xstate.done.actor.more"; actorId: string; output: ThreadPage }
       | { type: `xstate.error.actor.${string}`; actorId: string; error: unknown },
+  },
+  actions: {
+    rememberConnection: assign(({ context, event }) => {
+      assertEvent(event, "connect");
+      return { settings: { ...context.settings, ...event.connection }, error: null };
+    }),
+    /** Loads the open thread's messages unless they are here or on the way. */
+    loadMessages: enqueueActions(({ context, enqueue, self }) => {
+      const threadId = context.selectedId;
+      if (threadId === null || context.messages[threadId]) return;
+      const id = messagesPrefix + threadId;
+      if (self.getSnapshot().children[id]) return;
+      enqueue.spawnChild("messages", { id, input: threadId });
+    }),
   },
   actors: {
     // Replaced via `.provide` with the host backend.
-    threads: fromPromise<Thread[]>(async () => []),
+    settings: fromPromise<Settings>(async () => defaults),
+    setPreferences: fromPromise<void, Partial<Preferences>>(async () => {}),
+    connect: fromPromise<void, Connection>(async () => {}),
+    load: fromPromise<Loaded>(async () => ({ page: { threads: [] }, asks: {} })),
+    threads: fromPromise<ThreadPage, string>(async () => ({ threads: [] })),
+    messages: fromPromise<Message[], string>(async () => []),
+    /** Sends an event whenever the server changes a thread or posts in one. */
+    updates: fromCallback<Update>(() => () => {}),
     reply: fromPromise<Message, Reply>(async () => {
       throw new Error("No backend");
     }),
@@ -38,10 +82,70 @@ export const appMachine = setup({
   },
 }).createMachine({
   id: "app",
-  context: { threads: [], selectedId: null, pending: null, error: null, asks: {} },
-  initial: "loading",
+  context: {
+    settings: defaults,
+    threads: [],
+    cursor: undefined,
+    messages: {},
+    selectedId: null,
+    pending: null,
+    error: null,
+    asks: {},
+  },
+  initial: "booting",
+  invoke: { src: "updates" },
   on: {
-    select: { actions: assign({ selectedId: ({ event }) => event.threadId }) },
+    select: { actions: [assign({ selectedId: ({ event }) => event.threadId }), "loadMessages"] },
+    more: {
+      actions: enqueueActions(({ context, enqueue, self }) => {
+        if (context.cursor === undefined || self.getSnapshot().children.more) return;
+        enqueue.spawnChild("threads", { id: "more", input: context.cursor });
+      }),
+    },
+    "xstate.done.actor.more": {
+      actions: assign(({ context, event }) => ({
+        // Threads that arrived over the websocket meanwhile are listed already.
+        threads: [
+          ...context.threads,
+          ...event.output.threads.filter((t) => !context.threads.some((c) => c.id === t.id)),
+        ],
+        cursor: event.output.cursor,
+      })),
+    },
+    "xstate.done.actor.messages.*": {
+      actions: assign({
+        messages: ({ context, event }) => ({
+          ...context.messages,
+          [event.actorId.slice(messagesPrefix.length)]: event.output,
+        }),
+      }),
+    },
+    "xstate.error.actor.more": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
+    },
+    "xstate.error.actor.messages.*": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
+    },
+    thread: {
+      actions: assign({ threads: ({ context, event }) => upsert(context.threads, event.thread) }),
+    },
+    message: {
+      actions: assign({
+        messages: ({ context, event }) => append(context.messages, event.threadId, event.message),
+      }),
+    },
+    preferences: {
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        enqueue.assign({ settings: { ...context.settings, ...event.preferences } });
+        enqueue.spawnChild("setPreferences", {
+          id: `preferences.${crypto.randomUUID()}`,
+          input: event.preferences,
+        });
+      }),
+    },
+    "xstate.error.actor.preferences.*": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
+    },
     ask: {
       guard: ({ context, event }) =>
         context.selectedId !== null &&
@@ -70,16 +174,63 @@ export const appMachine = setup({
     },
   },
   states: {
-    loading: {
+    booting: {
       invoke: {
-        src: "threads",
+        src: "settings",
+        // Without a server there is nothing to load; the view asks to set one up.
+        onDone: [
+          {
+            guard: ({ event }) => isConfigured(event.output),
+            target: "loading",
+            actions: assign({ settings: ({ event }) => event.output }),
+          },
+          { target: "ready", actions: assign({ settings: ({ event }) => event.output }) },
+        ],
+        onError: {
+          target: "loading",
+          actions: assign({ error: ({ event }) => String(event.error) }),
+        },
+      },
+    },
+    loading: {
+      on: { connect: { target: "connecting", actions: "rememberConnection" } },
+      invoke: {
+        src: "load",
         onDone: {
           target: "ready",
-          actions: assign({
-            threads: ({ event }) => event.output,
-            selectedId: ({ event }) => event.output[0]?.id ?? null,
-          }),
+          actions: [
+            assign({
+              threads: ({ event }) => [...event.output.page.threads],
+              cursor: ({ event }) => event.output.page.cursor,
+              messages: {},
+              asks: ({ event }) => event.output.asks,
+              // Keep the open thread across reconnects when the server still has it.
+              selectedId: ({ context, event }) =>
+                event.output.page.threads.some((t) => t.id === context.selectedId)
+                  ? context.selectedId
+                  : (event.output.page.threads[0]?.id ?? null),
+              error: null,
+            }),
+            "loadMessages",
+          ],
         },
+        onError: {
+          target: "ready",
+          actions: assign({ error: ({ event }) => String(event.error) }),
+        },
+      },
+    },
+    connecting: {
+      invoke: {
+        src: "connect",
+        input: ({ context: { settings } }) => ({
+          server: settings.server,
+          token: settings.token,
+          session: settings.session,
+          antibot: settings.antibot,
+          userAgent: settings.userAgent,
+        }),
+        onDone: "loading",
         onError: {
           target: "ready",
           actions: assign({ error: ({ event }) => String(event.error) }),
@@ -88,6 +239,7 @@ export const appMachine = setup({
     },
     ready: {
       on: {
+        connect: { target: "connecting", actions: "rememberConnection" },
         reply: {
           guard: ({ context, event }) => context.selectedId !== null && event.text.trim() !== "",
           target: "sending",
@@ -109,12 +261,8 @@ export const appMachine = setup({
           target: "ready",
           // The reply belongs to the thread it was sent from, even if the user moved on.
           actions: assign({
-            threads: ({ context, event }) =>
-              context.threads.map((t) =>
-                t.id === context.pending!.threadId
-                  ? { ...t, messages: [...t.messages, event.output] }
-                  : t,
-              ),
+            messages: ({ context, event }) =>
+              append(context.messages, context.pending!.threadId, event.output),
             pending: null,
           }),
         },
@@ -131,6 +279,24 @@ export const appMachine = setup({
 export const isPending = (conversation: readonly Ask[] | undefined) => {
   const last = conversation?.at(-1);
   return last !== undefined && last.answer === undefined && last.error === undefined;
+};
+
+/** Replaces the thread with the same id, or adds a new one on top. */
+const upsert = (threads: Thread[], thread: Thread) =>
+  threads.some((t) => t.id === thread.id)
+    ? threads.map((t) => (t.id === thread.id ? thread : t))
+    : [thread, ...threads];
+
+/** Adds `message` to a loaded thread; the server may have pushed it already. */
+const append = (
+  messages: Record<string, readonly Message[]>,
+  threadId: string,
+  message: Message,
+) => {
+  const thread = messages[threadId];
+  // An unloaded thread gets the message with the rest when it is opened.
+  if (!thread || thread.some((m) => m.id === message.id)) return messages;
+  return { ...messages, [threadId]: [...thread, message] };
 };
 
 function settle(

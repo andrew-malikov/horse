@@ -1,9 +1,21 @@
-import type { Message, Question, Thread } from "@domain/thread";
+import type { Connection, Preferences, Settings } from "@domain/settings";
+import type { Ask, Message, Question, Thread, ThreadPage } from "@domain/thread";
 
 /** What the view needs from the host; Electrobun in the app, Playwright in tests. */
 export type Backend = {
-  readonly threads: () => Promise<Thread[]>;
+  readonly settings: () => Promise<Settings>;
+  readonly setPreferences: (preferences: Partial<Preferences>) => Promise<void>;
+  readonly connect: (connection: Connection) => Promise<void>;
+  readonly threads: (params: { cursor?: string }) => Promise<ThreadPage>;
+  readonly messages: (params: { threadId: string }) => Promise<Message[]>;
+  readonly asks: () => Promise<Record<string, Ask[]>>;
   readonly reply: (params: { threadId: string; text: string }) => Promise<Message>;
   /** Resolves with the agent's answer, which may take minutes. */
   readonly ask: (question: Question) => Promise<string>;
+  /** Hears threads and posts changing on the server; returns the unsubscribe. */
+  readonly subscribe: (listener: (update: Update) => void) => () => void;
 };
+
+export type Update =
+  | { type: "thread"; thread: Thread }
+  | { type: "message"; threadId: string; message: Message };

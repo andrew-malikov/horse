@@ -1,22 +1,26 @@
-import type { Thread } from "@domain/thread";
+import type { Ask, Message, Thread } from "@domain/thread";
 import { Bot, ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
 
-import { type Ask, isPending } from "@view/app-machine";
+import { isPending } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { Textarea } from "@view/components/ui/textarea";
 import { cn } from "@view/lib/tw";
 
 import { formatTime } from "./format";
+import { Markdown } from "./Markdown";
 
 export function Conversation({
   thread,
+  messages,
   sending,
   asks,
   onReply,
   onAsk,
 }: {
   thread: Thread;
+  /** Undefined while they load. */
+  messages: readonly Message[] | undefined;
   sending: boolean;
   asks: Readonly<Record<string, readonly Ask[]>>;
   onReply: (text: string) => void;
@@ -30,7 +34,7 @@ export function Conversation({
       {/* Reversed scroller starts at, and stays pinned to, the newest message. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
         <ol className="flex flex-col gap-3.5 px-5 py-4">
-          {thread.messages.map((m) => {
+          {messages?.map((m) => {
             const conversation = asks[m.id] ?? [];
             const pending = isPending(conversation);
             const asked = conversation.length > 0;
@@ -65,7 +69,7 @@ export function Conversation({
                     {(open || asked) && (open ? <ChevronUp /> : <ChevronDown />)}
                   </Button>
                 </div>
-                <p className="whitespace-pre-wrap">{m.text}</p>
+                <Markdown text={m.text} />
                 {open && (
                   <div
                     role="region"
@@ -77,9 +81,7 @@ export function Conversation({
                       // oxlint-disable-next-line react/no-array-index-key -- append-only, never reordered
                       <div key={i} className="flex flex-col gap-1">
                         <p className="text-muted-foreground whitespace-pre-wrap">{ask.question}</p>
-                        {ask.answer !== undefined && (
-                          <p className="whitespace-pre-wrap">{ask.answer}</p>
-                        )}
+                        {ask.answer !== undefined && <Markdown text={ask.answer} />}
                         {ask.error && <p className="text-destructive">{ask.error}</p>}
                       </div>
                     ))}

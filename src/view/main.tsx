@@ -5,9 +5,19 @@ import { createRoot } from "react-dom/client";
 
 import type { HorseRPC } from "@shared/rpc";
 import { App } from "./App";
+import type { Update } from "./backend";
+
+const listeners = new Set<(update: Update) => void>();
+const notify = (update: Update) => listeners.forEach((listener) => listener(update));
 
 const rpc = Electroview.defineRPC<HorseRPC>({
-  handlers: { requests: {}, messages: {} },
+  handlers: {
+    requests: {},
+    messages: {
+      thread: (thread) => notify({ type: "thread", thread }),
+      message: ({ threadId, message }) => notify({ type: "message", threadId, message }),
+    },
+  },
   // Agent asks run for minutes; the 1s default would fail them.
   maxRequestTime: Infinity,
 });
@@ -17,9 +27,18 @@ new Electroview({ rpc });
 createRoot(document.getElementById("root")!).render(
   <App
     backend={{
-      threads: () => rpc.request.threads(),
+      settings: () => rpc.request.settings(),
+      setPreferences: (preferences) => rpc.request.setPreferences(preferences),
+      connect: (connection) => rpc.request.connect(connection),
+      threads: (params) => rpc.request.threads(params),
+      messages: (params) => rpc.request.messages(params),
+      asks: () => rpc.request.asks(),
       reply: (params) => rpc.request.reply(params),
       ask: (question) => rpc.request.ask(question),
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
     }}
   />,
 );

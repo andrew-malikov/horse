@@ -1,13 +1,30 @@
-import type { Message, Question, Thread } from "@domain/thread";
+import type { Connection, Preferences, Settings } from "@domain/settings";
+import type { Ask, Message, Question, Thread, ThreadPage } from "@domain/thread";
 
 export type HorseRPC = {
   bun: {
     requests: {
-      threads: { params: void; response: Thread[] };
+      settings: { params: void; response: Settings };
+      setPreferences: { params: Partial<Preferences>; response: void };
+      /** Saves the connection and reconnects; rejects when the server refuses it. */
+      connect: { params: Connection; response: void };
+      threads: { params: { cursor?: string }; response: ThreadPage };
+      /** The thread's root post and replies, oldest first. */
+      messages: { params: { threadId: string }; response: Message[] };
+      /** The user's saved agent conversations, keyed by message id. */
+      asks: { params: void; response: Record<string, Ask[]> };
       reply: { params: { threadId: string; text: string }; response: Message };
       ask: { params: Question; response: string };
     };
     messages: {};
   };
-  webview: { requests: {}; messages: {} };
+  webview: {
+    requests: {};
+    messages: {
+      /** A thread changed or appeared on the server. */
+      thread: Thread;
+      /** A post arrived in a thread. */
+      message: { threadId: string; message: Message };
+    };
+  };
 };

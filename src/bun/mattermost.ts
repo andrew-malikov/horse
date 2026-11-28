@@ -1,0 +1,159 @@
+import { Client4, WebSocketClient } from "@mattermost/client";
+import type { Post } from "@mattermost/types/posts";
+import type { UserThreadWithPost } from "@mattermost/types/threads";
+
+import { type Connection, defaultUserAgent } from "@domain/settings";
+import type { Message, Thread, ThreadPage } from "@domain/thread";
+
+import { gatewaySession } from "./cookie";
+import { log } from "./log";
+
+/** Caches lookups by id; a failed lookup is retried next time. */
+const cached = <T>(load: (id: string) => Promise<T>) => {
+  const cache = new Map<string, Promise<T>>();
+  return (id: string) => {
+    let value = cache.get(id);
+    if (!value) {
+      value = load(id);
+      value.catch(() => cache.delete(id));
+      cache.set(id, value);
+    }
+    return value;
+  };
+};
+
+const pageSize = 30;
+
+// Client4 calls the global fetch and offers no hook, so requests to the connected server are
+// routed through its gateway session here.
+const plainFetch = globalThis.fetch;
+let routed: { origin: string; fetch: (input: string, init?: RequestInit) => Promise<Response> };
+globalThis.fetch = Object.assign(
+  (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+    routed && typeof input === "string" && input.startsWith(`${routed.origin}/`)
+      ? routed.fetch(input, init)
+      : plainFetch(input, init),
+  plainFetch,
+);
+
+/**
+ * Pages through the threads the user follows and keeps them current over the websocket.
+ * `onThread` hears thread changes, `onMessage` hears new posts in threads already listed.
+ */
+export async function connectMattermost(
+  { server, token, session: etc, antibot, userAgent }: Connection,
+  onThread: (thread: Thread) => void,
+  onMessage: (threadId: string, message: Message) => void,
+  onSession: (session: string) => void,
+) {
+  const url = new URL(server).origin;
+  const client = new Client4();
+  client.setUrl(url);
+  client.setToken(token);
+  const session = gatewaySession(
+    { session: etc, antibot, userAgent: userAgent || defaultUserAgent },
+    onSession,
+    plainFetch,
+  );
+  routed = { origin: url, fetch: session.fetch };
+
+  const me = await client.getMe();
+  const teams = await client.getMyTeams();
+  const username = cached(async (id) => (await client.getUser(id)).username);
+  const channelName = cached(async (id) => (await client.getChannel(id)).name);
+  // The channel to post replies in, by id of every thread listed so far.
+  const channels = new Map<string, string>();
+
+  const toMessage = async (post: Post): Promise<Message> => ({
+    id: post.id,
+    user: await username(post.user_id),
+    at: post.create_at,
+    text: post.message,
+  });
+
+  const toThread = async ({ id, post, reply_count, last_reply_at }: UserThreadWithPost) => {
+    channels.set(id, post.channel_id);
+    return {
+      id,
+      channel: await channelName(post.channel_id),
+      text: post.message,
+      replies: reply_count,
+      lastAt: Math.max(last_reply_at, post.create_at),
+    } satisfies Thread;
+  };
+
+  /** `cursor` holds, per team with more to load, the thread id to continue before. */
+  const threads = async (cursor?: string): Promise<ThreadPage> => {
+    const before: Record<string, string | undefined> = cursor
+      ? JSON.parse(cursor)
+      : Object.fromEntries(teams.map((team) => [team.id, undefined]));
+    const next: Record<string, string> = {};
+    const lists = await Promise.all(
+      Object.entries(before).map(async ([teamId, last]) => {
+        const page = await client.getUserThreads(me.id, teamId, {
+          before: last,
+          perPage: pageSize,
+        });
+        if (page.threads.length === pageSize) next[teamId] = page.threads.at(-1)!.id;
+        return page.threads;
+      }),
+    );
+    // Direct message threads show up under every team.
+    const unique = [...new Map(lists.flat().map((t) => [t.id, t])).values()];
+    // shortcut: teams page independently, so with several teams a page can hold a thread older
+    // than one the next page brings; merge by last reply time if that shows up in practice.
+    return {
+      threads: (await Promise.all(unique.map(toThread))).sort((a, b) => b.lastAt - a.lastAt),
+      cursor: Object.keys(next).length > 0 ? JSON.stringify(next) : undefined,
+    };
+  };
+
+  // Bun's WebSocket takes headers, so the upgrade request passes the gateway too, with the cookie as
+  // fresh as the last API request left it; the shared DOM typings hide that overload.
+  const socket = new WebSocketClient({
+    newWebSocketFn: (url) =>
+      new WebSocket(url, {
+        headers: session.headers(),
+      } satisfies Bun.WebSocketOptions as never),
+  });
+  // The library's event enum is a const enum, which this build can't import; match on the wire names.
+  socket.addMessageListener(async (message) => {
+    const { event, data } = message as { event: string; data: Record<string, string> };
+    log.debug("mattermost", event);
+    try {
+      if (event === "posted") {
+        const post: Post = JSON.parse(data.post!);
+        if (!channels.has(post.root_id) || post.type.startsWith("system_")) return;
+        onMessage(post.root_id, await toMessage(post));
+      } else if (event === "thread_updated") {
+        // Fires for followed threads only, on every reply, so it is also how new threads arrive.
+        onThread(await toThread(JSON.parse(data.thread!)));
+      }
+    } catch (error) {
+      log.error("mattermost", event, { error });
+    }
+  });
+  // shortcut: edits, deletes and posts missed while offline are not applied; restart Horse to see them.
+  socket.initialize(`${url.replace(/^http/, "ws")}/api/v4/websocket`, token);
+
+  return {
+    threads,
+    messages: async (threadId: string) => {
+      const { posts, order } = await client.getPostThread(threadId, true, false);
+      return Promise.all(
+        order
+          .map((id) => posts[id]!)
+          .filter((post) => !post.type.startsWith("system_"))
+          .sort((a, b) => a.create_at - b.create_at)
+          .map(toMessage),
+      );
+    },
+    reply: async ({ threadId, text }: { threadId: string; text: string }) => {
+      const channel_id = channels.get(threadId);
+      if (!channel_id) throw new Error(`No thread ${threadId}`);
+      // The websocket echo of this post reaches the view too; it skips messages it already has.
+      return toMessage(await client.createPost({ channel_id, root_id: threadId, message: text }));
+    },
+    close: () => socket.close(),
+  };
+}

@@ -1,17 +1,22 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { mockBackend } from "@bun/mock";
 
 const { Given, When, Then } = createBdd();
 
-Given("the app is open", async ({ page }) => {
-  const backend = mockBackend();
-  await page.exposeFunction("horseThreads", backend.threads);
-  await page.exposeFunction("horseReply", backend.reply);
-  await page.exposeFunction("horseAsk", backend.ask);
+const open = async (page: Page, backend: ReturnType<typeof mockBackend>) => {
+  await Promise.all(
+    Object.entries(backend).map(([name, call]) =>
+      page.exposeFunction(`horse${name[0]!.toUpperCase()}${name.slice(1)}`, call),
+    ),
+  );
   await page.goto("/");
-});
+};
+
+Given("the app is open", ({ page }) => open(page, mockBackend()));
+
+Given("Mattermost is not set up", ({ page }) => open(page, mockBackend({ server: "", token: "" })));
 
 When("I open the thread {string}", async ({ page }, text: string) => {
   await page

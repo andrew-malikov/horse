@@ -10,15 +10,22 @@ import {
 import { MessageSquare } from "lucide-react";
 
 import { channelHue, formatAge } from "./format";
+import { MarkdownPreview } from "./Markdown";
 
 export function ThreadList({
   threads,
   selectedId,
+  more,
   onSelect,
+  onMore,
 }: {
   threads: readonly Thread[];
   selectedId: string | null;
+  /** More threads are on the server. */
+  more: boolean;
   onSelect: (threadId: string) => void;
+  /** Asks for the next page; repeats are fine while one loads. */
+  onMore: () => void;
 }) {
   return (
     <Sidebar side="right">
@@ -28,7 +35,7 @@ export function ThreadList({
         <nav aria-label="Threads" className="p-2">
           <SidebarMenu>
             {threads.map((thread) => {
-              const replies = thread.messages.length - 1;
+              const replies = thread.replies;
               const hue = channelHue(thread.channel);
               return (
                 <SidebarMenuItem key={thread.id}>
@@ -49,9 +56,11 @@ export function ThreadList({
                         {thread.channel.slice(0, 2).toUpperCase()}
                       </span>
                       <span className="text-sidebar-foreground/80">{thread.channel}</span>
-                      <span className="ml-auto">{formatAge(thread.messages.at(-1)?.at ?? 0)}</span>
+                      <span className="ml-auto">{formatAge(thread.lastAt)}</span>
                     </div>
-                    <div className="truncate font-medium">{thread.messages[0]?.text}</div>
+                    <div className="truncate font-medium">
+                      <MarkdownPreview text={thread.text} />
+                    </div>
                     <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
                       <MessageSquare className="size-3.5" />
                       {replies} {replies === 1 ? "reply" : "replies"}
@@ -61,6 +70,21 @@ export function ThreadList({
               );
             })}
           </SidebarMenu>
+          {more && (
+            <div
+              // A new element per page, so it asks again while the end is still in view.
+              key={threads.length}
+              className="h-px"
+              ref={(end) => {
+                if (!end) return;
+                const observer = new IntersectionObserver(([entry]) => {
+                  if (entry?.isIntersecting) onMore();
+                });
+                observer.observe(end);
+                return () => observer.disconnect();
+              }}
+            />
+          )}
         </nav>
       </SidebarContent>
     </Sidebar>

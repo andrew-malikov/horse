@@ -1,4 +1,5 @@
-import type { Message, Question, Thread } from "@domain/thread";
+import type { Connection, Preferences, Settings } from "@domain/settings";
+import type { Message, Question, Thread, ThreadPage } from "@domain/thread";
 
 const minutes = (n: number) => Date.now() - n * 60_000;
 const message = (user: string, ago: number, text: string): Message => ({
@@ -8,9 +9,20 @@ const message = (user: string, ago: number, text: string): Message => ({
   text,
 });
 
-// shortcut: in-memory threads, replace with the Mattermost REST API when wiring a server.
-export function mockBackend() {
-  const threads: Thread[] = [
+const summary = ({ id, channel, messages }: { id: string; channel: string; messages: Message[] }) =>
+  ({
+    id,
+    channel,
+    text: messages[0]?.text ?? "",
+    replies: messages.length - 1,
+    lastAt: messages.at(-1)?.at ?? 0,
+  }) satisfies Thread;
+
+/** An in-memory host for feature tests; the app talks to Mattermost. */
+export function mockBackend(
+  initial: Partial<Connection> = { server: "https://mock.example.com", token: "mock" },
+) {
+  const threads: { id: string; channel: string; messages: Message[] }[] = [
     {
       id: "t1",
       channel: "town-square",
@@ -43,8 +55,40 @@ export function mockBackend() {
     },
   ];
 
+  let settings: Settings = {
+    theme: "dark",
+    debug: false,
+    server: "",
+    token: "",
+    session: "",
+    antibot: "",
+    userAgent: "",
+    ...initial,
+  };
+
   return {
-    threads: async () => threads,
+    settings: async () => settings,
+    setPreferences: async (preferences: Partial<Preferences>) => {
+      settings = { ...settings, ...preferences };
+    },
+    connect: async (connection: Connection) => {
+      settings = { ...settings, ...connection };
+    },
+    // Two per page, so the third thread loads on demand.
+    threads: async ({ cursor }: { cursor?: string }): Promise<ThreadPage> => {
+      const from = Number(cursor ?? 0);
+      const next = from + 2;
+      return {
+        threads: threads.slice(from, next).map(summary),
+        cursor: next < threads.length ? String(next) : undefined,
+      };
+    },
+    messages: async ({ threadId }: { threadId: string }) => {
+      const thread = threads.find((t) => t.id === threadId);
+      if (!thread) throw new Error(`No thread ${threadId}`);
+      return thread.messages;
+    },
+    asks: async () => ({}),
     reply: async ({ threadId, text }: { threadId: string; text: string }) => {
       const index = threads.findIndex((t) => t.id === threadId);
       const thread = threads[index];
