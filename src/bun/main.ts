@@ -27,6 +27,7 @@ const start = (connection: Connection) => {
   const session = isConfigured(connection)
     ? connectMattermost(
         connection,
+        store,
         (thread) => rpc.send.thread(thread),
         (threadId, message) => rpc.send.message({ threadId, message }),
         (session) => {
@@ -87,7 +88,8 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         session = start(connection);
         await mattermost();
       },
-      threads: async ({ cursor }) => (await mattermost()).threads(cursor),
+      threads: async (query) => (await mattermost()).threads(query),
+      place: async (params) => (await mattermost()).place(params),
       channels: async () => (await mattermost()).channels(),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
       asks: store.asks,

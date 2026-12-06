@@ -2,14 +2,35 @@ import { Database } from "bun:sqlite";
 import { secrets } from "bun";
 
 import type { Connection, Preferences, Settings, Theme } from "@domain/settings";
-import type { Ask, Question } from "@domain/thread";
+import type { Ask, Place, Question, Space } from "@domain/thread";
 
 // The session cookies live in the OS keychain, never in the database file.
 const cookiesKey = { service: "dev.horse.app", name: "mattermost-cookies" };
 type Cookies = Pick<Connection, "token" | "session" | "antibot">;
 const noCookies: Cookies = { token: "", session: "", antibot: "" };
 
-/** What Horse keeps across restarts: settings and the user's agent conversations. Threads stay in memory. */
+const pageSize = 30;
+
+/** A server thread as Horse keeps it: `data` is the server's own JSON, read back as is. */
+export type Stored = { readonly id: string; readonly lastAt: number; readonly data: string };
+/** A stored thread and where the user filed it. */
+export type Filed = Place & { readonly data: string };
+/**
+ * How far back a team's threads are stored: every thread updated at `at` or later is.
+ * `before` continues paging the server, null once all are stored; `synced` is when it was last caught up.
+ */
+export type Horizon = {
+  readonly before: string | null;
+  readonly at: number;
+  readonly synced: number;
+};
+/** The team's next older page from the server, and where the one after it starts. */
+export type Older = (
+  teamId: string,
+  before: string | undefined,
+) => Promise<{ threads: Stored[]; before: string | null }>;
+
+/** What Horse keeps across restarts: settings, the user's agent conversations, and the threads it filed. */
 export function openStore(path: string) {
   const db = new Database(path, { create: true, strict: true });
   db.run("create table if not exists settings (key text primary key, value text not null)");
@@ -20,6 +41,23 @@ export function openStore(path: string) {
     question text not null,
     answer text,
     error text
+  )`);
+  db.run(`create table if not exists threads (
+    id text primary key,
+    server text not null,
+    last_at integer not null,
+    space text not null default 'guest',
+    settled integer not null default 0,
+    data text not null
+  )`);
+  db.run(
+    "create index if not exists threads_list on threads (server, space, settled, last_at desc, id desc)",
+  );
+  db.run(`create table if not exists horizons (
+    team_id text primary key,
+    before text,
+    at integer not null,
+    synced integer not null
   )`);
   // An agent run dies with the app; without this its question would look pending forever.
   db.run(
@@ -32,7 +70,111 @@ export function openStore(path: string) {
   const set = (key: string, value: string) =>
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
 
+  type Row = { data: string; space: Space; settled: number };
+  const filed = ({ data, space, settled }: Row): Filed => ({ data, space, settled: settled === 1 });
+
+  // A thread that got a new message comes back from wherever the user settled it.
+  const saveThread = (server: string, { id, lastAt, data }: Stored) =>
+    filed(
+      db
+        .query<Row, [string, string, number, string]>(
+          `insert into threads (id, server, last_at, data) values (?, ?, ?, ?)
+           on conflict (id) do update set
+             settled = settled and excluded.last_at <= last_at,
+             last_at = excluded.last_at,
+             data = excluded.data
+           returning data, space, settled`,
+        )
+        .get(id, server, lastAt, data)!,
+    );
+  const horizon = (teamId: string) =>
+    db
+      .query<Horizon, [string]>("select before, at, synced from horizons where team_id = ?")
+      .get(teamId) ?? undefined;
+  const setHorizon = (teamId: string, { before, at, synced }: Horizon) =>
+    db.run("insert or replace into horizons (team_id, before, at, synced) values (?, ?, ?, ?)", [
+      teamId,
+      before,
+      at,
+      synced,
+    ]);
+
   return {
+    saveThread,
+    horizon,
+    setHorizon,
+    /** Files the thread; undefined when it isn't stored. */
+    place: (id: string, { space, settled }: Place) => {
+      const row = db
+        .query<Row, [string, number, string]>(
+          "update threads set space = ?, settled = ? where id = ? returning data, space, settled",
+        )
+        .get(space, settled ? 1 : 0, id);
+      return row ? filed(row) : undefined;
+    },
+    /**
+     * A page of the threads filed at `place`, newest first; pass `cursor` back for the next.
+     * Threads only get placed once stored, so every space but guest is whole here. The guest
+     * space holds every thread nobody filed, so it pages the server back through `older`
+     * while it reaches past what is stored.
+     */
+    threads: async (
+      server: string,
+      teamIds: readonly string[],
+      { space, settled, cursor }: Place & { cursor?: string },
+      older: Older,
+    ): Promise<{ threads: Filed[]; cursor?: string }> => {
+      const after: { at: number; id: string } = cursor
+        ? JSON.parse(cursor)
+        : { at: Number.MAX_SAFE_INTEGER, id: "" };
+      for (;;) {
+        // Teams with older threads on the server; one never paged has none stored yet.
+        const open =
+          space === "guest" && !settled
+            ? teamIds
+                .map((teamId) => ({ teamId, horizon: horizon(teamId) }))
+                .filter((team) => team.horizon?.before !== null)
+            : [];
+        // Stored threads are complete down to the newest horizon; below it a team may have more.
+        const edge = open.reduce<(typeof open)[number] | undefined>(
+          (top, team) =>
+            !top || (team.horizon?.at ?? Infinity) > (top.horizon?.at ?? Infinity) ? team : top,
+          undefined,
+        );
+        const floor = edge ? (edge.horizon?.at ?? Number.MAX_SAFE_INTEGER) : 0;
+        const rows = db
+          .query<
+            Row & { id: string; last_at: number },
+            [string, Space, number, number, number, string, number]
+          >(
+            `select id, last_at, data, space, settled from threads
+             where server = ? and space = ? and settled = ? and last_at >= ? and (last_at, id) < (?, ?)
+             order by last_at desc, id desc limit ?`,
+          )
+          .all(server, space, settled ? 1 : 0, floor, after.at, after.id, pageSize);
+        const last = rows.at(-1);
+        if (rows.length === pageSize || !edge)
+          return {
+            threads: rows.map(filed),
+            cursor:
+              rows.length === pageSize && last
+                ? JSON.stringify({ at: last.last_at, id: last.id })
+                : undefined,
+          };
+        const synced = edge.horizon?.synced ?? Date.now();
+        // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
+        const page = await older(edge.teamId, edge.horizon?.before ?? undefined);
+        for (const thread of page.threads) saveThread(server, thread);
+        setHorizon(edge.teamId, {
+          before: page.before,
+          at: Math.min(
+            edge.horizon?.at ?? Number.MAX_SAFE_INTEGER,
+            ...page.threads.map((t) => t.lastAt),
+          ),
+          synced,
+        });
+      }
+    },
     settings: async (): Promise<Settings> => ({
       theme: (get("theme") as Theme | undefined) ?? "dark",
       debug: get("debug") === "true",

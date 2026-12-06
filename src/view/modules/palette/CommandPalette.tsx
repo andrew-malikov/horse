@@ -1,7 +1,16 @@
-import { GitPullRequest, Rocket, Settings } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  FolderInput,
+  GitPullRequest,
+  Rocket,
+  Settings,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { spaces, type Space } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
+import { AppActor } from "@view/app-machine";
 import {
   CommandDialog,
   CommandEmpty,
@@ -14,6 +23,10 @@ import {
 /** Opens on a double Shift press. */
 export function CommandPalette({ onSettings }: { onSettings: () => void }) {
   const [open, setOpen] = useState(false);
+  const thread = AppActor.useSelector((s) =>
+    s.context.threads.find((t) => t.id === s.context.selectedId),
+  );
+  const { send } = AppActor.useActorRef();
 
   useEffect(() => {
     let pressed = doublePress(400);
@@ -47,6 +60,35 @@ export function CommandPalette({ onSettings }: { onSettings: () => void }) {
             Send MR to review
           </CommandItem>
         </CommandGroup>
+        {thread && (
+          <CommandGroup heading="Thread">
+            <CommandItem
+              onSelect={run(() =>
+                send({
+                  type: "place",
+                  threadId: thread.id,
+                  place: { space: thread.space, settled: !thread.settled },
+                }),
+              )}
+            >
+              {thread.settled ? <ArchiveRestore /> : <Archive />}
+              {thread.settled ? "Unsettle" : "Settle"}
+            </CommandItem>
+            {(Object.entries(spaces) as [Space, string][])
+              .filter(([space]) => space !== thread.space)
+              .map(([space, name]) => (
+                <CommandItem
+                  key={space}
+                  onSelect={run(() =>
+                    send({ type: "place", threadId: thread.id, place: { space, settled: false } }),
+                  )}
+                >
+                  <FolderInput />
+                  Move to {name}
+                </CommandItem>
+              ))}
+          </CommandGroup>
+        )}
         <CommandGroup heading="Horse">
           <CommandItem onSelect={run(onSettings)}>
             <Settings />

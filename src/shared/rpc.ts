@@ -3,6 +3,7 @@ import type {
   Ask,
   Message,
   MessagePage,
+  Place,
   Question,
   Thread,
   ThreadPage,
@@ -16,7 +17,10 @@ export type HorseRPC = {
       setPreferences: { params: Partial<Preferences>; response: void };
       /** Saves the connection and reconnects; rejects when the server refuses it. */
       connect: { params: Connection; response: void };
-      threads: { params: { cursor?: string }; response: ThreadPage };
+      /** The threads filed at the place, newest first, or the ones after `cursor`. */
+      threads: { params: Place & { cursor?: string }; response: ThreadPage };
+      /** Files the thread at the place; answers with the thread as filed. */
+      place: { params: Place & { threadId: string }; response: Thread };
       /** Every channel the user is in, by category, all at once. */
       channels: { params: void; response: Category[] };
       /** The thread's newest messages, or the ones before `cursor`. */

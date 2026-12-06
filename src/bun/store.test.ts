@@ -27,3 +27,66 @@ it("keeps agent conversations across restarts, failing the ones cut off", async 
     ],
   });
 });
+
+const tempStore = () =>
+  openStore(`${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`);
+const guest = { space: "guest", settled: false } as const;
+
+it("lists guest threads newest first across teams, fetching older ones only as the list reaches them", async () => {
+  // Arrange
+  const store = tempStore();
+  const server = Object.fromEntries(
+    ["a", "b"].map((team, offset) => [
+      team,
+      Array.from({ length: 45 }, (_, i) => ({
+        id: `${team}${i}`,
+        lastAt: 1000 - 2 * i - offset,
+        data: `${team}${i}`,
+      })),
+    ]),
+  );
+  const fetched: string[] = [];
+  const older = async (teamId: string, before: string | undefined) => {
+    fetched.push(`${teamId}:${before}`);
+    const all = server[teamId]!;
+    const from = before ? all.findIndex((t) => t.id === before) + 1 : 0;
+    const threads = all.slice(from, from + 30);
+    return { threads, before: threads.length === 30 ? threads.at(-1)!.id : null };
+  };
+
+  // Act
+  const first = await store.threads("s", ["a", "b"], guest, older);
+  const fetchedFirst = fetched.length;
+  const ids = first.threads.map((t) => t.data);
+  for (let cursor = first.cursor; cursor;) {
+    // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
+    const page = await store.threads("s", ["a", "b"], { ...guest, cursor }, older);
+    ids.push(...page.threads.map((t) => t.data));
+    cursor = page.cursor;
+  }
+
+  // Assert
+  expect(fetchedFirst).toBe(2);
+  expect(fetched).toEqual(["a:undefined", "b:undefined", "a:a29", "b:b29"]);
+  expect(ids).toEqual(
+    Object.values(server)
+      .flat()
+      .sort((x, y) => y.lastAt - x.lastAt)
+      .map((t) => t.id),
+  );
+});
+
+it("keeps a filed thread where it was put, unsettling it when a new message arrives", () => {
+  // Arrange
+  const store = tempStore();
+  store.saveThread("s", { id: "t", lastAt: 1, data: "{}" });
+  store.place("t", { space: "duty", settled: true });
+
+  // Act
+  const resaved = store.saveThread("s", { id: "t", lastAt: 1, data: "{}" });
+  const replied = store.saveThread("s", { id: "t", lastAt: 2, data: "{}" });
+
+  // Assert
+  expect(resaved).toMatchObject({ space: "duty", settled: true });
+  expect(replied).toMatchObject({ space: "duty", settled: false });
+});

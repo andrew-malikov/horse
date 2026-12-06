@@ -22,11 +22,12 @@ export function App({ backend }: { backend: Backend }) {
           settings: fromPromise(() => backend.settings()),
           setPreferences: fromPromise(({ input }) => backend.setPreferences(input)),
           connect: fromPromise(({ input }) => backend.connect(input)),
-          load: fromPromise(async () => {
-            const [page, asks] = await Promise.all([backend.threads({}), backend.asks()]);
+          load: fromPromise(async ({ input }) => {
+            const [page, asks] = await Promise.all([backend.threads(input), backend.asks()]);
             return { page, asks };
           }),
-          threads: fromPromise(({ input }) => backend.threads({ cursor: input })),
+          threads: fromPromise(({ input }) => backend.threads(input)),
+          place: fromPromise(({ input }) => backend.place(input)),
           channels: fromPromise(() => backend.channels()),
           messages: fromPromise(({ input }) => backend.messages(input)),
           updates: fromCallback(({ sendBack }) => backend.subscribe(sendBack)),

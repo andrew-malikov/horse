@@ -6,11 +6,20 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
-import { MessageSquare } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@view/components/ui/select";
+import { Archive, MessageSquare } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useState } from "react";
 
+import { type Space, spaces } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
+import { Button } from "@view/components/ui/button";
 
 import { Avatar } from "./Avatar";
 import { ChannelList } from "./ChannelList";
@@ -53,9 +62,39 @@ function ThreadList() {
   const selectedId = AppActor.useSelector((s) => s.context.selectedId);
   // More threads are on the server.
   const more = AppActor.useSelector((s) => s.context.cursor !== undefined);
+  const place = AppActor.useSelector((s) => s.context.place);
   const { send } = AppActor.useActorRef();
   return (
     <nav aria-label="Threads" className="p-2">
+      <div className="flex items-center gap-1 pb-2">
+        <Select
+          value={place.space}
+          onValueChange={(space) =>
+            send({ type: "show", place: { ...place, space: space as Space } })
+          }
+        >
+          <SelectTrigger aria-label="Space" size="sm" className="flex-1">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(spaces).map(([space, name]) => (
+              <SelectItem key={space} value={space}>
+                {name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Settled"
+          aria-pressed={place.settled}
+          className="aria-pressed:bg-sidebar-accent"
+          onClick={() => send({ type: "show", place: { ...place, settled: !place.settled } })}
+        >
+          <Archive />
+        </Button>
+      </div>
       <SidebarMenu>
         {threads.map((thread) => {
           const replies = thread.replies;

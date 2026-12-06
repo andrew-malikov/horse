@@ -162,3 +162,23 @@ Then("the message {string} is unfolded", async ({ page }, text: string) => {
     "true",
   );
 });
+
+const threadButton = (page: Page, text: string) =>
+  page.getByRole("navigation", { name: "Threads" }).getByRole("button", { name: text });
+
+Then("I see the thread {string}", async ({ page }, text: string) => {
+  await expect(threadButton(page, text)).toBeVisible();
+});
+
+Then("I do not see the thread {string}", async ({ page }, text: string) => {
+  await expect(threadButton(page, text)).toHaveCount(0);
+});
+
+When("I show the {string} space", async ({ page }, name: string) => {
+  await page.getByRole("combobox", { name: "Space" }).click();
+  await page.getByRole("option", { name }).click();
+});
+
+When("I show the settled threads", async ({ page }) => {
+  await page.getByRole("button", { name: "Settled" }).click();
+});

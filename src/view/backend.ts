@@ -3,6 +3,7 @@ import type {
   Ask,
   Message,
   MessagePage,
+  Place,
   Question,
   Thread,
   ThreadPage,
@@ -14,7 +15,8 @@ export type Backend = {
   readonly settings: () => Promise<Settings>;
   readonly setPreferences: (preferences: Partial<Preferences>) => Promise<void>;
   readonly connect: (connection: Connection) => Promise<void>;
-  readonly threads: (params: { cursor?: string }) => Promise<ThreadPage>;
+  readonly threads: (params: Place & { cursor?: string }) => Promise<ThreadPage>;
+  readonly place: (params: Place & { threadId: string }) => Promise<Thread>;
   readonly channels: () => Promise<Category[]>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly asks: () => Promise<Record<string, Ask[]>>;

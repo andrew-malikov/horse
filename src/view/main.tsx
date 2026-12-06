@@ -31,6 +31,7 @@ createRoot(document.getElementById("root")!).render(
       setPreferences: (preferences) => rpc.request.setPreferences(preferences),
       connect: (connection) => rpc.request.connect(connection),
       threads: (params) => rpc.request.threads(params),
+      place: (params) => rpc.request.place(params),
       channels: () => rpc.request.channels(),
       messages: (params) => rpc.request.messages(params),
       asks: () => rpc.request.asks(),

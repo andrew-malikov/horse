@@ -4,7 +4,15 @@ import type { Post } from "@mattermost/types/posts";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 
 import { type Connection, defaultUserAgent } from "@domain/settings";
-import type { Category, Channel, Message, MessagePage, Thread, ThreadPage } from "@domain/thread";
+import type {
+  Category,
+  Channel,
+  Message,
+  MessagePage,
+  Place,
+  Thread,
+  ThreadPage,
+} from "@domain/thread";
 
 import { cached } from "./cached";
 import { categorize } from "./categories";
@@ -12,6 +20,7 @@ import { gatewaySession } from "./cookie";
 import { customEmojis } from "./emoji";
 import { fetchImage } from "./image";
 import { log } from "./log";
+import type { openStore, Stored } from "./store";
 
 const pageSize = 30;
 
@@ -28,11 +37,13 @@ globalThis.fetch = Object.assign(
 );
 
 /**
- * Pages through the threads the user follows and keeps them current over the websocket.
- * `onThread` hears thread changes, `onMessage` hears new posts in threads already listed.
+ * Lists the threads the user follows from the store, which it fills from the server and keeps
+ * current over the websocket. `onThread` hears thread changes, `onMessage` hears new posts in
+ * threads already listed.
  */
 export async function connectMattermost(
   { server, token, session: etc, antibot, userAgent }: Connection,
+  store: ReturnType<typeof openStore>,
   onThread: (thread: Thread) => void,
   onMessage: (threadId: string, message: Message) => void,
   onSession: (session: string) => void,
@@ -110,10 +121,15 @@ export async function connectMattermost(
     reactions: reactions(post),
   });
 
-  const toThread = async ({ id, post, reply_count, last_reply_at }: UserThreadWithPost) => {
+  const toThread = async (
+    { id, post, reply_count, last_reply_at }: UserThreadWithPost,
+    { space, settled }: Place,
+  ) => {
     channels.set(id, post.channel_id);
     return {
       id,
+      space,
+      settled,
       ...(await channelOf(post.channel_id)),
       text: post.message,
       emojis: await emojis(post),
@@ -122,31 +138,35 @@ export async function connectMattermost(
     } satisfies Thread;
   };
 
-  /** `cursor` holds, per team with more to load, the thread id to continue before. */
-  const threads = async (cursor?: string): Promise<ThreadPage> => {
-    const before: Record<string, string | undefined> = cursor
-      ? JSON.parse(cursor)
-      : Object.fromEntries(teams.map((team) => [team.id, undefined]));
-    const next: Record<string, string> = {};
-    const lists = await Promise.all(
-      Object.entries(before).map(async ([teamId, last]) => {
-        const page = await client.getUserThreads(me.id, teamId, {
-          before: last,
+  const stored = (thread: UserThreadWithPost): Stored => ({
+    id: thread.id,
+    lastAt: Math.max(thread.last_reply_at, thread.post.create_at),
+    data: JSON.stringify(thread),
+  });
+  const teamIds = teams.map((team) => team.id);
+
+  // Catch up on threads that changed while Horse was closed; teams never paged have nothing to catch up.
+  await Promise.all(
+    teamIds.map(async (teamId) => {
+      const horizon = store.horizon(teamId);
+      if (!horizon) return;
+      const started = Date.now();
+      for (let before: string | undefined; ;) {
+        // shortcut: the local clock stands in for the server's, with a margin for skew; saving
+        // a thread twice is harmless. Threads the user stopped following stay listed.
+        // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
+        const { threads } = await client.getUserThreads(me.id, teamId, {
+          since: horizon.synced - 10 * 60_000,
+          before,
           perPage: pageSize,
         });
-        if (page.threads.length === pageSize) next[teamId] = page.threads.at(-1)!.id;
-        return page.threads;
-      }),
-    );
-    // Direct message threads show up under every team.
-    const unique = [...new Map(lists.flat().map((t) => [t.id, t])).values()];
-    // shortcut: teams page independently, so with several teams a page can hold a thread older
-    // than one the next page brings; merge by last reply time if that shows up in practice.
-    return {
-      threads: (await Promise.all(unique.map(toThread))).sort((a, b) => b.lastAt - a.lastAt),
-      cursor: Object.keys(next).length > 0 ? JSON.stringify(next) : undefined,
-    };
-  };
+        for (const thread of threads) store.saveThread(url, stored(thread));
+        if (threads.length < pageSize) break;
+        before = threads.at(-1)!.id;
+      }
+      store.setHorizon(teamId, { ...horizon, synced: started });
+    }),
+  );
 
   // Bun's WebSocket takes headers, so the upgrade request passes the gateway too, with the cookie as
   // fresh as the last API request left it; the shared DOM typings hide that overload.
@@ -167,17 +187,40 @@ export async function connectMattermost(
         onMessage(post.root_id, await toMessage(post));
       } else if (event === "thread_updated") {
         // Fires for followed threads only, on every reply, so it is also how new threads arrive.
-        onThread(await toThread(JSON.parse(data.thread!)));
+        const thread: UserThreadWithPost = JSON.parse(data.thread!);
+        onThread(await toThread(thread, store.saveThread(url, stored(thread))));
       }
     } catch (error) {
       log.error("mattermost", event, { error });
     }
   });
-  // shortcut: edits, deletes and posts missed while offline are not applied; restart Horse to see them.
+  // shortcut: edits and deletes are not applied, nor posts missed while offline in threads already open.
   socket.initialize(`${url.replace(/^http/, "ws")}/api/v4/websocket`, token);
 
   return {
-    threads,
+    /** A page of the threads filed at the place, newest first. */
+    threads: async (query: Place & { cursor?: string }): Promise<ThreadPage> => {
+      const page = await store.threads(url, teamIds, query, async (teamId, before) => {
+        const { threads } = await client.getUserThreads(me.id, teamId, {
+          before,
+          perPage: pageSize,
+        });
+        return {
+          threads: threads.map(stored),
+          before: threads.length === pageSize ? threads.at(-1)!.id : null,
+        };
+      });
+      return {
+        threads: await Promise.all(page.threads.map((t) => toThread(JSON.parse(t.data), t))),
+        cursor: page.cursor,
+      };
+    },
+    /** Files the thread at the place. */
+    place: async ({ threadId, ...place }: Place & { threadId: string }) => {
+      const filed = store.place(threadId, place);
+      if (!filed) throw new Error(`No thread ${threadId}`);
+      return toThread(JSON.parse(filed.data), filed);
+    },
     /** Every channel the user is in across teams, under the sidebar categories they set up. */
     channels: async (): Promise<Category[]> => {
       const [lists, sidebars] = await Promise.all([

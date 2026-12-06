@@ -21,8 +21,22 @@ export type Question = {
   readonly text: string;
 };
 
+/** The spaces the user files threads into, by id; new threads arrive in the guest space. */
+export const spaces = {
+  guest: "Guest",
+  imbox: "Imbox",
+  duty: "Duty",
+  review: "Code review",
+  project: "Project",
+  consultation: "Consultation",
+} as const;
+export type Space = keyof typeof spaces;
+
+/** Where a thread is filed: a space, and whether the user settled it there. Also names a thread list. */
+export type Place = { readonly space: Space; readonly settled: boolean };
+
 /** A Mattermost thread as the list shows it; its messages load when it is opened. */
-export type Thread = {
+export type Thread = Place & {
   readonly id: string;
   readonly channel: string;
   /** The channel's picture, as a data URI; only direct messages have one, the other user's. */

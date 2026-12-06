@@ -1,5 +1,13 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
-import type { Message, MessagePage, Question, Thread, ThreadPage, Category } from "@domain/thread";
+import type {
+  Category,
+  Message,
+  MessagePage,
+  Place,
+  Question,
+  Thread,
+  ThreadPage,
+} from "@domain/thread";
 
 const minutes = (n: number) => Date.now() - n * 60_000;
 const message = (user: string, ago: number, text: string, extra?: Partial<Message>): Message => ({
@@ -12,10 +20,14 @@ const message = (user: string, ago: number, text: string, extra?: Partial<Messag
 const chart =
   "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='120'><rect width='100%25' height='100%25' fill='%23888'/></svg>";
 
-const summary = ({ id, channel, messages }: { id: string; channel: string; messages: Message[] }) =>
+const summary = (
+  { id, channel, messages }: { id: string; channel: string; messages: Message[] },
+  place: Place,
+) =>
   ({
     id,
     channel,
+    ...place,
     text: messages[0]?.text ?? "",
     replies: messages.length - 1,
     lastAt: messages.at(-1)?.at ?? 0,
@@ -72,6 +84,9 @@ export function mockBackend(
     },
   ];
 
+  const places: Record<string, Place> = {};
+  const placeOf = (id: string) => places[id] ?? { space: "guest", settled: false };
+
   let settings: Settings = {
     theme: "dark",
     debug: false,
@@ -92,13 +107,26 @@ export function mockBackend(
       settings = { ...settings, ...connection };
     },
     // Two per page, so the third thread loads on demand.
-    threads: async ({ cursor }: { cursor?: string }): Promise<ThreadPage> => {
+    threads: async ({
+      space,
+      settled,
+      cursor,
+    }: Place & { cursor?: string }): Promise<ThreadPage> => {
+      const filed = threads.filter(
+        (t) => placeOf(t.id).space === space && placeOf(t.id).settled === settled,
+      );
       const from = Number(cursor ?? 0);
       const next = from + 2;
       return {
-        threads: threads.slice(from, next).map(summary),
-        cursor: next < threads.length ? String(next) : undefined,
+        threads: filed.slice(from, next).map((t) => summary(t, placeOf(t.id))),
+        cursor: next < filed.length ? String(next) : undefined,
       };
+    },
+    place: async ({ threadId, ...place }: Place & { threadId: string }) => {
+      const thread = threads.find((t) => t.id === threadId);
+      if (!thread) throw new Error(`No thread ${threadId}`);
+      places[threadId] = place;
+      return summary(thread, place);
     },
     // Three per page, newest first, so the first thread's root post loads on demand.
     messages: async ({

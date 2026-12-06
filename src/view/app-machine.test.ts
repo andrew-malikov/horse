@@ -2,10 +2,25 @@ import { describe, expect, it } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
 import type { Settings } from "@domain/settings";
-import type { Category, Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
+import type {
+  Category,
+  Message,
+  MessagePage,
+  Place,
+  Question,
+  Thread,
+  ThreadPage,
+} from "@domain/thread";
 import { appMachine } from "./app-machine";
 
-const thread = (id: string): Thread => ({ id, channel: "c", text: "", replies: 0, lastAt: 0 });
+const thread = (id: string, place: Place = { space: "guest", settled: false }): Thread => ({
+  id,
+  channel: "c",
+  text: "",
+  replies: 0,
+  lastAt: 0,
+  ...place,
+});
 
 const start = (
   reply: (input: { threadId: string; text: string }) => Promise<Message>,
@@ -15,7 +30,7 @@ const start = (
     messages = async () => ({ messages: [] }),
     channels = async () => [],
   }: {
-    threads?: (cursor: string) => Promise<ThreadPage>;
+    threads?: (input: Place & { cursor?: string }) => Promise<ThreadPage>;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
     channels?: () => Promise<Category[]>;
   } = {},
@@ -39,6 +54,7 @@ const start = (
         threads: fromPromise(({ input }) => threads(input)),
         messages: fromPromise(({ input }) => messages(input)),
         channels: fromPromise(() => channels()),
+        place: fromPromise(async ({ input: { threadId, ...place } }) => thread(threadId, place)),
         reply: fromPromise(({ input }) => reply(input)),
         ask: fromPromise(({ input }) => ask(input)),
       },
@@ -203,10 +219,10 @@ describe("appMachine with a live server", () => {
 
   it("lists the next page once, without the threads the server pushed meanwhile", async () => {
     // Arrange
-    const cursors: string[] = [];
+    const cursors: (string | undefined)[] = [];
     let resolve!: (page: ThreadPage) => void;
     const actor = start(noReply, undefined, {
-      threads: (cursor) => {
+      threads: ({ cursor }) => {
         cursors.push(cursor);
         return new Promise((r) => (resolve = r));
       },
@@ -224,6 +240,41 @@ describe("appMachine with a live server", () => {
     // Assert
     expect(cursors).toEqual(["next"]);
     expect(actor.getSnapshot().context.threads.map((t) => t.id)).toEqual(["c", "a", "b", "d"]);
+  });
+
+  it("files the open thread away and opens the next one", async () => {
+    // Arrange
+    const actor = start(noReply);
+    await waitFor(actor, (s) => s.matches("ready"));
+
+    // Act
+    actor.send({ type: "place", threadId: "a", place: { space: "guest", settled: true } });
+    await waitFor(actor, (s) => s.context.threads.length === 1);
+
+    // Assert
+    const { threads, selectedId } = actor.getSnapshot().context;
+    expect(threads.map((t) => t.id)).toEqual(["b"]);
+    expect(selectedId).toBe("b");
+  });
+
+  it("shows only the list asked for last, dropping a page still on the way from the one before", async () => {
+    // Arrange
+    const pending: ((page: ThreadPage) => void)[] = [];
+    const actor = start(noReply, undefined, {
+      threads: () => new Promise((r) => pending.push(r)),
+    });
+    await waitFor(actor, (s) => s.matches("ready"));
+
+    // Act
+    actor.send({ type: "more" });
+    actor.send({ type: "show", place: { space: "duty", settled: false } });
+    pending[1]!({ threads: [thread("d", { space: "duty", settled: false })] });
+    pending[0]!({ threads: [thread("c")] });
+    await waitFor(actor, (s) => s.context.listing === null);
+    await new Promise((r) => setTimeout(r));
+
+    // Assert
+    expect(actor.getSnapshot().context.threads.map((t) => t.id)).toEqual(["d"]);
   });
 });
 

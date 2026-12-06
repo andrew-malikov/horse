@@ -15,6 +15,24 @@ Feature: Read and reply in threads
     When I open the thread "Who's writing the release notes"
     Then I see the message "On it, 14 PRs merged so far."
 
+  Scenario: Moving a thread files it under its space
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And I press Shift twice
+    And I run the command "Move to Duty"
+    Then I do not see the thread "Thread list on the right"
+    When I show the "Duty" space
+    Then I see the thread "Thread list on the right"
+
+  Scenario: A settled thread waits in the settled list
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And I press Shift twice
+    And I run the command "Settle"
+    Then I do not see the thread "Thread list on the right"
+    When I show the settled threads
+    Then I see the thread "Thread list on the right"
+
   Scenario: Older messages load at the top of the conversation
     Given the app is open
     Then I see the message "Anyone looked at why the nightly build is flaky?"
