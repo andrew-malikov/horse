@@ -6,7 +6,7 @@ import type {
   Question,
   Thread,
   ThreadPage,
-  Channel,
+  Category,
 } from "@domain/thread";
 
 export type HorseRPC = {
@@ -17,8 +17,8 @@ export type HorseRPC = {
       /** Saves the connection and reconnects; rejects when the server refuses it. */
       connect: { params: Connection; response: void };
       threads: { params: { cursor?: string }; response: ThreadPage };
-      /** Every channel the user is in, all at once. */
-      channels: { params: void; response: Channel[] };
+      /** Every channel the user is in, by category, all at once. */
+      channels: { params: void; response: Category[] };
       /** The thread's newest messages, or the ones before `cursor`. */
       messages: { params: { threadId: string; cursor?: string }; response: MessagePage };
       /** The user's saved agent conversations, keyed by message id. */

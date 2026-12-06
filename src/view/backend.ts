@@ -6,7 +6,7 @@ import type {
   Question,
   Thread,
   ThreadPage,
-  Channel,
+  Category,
 } from "@domain/thread";
 
 /** What the view needs from the host; Electrobun in the app, Playwright in tests. */
@@ -15,7 +15,7 @@ export type Backend = {
   readonly setPreferences: (preferences: Partial<Preferences>) => Promise<void>;
   readonly connect: (connection: Connection) => Promise<void>;
   readonly threads: (params: { cursor?: string }) => Promise<ThreadPage>;
-  readonly channels: () => Promise<Channel[]>;
+  readonly channels: () => Promise<Category[]>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly asks: () => Promise<Record<string, Ask[]>>;
   readonly reply: (params: { threadId: string; text: string }) => Promise<Message>;

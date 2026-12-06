@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
 import type { Settings } from "@domain/settings";
-import type { Channel, Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
+import type { Category, Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
 import { appMachine } from "./app-machine";
 
 const thread = (id: string): Thread => ({ id, channel: "c", text: "", replies: 0, lastAt: 0 });
@@ -17,7 +17,7 @@ const start = (
   }: {
     threads?: (cursor: string) => Promise<ThreadPage>;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
-    channels?: () => Promise<Channel[]>;
+    channels?: () => Promise<Category[]>;
   } = {},
 ) =>
   createActor(
@@ -147,7 +147,7 @@ describe("appMachine reconnecting", () => {
   it("lists the new server's channels, not the old one's", async () => {
     // Arrange
     const servers = [["old"], ["new"]].map((names) =>
-      names.map((name): Channel => ({ id: name, name, lastAt: 0 })),
+      names.map((name): Category => ({ name, channels: [] })),
     );
     const actor = start(noReply, undefined, { channels: async () => servers.shift()! });
     await waitFor(actor, (s) => s.matches("ready"));

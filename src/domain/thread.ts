@@ -32,9 +32,12 @@ export type Thread = {
   /** Images of the custom emoji the text uses, as data URIs by name. */
   readonly emojis?: Readonly<Record<string, string>>;
   readonly replies: number;
-  /** Epoch milliseconds of the latest post. */
+  /** Epoch milliseconds of the latest post; 0 when the channel has none yet. */
   readonly lastAt: number;
 };
+
+/** A section of the channel list, as the user arranged it on the server. */
+export type Category = { readonly name: string; readonly channels: readonly Channel[] };
 
 /** One page of threads, newest first; pass `cursor` back for the next, absent on the last page. */
 export type ThreadPage = { readonly threads: readonly Thread[]; readonly cursor?: string };

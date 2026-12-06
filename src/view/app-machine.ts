@@ -1,7 +1,7 @@
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
 import type {
   Ask,
-  Channel,
+  Category,
   Message,
   MessagePage,
   Question,
@@ -46,7 +46,7 @@ export const appMachine = setup({
       /** Where the next page of threads starts; undefined once all are listed. */
       cursor: string | undefined;
       /** Every channel the user is in; undefined until the list is first shown. */
-      channels: Channel[] | undefined;
+      channels: Category[] | undefined;
       /** Messages of the threads opened so far, keyed by thread id. */
       messages: Record<string, readonly Message[]>;
       /** Where each loaded thread's older messages start; undefined once its root post is in. */
@@ -70,7 +70,7 @@ export const appMachine = setup({
       | { type: `xstate.done.actor.ask.${string}`; actorId: string; output: string }
       | { type: `xstate.done.actor.messages.${string}`; actorId: string; output: MessagePage }
       | { type: "xstate.done.actor.more"; actorId: string; output: ThreadPage }
-      | { type: "xstate.done.actor.channels"; actorId: string; output: Channel[] }
+      | { type: "xstate.done.actor.channels"; actorId: string; output: Category[] }
       | { type: `xstate.error.actor.${string}`; actorId: string; error: unknown },
   },
   actions: {
@@ -94,7 +94,7 @@ export const appMachine = setup({
     connect: fromPromise<void, Connection>(async () => {}),
     load: fromPromise<Loaded>(async () => ({ page: { threads: [] }, asks: {} })),
     threads: fromPromise<ThreadPage, string>(async () => ({ threads: [] })),
-    channels: fromPromise<Channel[]>(async () => []),
+    channels: fromPromise<Category[]>(async () => []),
     messages: fromPromise<MessagePage, { threadId: string; cursor?: string }>(async () => ({
       messages: [],
     })),

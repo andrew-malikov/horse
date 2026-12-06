@@ -1,5 +1,5 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
-import type { Message, MessagePage, Question, Thread, ThreadPage, Channel } from "@domain/thread";
+import type { Message, MessagePage, Question, Thread, ThreadPage, Category } from "@domain/thread";
 
 const minutes = (n: number) => Date.now() - n * 60_000;
 const message = (user: string, ago: number, text: string, extra?: Partial<Message>): Message => ({
@@ -117,12 +117,16 @@ export function mockBackend(
         cursor: start > 0 ? String(start) : undefined,
       };
     },
-    channels: async (): Promise<Channel[]> =>
-      threads.map(({ channel, messages }) => ({
-        id: channel,
-        name: channel,
-        lastAt: messages.at(-1)?.at ?? 0,
-      })),
+    channels: async (): Promise<Category[]> => [
+      {
+        name: "Channels",
+        channels: threads.map(({ channel, messages }) => ({
+          id: channel,
+          name: channel,
+          lastAt: messages.at(-1)?.at ?? 0,
+        })),
+      },
+    ],
     asks: async () => ({}),
     reply: async ({ threadId, text }: { threadId: string; text: string }) => {
       const index = threads.findIndex((t) => t.id === threadId);

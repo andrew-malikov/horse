@@ -4,9 +4,10 @@ import type { Post } from "@mattermost/types/posts";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 
 import { type Connection, defaultUserAgent } from "@domain/settings";
-import type { Channel, Message, MessagePage, Thread, ThreadPage } from "@domain/thread";
+import type { Category, Channel, Message, MessagePage, Thread, ThreadPage } from "@domain/thread";
 
 import { cached } from "./cached";
+import { categorize } from "./categories";
 import { gatewaySession } from "./cookie";
 import { customEmojis } from "./emoji";
 import { fetchImage } from "./image";
@@ -177,18 +178,24 @@ export async function connectMattermost(
 
   return {
     threads,
-    /** Every channel the user is in across teams, most recently active first. */
-    channels: async (): Promise<Channel[]> => {
-      const lists = await Promise.all(teams.map((team) => client.getMyChannels(team.id)));
+    /** Every channel the user is in across teams, under the sidebar categories they set up. */
+    channels: async (): Promise<Category[]> => {
+      const [lists, sidebars] = await Promise.all([
+        Promise.all(teams.map((team) => client.getMyChannels(team.id))),
+        Promise.all(teams.map((team) => client.getChannelCategories(me.id, team.id))),
+      ]);
       // Direct message channels show up under every team.
       const unique = [...new Map(lists.flat().map((c) => [c.id, c])).values()];
       const listed = await Promise.all(
-        unique.map(async (c) => {
+        unique.map(async (c): Promise<Channel> => {
           const shown = await describe(c);
           return { id: c.id, name: shown.channel, avatar: shown.avatar, lastAt: c.last_post_at };
         }),
       );
-      return listed.sort((a, b) => b.lastAt - a.lastAt);
+      const ordered = sidebars.flatMap(({ categories, order }) =>
+        order.flatMap((id) => categories.filter((c) => c.id === id)),
+      );
+      return categorize(ordered, listed);
     },
     /** `cursor` holds the oldest reply loaded so far, to continue before. */
     messages: async (threadId: string, cursor?: string): Promise<MessagePage> => {
