@@ -1,6 +1,6 @@
 import type { Ask, Message, Thread } from "@domain/thread";
 import { Bot, ChevronDown, ChevronUp } from "lucide-react";
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 
 import { isPending } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
@@ -8,7 +8,7 @@ import { Textarea } from "@view/components/ui/textarea";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
-import { formatTime } from "./format";
+import { continues, formatTime } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
 
 export function Conversation({
@@ -34,110 +34,18 @@ export function Conversation({
     <section aria-label={`~${thread.channel}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* Reversed scroller starts at, and stays pinned to, the newest message. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
-        <ol className="flex flex-col gap-3.5 px-5 py-4">
-          {messages?.map((m) => {
-            const conversation = asks[m.id] ?? [];
-            const pending = isPending(conversation);
-            const asked = conversation.length > 0;
-            // Open by default once the agent has been asked, until the user collapses it.
-            const open = expanded[m.id] ?? asked;
-            const setOpen = (value: boolean) => setExpanded({ ...expanded, [m.id]: value });
-            return (
-              <li key={m.id} className="group flex gap-2.5">
-                <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-muted-foreground flex items-center text-xs">
-                    <b className="text-foreground mr-1.5 text-sm">{m.user}</b>
-                    {formatTime(m.at)}
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      aria-expanded={open}
-                      aria-label={
-                        asked
-                          ? `Agent conversation on ${m.user}'s message`
-                          : `Ask agent about ${m.user}'s message`
-                      }
-                      // Hover-only until there is something to expand or collapse.
-                      className={cn(
-                        "ml-1.5",
-                        !open &&
-                          !asked &&
-                          "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
-                      )}
-                      onClick={() => setOpen(!open)}
-                    >
-                      <Bot className={cn(pending && "animate-pulse")} />
-                      {asked && conversation.length}
-                      {(open || asked) && (open ? <ChevronUp /> : <ChevronDown />)}
-                    </Button>
-                  </div>
-                  <Markdown text={m.text} emojis={m.emojis} />
-                  {m.images?.map((image) => (
-                    <img
-                      key={image.id}
-                      src={image.src}
-                      alt={image.name}
-                      className="mt-2 max-h-80 max-w-full rounded-md border"
-                    />
-                  ))}
-                  {m.reactions && Object.keys(m.reactions).length > 0 && (
-                    <div aria-label="Reactions" className="mt-1.5 flex flex-wrap gap-1">
-                      {Object.entries(m.reactions).map(([name, count]) => (
-                        <span
-                          key={name}
-                          className="bg-muted inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs"
-                        >
-                          <MarkdownPreview text={`:${name}:`} emojis={m.emojis} /> {count}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {open && (
-                    <div
-                      role="region"
-                      aria-label={`Agent on ${m.user}'s message`}
-                      aria-busy={pending}
-                      className="bg-muted/50 mt-2 flex flex-col gap-3 rounded-lg border p-3 text-sm"
-                    >
-                      {conversation.map((ask, i) => (
-                        // oxlint-disable-next-line react/no-array-index-key -- append-only, never reordered
-                        <div key={i} className="flex flex-col gap-1">
-                          <p className="text-muted-foreground whitespace-pre-wrap">
-                            {ask.question}
-                          </p>
-                          {ask.answer !== undefined && <Markdown text={ask.answer} />}
-                          {ask.error && <p className="text-destructive">{ask.error}</p>}
-                        </div>
-                      ))}
-                      {pending && (
-                        <p className="text-muted-foreground animate-pulse">Agent is working…</p>
-                      )}
-                      <Textarea
-                        autoFocus={expanded[m.id] === true}
-                        rows={1}
-                        aria-label="Ask agent"
-                        placeholder={
-                          conversation.length > 0
-                            ? "Ask a follow-up…"
-                            : "Ask the agent… (Enter to send, Esc to close)"
-                        }
-                        disabled={pending}
-                        className="min-h-0 resize-none"
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") return setOpen(false);
-                          if (e.key !== "Enter" || e.shiftKey) return;
-                          e.preventDefault();
-                          onAsk(m.id, e.currentTarget.value);
-                          e.currentTarget.value = "";
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              </li>
-            );
-          })}
+        <ol className="flex flex-col px-5 py-4">
+          {messages?.map((m, index) => (
+            <MessageItem
+              key={m.id}
+              message={m}
+              grouped={continues(messages[index - 1], m)}
+              conversation={asks[m.id] ?? []}
+              expanded={expanded[m.id]}
+              onExpand={(value) => setExpanded({ ...expanded, [m.id]: value })}
+              onAsk={(text) => onAsk(m.id, text)}
+            />
+          ))}
         </ol>
       </div>
       <Textarea
@@ -146,13 +54,190 @@ export function Conversation({
         placeholder="Reply… (Enter to send, Shift+Enter for newline)"
         disabled={sending}
         className="mx-5 mb-4 w-auto resize-none"
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey) return;
-          e.preventDefault();
-          onReply(e.currentTarget.value);
-          e.currentTarget.value = "";
-        }}
+        onKeyDown={(e) => sendOnEnter(e, onReply)}
       />
     </section>
   );
+}
+
+function MessageItem({
+  message: m,
+  grouped,
+  conversation,
+  expanded,
+  onExpand,
+  onAsk,
+}: {
+  message: Message;
+  /** Continues the previous message: no avatar or name, time shown on hover. */
+  grouped: boolean;
+  conversation: readonly Ask[];
+  /** Set only once the user opened or closed the agent box by hand. */
+  expanded: boolean | undefined;
+  onExpand: (value: boolean) => void;
+  onAsk: (text: string) => void;
+}) {
+  const pending = isPending(conversation);
+  const asked = conversation.length > 0;
+  // Open by default once the agent has been asked, until the user collapses it.
+  const open = expanded ?? asked;
+
+  return (
+    <li className={cn("group relative flex gap-2.5", grouped ? "mt-0.5" : "mt-3.5 first:mt-0")}>
+      {grouped ? (
+        <div className="w-8 shrink-0" />
+      ) : (
+        <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
+      )}
+      <div className="min-w-0 flex-1">
+        {/* Grouped messages float their time and agent button over the top-right corner. */}
+        <div
+          className={cn(
+            "text-muted-foreground flex items-center text-xs",
+            grouped && "bg-background absolute top-0 right-0 rounded-md",
+          )}
+        >
+          {!grouped && <b className="text-foreground mr-1.5 text-sm">{m.user}</b>}
+          <span className={cn(grouped && "opacity-0 group-hover:opacity-100")}>
+            {formatTime(m.at)}
+          </span>
+          <AgentToggle
+            user={m.user}
+            count={conversation.length}
+            open={open}
+            pending={pending}
+            onClick={() => onExpand(!open)}
+          />
+        </div>
+        <Markdown text={m.text} emojis={m.emojis} />
+        {m.images?.map((image) => (
+          <img
+            key={image.id}
+            src={image.src}
+            alt={image.name}
+            className="mt-2 max-h-80 max-w-full rounded-md border"
+          />
+        ))}
+        <Reactions message={m} />
+        {open && (
+          <AgentPanel
+            user={m.user}
+            conversation={conversation}
+            pending={pending}
+            autoFocus={expanded === true}
+            onAsk={onAsk}
+            onClose={() => onExpand(false)}
+          />
+        )}
+      </div>
+    </li>
+  );
+}
+
+function AgentToggle({
+  user,
+  count,
+  open,
+  pending,
+  onClick,
+}: {
+  user: string;
+  count: number;
+  open: boolean;
+  pending: boolean;
+  onClick: () => void;
+}) {
+  const asked = count > 0;
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      aria-expanded={open}
+      aria-label={
+        asked ? `Agent conversation on ${user}'s message` : `Ask agent about ${user}'s message`
+      }
+      // Hover-only until there is something to expand or collapse.
+      className={cn(
+        "ml-1.5",
+        !open && !asked && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+      )}
+      onClick={onClick}
+    >
+      <Bot className={cn(pending && "animate-pulse")} />
+      {asked && count}
+      {(open || asked) && (open ? <ChevronUp /> : <ChevronDown />)}
+    </Button>
+  );
+}
+
+function Reactions({ message: m }: { message: Message }) {
+  if (!m.reactions || Object.keys(m.reactions).length === 0) return null;
+  return (
+    <div aria-label="Reactions" className="mt-1.5 flex flex-wrap gap-1">
+      {Object.entries(m.reactions).map(([name, count]) => (
+        <span
+          key={name}
+          className="bg-muted inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs"
+        >
+          <MarkdownPreview text={`:${name}:`} emojis={m.emojis} /> {count}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function AgentPanel({
+  user,
+  conversation,
+  pending,
+  autoFocus,
+  onAsk,
+  onClose,
+}: {
+  user: string;
+  conversation: readonly Ask[];
+  pending: boolean;
+  autoFocus: boolean;
+  onAsk: (text: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      role="region"
+      aria-label={`Agent on ${user}'s message`}
+      aria-busy={pending}
+      className="bg-muted/50 mt-2 flex flex-col gap-3 rounded-lg border p-3 text-sm"
+    >
+      {conversation.map((ask, i) => (
+        // oxlint-disable-next-line react/no-array-index-key -- append-only, never reordered
+        <div key={i} className="flex flex-col gap-1">
+          <p className="text-muted-foreground whitespace-pre-wrap">{ask.question}</p>
+          {ask.answer !== undefined && <Markdown text={ask.answer} />}
+          {ask.error && <p className="text-destructive">{ask.error}</p>}
+        </div>
+      ))}
+      {pending && <p className="text-muted-foreground animate-pulse">Agent is working…</p>}
+      <Textarea
+        autoFocus={autoFocus}
+        rows={1}
+        aria-label="Ask agent"
+        placeholder={
+          conversation.length > 0
+            ? "Ask a follow-up…"
+            : "Ask the agent… (Enter to send, Esc to close)"
+        }
+        disabled={pending}
+        className="min-h-0 resize-none"
+        onKeyDown={(e) => (e.key === "Escape" ? onClose() : sendOnEnter(e, onAsk))}
+      />
+    </div>
+  );
+}
+
+/** Enter sends and clears the box; Shift+Enter keeps the newline. */
+function sendOnEnter(e: KeyboardEvent<HTMLTextAreaElement>, send: (text: string) => void) {
+  if (e.key !== "Enter" || e.shiftKey) return;
+  e.preventDefault();
+  send(e.currentTarget.value);
+  e.currentTarget.value = "";
 }

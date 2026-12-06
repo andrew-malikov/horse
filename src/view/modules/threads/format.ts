@@ -1,3 +1,5 @@
+import type { Message } from "@domain/thread";
+
 export const formatTime = (at: number) =>
   new Date(at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 
@@ -16,3 +18,7 @@ export const formatAge = (at: number, now = Date.now()) => {
 /** Stable hue per name, so its badge keeps a color. */
 export const hue = (name: string) =>
   [...name].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) % 360, 0);
+
+/** Same author within a few minutes of the previous message, so it joins that message's group. */
+export const continues = (prev: Message | undefined, m: Message) =>
+  prev !== undefined && prev.user === m.user && m.at - prev.at < 5 * 60_000;
