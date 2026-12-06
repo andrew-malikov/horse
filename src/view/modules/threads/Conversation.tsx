@@ -2,7 +2,7 @@ import type { Ask, Message, Thread } from "@domain/thread";
 import { Bot, ChevronDown, ChevronUp } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 
-import { isPending } from "@view/app-machine";
+import { AppActor, isPending } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { Textarea } from "@view/components/ui/textarea";
 import { cn } from "@view/lib/tw";
@@ -11,22 +11,11 @@ import { Avatar } from "./Avatar";
 import { continues, formatTime } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
 
-export function Conversation({
-  thread,
-  messages,
-  sending,
-  asks,
-  onReply,
-  onAsk,
-}: {
-  thread: Thread;
-  /** Undefined while they load. */
-  messages: readonly Message[] | undefined;
-  sending: boolean;
-  asks: Readonly<Record<string, readonly Ask[]>>;
-  onReply: (text: string) => void;
-  onAsk: (messageId: string, text: string) => void;
-}) {
+export function Conversation({ thread }: { thread: Thread }) {
+  // Undefined while they load.
+  const messages = AppActor.useSelector((s) => s.context.messages[thread.id]);
+  const sending = AppActor.useSelector((s) => s.matches("sending"));
+  const { send } = AppActor.useActorRef();
   // Agent boxes the user opened or closed by hand; conversations themselves live in the machine.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -40,10 +29,8 @@ export function Conversation({
               key={m.id}
               message={m}
               grouped={continues(messages[index - 1], m)}
-              conversation={asks[m.id] ?? []}
               expanded={expanded[m.id]}
               onExpand={(value) => setExpanded({ ...expanded, [m.id]: value })}
-              onAsk={(text) => onAsk(m.id, text)}
             />
           ))}
         </ol>
@@ -54,7 +41,7 @@ export function Conversation({
         placeholder="Reply… (Enter to send, Shift+Enter for newline)"
         disabled={sending}
         className="mx-5 mb-4 w-auto resize-none"
-        onKeyDown={(e) => sendOnEnter(e, onReply)}
+        onKeyDown={(e) => sendOnEnter(e, (text) => send({ type: "reply", text }))}
       />
     </section>
   );
@@ -63,20 +50,19 @@ export function Conversation({
 function MessageItem({
   message: m,
   grouped,
-  conversation,
   expanded,
   onExpand,
-  onAsk,
 }: {
   message: Message;
   /** Continues the previous message: no avatar or name, time shown on hover. */
   grouped: boolean;
-  conversation: readonly Ask[];
   /** Set only once the user opened or closed the agent box by hand. */
   expanded: boolean | undefined;
   onExpand: (value: boolean) => void;
-  onAsk: (text: string) => void;
 }) {
+  // Only this message's agent conversation, so asks elsewhere don't re-render it.
+  const conversation = AppActor.useSelector((s) => s.context.asks[m.id]) ?? [];
+  const { send } = AppActor.useActorRef();
   const pending = isPending(conversation);
   const asked = conversation.length > 0;
   // Open by default once the agent has been asked, until the user collapses it.
@@ -125,7 +111,7 @@ function MessageItem({
             conversation={conversation}
             pending={pending}
             autoFocus={expanded === true}
-            onAsk={onAsk}
+            onAsk={(text) => send({ type: "ask", messageId: m.id, text })}
             onClose={() => onExpand(false)}
           />
         )}

@@ -1,4 +1,3 @@
-import type { Thread } from "@domain/thread";
 import {
   Sidebar,
   SidebarContent,
@@ -9,25 +8,18 @@ import {
 } from "@view/components/ui/sidebar";
 import { MessageSquare } from "lucide-react";
 
+import { AppActor } from "@view/app-machine";
+
 import { Avatar } from "./Avatar";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
 
-export function ThreadList({
-  threads,
-  selectedId,
-  more,
-  onSelect,
-  onMore,
-}: {
-  threads: readonly Thread[];
-  selectedId: string | null;
-  /** More threads are on the server. */
-  more: boolean;
-  onSelect: (threadId: string) => void;
-  /** Asks for the next page; repeats are fine while one loads. */
-  onMore: () => void;
-}) {
+export function ThreadList() {
+  const threads = AppActor.useSelector((s) => s.context.threads);
+  const selectedId = AppActor.useSelector((s) => s.context.selectedId);
+  // More threads are on the server.
+  const more = AppActor.useSelector((s) => s.context.cursor !== undefined);
+  const { send } = AppActor.useActorRef();
   return (
     <Sidebar side="right">
       {/* Keeps the window draggable from the sidebar's top edge, level with the titlebar. */}
@@ -42,7 +34,7 @@ export function ThreadList({
                   <SidebarMenuButton
                     isActive={thread.id === selectedId}
                     aria-current={thread.id === selectedId}
-                    onClick={() => onSelect(thread.id)}
+                    onClick={() => send({ type: "select", threadId: thread.id })}
                     className="h-auto flex-col items-stretch gap-1 rounded-lg px-3 py-2.5"
                   >
                     <div className="text-muted-foreground flex items-center gap-2 text-xs">
@@ -74,7 +66,8 @@ export function ThreadList({
               ref={(end) => {
                 if (!end) return;
                 const observer = new IntersectionObserver(([entry]) => {
-                  if (entry?.isIntersecting) onMore();
+                  // Repeats are fine while a page loads.
+                  if (entry?.isIntersecting) send({ type: "more" });
                 });
                 observer.observe(end);
                 return () => observer.disconnect();

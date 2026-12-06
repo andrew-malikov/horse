@@ -1,5 +1,6 @@
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
 import type { Ask, Message, Question, Thread, ThreadPage } from "@domain/thread";
+import { createActorContext } from "@xstate/react";
 import type { Update } from "./backend";
 import { assertEvent, assign, enqueueActions, fromCallback, fromPromise, setup } from "xstate";
 
@@ -274,6 +275,9 @@ export const appMachine = setup({
     },
   },
 });
+
+/** The running app machine; modules select what they show and send what they do. */
+export const AppActor = createActorContext(appMachine);
 
 /** Waiting on the agent; only the latest question in a conversation can be. */
 export const isPending = (conversation: readonly Ask[] | undefined) => {

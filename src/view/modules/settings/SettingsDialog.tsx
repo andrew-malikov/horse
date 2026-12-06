@@ -1,13 +1,8 @@
 import { Bug, Palette, Server, X } from "lucide-react";
 import type { ReactNode } from "react";
 
-import {
-  type Connection,
-  defaultUserAgent,
-  type Preferences,
-  type Settings,
-  type Theme,
-} from "@domain/settings";
+import { defaultUserAgent, type Theme } from "@domain/settings";
+import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@view/components/ui/dialog";
 import { Input } from "@view/components/ui/input";
@@ -31,21 +26,15 @@ export type SettingsSection = (typeof sections)[number]["id"];
 export function SettingsDialog({
   section: sectionId,
   onSection,
-  settings,
-  connecting,
-  error,
-  onPreferences,
-  onConnect,
 }: {
   /** The open section, or `null` when closed. */
   section: SettingsSection | null;
   onSection: (section: SettingsSection | null) => void;
-  settings: Settings;
-  connecting: boolean;
-  error: string | null;
-  onPreferences: (preferences: Partial<Preferences>) => void;
-  onConnect: (connection: Connection) => void;
 }) {
+  const settings = AppActor.useSelector((s) => s.context.settings);
+  const connecting = AppActor.useSelector((s) => s.matches("connecting"));
+  const error = AppActor.useSelector((s) => s.context.error);
+  const { send } = AppActor.useActorRef();
   const section = sections.find((s) => s.id === sectionId) ?? sections[0];
 
   return (
@@ -91,7 +80,9 @@ export function SettingsDialog({
                   <Row id="theme" title="Theme" description="How Horse looks on this device.">
                     <Select
                       value={settings.theme}
-                      onValueChange={(theme) => onPreferences({ theme: theme as Theme })}
+                      onValueChange={(theme) =>
+                        send({ type: "preferences", preferences: { theme: theme as Theme } })
+                      }
                     >
                       <SelectTrigger id="theme" className="w-40">
                         <SelectValue />
@@ -115,7 +106,9 @@ export function SettingsDialog({
                       id="debug"
                       type="checkbox"
                       checked={settings.debug}
-                      onChange={(event) => onPreferences({ debug: event.target.checked })}
+                      onChange={(event) =>
+                        send({ type: "preferences", preferences: { debug: event.target.checked } })
+                      }
                       className="accent-primary size-4"
                     />
                   </Row>
@@ -126,12 +119,15 @@ export function SettingsDialog({
                     event.preventDefault();
                     const form = new FormData(event.currentTarget);
                     const field = (name: string) => String(form.get(name)).trim();
-                    onConnect({
-                      server: field("server"),
-                      token: field("token"),
-                      session: field("session"),
-                      antibot: field("antibot"),
-                      userAgent: field("userAgent"),
+                    send({
+                      type: "connect",
+                      connection: {
+                        server: field("server"),
+                        token: field("token"),
+                        session: field("session"),
+                        antibot: field("antibot"),
+                        userAgent: field("userAgent"),
+                      },
                     });
                   }}
                 >
