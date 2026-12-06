@@ -8,7 +8,7 @@ import { Textarea } from "@view/components/ui/textarea";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
-import { continues, formatTime } from "./format";
+import { continues, formatTime, isLong } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
 import { whenVisible } from "./whenVisible";
 
@@ -79,6 +79,8 @@ function MessageItem({
   const asked = conversation.length > 0;
   // Open by default once the agent has been asked, until the user collapses it.
   const open = expanded ?? asked;
+  const long = isLong(m.text);
+  const [full, setFull] = useState(false);
 
   return (
     <li className={cn("group relative flex gap-2.5", grouped ? "mt-0.5" : "mt-3.5 first:mt-0")}>
@@ -88,11 +90,11 @@ function MessageItem({
         <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
       )}
       <div className="min-w-0 flex-1">
-        {/* Grouped messages float their time and agent button over the top-right corner. */}
+        {/* Grouped messages float their time and agent button over the top-right corner, backed only on hover so it doesn't sit as a box over a code block. */}
         <div
           className={cn(
             "text-muted-foreground flex items-center text-xs",
-            grouped && "bg-background absolute top-0 right-0 rounded-md",
+            grouped && "group-hover:bg-background absolute top-0 right-0 rounded-md",
           )}
         >
           {!grouped && <b className="text-foreground mr-1.5 text-sm">{m.user}</b>}
@@ -107,7 +109,26 @@ function MessageItem({
             onClick={() => onExpand(!open)}
           />
         </div>
-        <Markdown text={m.text} emojis={m.emojis} />
+        <div
+          className={cn(
+            long &&
+              !full &&
+              "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
+          )}
+        >
+          <Markdown text={m.text} emojis={m.emojis} />
+        </div>
+        {long && (
+          <Button
+            variant="link"
+            size="xs"
+            aria-expanded={full}
+            className="h-auto px-0"
+            onClick={() => setFull(!full)}
+          >
+            {full ? "Show less" : "Show more"}
+          </Button>
+        )}
         {m.images?.map((image) => (
           <img
             key={image.id}

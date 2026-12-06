@@ -10,6 +10,7 @@ import ReactMarkdown, {
 import remarkBreaks from "remark-breaks";
 import remarkEmoji from "remark-emoji";
 import remarkGfm from "remark-gfm";
+import { CodeBlock } from "./CodeBlock";
 
 // Mattermost, unlike CommonMark, turns a single newline into a line break.
 // shortcut: remark-emoji misses some Mattermost aliases (:thumbsup:, :thinking_face:); map Mattermost's own names when that shows.
@@ -65,10 +66,7 @@ const components: Components = {
     rel: "noreferrer",
   }),
   code,
-  pre: styled(
-    "pre",
-    "bg-muted overflow-x-auto rounded-md p-3 font-mono text-[0.9em] [&>code]:bg-transparent [&>code]:p-0",
-  ),
+  pre: CodeBlock,
   ul: styled("ul", "list-disc pl-5"),
   ol: styled("ol", "list-decimal pl-5"),
   blockquote: styled("blockquote", "text-muted-foreground border-l-2 pl-3"),

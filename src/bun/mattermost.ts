@@ -48,7 +48,11 @@ export async function connectMattermost(
 
   const me = await client.getMe();
   const teams = await client.getMyTeams();
-  const username = cached(async (id) => (await client.getUser(id)).username);
+  // Full name when the profile has one, the username otherwise.
+  const username = cached(async (id) => {
+    const { first_name, last_name, username } = await client.getUser(id);
+    return [first_name, last_name].filter(Boolean).join(" ") || username;
+  });
   const picture = cached((id) => fetchImage(client, client.getProfilePictureUrl(id, 0)));
   // A missing picture leaves the initials in its place.
   const avatar = (userId: string) =>
