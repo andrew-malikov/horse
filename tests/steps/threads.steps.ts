@@ -59,6 +59,15 @@ Then(
   },
 );
 
+Then(
+  "hovering the reactions on {string} lists {string}",
+  async ({ page }, text: string, users: string) => {
+    const message = page.getByRole("listitem").filter({ hasText: text });
+    await message.getByLabel("Reactions").hover();
+    await expect(page.getByRole("tooltip")).toContainText(users);
+  },
+);
+
 When(
   "I ask the agent {string} about the message {string}",
   async ({ page }, question: string, text: string) => {

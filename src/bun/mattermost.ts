@@ -102,11 +102,11 @@ export async function connectMattermost(
           }),
       )
     ).flat();
-  const reactions = (post: Post) => {
-    const counts: Record<string, number> = {};
-    for (const { emoji_name } of post.metadata?.reactions ?? [])
-      counts[emoji_name] = (counts[emoji_name] ?? 0) + 1;
-    return counts;
+  const reactions = async (post: Post) => {
+    const users: Record<string, string[]> = {};
+    for (const { emoji_name, user_id } of post.metadata?.reactions ?? [])
+      (users[emoji_name] ??= []).push(await username(user_id));
+    return users;
   };
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
@@ -119,7 +119,7 @@ export async function connectMattermost(
     text: post.message,
     emojis: await emojis(post),
     images: await images(post),
-    reactions: reactions(post),
+    reactions: await reactions(post),
   });
 
   const toThread = async (

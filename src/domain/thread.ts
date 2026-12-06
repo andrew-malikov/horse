@@ -10,8 +10,8 @@ export type Message = {
   readonly emojis?: Readonly<Record<string, string>>;
   /** Attached images, as data URIs. */
   readonly images?: readonly { readonly id: string; readonly name: string; readonly src: string }[];
-  /** How many people reacted with each emoji, by emoji name, in the order they were first used. */
-  readonly reactions?: Readonly<Record<string, number>>;
+  /** Who reacted with each emoji, by emoji name, in the order they were first used. */
+  readonly reactions?: Readonly<Record<string, readonly string[]>>;
 };
 
 /** A private question to the agent about one message; never posted to the thread. */

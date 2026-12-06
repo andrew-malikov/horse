@@ -1,8 +1,9 @@
+import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from "@view/components/ui/avatar";
 import { cn } from "@view/lib/tw";
 
 import { hue } from "./format";
 
-/** A picture, or the name's initials on a color of its own when there is none. */
+/** A picture, or the name's initials on a color of its own when there is none or it fails to load. */
 export function Avatar({
   name,
   src,
@@ -12,17 +13,17 @@ export function Avatar({
   src?: string;
   className?: string;
 }) {
-  // Decorative: the name is always shown next to it.
-  if (src)
-    return <img src={src} alt="" className={cn("shrink-0 rounded object-cover", className)} />;
   const h = hue(name);
+  // Decorative: the name is always shown next to it.
   return (
-    <span
-      aria-hidden
-      className={cn("flex shrink-0 items-center justify-center rounded font-bold", className)}
-      style={{ color: `oklch(0.7 0.17 ${h})`, background: `oklch(0.7 0.17 ${h} / 15%)` }}
-    >
-      {name.slice(0, 2).toUpperCase()}
-    </span>
+    <AvatarRoot aria-hidden className={cn("rounded", className)}>
+      <AvatarImage src={src} alt="" className="object-cover" />
+      <AvatarFallback
+        className="rounded-none text-[length:inherit] font-bold"
+        style={{ color: `oklch(0.7 0.17 ${h})`, background: `oklch(0.7 0.17 ${h} / 15%)` }}
+      >
+        {name.slice(0, 2).toUpperCase()}
+      </AvatarFallback>
+    </AvatarRoot>
   );
 }

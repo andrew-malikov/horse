@@ -3,9 +3,11 @@ import { Bot, ChevronDown, ChevronUp } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 
 import { AppActor, isPending } from "@view/app-machine";
+import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
 import { Button } from "@view/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@view/components/ui/dialog";
 import { Textarea } from "@view/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/tooltip";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
@@ -82,6 +84,7 @@ function MessageItem({
   const open = expanded ?? asked;
   const long = isLong(m.text);
   const [full, setFull] = useState(false);
+  const reacted = Object.keys(m.reactions ?? {}).length > 0;
 
   return (
     <li className={cn("group relative flex gap-2.5", grouped ? "mt-0.5" : "mt-3.5 first:mt-0")}>
@@ -110,46 +113,49 @@ function MessageItem({
             onClick={() => onExpand(!open)}
           />
         </div>
-        <div
-          className={cn(
-            long &&
-              !full &&
-              "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
-          )}
-        >
-          <Markdown text={m.text} emojis={m.emojis} />
-        </div>
-        {long && (
-          <Button
-            variant="link"
-            size="xs"
-            aria-expanded={full}
-            className="h-auto px-0"
-            onClick={() => setFull(!full)}
+        {/* Reactions float over its bottom edge, so it keeps room for them below. */}
+        <Bubble variant="ghost" className={cn("w-full gap-0", reacted && "mb-5")}>
+          <div
+            className={cn(
+              long &&
+                !full &&
+                "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
+            )}
           >
-            {full ? "Show less" : "Show more"}
-          </Button>
-        )}
-        {m.images && (
-          <div className="mt-2 flex flex-wrap gap-2">
-            {m.images.map((image) => (
-              <Dialog key={image.id}>
-                <DialogTrigger className="cursor-zoom-in overflow-hidden rounded-md border">
-                  <img src={image.src} alt={image.name} className="h-24 max-w-48 object-cover" />
-                </DialogTrigger>
-                <DialogContent className="w-max max-w-[95vw] p-2 sm:max-w-[95vw]">
-                  <DialogTitle className="sr-only">{image.name}</DialogTitle>
-                  <img
-                    src={image.src}
-                    alt={image.name}
-                    className="max-h-[90vh] max-w-full rounded"
-                  />
-                </DialogContent>
-              </Dialog>
-            ))}
+            <Markdown text={m.text} emojis={m.emojis} />
           </div>
-        )}
-        <Reactions message={m} />
+          {long && (
+            <Button
+              variant="secondary"
+              size="xs"
+              aria-expanded={full}
+              className="mt-1 self-center rounded-full"
+              onClick={() => setFull(!full)}
+            >
+              {full ? "Show less" : "Show more"}
+            </Button>
+          )}
+          {m.images && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {m.images.map((image) => (
+                <Dialog key={image.id}>
+                  <DialogTrigger className="cursor-zoom-in overflow-hidden rounded-md border">
+                    <img src={image.src} alt={image.name} className="h-24 max-w-48 object-cover" />
+                  </DialogTrigger>
+                  <DialogContent className="w-max max-w-[95vw] p-2 sm:max-w-[95vw]">
+                    <DialogTitle className="sr-only">{image.name}</DialogTitle>
+                    <img
+                      src={image.src}
+                      alt={image.name}
+                      className="max-h-[90vh] max-w-full rounded"
+                    />
+                  </DialogContent>
+                </Dialog>
+              ))}
+            </div>
+          )}
+          <Reactions message={m} />
+        </Bubble>
         {open && (
           <AgentPanel
             user={m.user}
@@ -202,18 +208,37 @@ function AgentToggle({
 }
 
 function Reactions({ message: m }: { message: Message }) {
-  if (!m.reactions || Object.keys(m.reactions).length === 0) return null;
+  // Most used first; the sort is stable, so ties keep the order they were first used in.
+  const ranked = Object.entries(m.reactions ?? {}).sort(([, a], [, b]) => b.length - a.length);
+  if (ranked.length === 0) return null;
+  const emoji = (name: string) => <MarkdownPreview text={`:${name}:`} emojis={m.emojis} />;
   return (
-    <div aria-label="Reactions" className="mt-1.5 flex flex-wrap gap-1">
-      {Object.entries(m.reactions).map(([name, count]) => (
-        <span
-          key={name}
-          className="bg-muted inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs"
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <BubbleReactions
+          aria-label="Reactions"
+          tabIndex={0}
+          align="start"
+          className="left-0 text-xs"
         >
-          <MarkdownPreview text={`:${name}:`} emojis={m.emojis} /> {count}
-        </span>
-      ))}
-    </div>
+          {ranked.slice(0, 3).map(([name, users]) => (
+            <span key={name} className="inline-flex items-center gap-1">
+              {emoji(name)} {users.length}
+            </span>
+          ))}
+          {ranked.length > 3 && <span>…</span>}
+        </BubbleReactions>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="start" className="text-left">
+        <ul>
+          {ranked.slice(0, 10).map(([name, users]) => (
+            <li key={name}>
+              {emoji(name)} {users.join(", ")}
+            </li>
+          ))}
+        </ul>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

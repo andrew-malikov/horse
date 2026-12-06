@@ -54,6 +54,10 @@ Feature: Read and reply in threads
     Then the message "I checked the last 10 runs" shows the image "failures.png"
     And the message "I checked the last 10 runs" has 2 "👍" reactions
 
+  Scenario: Hovering a message's reactions lists who reacted
+    Given the app is open
+    Then hovering the reactions on "I checked the last 10 runs" lists "alice, bob, dave"
+
   Scenario: Opening an image shows it full size
     Given the app is open
     When I open the image "failures.png"

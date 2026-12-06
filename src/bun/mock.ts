@@ -53,7 +53,12 @@ export function mockBackend(
           "I checked the last 10 runs: 7 failures, all in `fixtures/db.ts` setup. The teardown isn't awaited.",
           {
             images: [{ id: "f1", name: "failures.png", src: chart }],
-            reactions: { "+1": 2 },
+            reactions: {
+              "+1": ["alice", "bob"],
+              eyes: ["dave"],
+              tada: ["alice", "bob", "dave"],
+              heart: ["erin"],
+            },
           },
         ),
         message("alice", 32, "Nice, can you open a PR?"),

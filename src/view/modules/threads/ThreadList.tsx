@@ -71,7 +71,7 @@ function SettledToggle() {
 
 function ThreadList() {
   return (
-    <nav aria-label="Threads" className="p-2">
+    <nav aria-label="Threads" className="flex flex-col gap-3 p-2">
       {(Object.entries(spaces) as [Space, string][]).map(([space, name]) => (
         <SpaceList key={space} space={space} name={name} />
       ))}
@@ -86,6 +86,7 @@ function SpaceList({ space, name }: { space: Space; name: string }) {
   const selectedId = AppActor.useSelector((s) => s.context.selectedId);
   const { send } = AppActor.useActorRef();
   const open = !collapsed.includes(space);
+  const active = list?.threads.some((thread) => thread.id === selectedId) ?? false;
   const toggle = () =>
     send({
       type: "preferences",
@@ -93,15 +94,27 @@ function SpaceList({ space, name }: { space: Space; name: string }) {
         collapsed: open ? [...collapsed, space] : collapsed.filter((c) => c !== space),
       },
     });
+  // Nothing to show in this list, settled or not; collapsed spaces aren't listed, so they stay.
+  if (list?.threads.length === 0) return null;
   return (
-    <section aria-label={name} className="pb-2">
+    <section
+      aria-label={name}
+      className={cn(
+        // Opaque, so the sticky header can inherit it; hover is fainter than the open thread's space.
+        "bg-sidebar rounded-xl p-1 transition-colors hover:bg-[color-mix(in_oklch,var(--sidebar-accent)_20%,var(--sidebar))]",
+        active && "bg-[color-mix(in_oklch,var(--sidebar-accent)_40%,var(--sidebar))]!",
+      )}
+    >
       <button
         type="button"
         aria-expanded={open}
         onClick={toggle}
-        className="text-muted-foreground hover:text-sidebar-foreground flex w-full items-center gap-1 px-2 py-1 text-xs font-medium"
+        // Sticks while its threads scroll by, so the space they're in stays named.
+        className="text-sidebar-foreground sticky bg-inherit top-0 z-10 flex w-full items-center gap-1.5 px-2 py-2.5 text-sm font-semibold"
       >
-        <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+        <ChevronRight
+          className={cn("text-muted-foreground size-4 transition-transform", open && "rotate-90")}
+        />
         {name}
         {unread > 0 && (
           <Badge variant="secondary" className="ml-auto">
