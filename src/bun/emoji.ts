@@ -3,6 +3,7 @@ import type { CustomEmoji } from "@mattermost/types/emojis";
 import type { Post } from "@mattermost/types/posts";
 
 import { cached } from "./cached";
+import { fetchImage } from "./image";
 import { log } from "./log";
 
 /** The `:name:` shortcodes in a text, each once. */
@@ -15,15 +16,7 @@ export const emojiNames = (text: string) => [
  * name looked up, is asked for once per session.
  */
 export function customEmojis(client: Client4) {
-  const image = cached(async (id) => {
-    const response = await fetch(client.getCustomEmojiImageUrl(id), {
-      headers: { Authorization: `Bearer ${client.getToken()}` },
-    });
-    const type = response.headers.get("Content-Type") ?? "";
-    if (!response.ok || !type.startsWith("image/"))
-      throw new Error(`Emoji ${id}: ${response.status} ${type}`);
-    return `data:${type};base64,${Buffer.from(await response.arrayBuffer()).toString("base64")}`;
-  });
+  const image = cached((id) => fetchImage(client, client.getCustomEmojiImageUrl(id)));
 
   // A name that isn't a custom emoji is remembered as such too.
   const named = cached((name) =>

@@ -1,11 +1,17 @@
 export type Message = {
   readonly id: string;
   readonly user: string;
+  /** The user's picture, as a data URI. */
+  readonly avatar?: string;
   /** Epoch milliseconds. */
   readonly at: number;
   readonly text: string;
-  /** Images of the custom emoji the text uses, as data URIs by name. */
+  /** Images of the custom emoji the text and reactions use, as data URIs by name. */
   readonly emojis?: Readonly<Record<string, string>>;
+  /** Attached images, as data URIs. */
+  readonly images?: readonly { readonly id: string; readonly name: string; readonly src: string }[];
+  /** How many people reacted with each emoji, by emoji name, in the order they were first used. */
+  readonly reactions?: Readonly<Record<string, number>>;
 };
 
 /** A private question to the agent about one message; never posted to the thread. */
@@ -19,6 +25,8 @@ export type Question = {
 export type Thread = {
   readonly id: string;
   readonly channel: string;
+  /** The channel's picture, as a data URI; only direct messages have one, the other user's. */
+  readonly avatar?: string;
   /** The root post's text. */
   readonly text: string;
   /** Images of the custom emoji the text uses, as data URIs by name. */

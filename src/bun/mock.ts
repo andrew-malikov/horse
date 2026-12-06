@@ -2,12 +2,15 @@ import type { Connection, Preferences, Settings } from "@domain/settings";
 import type { Message, Question, Thread, ThreadPage } from "@domain/thread";
 
 const minutes = (n: number) => Date.now() - n * 60_000;
-const message = (user: string, ago: number, text: string): Message => ({
+const message = (user: string, ago: number, text: string, extra?: Partial<Message>): Message => ({
   id: crypto.randomUUID(),
   user,
   at: minutes(ago),
   text,
+  ...extra,
 });
+const chart =
+  "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='120'><rect width='100%25' height='100%25' fill='%23888'/></svg>";
 
 const summary = ({ id, channel, messages }: { id: string; channel: string; messages: Message[] }) =>
   ({
@@ -33,6 +36,10 @@ export function mockBackend(
           "carol",
           41,
           "I checked the last 10 runs: 7 failures, all in `fixtures/db.ts` setup. The teardown isn't awaited.",
+          {
+            images: [{ id: "f1", name: "failures.png", src: chart }],
+            reactions: { "+1": 2 },
+          },
         ),
         message("alice", 32, "Nice, can you open a PR?"),
       ],

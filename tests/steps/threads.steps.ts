@@ -34,6 +34,22 @@ Then("I see the message {string}", async ({ page }, text: string) => {
   await expect(page.getByRole("listitem").filter({ hasText: text })).toBeVisible();
 });
 
+Then(
+  "the message {string} shows the image {string}",
+  async ({ page }, text: string, name: string) => {
+    const message = page.getByRole("listitem").filter({ hasText: text });
+    await expect(message.getByRole("img", { name })).toBeVisible();
+  },
+);
+
+Then(
+  "the message {string} has {int} {string} reactions",
+  async ({ page }, text: string, count: number, emoji: string) => {
+    const message = page.getByRole("listitem").filter({ hasText: text });
+    await expect(message.getByLabel("Reactions")).toContainText(`${emoji} ${count}`);
+  },
+);
+
 When(
   "I ask the agent {string} about the message {string}",
   async ({ page }, question: string, text: string) => {

@@ -8,6 +8,7 @@ import type { Message, Thread, ThreadPage } from "@domain/thread";
 import { cached } from "./cached";
 import { gatewaySession } from "./cookie";
 import { customEmojis } from "./emoji";
+import { fetchImage } from "./image";
 import { log } from "./log";
 
 const pageSize = 30;
@@ -48,24 +49,64 @@ export async function connectMattermost(
   const me = await client.getMe();
   const teams = await client.getMyTeams();
   const username = cached(async (id) => (await client.getUser(id)).username);
-  const channelName = cached(async (id) => (await client.getChannel(id)).name);
+  const picture = cached((id) => fetchImage(client, client.getProfilePictureUrl(id, 0)));
+  // A missing picture leaves the initials in its place.
+  const avatar = (userId: string) =>
+    picture(userId).catch((error) => {
+      log.error("mattermost", "avatar", { error });
+      return undefined;
+    });
+  const channelOf = cached(async (id) => {
+    const { type, name } = await client.getChannel(id);
+    if (type !== "D") return { channel: name };
+    // A direct message channel is named after both user ids; it shows as the other user.
+    const other = name.split("__").find((userId) => userId !== me.id) ?? me.id;
+    return { channel: await username(other), avatar: await avatar(other) };
+  });
   const emojis = customEmojis(client);
+  // shortcut: every preview seen stays in memory for the session; bound the cache if that grows too big.
+  const preview = cached((id) => fetchImage(client, client.getFilePreviewUrl(id, 0)));
+  // Attachments without a preview, like PDFs, are left out; a preview that fails to load too.
+  const images = async (post: Post) =>
+    (
+      await Promise.all(
+        (post.metadata?.files ?? [])
+          .filter((file) => file.has_preview_image)
+          .map(async ({ id, name }) => {
+            try {
+              return [{ id, name, src: await preview(id) }];
+            } catch (error) {
+              log.error("mattermost", "preview", { error });
+              return [];
+            }
+          }),
+      )
+    ).flat();
+  const reactions = (post: Post) => {
+    const counts: Record<string, number> = {};
+    for (const { emoji_name } of post.metadata?.reactions ?? [])
+      counts[emoji_name] = (counts[emoji_name] ?? 0) + 1;
+    return counts;
+  };
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
 
   const toMessage = async (post: Post): Promise<Message> => ({
     id: post.id,
     user: await username(post.user_id),
+    avatar: await avatar(post.user_id),
     at: post.create_at,
     text: post.message,
     emojis: await emojis(post),
+    images: await images(post),
+    reactions: reactions(post),
   });
 
   const toThread = async ({ id, post, reply_count, last_reply_at }: UserThreadWithPost) => {
     channels.set(id, post.channel_id);
     return {
       id,
-      channel: await channelName(post.channel_id),
+      ...(await channelOf(post.channel_id)),
       text: post.message,
       emojis: await emojis(post),
       replies: reply_count,

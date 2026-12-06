@@ -13,6 +13,6 @@ export const formatAge = (at: number, now = Date.now()) => {
   return unit ? `${Math.floor((now - at) / unit[1])}${unit[0]}` : "now";
 };
 
-/** Stable hue per channel, so its badge keeps a color. */
-export const channelHue = (channel: string) =>
-  [...channel].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) % 360, 0);
+/** Stable hue per name, so its badge keeps a color. */
+export const hue = (name: string) =>
+  [...name].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) % 360, 0);

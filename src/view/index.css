@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts/fonts.css";
 /* Scan the view even when Vite runs from another root (the test harness). */
 @source "./";
 
@@ -64,6 +65,8 @@
 }
 
 @theme inline {
+  --font-sans: "Fira Sans", "Helvetica Neue", sans-serif;
+  --font-mono: "MonaspiceAr Nerd Font Mono", ui-monospace, monospace;
   --radius-md: calc(var(--radius) - 2px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);

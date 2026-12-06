@@ -9,7 +9,8 @@ import {
 } from "@view/components/ui/sidebar";
 import { MessageSquare } from "lucide-react";
 
-import { channelHue, formatAge } from "./format";
+import { Avatar } from "./Avatar";
+import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
 
 export function ThreadList({
@@ -36,7 +37,6 @@ export function ThreadList({
           <SidebarMenu>
             {threads.map((thread) => {
               const replies = thread.replies;
-              const hue = channelHue(thread.channel);
               return (
                 <SidebarMenuItem key={thread.id}>
                   <SidebarMenuButton
@@ -46,15 +46,11 @@ export function ThreadList({
                     className="h-auto flex-col items-stretch gap-1 rounded-lg px-3 py-2.5"
                   >
                     <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                      <span
-                        className="rounded px-1 text-[10px] font-bold"
-                        style={{
-                          color: `oklch(0.7 0.17 ${hue})`,
-                          background: `oklch(0.7 0.17 ${hue} / 15%)`,
-                        }}
-                      >
-                        {thread.channel.slice(0, 2).toUpperCase()}
-                      </span>
+                      <Avatar
+                        name={thread.channel}
+                        src={thread.avatar}
+                        className="size-[18px] text-[10px]"
+                      />
                       <span className="text-sidebar-foreground/80">{thread.channel}</span>
                       <span className="ml-auto">{formatAge(thread.lastAt)}</span>
                     </div>

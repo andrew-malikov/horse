@@ -10,6 +10,11 @@ Feature: Read and reply in threads
     When I open the thread "Who's writing the release notes"
     Then I see the message "On it, 14 PRs merged so far."
 
+  Scenario: A message shows its images and reactions
+    Given the app is open
+    Then the message "I checked the last 10 runs" shows the image "failures.png"
+    And the message "I checked the last 10 runs" has 2 "👍" reactions
+
   Scenario: A reply appears in the open thread
     Given the app is open
     When I reply "Ship it"

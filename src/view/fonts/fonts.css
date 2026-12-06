@@ -1,0 +1,93 @@
+/* Locally bundled, lossless WOFF2 conversions.
+   Fira Sans: https://github.com/google/fonts/tree/main/ofl/firasans
+   Monaspice Argon Nerd Font Mono: Nerd Fonts v3.5.1 (Monaspace 1.400).
+   https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1
+   Original glyphs, including Nerd Font symbols, are preserved. */
+
+@font-face {
+  font-family: "Fira Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(./fira-sans-regular.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Fira Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(./fira-sans-medium.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Fira Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(./fira-sans-semibold.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Fira Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(./fira-sans-bold.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Fira Sans";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url(./fira-sans-italic.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Fira Sans";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url(./fira-sans-bolditalic.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "MonaspiceAr Nerd Font Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(./monaspice-argon-regular.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "MonaspiceAr Nerd Font Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(./monaspice-argon-medium.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "MonaspiceAr Nerd Font Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(./monaspice-argon-bold.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "MonaspiceAr Nerd Font Mono";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url(./monaspice-argon-italic.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "MonaspiceAr Nerd Font Mono";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url(./monaspice-argon-bolditalic.woff2) format("woff2");
+}
