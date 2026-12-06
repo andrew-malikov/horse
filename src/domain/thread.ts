@@ -39,5 +39,8 @@ export type Thread = {
 /** One page of threads, newest first; pass `cursor` back for the next, absent on the last page. */
 export type ThreadPage = { readonly threads: readonly Thread[]; readonly cursor?: string };
 
+/** One page of a thread's messages, oldest first; pass `cursor` back for the page before it, absent once the root post is in. */
+export type MessagePage = { readonly messages: readonly Message[]; readonly cursor?: string };
+
 /** One question to the agent and its result; pending until answered or failed. */
 export type Ask = { readonly question: string; readonly answer?: string; readonly error?: string };

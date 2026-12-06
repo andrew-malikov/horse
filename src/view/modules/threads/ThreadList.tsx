@@ -13,6 +13,7 @@ import { AppActor } from "@view/app-machine";
 import { Avatar } from "./Avatar";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
+import { whenVisible } from "./whenVisible";
 
 export function ThreadList() {
   const threads = AppActor.useSelector((s) => s.context.threads);
@@ -63,15 +64,7 @@ export function ThreadList() {
               // A new element per page, so it asks again while the end is still in view.
               key={threads.length}
               className="h-px"
-              ref={(end) => {
-                if (!end) return;
-                const observer = new IntersectionObserver(([entry]) => {
-                  // Repeats are fine while a page loads.
-                  if (entry?.isIntersecting) send({ type: "more" });
-                });
-                observer.observe(end);
-                return () => observer.disconnect();
-              }}
+              ref={whenVisible(() => send({ type: "more" }))}
             />
           )}
         </nav>

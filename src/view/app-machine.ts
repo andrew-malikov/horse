@@ -1,8 +1,16 @@
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
-import type { Ask, Message, Question, Thread, ThreadPage } from "@domain/thread";
+import type { Ask, Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
 import { createActorContext } from "@xstate/react";
 import type { Update } from "./backend";
-import { assertEvent, assign, enqueueActions, fromCallback, fromPromise, setup } from "xstate";
+import {
+  type AnyActorRef,
+  assertEvent,
+  assign,
+  enqueueActions,
+  fromCallback,
+  fromPromise,
+  setup,
+} from "xstate";
 
 type Reply = { threadId: string; text: string };
 type Loaded = { page: ThreadPage; asks: Record<string, Ask[]> };
@@ -31,6 +39,8 @@ export const appMachine = setup({
       cursor: string | undefined;
       /** Messages of the threads opened so far, keyed by thread id. */
       messages: Record<string, readonly Message[]>;
+      /** Where each loaded thread's older messages start; undefined once its root post is in. */
+      older: Record<string, string | undefined>;
       selectedId: string | null;
       pending: Reply | null;
       error: string | null;
@@ -40,13 +50,14 @@ export const appMachine = setup({
     events: {} as
       | { type: "select"; threadId: string }
       | { type: "more" }
+      | { type: "older" }
       | { type: "reply"; text: string }
       | { type: "ask"; messageId: string; text: string }
       | { type: "preferences"; preferences: Partial<Preferences> }
       | { type: "connect"; connection: Connection }
       | Update
       | { type: `xstate.done.actor.ask.${string}`; actorId: string; output: string }
-      | { type: `xstate.done.actor.messages.${string}`; actorId: string; output: Message[] }
+      | { type: `xstate.done.actor.messages.${string}`; actorId: string; output: MessagePage }
       | { type: "xstate.done.actor.more"; actorId: string; output: ThreadPage }
       | { type: `xstate.error.actor.${string}`; actorId: string; error: unknown },
   },
@@ -60,8 +71,8 @@ export const appMachine = setup({
       const threadId = context.selectedId;
       if (threadId === null || context.messages[threadId]) return;
       const id = messagesPrefix + threadId;
-      if (self.getSnapshot().children[id]) return;
-      enqueue.spawnChild("messages", { id, input: threadId });
+      if (running(self, id)) return;
+      enqueue.spawnChild("messages", { id, input: { threadId } });
     }),
   },
   actors: {
@@ -71,7 +82,9 @@ export const appMachine = setup({
     connect: fromPromise<void, Connection>(async () => {}),
     load: fromPromise<Loaded>(async () => ({ page: { threads: [] }, asks: {} })),
     threads: fromPromise<ThreadPage, string>(async () => ({ threads: [] })),
-    messages: fromPromise<Message[], string>(async () => []),
+    messages: fromPromise<MessagePage, { threadId: string; cursor?: string }>(async () => ({
+      messages: [],
+    })),
     /** Sends an event whenever the server changes a thread or posts in one. */
     updates: fromCallback<Update>(() => () => {}),
     reply: fromPromise<Message, Reply>(async () => {
@@ -88,6 +101,7 @@ export const appMachine = setup({
     threads: [],
     cursor: undefined,
     messages: {},
+    older: {},
     selectedId: null,
     pending: null,
     error: null,
@@ -99,7 +113,7 @@ export const appMachine = setup({
     select: { actions: [assign({ selectedId: ({ event }) => event.threadId }), "loadMessages"] },
     more: {
       actions: enqueueActions(({ context, enqueue, self }) => {
-        if (context.cursor === undefined || self.getSnapshot().children.more) return;
+        if (context.cursor === undefined || running(self, "more")) return;
         enqueue.spawnChild("threads", { id: "more", input: context.cursor });
       }),
     },
@@ -113,12 +127,25 @@ export const appMachine = setup({
         cursor: event.output.cursor,
       })),
     },
+    older: {
+      actions: enqueueActions(({ context, enqueue, self }) => {
+        const threadId = context.selectedId;
+        const cursor = threadId === null ? undefined : context.older[threadId];
+        const id = messagesPrefix + threadId;
+        if (cursor === undefined || running(self, id)) return;
+        enqueue.spawnChild("messages", { id, input: { threadId: threadId!, cursor } });
+      }),
+    },
     "xstate.done.actor.messages.*": {
-      actions: assign({
-        messages: ({ context, event }) => ({
-          ...context.messages,
-          [event.actorId.slice(messagesPrefix.length)]: event.output,
-        }),
+      actions: assign(({ context, event }) => {
+        const threadId = event.actorId.slice(messagesPrefix.length);
+        return {
+          messages: {
+            ...context.messages,
+            [threadId]: merge(context.messages[threadId] ?? [], event.output.messages),
+          },
+          older: { ...context.older, [threadId]: event.output.cursor },
+        };
       }),
     },
     "xstate.error.actor.more": {
@@ -204,6 +231,7 @@ export const appMachine = setup({
               threads: ({ event }) => [...event.output.page.threads],
               cursor: ({ event }) => event.output.page.cursor,
               messages: {},
+              older: {},
               asks: ({ event }) => event.output.asks,
               // Keep the open thread across reconnects when the server still has it.
               selectedId: ({ context, event }) =>
@@ -285,6 +313,10 @@ export const isPending = (conversation: readonly Ask[] | undefined) => {
   return last !== undefined && last.answer === undefined && last.error === undefined;
 };
 
+/** Spawned children stay listed once done, so only an active one is still on the way. */
+const running = (self: AnyActorRef, id: string) =>
+  self.getSnapshot().children[id]?.getSnapshot().status === "active";
+
 /** Replaces the thread with the same id, or adds a new one on top. */
 const upsert = (threads: Thread[], thread: Thread) =>
   threads.some((t) => t.id === thread.id)
@@ -302,6 +334,10 @@ const append = (
   if (!thread || thread.some((m) => m.id === message.id)) return messages;
   return { ...messages, [threadId]: [...thread, message] };
 };
+
+/** Joins a page into the messages loaded so far, each once, oldest first; pages may overlap. */
+const merge = (loaded: readonly Message[], page: readonly Message[]) =>
+  [...new Map([...loaded, ...page].map((m) => [m.id, m])).values()].sort((a, b) => a.at - b.at);
 
 function settle(
   asks: Record<string, readonly Ask[]>,

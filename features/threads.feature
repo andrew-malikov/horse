@@ -10,6 +10,10 @@ Feature: Read and reply in threads
     When I open the thread "Who's writing the release notes"
     Then I see the message "On it, 14 PRs merged so far."
 
+  Scenario: Older messages load at the top of the conversation
+    Given the app is open
+    Then I see the message "Anyone looked at why the nightly build is flaky?"
+
   Scenario: A message shows its images and reactions
     Given the app is open
     Then the message "I checked the last 10 runs" shows the image "failures.png"

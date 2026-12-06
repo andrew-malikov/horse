@@ -1,5 +1,5 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
-import type { Message, Question, Thread, ThreadPage } from "@domain/thread";
+import type { Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
 
 const minutes = (n: number) => Date.now() - n * 60_000;
 const message = (user: string, ago: number, text: string, extra?: Partial<Message>): Message => ({
@@ -90,10 +90,22 @@ export function mockBackend(
         cursor: next < threads.length ? String(next) : undefined,
       };
     },
-    messages: async ({ threadId }: { threadId: string }) => {
+    // Three per page, newest first, so the first thread's root post loads on demand.
+    messages: async ({
+      threadId,
+      cursor,
+    }: {
+      threadId: string;
+      cursor?: string;
+    }): Promise<MessagePage> => {
       const thread = threads.find((t) => t.id === threadId);
       if (!thread) throw new Error(`No thread ${threadId}`);
-      return thread.messages;
+      const end = Number(cursor ?? thread.messages.length);
+      const start = Math.max(0, end - 3);
+      return {
+        messages: thread.messages.slice(start, end),
+        cursor: start > 0 ? String(start) : undefined,
+      };
     },
     asks: async () => ({}),
     reply: async ({ threadId, text }: { threadId: string; text: string }) => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
 import type { Settings } from "@domain/settings";
-import type { Message, Question, Thread, ThreadPage } from "@domain/thread";
+import type { Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
 import { appMachine } from "./app-machine";
 
 const thread = (id: string): Thread => ({ id, channel: "c", text: "", replies: 0, lastAt: 0 });
@@ -12,10 +12,10 @@ const start = (
   ask: (question: Question) => Promise<string> = async () => "",
   {
     threads = async () => ({ threads: [] }),
-    messages = async () => [],
+    messages = async () => ({ messages: [] }),
   }: {
     threads?: (cursor: string) => Promise<ThreadPage>;
-    messages?: (threadId: string) => Promise<Message[]>;
+    messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   } = {},
 ) =>
   createActor(
@@ -202,9 +202,9 @@ describe("appMachine opening threads", () => {
   it("loads each opened thread's messages once", async () => {
     // Arrange
     const loads: string[] = [];
-    const pending = new Map<string, (messages: Message[]) => void>();
+    const pending = new Map<string, (page: MessagePage) => void>();
     const actor = start(noReply, undefined, {
-      messages: (threadId) => {
+      messages: ({ threadId }) => {
         loads.push(threadId);
         return new Promise((r) => pending.set(threadId, r));
       },
@@ -215,7 +215,7 @@ describe("appMachine opening threads", () => {
     actor.send({ type: "select", threadId: "b" });
     actor.send({ type: "select", threadId: "a" });
     actor.send({ type: "select", threadId: "b" });
-    pending.get("b")!([{ id: "m", user: "u", at: 0, text: "hello" }]);
+    pending.get("b")!({ messages: [{ id: "m", user: "u", at: 0, text: "hello" }] });
     await waitFor(actor, (s) => s.context.messages.b !== undefined);
     actor.send({ type: "select", threadId: "a" });
     actor.send({ type: "select", threadId: "b" });
@@ -223,6 +223,37 @@ describe("appMachine opening threads", () => {
     // Assert
     expect(loads).toEqual(["a", "b"]);
     expect(actor.getSnapshot().context.messages.b?.map((m) => m.text)).toEqual(["hello"]);
+  });
+
+  it("loads older messages once, in order before the newer ones", async () => {
+    // Arrange
+    const post = (text: string, at: number) => ({ id: text, user: "u", at, text });
+    const cursors: (string | undefined)[] = [];
+    let resolve!: (page: MessagePage) => void;
+    const actor = start(noReply, undefined, {
+      messages: async ({ cursor }) => {
+        cursors.push(cursor);
+        if (cursor === undefined)
+          return { messages: [post("root", 0), post("new", 2)], cursor: "c" };
+        return new Promise((r) => (resolve = r));
+      },
+    });
+    await waitFor(actor, (s) => s.context.older.a !== undefined);
+
+    // Act
+    actor.send({ type: "older" });
+    actor.send({ type: "older" });
+    resolve({ messages: [post("root", 0), post("old", 1)] });
+    await waitFor(actor, (s) => s.context.messages.a?.length === 3);
+    actor.send({ type: "older" });
+
+    // Assert
+    expect(cursors).toEqual([undefined, "c"]);
+    expect(actor.getSnapshot().context.messages.a?.map((m) => m.text)).toEqual([
+      "root",
+      "old",
+      "new",
+    ]);
   });
 
   it("leaves a post for an unopened thread to load with the rest", async () => {

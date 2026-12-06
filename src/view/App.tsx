@@ -27,7 +27,7 @@ export function App({ backend }: { backend: Backend }) {
             return { page, asks };
           }),
           threads: fromPromise(({ input }) => backend.threads({ cursor: input })),
-          messages: fromPromise(({ input }) => backend.messages({ threadId: input })),
+          messages: fromPromise(({ input }) => backend.messages(input)),
           updates: fromCallback(({ sendBack }) => backend.subscribe(sendBack)),
           reply: fromPromise(({ input }) => backend.reply(input)),
           ask: fromPromise(({ input }) => backend.ask(input)),

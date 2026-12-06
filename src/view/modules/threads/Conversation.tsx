@@ -10,10 +10,13 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "./Avatar";
 import { continues, formatTime } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
+import { whenVisible } from "./whenVisible";
 
 export function Conversation({ thread }: { thread: Thread }) {
   // Undefined while they load.
   const messages = AppActor.useSelector((s) => s.context.messages[thread.id]);
+  // Older messages are on the server.
+  const older = AppActor.useSelector((s) => s.context.older[thread.id] !== undefined);
   const sending = AppActor.useSelector((s) => s.matches("sending"));
   const { send } = AppActor.useActorRef();
   // Agent boxes the user opened or closed by hand; conversations themselves live in the machine.
@@ -34,6 +37,15 @@ export function Conversation({ thread }: { thread: Thread }) {
             />
           ))}
         </ol>
+        {older && (
+          <div
+            // Above the list, as the scroller is reversed; a new element per page, so it asks again
+            // while the top is still in view.
+            key={messages?.length}
+            className="h-px shrink-0"
+            ref={whenVisible(() => send({ type: "older" }))}
+          />
+        )}
       </div>
       <Textarea
         rows={2}

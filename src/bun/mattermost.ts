@@ -3,7 +3,7 @@ import type { Post } from "@mattermost/types/posts";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 
 import { type Connection, defaultUserAgent } from "@domain/settings";
-import type { Message, Thread, ThreadPage } from "@domain/thread";
+import type { Message, MessagePage, Thread, ThreadPage } from "@domain/thread";
 
 import { cached } from "./cached";
 import { gatewaySession } from "./cookie";
@@ -170,15 +170,25 @@ export async function connectMattermost(
 
   return {
     threads,
-    messages: async (threadId: string) => {
-      const { posts, order } = await client.getPostThread(threadId, true, false);
-      return Promise.all(
-        order
-          .map((id) => posts[id]!)
-          .filter((post) => !post.type.startsWith("system_"))
-          .sort((a, b) => a.create_at - b.create_at)
-          .map(toMessage),
-      );
+    /** `cursor` holds the oldest reply loaded so far, to continue before. */
+    messages: async (threadId: string, cursor?: string): Promise<MessagePage> => {
+      const from: { id: string; at: number } | undefined = cursor ? JSON.parse(cursor) : undefined;
+      // Newest replies first; every page brings the root post along too.
+      const { posts, order, has_next } = await client.getPaginatedPostThread(threadId, {
+        direction: "up",
+        perPage: pageSize,
+        fromPost: from?.id,
+        fromCreateAt: from?.at,
+      });
+      const page = order.map((id) => posts[id]!).sort((a, b) => a.create_at - b.create_at);
+      const oldest = page.find((post) => post.id !== threadId);
+      return {
+        messages: await Promise.all(
+          page.filter((post) => !post.type.startsWith("system_")).map(toMessage),
+        ),
+        cursor:
+          has_next && oldest ? JSON.stringify({ id: oldest.id, at: oldest.create_at }) : undefined,
+      };
     },
     reply: async ({ threadId, text }: { threadId: string; text: string }) => {
       const channel_id = channels.get(threadId);
