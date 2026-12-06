@@ -16,6 +16,8 @@ declare global {
     horseConnect: Host["connect"];
     horseThreads: Host["threads"];
     horsePlace: Host["place"];
+    horseRead: Host["read"];
+    horseCounts: Host["counts"];
     horseChannels: Host["channels"];
     horseMessages: Host["messages"];
     horseAsks: Host["asks"];
@@ -32,6 +34,8 @@ createRoot(document.getElementById("root")!).render(
       connect: (connection) => window.horseConnect(connection),
       threads: (p) => window.horseThreads(p),
       place: (p) => window.horsePlace(p),
+      read: (p) => window.horseRead(p),
+      counts: () => window.horseCounts(),
       channels: () => window.horseChannels(),
       messages: (p) => window.horseMessages(p),
       asks: () => window.horseAsks(),

@@ -6,26 +6,20 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@view/components/ui/select";
-import { Archive, MessageSquare } from "lucide-react";
+import { Archive, ChevronRight, MessageSquare } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { useState } from "react";
 
 import { type Space, spaces } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
+import { Badge } from "@view/components/ui/badge";
 import { Button } from "@view/components/ui/button";
+import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
 import { ChannelList } from "./ChannelList";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
-import { whenVisible } from "./whenVisible";
 
 const item =
   "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground rounded px-2 py-0.5";
@@ -51,90 +45,125 @@ export function Sidebar() {
             Channels
           </ToggleGroup.Item>
         </ToggleGroup.Root>
+        {list === "threads" && <SettledToggle />}
       </SidebarHeader>
       <SidebarContent>{list === "threads" ? <ThreadList /> : <ChannelList />}</SidebarContent>
     </SidebarRoot>
   );
 }
 
-function ThreadList() {
-  const threads = AppActor.useSelector((s) => s.context.threads);
-  const selectedId = AppActor.useSelector((s) => s.context.selectedId);
-  // More threads are on the server.
-  const more = AppActor.useSelector((s) => s.context.cursor !== undefined);
-  const place = AppActor.useSelector((s) => s.context.place);
+function SettledToggle() {
+  const settled = AppActor.useSelector((s) => s.context.settled);
   const { send } = AppActor.useActorRef();
   return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Settled"
+      aria-pressed={settled}
+      className="electrobun-webkit-app-region-no-drag aria-pressed:bg-sidebar-accent mr-7 ml-auto"
+      onClick={() => send({ type: "settled" })}
+    >
+      <Archive />
+    </Button>
+  );
+}
+
+function ThreadList() {
+  return (
     <nav aria-label="Threads" className="p-2">
-      <div className="flex items-center gap-1 pb-2">
-        <Select
-          value={place.space}
-          onValueChange={(space) =>
-            send({ type: "show", place: { ...place, space: space as Space } })
-          }
-        >
-          <SelectTrigger aria-label="Space" size="sm" className="flex-1">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(spaces).map(([space, name]) => (
-              <SelectItem key={space} value={space}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Settled"
-          aria-pressed={place.settled}
-          className="aria-pressed:bg-sidebar-accent"
-          onClick={() => send({ type: "show", place: { ...place, settled: !place.settled } })}
-        >
-          <Archive />
-        </Button>
-      </div>
-      <SidebarMenu>
-        {threads.map((thread) => {
-          const replies = thread.replies;
-          return (
-            <SidebarMenuItem key={thread.id}>
-              <SidebarMenuButton
-                isActive={thread.id === selectedId}
-                aria-current={thread.id === selectedId}
-                onClick={() => send({ type: "select", threadId: thread.id })}
-                className="h-auto flex-col items-stretch gap-1 rounded-lg px-3 py-2.5"
-              >
-                <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                  <Avatar
-                    name={thread.channel}
-                    src={thread.avatar}
-                    className="size-[18px] text-[10px]"
-                  />
-                  <span className="text-sidebar-foreground/80">{thread.channel}</span>
-                  <span className="ml-auto">{formatAge(thread.lastAt)}</span>
-                </div>
-                <div className="truncate font-medium">
-                  <MarkdownPreview text={thread.text} emojis={thread.emojis} />
-                </div>
-                <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                  <MessageSquare className="size-3.5" />
-                  {replies} {replies === 1 ? "reply" : "replies"}
-                </div>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          );
-        })}
-      </SidebarMenu>
-      {more && (
-        <div
-          // A new element per page, so it asks again while the end is still in view.
-          key={threads.length}
-          className="h-px"
-          ref={whenVisible(() => send({ type: "more" }))}
-        />
-      )}
+      {(Object.entries(spaces) as [Space, string][]).map(([space, name]) => (
+        <SpaceList key={space} space={space} name={name} />
+      ))}
     </nav>
+  );
+}
+
+function SpaceList({ space, name }: { space: Space; name: string }) {
+  const list = AppActor.useSelector((s) => s.context.lists[space]);
+  const unread = AppActor.useSelector((s) => s.context.counts[space] ?? 0);
+  const collapsed = AppActor.useSelector((s) => s.context.settings.collapsed);
+  const selectedId = AppActor.useSelector((s) => s.context.selectedId);
+  const { send } = AppActor.useActorRef();
+  const open = !collapsed.includes(space);
+  const toggle = () =>
+    send({
+      type: "preferences",
+      preferences: {
+        collapsed: open ? [...collapsed, space] : collapsed.filter((c) => c !== space),
+      },
+    });
+  return (
+    <section aria-label={name} className="pb-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="text-muted-foreground hover:text-sidebar-foreground flex w-full items-center gap-1 px-2 py-1 text-xs font-medium"
+      >
+        <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+        {name}
+        {unread > 0 && (
+          <Badge variant="secondary" className="ml-auto">
+            {unread}
+            <span className="sr-only"> unread</span>
+          </Badge>
+        )}
+      </button>
+      {open && list && (
+        <>
+          <SidebarMenu>
+            {list.threads.map((thread) => {
+              const replies = thread.replies;
+              return (
+                <SidebarMenuItem key={thread.id}>
+                  <SidebarMenuButton
+                    isActive={thread.id === selectedId}
+                    aria-current={thread.id === selectedId}
+                    onClick={() => send({ type: "select", threadId: thread.id })}
+                    className="h-auto flex-col items-stretch gap-1 rounded-lg px-3 py-2.5"
+                  >
+                    <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                      <Avatar
+                        name={thread.channel}
+                        src={thread.avatar}
+                        className="size-[18px] text-[10px]"
+                      />
+                      <span className="text-sidebar-foreground/80">{thread.channel}</span>
+                      <span className="ml-auto">{formatAge(thread.lastAt)}</span>
+                      {thread.unread && (
+                        <span
+                          role="img"
+                          aria-label="Unread"
+                          className="bg-primary size-2 rounded-full"
+                        />
+                      )}
+                    </div>
+                    <div className="truncate font-medium">
+                      <MarkdownPreview text={thread.text} emojis={thread.emojis} />
+                    </div>
+                    <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                      <MessageSquare className="size-3.5" />
+                      {replies} {replies === 1 ? "reply" : "replies"}
+                    </div>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+            })}
+          </SidebarMenu>
+          {list.cursor !== undefined && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground w-full"
+              disabled={list.listing !== null}
+              onClick={() => send({ type: "more", space })}
+            >
+              More threads
+            </Button>
+          )}
+        </>
+      )}
+    </section>
   );
 }

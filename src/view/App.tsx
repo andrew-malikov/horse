@@ -5,7 +5,7 @@ import { isConfigured } from "@domain/settings";
 
 import { Alert, AlertDescription } from "./components/ui/alert";
 import { SidebarProvider, SidebarTrigger } from "./components/ui/sidebar";
-import { AppActor, appMachine } from "./app-machine";
+import { AppActor, appMachine, selectedThread } from "./app-machine";
 import type { Backend } from "./backend";
 import { CommandPalette } from "./modules/palette/CommandPalette";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
@@ -22,12 +22,14 @@ export function App({ backend }: { backend: Backend }) {
           settings: fromPromise(() => backend.settings()),
           setPreferences: fromPromise(({ input }) => backend.setPreferences(input)),
           connect: fromPromise(({ input }) => backend.connect(input)),
-          load: fromPromise(async ({ input }) => {
-            const [page, asks] = await Promise.all([backend.threads(input), backend.asks()]);
-            return { page, asks };
+          load: fromPromise(async () => {
+            const [asks, counts] = await Promise.all([backend.asks(), backend.counts()]);
+            return { asks, counts };
           }),
           threads: fromPromise(({ input }) => backend.threads(input)),
           place: fromPromise(({ input }) => backend.place(input)),
+          read: fromPromise(({ input }) => backend.read(input)),
+          counts: fromPromise(() => backend.counts()),
           channels: fromPromise(() => backend.channels()),
           messages: fromPromise(({ input }) => backend.messages(input)),
           updates: fromCallback(({ sendBack }) => backend.subscribe(sendBack)),
@@ -42,9 +44,7 @@ export function App({ backend }: { backend: Backend }) {
 }
 
 function Layout() {
-  const selected = AppActor.useSelector((s) =>
-    s.context.threads.find((t) => t.id === s.context.selectedId),
-  );
+  const selected = AppActor.useSelector((s) => selectedThread(s.context));
   const unconfigured = AppActor.useSelector(
     (s) => !s.matches("booting") && !isConfigured(s.context.settings),
   );

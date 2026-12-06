@@ -23,12 +23,12 @@ export type Question = {
 
 /** The spaces the user files threads into, by id; new threads arrive in the guest space. */
 export const spaces = {
-  guest: "Guest",
   imbox: "Imbox",
   duty: "Duty",
   review: "Code review",
   project: "Project",
   consultation: "Consultation",
+  guest: "Guest",
 } as const;
 export type Space = keyof typeof spaces;
 
@@ -48,7 +48,12 @@ export type Thread = Place & {
   readonly replies: number;
   /** Epoch milliseconds of the latest post; 0 when the channel has none yet. */
   readonly lastAt: number;
+  /** The user hasn't viewed the latest post yet, here or in another Mattermost client. */
+  readonly unread: boolean;
 };
+
+/** How many unread threads each space holds, settled ones aside; a space with none is left out. */
+export type Counts = Readonly<Partial<Record<Space, number>>>;
 
 /** A section of the channel list, as the user arranged it on the server. */
 export type Category = { readonly name: string; readonly channels: readonly Channel[] };

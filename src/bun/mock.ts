@@ -1,6 +1,7 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Category,
+  Counts,
   Message,
   MessagePage,
   Place,
@@ -20,14 +21,14 @@ const message = (user: string, ago: number, text: string, extra?: Partial<Messag
 const chart =
   "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='120'><rect width='100%25' height='100%25' fill='%23888'/></svg>";
 
-const summary = (
-  { id, channel, messages }: { id: string; channel: string; messages: Message[] },
-  place: Place,
-) =>
+type Mocked = { id: string; channel: string; messages: Message[]; unread?: boolean };
+
+const summary = ({ id, channel, messages, unread = false }: Mocked, place: Place) =>
   ({
     id,
     channel,
     ...place,
+    unread,
     text: messages[0]?.text ?? "",
     replies: messages.length - 1,
     lastAt: messages.at(-1)?.at ?? 0,
@@ -37,10 +38,12 @@ const summary = (
 export function mockBackend(
   initial: Partial<Connection> = { server: "https://mock.example.com", token: "mock" },
 ) {
-  const threads: { id: string; channel: string; messages: Message[] }[] = [
+  // All unread, so opening one leaves the other two counted.
+  const threads: Mocked[] = [
     {
       id: "t1",
       channel: "town-square",
+      unread: true,
       messages: [
         message("alice", 50, "Anyone looked at why the nightly build is flaky?"),
         message("bob", 42, "Looks like the integration tests race on the db fixture."),
@@ -59,6 +62,7 @@ export function mockBackend(
     {
       id: "t2",
       channel: "design",
+      unread: true,
       messages: [
         message("carol", 1500, "Thread list on the right, messages on the left. Thoughts?"),
         message("dave", 1440, "Feels odd at first, but the reading area gets the prime spot."),
@@ -77,6 +81,7 @@ export function mockBackend(
     {
       id: "t3",
       channel: "agents",
+      unread: true,
       messages: [
         message("bob", 5000, "Who's writing the release notes for this week?"),
         message("dave", 4990, "On it, 14 PRs merged so far."),
@@ -90,6 +95,7 @@ export function mockBackend(
   let settings: Settings = {
     theme: "dark",
     debug: false,
+    collapsed: [],
     server: "",
     token: "",
     session: "",
@@ -127,6 +133,20 @@ export function mockBackend(
       if (!thread) throw new Error(`No thread ${threadId}`);
       places[threadId] = place;
       return summary(thread, place);
+    },
+    read: async ({ threadId }: { threadId: string }) => {
+      const thread = threads.find((t) => t.id === threadId);
+      if (!thread) throw new Error(`No thread ${threadId}`);
+      thread.unread = false;
+      return summary(thread, placeOf(threadId));
+    },
+    counts: async (): Promise<Counts> => {
+      const counts: Partial<Record<Place["space"], number>> = {};
+      for (const t of threads) {
+        const { space, settled } = placeOf(t.id);
+        if (t.unread && !settled) counts[space] = (counts[space] ?? 0) + 1;
+      }
+      return counts;
     },
     // Three per page, newest first, so the first thread's root post loads on demand.
     messages: async ({

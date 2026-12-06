@@ -1,6 +1,7 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
+  Counts,
   Message,
   MessagePage,
   Place,
@@ -21,6 +22,10 @@ export type HorseRPC = {
       threads: { params: Place & { cursor?: string }; response: ThreadPage };
       /** Files the thread at the place; answers with the thread as filed. */
       place: { params: Place & { threadId: string }; response: Thread };
+      /** Marks the thread read; answers with the thread as it now is. */
+      read: { params: { threadId: string }; response: Thread };
+      /** Unread threads per space, across every thread stored. */
+      counts: { params: void; response: Counts };
       /** Every channel the user is in, by category, all at once. */
       channels: { params: void; response: Category[] };
       /** The thread's newest messages, or the ones before `cursor`. */

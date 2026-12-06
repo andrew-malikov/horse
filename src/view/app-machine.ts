@@ -1,13 +1,16 @@
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
-import type {
-  Ask,
-  Category,
-  Message,
-  MessagePage,
-  Place,
-  Question,
-  Thread,
-  ThreadPage,
+import {
+  type Ask,
+  type Category,
+  type Counts,
+  type Message,
+  type MessagePage,
+  type Place,
+  type Question,
+  type Space,
+  spaces,
+  type Thread,
+  type ThreadPage,
 } from "@domain/thread";
 import { createActorContext } from "@xstate/react";
 import type { Update } from "./backend";
@@ -22,11 +25,21 @@ import {
 } from "xstate";
 
 type Reply = { threadId: string; text: string };
-type Loaded = { page: ThreadPage; asks: Record<string, Ask[]> };
+type Loaded = { asks: Record<string, Ask[]>; counts: Counts };
+type List = {
+  threads: Thread[];
+  /** Where the next page starts; undefined once all are listed. */
+  cursor: string | undefined;
+  /** The child loading the next page; results of any other are stale. */
+  listing: string | null;
+};
+/** The threads listed per space; a space gets its list once first expanded. */
+type Lists = Partial<Record<Space, List>>;
 
 const defaults: Settings = {
   theme: "dark",
   debug: false,
+  collapsed: [],
   server: "",
   token: "",
   session: "",
@@ -42,20 +55,19 @@ const messagesPrefix = "messages.";
 const listPrefix = "list.";
 // Child id per thread being filed.
 const placePrefix = "place.";
-// The list the app opens on: new threads nobody filed yet.
-const guest: Place = { space: "guest", settled: false };
+// Child id per thread being marked read.
+const readPrefix = "read.";
+// Child id per count of unread threads requested.
+const countsPrefix = "counts.";
 
 export const appMachine = setup({
   types: {
     context: {} as {
       settings: Settings;
-      /** Which threads the list shows. */
-      place: Place;
-      threads: Thread[];
-      /** Where the next page of threads starts; undefined once all are listed. */
-      cursor: string | undefined;
-      /** The child loading the list's next page; results of any other are stale. */
-      listing: string | null;
+      /** Whether the lists show the settled threads rather than the ones still to deal with. */
+      settled: boolean;
+      lists: Lists;
+      counts: Counts;
       /** Every channel the user is in; undefined until the list is first shown. */
       channels: Category[] | undefined;
       /** Messages of the threads opened so far, keyed by thread id. */
@@ -70,8 +82,8 @@ export const appMachine = setup({
     },
     events: {} as
       | { type: "select"; threadId: string }
-      | { type: "more" }
-      | { type: "show"; place: Place }
+      | { type: "more"; space: Space }
+      | { type: "settled" }
       | { type: "place"; threadId: string; place: Place }
       | { type: "channels" }
       | { type: "older" }
@@ -84,6 +96,8 @@ export const appMachine = setup({
       | { type: `xstate.done.actor.messages.${string}`; actorId: string; output: MessagePage }
       | { type: `xstate.done.actor.list.${string}`; actorId: string; output: ThreadPage }
       | { type: `xstate.done.actor.place.${string}`; actorId: string; output: Thread }
+      | { type: `xstate.done.actor.read.${string}`; actorId: string; output: Thread }
+      | { type: `xstate.done.actor.counts.${string}`; actorId: string; output: Counts }
       | { type: "xstate.done.actor.channels"; actorId: string; output: Category[] }
       | { type: `xstate.error.actor.${string}`; actorId: string; error: unknown },
   },
@@ -92,25 +106,47 @@ export const appMachine = setup({
       assertEvent(event, "connect");
       return { settings: { ...context.settings, ...event.connection }, error: null };
     }),
-    /** Loads the open thread's messages unless they are here or on the way. */
-    loadMessages: enqueueActions(({ context, enqueue, self }) => {
+    /** Loads the open thread's messages unless they are here or on the way, and marks it read. */
+    open: enqueueActions(({ context, enqueue, self }) => {
       const threadId = context.selectedId;
-      if (threadId === null || context.messages[threadId]) return;
-      const id = messagesPrefix + threadId;
-      if (running(self, id)) return;
-      enqueue.spawnChild("messages", { id, input: { threadId } });
+      if (threadId === null) return;
+      const messages = messagesPrefix + threadId;
+      if (!context.messages[threadId] && !running(self, messages))
+        enqueue.spawnChild("messages", { id: messages, input: { threadId } });
+      const read = readPrefix + threadId;
+      if (selectedThread(context)?.unread && !running(self, read))
+        enqueue.spawnChild("read", { id: read, input: { threadId } });
     }),
+    /** Lists every expanded space not listed yet. */
+    list: enqueueActions(({ context, enqueue }) => {
+      const lists = { ...context.lists };
+      for (const space of Object.keys(spaces) as Space[]) {
+        if (lists[space] || context.settings.collapsed.includes(space)) continue;
+        const id = listPrefix + crypto.randomUUID();
+        lists[space] = { threads: [], cursor: undefined, listing: id };
+        enqueue.spawnChild("threads", { id, input: { space, settled: context.settled } });
+      }
+      enqueue.assign({ lists });
+    }),
+    // shortcut: counts that resolve out of order may show the older one until the next change.
+    count: enqueueActions(({ enqueue }) =>
+      enqueue.spawnChild("counts", { id: countsPrefix + crypto.randomUUID() }),
+    ),
   },
   actors: {
     // Replaced via `.provide` with the host backend.
     settings: fromPromise<Settings>(async () => defaults),
     setPreferences: fromPromise<void, Partial<Preferences>>(async () => {}),
     connect: fromPromise<void, Connection>(async () => {}),
-    load: fromPromise<Loaded, Place>(async () => ({ page: { threads: [] }, asks: {} })),
+    load: fromPromise<Loaded>(async () => ({ asks: {}, counts: {} })),
     threads: fromPromise<ThreadPage, Place & { cursor?: string }>(async () => ({ threads: [] })),
     place: fromPromise<Thread, Place & { threadId: string }>(async () => {
       throw new Error("No backend");
     }),
+    read: fromPromise<Thread, { threadId: string }>(async () => {
+      throw new Error("No backend");
+    }),
+    counts: fromPromise<Counts>(async () => ({})),
     channels: fromPromise<Category[]>(async () => []),
     messages: fromPromise<MessagePage, { threadId: string; cursor?: string }>(async () => ({
       messages: [],
@@ -128,10 +164,9 @@ export const appMachine = setup({
   id: "app",
   context: {
     settings: defaults,
-    place: guest,
-    threads: [],
-    cursor: undefined,
-    listing: null,
+    settled: false,
+    lists: {},
+    counts: {},
     channels: undefined,
     messages: {},
     older: {},
@@ -143,37 +178,57 @@ export const appMachine = setup({
   initial: "booting",
   invoke: { src: "updates" },
   on: {
-    select: { actions: [assign({ selectedId: ({ event }) => event.threadId }), "loadMessages"] },
-    show: {
-      actions: enqueueActions(({ event, enqueue }) => {
-        const id = listPrefix + crypto.randomUUID();
-        enqueue.assign({ place: event.place, threads: [], cursor: undefined, listing: id });
-        enqueue.spawnChild("threads", { id, input: event.place });
-      }),
+    select: { actions: [assign({ selectedId: ({ event }) => event.threadId }), "open"] },
+    settled: {
+      actions: [assign({ settled: ({ context }) => !context.settled, lists: {} }), "list"],
     },
     more: {
-      actions: enqueueActions(({ context, enqueue }) => {
-        if (context.cursor === undefined || context.listing !== null) return;
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        const list = context.lists[event.space];
+        if (list?.cursor === undefined || list.listing !== null) return;
         const id = listPrefix + crypto.randomUUID();
-        enqueue.assign({ listing: id });
-        enqueue.spawnChild("threads", { id, input: { ...context.place, cursor: context.cursor } });
+        enqueue.assign({ lists: { ...context.lists, [event.space]: { ...list, listing: id } } });
+        enqueue.spawnChild("threads", {
+          id,
+          input: { space: event.space, settled: context.settled, cursor: list.cursor },
+        });
       }),
     },
     "xstate.done.actor.list.*": {
-      guard: ({ context, event }) => event.actorId === context.listing,
-      actions: assign(({ context, event }) => ({
-        // Threads that arrived over the websocket meanwhile are listed already.
-        threads: [
-          ...context.threads,
-          ...event.output.threads.filter((t) => !context.threads.some((c) => c.id === t.id)),
-        ],
-        cursor: event.output.cursor,
-        listing: null,
-      })),
+      actions: [
+        assign(({ context, event }) => {
+          const [space, list] = listing(context.lists, event.actorId) ?? [];
+          if (!space || !list) return {};
+          const lists = {
+            ...context.lists,
+            [space]: {
+              // Threads that arrived over the websocket meanwhile are listed already.
+              threads: [
+                ...list.threads,
+                ...event.output.threads.filter((t) => !list.threads.some((l) => l.id === t.id)),
+              ],
+              cursor: event.output.cursor,
+              listing: null,
+            },
+          };
+          // With nothing open, open the newest thread of the first space listing any.
+          const first = (Object.keys(spaces) as Space[])
+            .map((s) => lists[s]?.threads[0])
+            .find(Boolean);
+          return { lists, selectedId: context.selectedId ?? first?.id ?? null };
+        }),
+        "open",
+      ],
     },
     "xstate.error.actor.list.*": {
-      guard: ({ context, event }) => event.actorId === context.listing,
-      actions: assign({ error: ({ event }) => String(event.error), listing: null }),
+      actions: assign(({ context, event }) => {
+        const [space, list] = listing(context.lists, event.actorId) ?? [];
+        if (!space || !list) return {};
+        return {
+          lists: { ...context.lists, [space]: { ...list, listing: null } },
+          error: String(event.error),
+        };
+      }),
     },
     place: {
       actions: enqueueActions(({ event, enqueue, self }) => {
@@ -183,9 +238,21 @@ export const appMachine = setup({
       }),
     },
     "xstate.done.actor.place.*": {
-      actions: [assign(({ context, event }) => file(context, event.output)), "loadMessages"],
+      actions: [assign(({ context, event }) => file(context, event.output)), "open", "count"],
     },
     "xstate.error.actor.place.*": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
+    },
+    "xstate.done.actor.read.*": {
+      actions: [assign(({ context, event }) => file(context, event.output)), "count"],
+    },
+    "xstate.error.actor.read.*": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
+    },
+    "xstate.done.actor.counts.*": {
+      actions: assign({ counts: ({ event }) => event.output }),
+    },
+    "xstate.error.actor.counts.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
     older: {
@@ -225,7 +292,7 @@ export const appMachine = setup({
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
     thread: {
-      actions: [assign(({ context, event }) => file(context, event.thread)), "loadMessages"],
+      actions: [assign(({ context, event }) => file(context, event.thread)), "open", "count"],
     },
     message: {
       actions: assign({
@@ -239,6 +306,8 @@ export const appMachine = setup({
           id: `preferences.${crypto.randomUUID()}`,
           input: event.preferences,
         });
+        // A space expanded for the first time gets its list.
+        enqueue("list");
       }),
     },
     "xstate.error.actor.preferences.*": {
@@ -294,27 +363,21 @@ export const appMachine = setup({
       on: { connect: { target: "connecting", actions: "rememberConnection" } },
       invoke: {
         src: "load",
-        input: ({ context }) => context.place,
         onDone: {
           target: "ready",
           actions: [
             assign({
-              threads: ({ event }) => [...event.output.page.threads],
-              cursor: ({ event }) => event.output.page.cursor,
-              listing: null,
+              lists: {},
+              counts: ({ event }) => event.output.counts,
               messages: {},
               older: {},
               // Another server may have other channels; the list loads them again when shown.
               channels: undefined,
               asks: ({ event }) => event.output.asks,
-              // Keep the open thread across reconnects when the server still has it.
-              selectedId: ({ context, event }) =>
-                event.output.page.threads.some((t) => t.id === context.selectedId)
-                  ? context.selectedId
-                  : (event.output.page.threads[0]?.id ?? null),
               error: null,
             }),
-            "loadMessages",
+            "list",
+            "open",
           ],
         },
         onError: {
@@ -391,29 +454,51 @@ export const isPending = (conversation: readonly Ask[] | undefined) => {
 const running = (self: AnyActorRef, id: string) =>
   self.getSnapshot().children[id]?.getSnapshot().status === "active";
 
-/** Shows a changed thread where the list shows it, or takes it out of a list it no longer belongs to. */
+/** The open thread, from whichever list holds it. */
+export const selectedThread = ({
+  lists,
+  selectedId,
+}: {
+  lists: Lists;
+  selectedId: string | null;
+}) =>
+  Object.values(lists)
+    .flatMap((list) => list.threads)
+    .find((t) => t.id === selectedId);
+
+/** The space whose list the child is loading. */
+const listing = (lists: Lists, actorId: string) =>
+  (Object.entries(lists) as [Space, List][]).find(([, list]) => list.listing === actorId);
+
+/** Shows a changed thread in the list it belongs to and takes it out of any other. */
 function file(
-  context: { place: Place; threads: Thread[]; selectedId: string | null },
+  context: { settled: boolean; lists: Lists; selectedId: string | null },
   thread: Thread,
 ) {
-  if (thread.space === context.place.space && thread.settled === context.place.settled)
-    return { threads: upsert(context.threads, thread) };
-  const index = context.threads.findIndex((t) => t.id === thread.id);
-  if (index < 0) return {};
-  const threads = context.threads.toSpliced(index, 1);
-  // Filing the open thread moves on to the next one, like an inbox.
-  const next = threads[index] ?? threads[index - 1];
-  return {
-    threads,
-    selectedId: context.selectedId === thread.id ? (next?.id ?? null) : context.selectedId,
-  };
+  let { selectedId } = context;
+  const lists = { ...context.lists };
+  for (const [space, list] of Object.entries(lists) as [Space, List][]) {
+    if (space === thread.space && thread.settled === context.settled) {
+      lists[space] = { ...list, threads: upsert(list.threads, thread) };
+      continue;
+    }
+    const index = list.threads.findIndex((t) => t.id === thread.id);
+    if (index < 0) continue;
+    const threads = list.threads.toSpliced(index, 1);
+    // Filing the open thread moves on to the next one in its list, like an inbox.
+    if (selectedId === thread.id) selectedId = (threads[index] ?? threads[index - 1])?.id ?? null;
+    lists[space] = { ...list, threads };
+  }
+  return { lists, selectedId };
 }
 
-/** Replaces the thread with the same id, or adds a new one on top. */
-const upsert = (threads: Thread[], thread: Thread) =>
-  threads.some((t) => t.id === thread.id)
-    ? threads.map((t) => (t.id === thread.id ? thread : t))
-    : [thread, ...threads];
+/** Replaces the thread with the same id, or adds it in order of its latest post. */
+function upsert(threads: Thread[], thread: Thread) {
+  if (threads.some((t) => t.id === thread.id))
+    return threads.map((t) => (t.id === thread.id ? thread : t));
+  const index = threads.findIndex((t) => t.lastAt <= thread.lastAt);
+  return index < 0 ? [...threads, thread] : threads.toSpliced(index, 0, thread);
+}
 
 /** Adds `message` to a loaded thread; the server may have pushed it already. */
 const append = (

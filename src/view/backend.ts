@@ -1,6 +1,7 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
+  Counts,
   Message,
   MessagePage,
   Place,
@@ -17,6 +18,8 @@ export type Backend = {
   readonly connect: (connection: Connection) => Promise<void>;
   readonly threads: (params: Place & { cursor?: string }) => Promise<ThreadPage>;
   readonly place: (params: Place & { threadId: string }) => Promise<Thread>;
+  readonly read: (params: { threadId: string }) => Promise<Thread>;
+  readonly counts: () => Promise<Counts>;
   readonly channels: () => Promise<Category[]>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly asks: () => Promise<Record<string, Ask[]>>;

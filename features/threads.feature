@@ -10,9 +10,10 @@ Feature: Read and reply in threads
     When I open the thread "Thread list on the right"
     Then I see the message "Feels odd at first"
 
-  Scenario: Older threads load at the end of the list
+  Scenario: Older threads load on request
     Given the app is open
-    When I open the thread "Who's writing the release notes"
+    When I show more threads in the "Guest" space
+    And I open the thread "Who's writing the release notes"
     Then I see the message "On it, 14 PRs merged so far."
 
   Scenario: Moving a thread files it under its space
@@ -20,9 +21,8 @@ Feature: Read and reply in threads
     When I open the thread "Thread list on the right"
     And I press Shift twice
     And I run the command "Move to Duty"
-    Then I do not see the thread "Thread list on the right"
-    When I show the "Duty" space
-    Then I see the thread "Thread list on the right"
+    Then the "Guest" space does not list the thread "Thread list on the right"
+    And the "Duty" space lists the thread "Thread list on the right"
 
   Scenario: A settled thread waits in the settled list
     Given the app is open
@@ -32,6 +32,18 @@ Feature: Read and reply in threads
     Then I do not see the thread "Thread list on the right"
     When I show the settled threads
     Then I see the thread "Thread list on the right"
+
+  Scenario: Opening a thread marks it read
+    Given the app is open
+    Then the "Guest" space has 2 unread threads
+    When I open the thread "Thread list on the right"
+    Then the "Guest" space has 1 unread thread
+
+  Scenario: A collapsed space hides its threads but keeps counting them
+    Given the app is open
+    When I collapse the "Guest" space
+    Then I do not see the thread "Thread list on the right"
+    And the "Guest" space has 2 unread threads
 
   Scenario: Older messages load at the top of the conversation
     Given the app is open

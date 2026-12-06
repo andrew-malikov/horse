@@ -174,10 +174,38 @@ Then("I do not see the thread {string}", async ({ page }, text: string) => {
   await expect(threadButton(page, text)).toHaveCount(0);
 });
 
-When("I show the {string} space", async ({ page }, name: string) => {
-  await page.getByRole("combobox", { name: "Space" }).click();
-  await page.getByRole("option", { name }).click();
+const space = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+
+Then(
+  "the {string} space lists the thread {string}",
+  async ({ page }, name: string, text: string) => {
+    await expect(space(page, name).getByRole("button", { name: text })).toBeVisible();
+  },
+);
+
+Then(
+  "the {string} space does not list the thread {string}",
+  async ({ page }, name: string, text: string) => {
+    await expect(space(page, name).getByRole("button", { name: text })).toHaveCount(0);
+  },
+);
+
+When("I show more threads in the {string} space", async ({ page }, name: string) => {
+  await space(page, name).getByRole("button", { name: "More threads" }).click();
 });
+
+When("I collapse the {string} space", async ({ page }, name: string) => {
+  await space(page, name).getByRole("button", { expanded: true }).click();
+});
+
+Then(
+  "the {string} space has {int} unread thread(s)",
+  async ({ page }, name: string, count: number) => {
+    await expect(space(page, name).locator("button[aria-expanded]")).toContainText(
+      `${count} unread`,
+    );
+  },
+);
 
 When("I show the settled threads", async ({ page }) => {
   await page.getByRole("button", { name: "Settled" }).click();

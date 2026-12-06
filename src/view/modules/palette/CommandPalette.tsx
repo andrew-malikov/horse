@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 
 import { spaces, type Space } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
-import { AppActor } from "@view/app-machine";
+import { AppActor, selectedThread } from "@view/app-machine";
 import {
   CommandDialog,
   CommandEmpty,
@@ -23,9 +23,7 @@ import {
 /** Opens on a double Shift press. */
 export function CommandPalette({ onSettings }: { onSettings: () => void }) {
   const [open, setOpen] = useState(false);
-  const thread = AppActor.useSelector((s) =>
-    s.context.threads.find((t) => t.id === s.context.selectedId),
-  );
+  const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const { send } = AppActor.useActorRef();
 
   useEffect(() => {

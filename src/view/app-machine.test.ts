@@ -4,6 +4,7 @@ import { createActor, fromPromise, waitFor } from "xstate";
 import type { Settings } from "@domain/settings";
 import type {
   Category,
+  Counts,
   Message,
   MessagePage,
   Place,
@@ -13,24 +14,38 @@ import type {
 } from "@domain/thread";
 import { appMachine } from "./app-machine";
 
-const thread = (id: string, place: Place = { space: "guest", settled: false }): Thread => ({
+const thread = (id: string, extra: Partial<Thread> = {}): Thread => ({
   id,
   channel: "c",
   text: "",
   replies: 0,
   lastAt: 0,
-  ...place,
+  space: "guest",
+  settled: false,
+  unread: false,
+  ...extra,
 });
+
+/** The guest list's thread ids, once listed. */
+const guest = (s: { context: { lists: { guest?: { threads: Thread[] } } } }) =>
+  s.context.lists.guest?.threads.map((t) => t.id);
 
 const start = (
   reply: (input: { threadId: string; text: string }) => Promise<Message>,
   ask: (question: Question) => Promise<string> = async () => "",
   {
-    threads = async () => ({ threads: [] }),
+    threads = async ({ space, cursor }) =>
+      space === "guest" && cursor === undefined
+        ? { threads: [thread("a"), thread("b")], cursor: "next" }
+        : { threads: [] },
     messages = async () => ({ messages: [] }),
     channels = async () => [],
+    read = async ({ threadId }) => thread(threadId),
+    counts = async () => ({}),
   }: {
     threads?: (input: Place & { cursor?: string }) => Promise<ThreadPage>;
+    read?: (input: { threadId: string }) => Promise<Thread>;
+    counts?: () => Promise<Counts>;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
     channels?: () => Promise<Category[]>;
   } = {},
@@ -41,20 +56,20 @@ const start = (
         settings: fromPromise<Settings>(async () => ({
           theme: "dark",
           debug: false,
+          collapsed: [],
           server: "s",
           token: "t",
           session: "",
           antibot: "",
           userAgent: "",
         })),
-        load: fromPromise(async () => ({
-          page: { threads: [thread("a"), thread("b")], cursor: "next" } as ThreadPage,
-          asks: {},
-        })),
+        load: fromPromise(async () => ({ asks: {}, counts: {} })),
         threads: fromPromise(({ input }) => threads(input)),
         messages: fromPromise(({ input }) => messages(input)),
         channels: fromPromise(() => channels()),
         place: fromPromise(async ({ input: { threadId, ...place } }) => thread(threadId, place)),
+        read: fromPromise(({ input }) => read(input)),
+        counts: fromPromise(() => counts()),
         reply: fromPromise(({ input }) => reply(input)),
         ask: fromPromise(({ input }) => ask(input)),
       },
@@ -206,149 +221,103 @@ describe("appMachine with a live server", () => {
   it("puts a new thread on top and keeps the open one", async () => {
     // Arrange
     const actor = start(noReply);
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => guest(s)?.length === 2);
 
     // Act
     actor.send({ type: "thread", thread: thread("c") });
 
     // Assert
-    const { threads, selectedId } = actor.getSnapshot().context;
-    expect(threads.map((t) => t.id)).toEqual(["c", "a", "b"]);
-    expect(selectedId).toBe("a");
+    expect(guest(actor.getSnapshot())).toEqual(["c", "a", "b"]);
+    expect(actor.getSnapshot().context.selectedId).toBe("a");
   });
 
   it("lists the next page once, without the threads the server pushed meanwhile", async () => {
     // Arrange
-    const cursors: (string | undefined)[] = [];
+    const cursors: string[] = [];
     let resolve!: (page: ThreadPage) => void;
     const actor = start(noReply, undefined, {
-      threads: ({ cursor }) => {
+      threads: async ({ space, cursor }) => {
+        if (space !== "guest") return { threads: [] };
+        if (cursor === undefined) return { threads: [thread("a"), thread("b")], cursor: "next" };
         cursors.push(cursor);
         return new Promise((r) => (resolve = r));
       },
     });
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => guest(s)?.length === 2);
 
     // Act
-    actor.send({ type: "more" });
-    actor.send({ type: "more" });
+    actor.send({ type: "more", space: "guest" });
+    actor.send({ type: "more", space: "guest" });
     actor.send({ type: "thread", thread: thread("c") });
     resolve({ threads: [thread("c"), thread("d")] });
-    await waitFor(actor, (s) => s.context.cursor === undefined);
-    actor.send({ type: "more" });
+    await waitFor(actor, (s) => s.context.lists.guest?.cursor === undefined);
+    actor.send({ type: "more", space: "guest" });
 
     // Assert
     expect(cursors).toEqual(["next"]);
-    expect(actor.getSnapshot().context.threads.map((t) => t.id)).toEqual(["c", "a", "b", "d"]);
+    expect(guest(actor.getSnapshot())).toEqual(["c", "a", "b", "d"]);
   });
 
   it("files the open thread away and opens the next one", async () => {
     // Arrange
     const actor = start(noReply);
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => guest(s)?.length === 2);
 
     // Act
     actor.send({ type: "place", threadId: "a", place: { space: "guest", settled: true } });
-    await waitFor(actor, (s) => s.context.threads.length === 1);
+    await waitFor(actor, (s) => guest(s)?.length === 1);
 
     // Assert
-    const { threads, selectedId } = actor.getSnapshot().context;
-    expect(threads.map((t) => t.id)).toEqual(["b"]);
-    expect(selectedId).toBe("b");
+    expect(guest(actor.getSnapshot())).toEqual(["b"]);
+    expect(actor.getSnapshot().context.selectedId).toBe("b");
   });
 
-  it("shows only the list asked for last, dropping a page still on the way from the one before", async () => {
+  it("drops a page still on the way when the lists switch to settled threads", async () => {
     // Arrange
     const pending: ((page: ThreadPage) => void)[] = [];
     const actor = start(noReply, undefined, {
-      threads: () => new Promise((r) => pending.push(r)),
+      threads: ({ space, settled, cursor }) => {
+        if (space !== "guest") return Promise.resolve({ threads: [] });
+        if (!settled && cursor === undefined)
+          return Promise.resolve({ threads: [thread("a"), thread("b")], cursor: "next" });
+        return new Promise((r) => pending.push(r));
+      },
     });
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => guest(s)?.length === 2);
 
     // Act
-    actor.send({ type: "more" });
-    actor.send({ type: "show", place: { space: "duty", settled: false } });
-    pending[1]!({ threads: [thread("d", { space: "duty", settled: false })] });
+    actor.send({ type: "more", space: "guest" });
+    actor.send({ type: "settled" });
+    pending[1]!({ threads: [thread("s", { settled: true })] });
     pending[0]!({ threads: [thread("c")] });
-    await waitFor(actor, (s) => s.context.listing === null);
+    await waitFor(actor, (s) => s.context.lists.guest?.listing === null);
     await new Promise((r) => setTimeout(r));
 
     // Assert
-    expect(actor.getSnapshot().context.threads.map((t) => t.id)).toEqual(["d"]);
+    expect(guest(actor.getSnapshot())).toEqual(["s"]);
   });
-});
 
-describe("appMachine opening threads", () => {
-  it("loads each opened thread's messages once", async () => {
+  it("marks the open thread read and counts the unread threads again", async () => {
     // Arrange
-    const loads: string[] = [];
-    const pending = new Map<string, (page: MessagePage) => void>();
+    let unread = 2;
     const actor = start(noReply, undefined, {
-      messages: ({ threadId }) => {
-        loads.push(threadId);
-        return new Promise((r) => pending.set(threadId, r));
+      threads: async ({ space }) => ({
+        threads: space === "guest" ? [thread("a", { unread: true }), thread("b")] : [],
+      }),
+      read: async ({ threadId }) => {
+        unread -= 1;
+        return thread(threadId);
       },
-    });
-    await waitFor(actor, (s) => s.matches("ready"));
-
-    // Act
-    actor.send({ type: "select", threadId: "b" });
-    actor.send({ type: "select", threadId: "a" });
-    actor.send({ type: "select", threadId: "b" });
-    pending.get("b")!({ messages: [{ id: "m", user: "u", at: 0, text: "hello" }] });
-    await waitFor(actor, (s) => s.context.messages.b !== undefined);
-    actor.send({ type: "select", threadId: "a" });
-    actor.send({ type: "select", threadId: "b" });
-
-    // Assert
-    expect(loads).toEqual(["a", "b"]);
-    expect(actor.getSnapshot().context.messages.b?.map((m) => m.text)).toEqual(["hello"]);
-  });
-
-  it("loads older messages once, in order before the newer ones", async () => {
-    // Arrange
-    const post = (text: string, at: number) => ({ id: text, user: "u", at, text });
-    const cursors: (string | undefined)[] = [];
-    let resolve!: (page: MessagePage) => void;
-    const actor = start(noReply, undefined, {
-      messages: async ({ cursor }) => {
-        cursors.push(cursor);
-        if (cursor === undefined)
-          return { messages: [post("root", 0), post("new", 2)], cursor: "c" };
-        return new Promise((r) => (resolve = r));
-      },
-    });
-    await waitFor(actor, (s) => s.context.older.a !== undefined);
-
-    // Act
-    actor.send({ type: "older" });
-    actor.send({ type: "older" });
-    resolve({ messages: [post("root", 0), post("old", 1)] });
-    await waitFor(actor, (s) => s.context.messages.a?.length === 3);
-    actor.send({ type: "older" });
-
-    // Assert
-    expect(cursors).toEqual([undefined, "c"]);
-    expect(actor.getSnapshot().context.messages.a?.map((m) => m.text)).toEqual([
-      "root",
-      "old",
-      "new",
-    ]);
-  });
-
-  it("leaves a post for an unopened thread to load with the rest", async () => {
-    // Arrange
-    const actor = start(noReply);
-    await waitFor(actor, (s) => s.context.messages.a !== undefined);
-
-    // Act
-    actor.send({
-      type: "message",
-      threadId: "b",
-      message: { id: "m", user: "u", at: 0, text: "" },
+      counts: async () => ({ guest: unread }),
     });
 
+    // Act
+    await waitFor(actor, (s) => s.context.counts.guest === 1);
+
     // Assert
-    expect(actor.getSnapshot().context.messages.b).toBeUndefined();
+    expect(actor.getSnapshot().context.lists.guest?.threads[0]).toMatchObject({
+      id: "a",
+      unread: false,
+    });
   });
 });

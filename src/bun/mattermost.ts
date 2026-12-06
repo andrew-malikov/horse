@@ -81,7 +81,8 @@ export async function connectMattermost(
     const other = name.split("__").find((userId) => userId !== me.id) ?? me.id;
     return { channel: await username(other), avatar: await avatar(other) };
   };
-  const channelOf = cached(async (id) => describe(await client.getChannel(id)));
+  const channel = cached((id) => client.getChannel(id));
+  const channelOf = cached(async (id) => describe(await channel(id)));
   const emojis = customEmojis(client);
   // shortcut: every preview seen stays in memory for the session; bound the cache if that grows too big.
   const preview = cached((id) => fetchImage(client, client.getFilePreviewUrl(id, 0)));
@@ -123,13 +124,14 @@ export async function connectMattermost(
 
   const toThread = async (
     { id, post, reply_count, last_reply_at }: UserThreadWithPost,
-    { space, settled }: Place,
+    { space, settled, unread }: Place & { unread: boolean },
   ) => {
     channels.set(id, post.channel_id);
     return {
       id,
       space,
       settled,
+      unread,
       ...(await channelOf(post.channel_id)),
       text: post.message,
       emojis: await emojis(post),
@@ -145,25 +147,34 @@ export async function connectMattermost(
   });
   const teamIds = teams.map((team) => team.id);
 
+  /** Saves every page of the team's threads that `filter` picks; answers with their ids. */
+  const drain = async (teamId: string, filter: { since?: number; unread?: boolean }) => {
+    const ids: string[] = [];
+    for (let before: string | undefined; ;) {
+      // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
+      const { threads } = await client.getUserThreads(me.id, teamId, {
+        ...filter,
+        before,
+        perPage: pageSize,
+      });
+      for (const thread of threads) store.saveThread(url, stored(thread));
+      ids.push(...threads.map((t) => t.id));
+      if (threads.length < pageSize) return ids;
+      before = threads.at(-1)!.id;
+    }
+  };
+  // Every unread thread gets stored, so the counts are whole however far back the lists reach.
+  const unreadIds = await Promise.all(teamIds.map((teamId) => drain(teamId, { unread: true })));
+  store.readAllBut(url, unreadIds.flat());
   // Catch up on threads that changed while Horse was closed; teams never paged have nothing to catch up.
   await Promise.all(
     teamIds.map(async (teamId) => {
       const horizon = store.horizon(teamId);
       if (!horizon) return;
       const started = Date.now();
-      for (let before: string | undefined; ;) {
-        // shortcut: the local clock stands in for the server's, with a margin for skew; saving
-        // a thread twice is harmless. Threads the user stopped following stay listed.
-        // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
-        const { threads } = await client.getUserThreads(me.id, teamId, {
-          since: horizon.synced - 10 * 60_000,
-          before,
-          perPage: pageSize,
-        });
-        for (const thread of threads) store.saveThread(url, stored(thread));
-        if (threads.length < pageSize) break;
-        before = threads.at(-1)!.id;
-      }
+      // shortcut: the local clock stands in for the server's, with a margin for skew; saving
+      // a thread twice is harmless. Threads the user stopped following stay listed.
+      await drain(teamId, { since: horizon.synced - 10 * 60_000 });
       store.setHorizon(teamId, { ...horizon, synced: started });
     }),
   );
@@ -189,6 +200,10 @@ export async function connectMattermost(
         // Fires for followed threads only, on every reply, so it is also how new threads arrive.
         const thread: UserThreadWithPost = JSON.parse(data.thread!);
         onThread(await toThread(thread, store.saveThread(url, stored(thread))));
+      } else if (event === "thread_read_changed") {
+        // The user read the thread, here or in another client.
+        const filed = store.read(data.thread_id!, Number(data.timestamp));
+        if (filed) onThread(await toThread(JSON.parse(filed.data), filed));
       }
     } catch (error) {
       log.error("mattermost", event, { error });
@@ -215,6 +230,21 @@ export async function connectMattermost(
         cursor: page.cursor,
       };
     },
+    /** Marks the thread read up to now, on the server too, so other clients see it read. */
+    read: async (threadId: string) => {
+      const { team_id } = await channel(channels.get(threadId)!);
+      // Direct messages belong to no team; any of the user's teams reaches them.
+      const { last_viewed_at } = await client.updateThreadReadForUser(
+        me.id,
+        team_id || teamIds[0]!,
+        threadId,
+        Date.now(),
+      );
+      const filed = store.read(threadId, last_viewed_at);
+      if (!filed) throw new Error(`No thread ${threadId}`);
+      return toThread(JSON.parse(filed.data), filed);
+    },
+    counts: () => store.counts(url),
     /** Files the thread at the place. */
     place: async ({ threadId, ...place }: Place & { threadId: string }) => {
       const filed = store.place(threadId, place);

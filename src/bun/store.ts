@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { secrets } from "bun";
 
 import type { Connection, Preferences, Settings, Theme } from "@domain/settings";
-import type { Ask, Place, Question, Space } from "@domain/thread";
+import type { Ask, Counts, Place, Question, Space } from "@domain/thread";
 
 // The session cookies live in the OS keychain, never in the database file.
 const cookiesKey = { service: "dev.horse.app", name: "mattermost-cookies" };
@@ -13,8 +13,8 @@ const pageSize = 30;
 
 /** A server thread as Horse keeps it: `data` is the server's own JSON, read back as is. */
 export type Stored = { readonly id: string; readonly lastAt: number; readonly data: string };
-/** A stored thread and where the user filed it. */
-export type Filed = Place & { readonly data: string };
+/** A stored thread, where the user filed it, and whether they have seen its latest post. */
+export type Filed = Place & { readonly data: string; readonly unread: boolean };
 /**
  * How far back a team's threads are stored: every thread updated at `at` or later is.
  * `before` continues paging the server, null once all are stored; `synced` is when it was last caught up.
@@ -70,8 +70,16 @@ export function openStore(path: string) {
   const set = (key: string, value: string) =>
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
 
-  type Row = { data: string; space: Space; settled: number };
-  const filed = ({ data, space, settled }: Row): Filed => ({ data, space, settled: settled === 1 });
+  // The server's own view of the thread: unread until the user views its latest post.
+  const isUnread = "json_extract(data, '$.last_viewed_at') < last_at";
+  const columns = `data, space, settled, ${isUnread} as unread`;
+  type Row = { data: string; space: Space; settled: number; unread: number };
+  const filed = ({ data, space, settled, unread }: Row): Filed => ({
+    data,
+    space,
+    settled: settled === 1,
+    unread: unread === 1,
+  });
 
   // A thread that got a new message comes back from wherever the user settled it.
   const saveThread = (server: string, { id, lastAt, data }: Stored) =>
@@ -83,7 +91,7 @@ export function openStore(path: string) {
              settled = settled and excluded.last_at <= last_at,
              last_at = excluded.last_at,
              data = excluded.data
-           returning data, space, settled`,
+           returning ${columns}`,
         )
         .get(id, server, lastAt, data)!,
     );
@@ -107,11 +115,37 @@ export function openStore(path: string) {
     place: (id: string, { space, settled }: Place) => {
       const row = db
         .query<Row, [string, number, string]>(
-          "update threads set space = ?, settled = ? where id = ? returning data, space, settled",
+          `update threads set space = ?, settled = ? where id = ? returning ${columns}`,
         )
         .get(space, settled ? 1 : 0, id);
       return row ? filed(row) : undefined;
     },
+    /** Notes the user viewed the thread at `at`; undefined when it isn't stored. */
+    read: (id: string, at: number) => {
+      const row = db
+        .query<Row, [number, string]>(
+          `update threads set data = json_set(data, '$.last_viewed_at', ?) where id = ? returning ${columns}`,
+        )
+        .get(at, id);
+      return row ? filed(row) : undefined;
+    },
+    /** Marks read every thread of the server but the ones the server still has unread. */
+    readAllBut: (server: string, unreadIds: readonly string[]) =>
+      db.run(
+        `update threads set data = json_set(data, '$.last_viewed_at', last_at)
+         where server = ? and ${isUnread} and id not in (select value from json_each(?))`,
+        [server, JSON.stringify(unreadIds)],
+      ),
+    counts: (server: string): Counts =>
+      Object.fromEntries(
+        db
+          .query<{ space: Space; n: number }, [string]>(
+            `select space, count(*) as n from threads
+             where server = ? and settled = 0 and ${isUnread} group by space`,
+          )
+          .all(server)
+          .map(({ space, n }) => [space, n]),
+      ),
     /**
      * A page of the threads filed at `place`, newest first; pass `cursor` back for the next.
      * Threads only get placed once stored, so every space but guest is whole here. The guest
@@ -147,7 +181,7 @@ export function openStore(path: string) {
             Row & { id: string; last_at: number },
             [string, Space, number, number, number, string, number]
           >(
-            `select id, last_at, data, space, settled from threads
+            `select id, last_at, ${columns} from threads
              where server = ? and space = ? and settled = ? and last_at >= ? and (last_at, id) < (?, ?)
              order by last_at desc, id desc limit ?`,
           )
@@ -178,6 +212,8 @@ export function openStore(path: string) {
     settings: async (): Promise<Settings> => ({
       theme: (get("theme") as Theme | undefined) ?? "dark",
       debug: get("debug") === "true",
+      // Saved comma separated, as String() writes an array.
+      collapsed: (get("collapsed")?.split(",").filter(Boolean) ?? []) as Space[],
       server: get("server") ?? "",
       userAgent: get("userAgent") ?? "",
       ...noCookies,

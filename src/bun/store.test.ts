@@ -41,7 +41,7 @@ it("lists guest threads newest first across teams, fetching older ones only as t
       Array.from({ length: 45 }, (_, i) => ({
         id: `${team}${i}`,
         lastAt: 1000 - 2 * i - offset,
-        data: `${team}${i}`,
+        data: JSON.stringify(`${team}${i}`),
       })),
     ]),
   );
@@ -57,11 +57,11 @@ it("lists guest threads newest first across teams, fetching older ones only as t
   // Act
   const first = await store.threads("s", ["a", "b"], guest, older);
   const fetchedFirst = fetched.length;
-  const ids = first.threads.map((t) => t.data);
+  const ids = first.threads.map((t) => JSON.parse(t.data));
   for (let cursor = first.cursor; cursor;) {
     // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
     const page = await store.threads("s", ["a", "b"], { ...guest, cursor }, older);
-    ids.push(...page.threads.map((t) => t.data));
+    ids.push(...page.threads.map((t) => JSON.parse(t.data)));
     cursor = page.cursor;
   }
 
@@ -89,4 +89,27 @@ it("keeps a filed thread where it was put, unsettling it when a new message arri
   // Assert
   expect(resaved).toMatchObject({ space: "duty", settled: true });
   expect(replied).toMatchObject({ space: "duty", settled: false });
+});
+
+it("counts unread threads per space, leaving out settled ones and ones read elsewhere", () => {
+  // Arrange
+  const store = tempStore();
+  const thread = (id: string, viewedAt: number) => ({
+    id,
+    lastAt: 2,
+    data: JSON.stringify({ last_viewed_at: viewedAt }),
+  });
+  for (const id of ["opened", "settled", "filed", "elsewhere"])
+    store.saveThread("s", thread(id, 1));
+  store.saveThread("s", thread("seen", 2));
+  store.place("settled", { space: "guest", settled: true });
+  store.place("filed", { space: "duty", settled: false });
+
+  // Act
+  store.readAllBut("s", ["opened", "settled", "filed"]);
+  const opened = store.read("opened", 2);
+
+  // Assert
+  expect(opened).toMatchObject({ unread: false });
+  expect(store.counts("s")).toEqual({ duty: 1 });
 });
