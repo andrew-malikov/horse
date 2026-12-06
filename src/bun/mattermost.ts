@@ -5,22 +5,10 @@ import type { UserThreadWithPost } from "@mattermost/types/threads";
 import { type Connection, defaultUserAgent } from "@domain/settings";
 import type { Message, Thread, ThreadPage } from "@domain/thread";
 
+import { cached } from "./cached";
 import { gatewaySession } from "./cookie";
+import { customEmojis } from "./emoji";
 import { log } from "./log";
-
-/** Caches lookups by id; a failed lookup is retried next time. */
-const cached = <T>(load: (id: string) => Promise<T>) => {
-  const cache = new Map<string, Promise<T>>();
-  return (id: string) => {
-    let value = cache.get(id);
-    if (!value) {
-      value = load(id);
-      value.catch(() => cache.delete(id));
-      cache.set(id, value);
-    }
-    return value;
-  };
-};
 
 const pageSize = 30;
 
@@ -61,6 +49,7 @@ export async function connectMattermost(
   const teams = await client.getMyTeams();
   const username = cached(async (id) => (await client.getUser(id)).username);
   const channelName = cached(async (id) => (await client.getChannel(id)).name);
+  const emojis = customEmojis(client);
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
 
@@ -69,6 +58,7 @@ export async function connectMattermost(
     user: await username(post.user_id),
     at: post.create_at,
     text: post.message,
+    emojis: await emojis(post),
   });
 
   const toThread = async ({ id, post, reply_count, last_reply_at }: UserThreadWithPost) => {
@@ -77,6 +67,7 @@ export async function connectMattermost(
       id,
       channel: await channelName(post.channel_id),
       text: post.message,
+      emojis: await emojis(post),
       replies: reply_count,
       lastAt: Math.max(last_reply_at, post.create_at),
     } satisfies Thread;

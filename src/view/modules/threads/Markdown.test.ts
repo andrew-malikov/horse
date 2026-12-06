@@ -14,3 +14,16 @@ it("previews a post as inline formatting only, so it fits one line inside a butt
   expect(html).toContain("<strong>Description</strong>: see alert");
   expect(html).not.toMatch(/<(h5|a|br|p|ul|li)\b/);
 });
+
+it("shows a custom emoji the post carries as its image, and only that one", () => {
+  const src = "data:image/png;base64,AAAA";
+  const html = renderToStaticMarkup(
+    createElement(MarkdownPreview, {
+      text: ":opszone_p2: :constructor: ![remote](https://x.test/a.png)",
+      emojis: { opszone_p2: src },
+    }),
+  );
+  expect(html).toContain(`src="${src}" alt=":opszone_p2:"`);
+  expect(html).toContain(":constructor:");
+  expect(html).not.toContain("x.test");
+});

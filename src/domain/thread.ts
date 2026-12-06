@@ -4,6 +4,8 @@ export type Message = {
   /** Epoch milliseconds. */
   readonly at: number;
   readonly text: string;
+  /** Images of the custom emoji the text uses, as data URIs by name. */
+  readonly emojis?: Readonly<Record<string, string>>;
 };
 
 /** A private question to the agent about one message; never posted to the thread. */
@@ -19,6 +21,8 @@ export type Thread = {
   readonly channel: string;
   /** The root post's text. */
   readonly text: string;
+  /** Images of the custom emoji the text uses, as data URIs by name. */
+  readonly emojis?: Readonly<Record<string, string>>;
   readonly replies: number;
   /** Epoch milliseconds of the latest post. */
   readonly lastAt: number;

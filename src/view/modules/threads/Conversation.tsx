@@ -69,7 +69,7 @@ export function Conversation({
                     {(open || asked) && (open ? <ChevronUp /> : <ChevronDown />)}
                   </Button>
                 </div>
-                <Markdown text={m.text} />
+                <Markdown text={m.text} emojis={m.emojis} />
                 {open && (
                   <div
                     role="region"

@@ -1,12 +1,47 @@
+import type { Root } from "mdast";
+import { findAndReplace } from "mdast-util-find-and-replace";
 import type { ElementType } from "react";
-import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
+import ReactMarkdown, {
+  type Components,
+  type ExtraProps,
+  type UrlTransform,
+  defaultUrlTransform,
+} from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkEmoji from "remark-emoji";
 import remarkGfm from "remark-gfm";
 
 // Mattermost, unlike CommonMark, turns a single newline into a line break.
-// shortcut: remark-emoji misses some Mattermost aliases (:thumbsup:, :thinking_face:) and all custom emoji; map Mattermost's own names when that shows.
+// shortcut: remark-emoji misses some Mattermost aliases (:thumbsup:, :thinking_face:); map Mattermost's own names when that shows.
 const plugins = [remarkGfm, remarkBreaks, remarkEmoji];
+
+type Emojis = Readonly<Record<string, string>>;
+
+/** Replaces `:name:` with the image of a custom emoji the post carries; other names stay text. */
+const customEmoji =
+  (emojis: Emojis = {}) =>
+  () =>
+  (tree: Root) =>
+    findAndReplace(tree, [
+      /:([\w+-]+):/g,
+      (_: string, name: string) =>
+        Object.hasOwn(emojis, name) && {
+          type: "image",
+          url: emojis[name]!,
+          alt: `:${name}:`,
+          title: `:${name}:`,
+          data: {
+            hProperties: {
+              className: ["inline", "h-[1.25em]", "align-text-bottom"],
+              dataEmoji: true,
+            },
+          },
+        },
+    ]);
+
+// Custom emoji arrive as data URIs, which the default transform blanks out.
+const urlTransform: UrlTransform = (url, key) =>
+  key === "src" && url.startsWith("data:image/") ? url : defaultUrlTransform(url);
 
 // Drops react-markdown's `node` prop so it doesn't land on the DOM element.
 const styled =
@@ -43,10 +78,14 @@ const components: Components = {
 };
 
 /** A post or agent answer as Mattermost-flavoured Markdown; raw HTML in it stays inert. */
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, emojis }: { text: string; emojis?: Emojis }) {
   return (
     <div className="flex flex-col gap-2 [overflow-wrap:anywhere]">
-      <ReactMarkdown remarkPlugins={plugins} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[...plugins, customEmoji(emojis)]}
+        urlTransform={urlTransform}
+        components={components}
+      >
         {text}
       </ReactMarkdown>
     </div>
@@ -57,11 +96,14 @@ export function Markdown({ text }: { text: string }) {
 const inline = ["strong", "em", "del", "code"];
 
 /** A post's text as one line of inline formatting, for places like a list row that is itself a button. */
-export function MarkdownPreview({ text }: { text: string }) {
+export function MarkdownPreview({ text, emojis }: { text: string; emojis?: Emojis }) {
   return (
     <ReactMarkdown
-      remarkPlugins={plugins}
-      allowedElements={inline}
+      remarkPlugins={[...plugins, customEmoji(emojis)]}
+      urlTransform={urlTransform}
+      allowElement={(element) =>
+        inline.includes(element.tagName) || element.properties.dataEmoji === true
+      }
       unwrapDisallowed
       components={{ code }}
     >

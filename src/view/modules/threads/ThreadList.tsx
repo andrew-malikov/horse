@@ -59,7 +59,7 @@ export function ThreadList({
                       <span className="ml-auto">{formatAge(thread.lastAt)}</span>
                     </div>
                     <div className="truncate font-medium">
-                      <MarkdownPreview text={thread.text} />
+                      <MarkdownPreview text={thread.text} emojis={thread.emojis} />
                     </div>
                     <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
                       <MessageSquare className="size-3.5" />
