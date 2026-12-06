@@ -24,6 +24,31 @@ Feature: Read and reply in threads
     Then the message "I checked the last 10 runs" shows the image "failures.png"
     And the message "I checked the last 10 runs" has 2 "👍" reactions
 
+  Scenario: Opening an image shows it full size
+    Given the app is open
+    When I open the image "failures.png"
+    Then I see the image "failures.png" full size
+
+  Scenario: A code block shows its language and copies its code
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    Then the code in the message "Here's the layout" is labelled "ts"
+    When I copy the code in the message "Here's the layout"
+    Then the clipboard has "const layout = { list: \"right\""
+
+  Scenario: Soft wrap fits a long code line
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And I turn on soft wrap in the message "Here's the layout"
+    Then the code in the message "Here's the layout" fits without scrolling
+
+  Scenario: A long message folds until expanded
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    Then the message "Release checklist" is folded
+    When I click "Show more"
+    Then the message "Release checklist" is unfolded
+
   Scenario: A reply appears in the open thread
     Given the app is open
     When I reply "Ship it"

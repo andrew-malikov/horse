@@ -16,6 +16,15 @@ const open = async (page: Page, backend: ReturnType<typeof mockBackend>) => {
 
 Given("the app is open", ({ page }) => open(page, mockBackend()));
 
+Given("the server rejects the token", ({ page }) =>
+  open(page, {
+    ...mockBackend(),
+    connect: async () => {
+      throw new Error("Invalid token");
+    },
+  }),
+);
+
 Given("Mattermost is not set up", ({ page }) => open(page, mockBackend({ server: "", token: "" })));
 
 When("I open the thread {string}", async ({ page }, text: string) => {
@@ -106,4 +115,50 @@ When("I show the {string} list", async ({ page }, name: string) => {
 
 Then("I see the channel {string}", async ({ page }, name: string) => {
   await expect(page.getByRole("navigation", { name: "Channels" }).getByText(name)).toBeVisible();
+});
+
+const message = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
+
+When("I open the image {string}", async ({ page }, name: string) => {
+  await page.locator("main").getByRole("button", { name }).click();
+});
+
+Then("I see the image {string} full size", async ({ page }, name: string) => {
+  await expect(page.getByRole("dialog", { name }).getByRole("img", { name })).toBeVisible();
+});
+
+Then(
+  "the code in the message {string} is labelled {string}",
+  async ({ page }, text: string, language: string) => {
+    await expect(message(page, text).getByText(language, { exact: true })).toBeVisible();
+  },
+);
+
+When("I copy the code in the message {string}", async ({ page }, text: string) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await message(page, text).getByRole("button", { name: "Copy code" }).click();
+});
+
+Then("the clipboard has {string}", async ({ page }, code: string) => {
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(code);
+});
+
+When("I turn on soft wrap in the message {string}", async ({ page }, text: string) => {
+  await message(page, text).getByRole("button", { name: "Soft wrap" }).click();
+});
+
+Then("the code in the message {string} fits without scrolling", async ({ page }, text: string) => {
+  const pre = message(page, text).locator("pre");
+  await expect.poll(() => pre.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+Then("the message {string} is folded", async ({ page }, text: string) => {
+  await expect(message(page, text).getByRole("button", { name: "Show more" })).toBeVisible();
+});
+
+Then("the message {string} is unfolded", async ({ page }, text: string) => {
+  await expect(message(page, text).getByRole("button", { name: "Show less" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 });

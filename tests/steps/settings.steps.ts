@@ -65,3 +65,7 @@ Then("debug logging is on", async ({ page }) => {
   await dialog.getByRole("button", { name: "Advanced" }).click();
   await expect(dialog.getByLabel("Debug logging")).toBeChecked();
 });
+
+Then("the settings say {string}", async ({ page }, text: string) => {
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText(text);
+});

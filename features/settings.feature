@@ -21,6 +21,13 @@ Feature: Settings from the command palette
     And I reopen the settings
     Then the Mattermost server is "https://chat.example.com"
 
+  Scenario: A rejected connection says why
+    Given the server rejects the token
+    When I press Shift twice
+    And I run the command "Settings"
+    And I connect to "https://chat.example.com" with the token "wrong"
+    Then the settings say "Invalid token"
+
   Scenario: Without a server the app asks to connect
     Given Mattermost is not set up
     When I click "Open Settings"

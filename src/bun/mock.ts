@@ -50,6 +50,16 @@ export function mockBackend(
       messages: [
         message("carol", 1500, "Thread list on the right, messages on the left. Thoughts?"),
         message("dave", 1440, "Feels odd at first, but the reading area gets the prime spot."),
+        message(
+          "carol",
+          1430,
+          `Here's the layout:\n\`\`\`ts\nconst layout = { list: "right", reading: "left", ${Array.from({ length: 12 }, (_, i) => `slot${i}: "free"`).join(", ")} };\n\`\`\``,
+        ),
+        message(
+          "dave",
+          1420,
+          `Release checklist:\n${Array.from({ length: 25 }, (_, i) => `${i + 1}. Check item ${i + 1}`).join("\n")}`,
+        ),
       ],
     },
     {

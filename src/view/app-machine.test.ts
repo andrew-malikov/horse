@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
 import type { Settings } from "@domain/settings";
-import type { Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
+import type { Channel, Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
 import { appMachine } from "./app-machine";
 
 const thread = (id: string): Thread => ({ id, channel: "c", text: "", replies: 0, lastAt: 0 });
@@ -13,9 +13,11 @@ const start = (
   {
     threads = async () => ({ threads: [] }),
     messages = async () => ({ messages: [] }),
+    channels = async () => [],
   }: {
     threads?: (cursor: string) => Promise<ThreadPage>;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
+    channels?: () => Promise<Channel[]>;
   } = {},
 ) =>
   createActor(
@@ -36,6 +38,7 @@ const start = (
         })),
         threads: fromPromise(({ input }) => threads(input)),
         messages: fromPromise(({ input }) => messages(input)),
+        channels: fromPromise(() => channels()),
         reply: fromPromise(({ input }) => reply(input)),
         ask: fromPromise(({ input }) => ask(input)),
       },
@@ -137,6 +140,32 @@ describe("appMachine", () => {
       { question: "why?", answer: "re: why?" },
       { question: "and then?", answer: "re: and then?" },
     ]);
+  });
+});
+
+describe("appMachine reconnecting", () => {
+  it("lists the new server's channels, not the old one's", async () => {
+    // Arrange
+    const servers = [["old"], ["new"]].map((names) =>
+      names.map((name): Channel => ({ id: name, name, lastAt: 0 })),
+    );
+    const actor = start(noReply, undefined, { channels: async () => servers.shift()! });
+    await waitFor(actor, (s) => s.matches("ready"));
+    actor.send({ type: "channels" });
+    await waitFor(actor, (s) => s.context.channels !== undefined);
+
+    // Act
+    actor.send({
+      type: "connect",
+      connection: { server: "s2", token: "t", session: "", antibot: "", userAgent: "" },
+    });
+    // The channel list asks again once a reconnect drops them.
+    await waitFor(actor, (s) => s.matches("ready") && s.context.channels === undefined);
+    actor.send({ type: "channels" });
+    await waitFor(actor, (s) => s.context.channels !== undefined);
+
+    // Assert
+    expect(actor.getSnapshot().context.channels?.map((c) => c.name)).toEqual(["new"]);
   });
 });
 
