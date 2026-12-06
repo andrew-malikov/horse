@@ -4,6 +4,7 @@ import { type KeyboardEvent, useState } from "react";
 
 import { AppActor, isPending } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@view/components/ui/dialog";
 import { Textarea } from "@view/components/ui/textarea";
 import { cn } from "@view/lib/tw";
 
@@ -129,14 +130,25 @@ function MessageItem({
             {full ? "Show less" : "Show more"}
           </Button>
         )}
-        {m.images?.map((image) => (
-          <img
-            key={image.id}
-            src={image.src}
-            alt={image.name}
-            className="mt-2 max-h-80 max-w-full rounded-md border"
-          />
-        ))}
+        {m.images && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {m.images.map((image) => (
+              <Dialog key={image.id}>
+                <DialogTrigger className="cursor-zoom-in overflow-hidden rounded-md border">
+                  <img src={image.src} alt={image.name} className="h-24 max-w-48 object-cover" />
+                </DialogTrigger>
+                <DialogContent className="w-max max-w-[95vw] p-2 sm:max-w-[95vw]">
+                  <DialogTitle className="sr-only">{image.name}</DialogTitle>
+                  <img
+                    src={image.src}
+                    alt={image.name}
+                    className="max-h-[90vh] max-w-full rounded"
+                  />
+                </DialogContent>
+              </Dialog>
+            ))}
+          </div>
+        )}
         <Reactions message={m} />
         {open && (
           <AgentPanel
