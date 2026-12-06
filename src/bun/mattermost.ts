@@ -63,8 +63,8 @@ export async function connectMattermost(
   const teams = await client.getMyTeams();
   // Full name when the profile has one, the username otherwise.
   const username = cached(async (id) => {
-    const { first_name, last_name, username } = await client.getUser(id);
-    return [first_name, last_name].filter(Boolean).join(" ") || username;
+    const { first_name, last_name, username: handle } = await client.getUser(id);
+    return [first_name, last_name].filter(Boolean).join(" ") || handle;
   });
   const picture = cached((id) => fetchImage(client, client.getProfilePictureUrl(id, 0)));
   // A missing picture leaves the initials in its place.
@@ -103,9 +103,10 @@ export async function connectMattermost(
       )
     ).flat();
   const reactions = async (post: Post) => {
+    const list = post.metadata?.reactions ?? [];
+    const names = await Promise.all(list.map(({ user_id }) => username(user_id)));
     const users: Record<string, string[]> = {};
-    for (const { emoji_name, user_id } of post.metadata?.reactions ?? [])
-      (users[emoji_name] ??= []).push(await username(user_id));
+    list.forEach(({ emoji_name }, i) => (users[emoji_name] ??= []).push(names[i]!));
     return users;
   };
   // The channel to post replies in, by id of every thread listed so far.
@@ -182,8 +183,8 @@ export async function connectMattermost(
   // Bun's WebSocket takes headers, so the upgrade request passes the gateway too, with the cookie as
   // fresh as the last API request left it; the shared DOM typings hide that overload.
   const socket = new WebSocketClient({
-    newWebSocketFn: (url) =>
-      new WebSocket(url, {
+    newWebSocketFn: (socketUrl) =>
+      new WebSocket(socketUrl, {
         headers: session.headers(),
       } satisfies Bun.WebSocketOptions as never),
   });

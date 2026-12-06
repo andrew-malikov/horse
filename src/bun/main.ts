@@ -30,10 +30,10 @@ const start = (connection: Connection) => {
         store,
         (thread) => rpc.send.thread(thread),
         (threadId, message) => rpc.send.message({ threadId, message }),
-        (session) => {
+        (cookie) => {
           log.info("mattermost", "The gateway refreshed the session cookie");
           store
-            .setConnection({ ...connection, session })
+            .setConnection({ ...connection, session: cookie })
             .catch((error) => log.error("store", "Saving the refreshed session failed", { error }));
         },
       )
