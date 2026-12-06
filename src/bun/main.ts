@@ -88,6 +88,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         await mattermost();
       },
       threads: async ({ cursor }) => (await mattermost()).threads(cursor),
+      channels: async () => (await mattermost()).channels(),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
       asks: store.asks,
       reply: async (params) => (await mattermost()).reply(params),

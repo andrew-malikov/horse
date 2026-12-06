@@ -99,3 +99,11 @@ Then("I do not see the agent conversation", async ({ page }) => {
 Then("the agent conversation shows {string}", async ({ page }, question: string) => {
   await expect(page.getByRole("region", { name: /Agent on/ })).toContainText(question);
 });
+
+When("I show the {string} list", async ({ page }, name: string) => {
+  await page.getByRole("radio", { name }).click();
+});
+
+Then("I see the channel {string}", async ({ page }, name: string) => {
+  await expect(page.getByRole("navigation", { name: "Channels" }).getByText(name)).toBeVisible();
+});

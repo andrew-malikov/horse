@@ -1,5 +1,10 @@
 Feature: Read and reply in threads
 
+  Scenario: The sidebar switches to the channel list
+    Given the app is open
+    When I show the "Channels" list
+    Then I see the channel "design"
+
   Scenario: Opening a thread shows its messages
     Given the app is open
     When I open the thread "Thread list on the right"

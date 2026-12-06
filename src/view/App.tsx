@@ -12,7 +12,7 @@ import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
-import { ThreadList } from "./modules/threads/ThreadList";
+import { Sidebar } from "./modules/threads/ThreadList";
 
 export function App({ backend }: { backend: Backend }) {
   return (
@@ -27,6 +27,7 @@ export function App({ backend }: { backend: Backend }) {
             return { page, asks };
           }),
           threads: fromPromise(({ input }) => backend.threads({ cursor: input })),
+          channels: fromPromise(() => backend.channels()),
           messages: fromPromise(({ input }) => backend.messages(input)),
           updates: fromCallback(({ sendBack }) => backend.subscribe(sendBack)),
           reply: fromPromise(({ input }) => backend.reply(input)),
@@ -79,7 +80,7 @@ function Layout() {
       </main>
       {!unconfigured && (
         <>
-          <ThreadList />
+          <Sidebar />
           {/* Pinned to the window corner so it stays put whether the sidebar is open or not. */}
           <SidebarTrigger className="absolute top-1.5 right-2 z-20" />
         </>

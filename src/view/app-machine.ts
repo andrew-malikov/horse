@@ -1,5 +1,13 @@
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
-import type { Ask, Message, MessagePage, Question, Thread, ThreadPage } from "@domain/thread";
+import type {
+  Ask,
+  Channel,
+  Message,
+  MessagePage,
+  Question,
+  Thread,
+  ThreadPage,
+} from "@domain/thread";
 import { createActorContext } from "@xstate/react";
 import type { Update } from "./backend";
 import {
@@ -37,6 +45,8 @@ export const appMachine = setup({
       threads: Thread[];
       /** Where the next page of threads starts; undefined once all are listed. */
       cursor: string | undefined;
+      /** Every channel the user is in; undefined until the list is first shown. */
+      channels: Channel[] | undefined;
       /** Messages of the threads opened so far, keyed by thread id. */
       messages: Record<string, readonly Message[]>;
       /** Where each loaded thread's older messages start; undefined once its root post is in. */
@@ -50,6 +60,7 @@ export const appMachine = setup({
     events: {} as
       | { type: "select"; threadId: string }
       | { type: "more" }
+      | { type: "channels" }
       | { type: "older" }
       | { type: "reply"; text: string }
       | { type: "ask"; messageId: string; text: string }
@@ -59,6 +70,7 @@ export const appMachine = setup({
       | { type: `xstate.done.actor.ask.${string}`; actorId: string; output: string }
       | { type: `xstate.done.actor.messages.${string}`; actorId: string; output: MessagePage }
       | { type: "xstate.done.actor.more"; actorId: string; output: ThreadPage }
+      | { type: "xstate.done.actor.channels"; actorId: string; output: Channel[] }
       | { type: `xstate.error.actor.${string}`; actorId: string; error: unknown },
   },
   actions: {
@@ -82,6 +94,7 @@ export const appMachine = setup({
     connect: fromPromise<void, Connection>(async () => {}),
     load: fromPromise<Loaded>(async () => ({ page: { threads: [] }, asks: {} })),
     threads: fromPromise<ThreadPage, string>(async () => ({ threads: [] })),
+    channels: fromPromise<Channel[]>(async () => []),
     messages: fromPromise<MessagePage, { threadId: string; cursor?: string }>(async () => ({
       messages: [],
     })),
@@ -100,6 +113,7 @@ export const appMachine = setup({
     settings: defaults,
     threads: [],
     cursor: undefined,
+    channels: undefined,
     messages: {},
     older: {},
     selectedId: null,
@@ -147,6 +161,18 @@ export const appMachine = setup({
           older: { ...context.older, [threadId]: event.output.cursor },
         };
       }),
+    },
+    channels: {
+      actions: enqueueActions(({ context, enqueue, self }) => {
+        if (context.channels !== undefined || running(self, "channels")) return;
+        enqueue.spawnChild("channels", { id: "channels" });
+      }),
+    },
+    "xstate.done.actor.channels": {
+      actions: assign({ channels: ({ event }) => event.output }),
+    },
+    "xstate.error.actor.channels": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
     },
     "xstate.error.actor.more": {
       actions: assign({ error: ({ event }) => String(event.error) }),
@@ -232,6 +258,8 @@ export const appMachine = setup({
               cursor: ({ event }) => event.output.page.cursor,
               messages: {},
               older: {},
+              // Another server may have other channels; the list loads them again when shown.
+              channels: undefined,
               asks: ({ event }) => event.output.asks,
               // Keep the open thread across reconnects when the server still has it.
               selectedId: ({ context, event }) =>

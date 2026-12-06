@@ -44,3 +44,13 @@ export type MessagePage = { readonly messages: readonly Message[]; readonly curs
 
 /** One question to the agent and its result; pending until answered or failed. */
 export type Ask = { readonly question: string; readonly answer?: string; readonly error?: string };
+
+/** A channel the user is a member of, as the channel list shows it. */
+export type Channel = {
+  readonly id: string;
+  readonly name: string;
+  /** The channel's picture, as a data URI; only direct messages have one, the other user's. */
+  readonly avatar?: string;
+  /** Epoch milliseconds of the latest post. */
+  readonly lastAt: number;
+};

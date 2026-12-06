@@ -1,9 +1,10 @@
 import { Client4, WebSocketClient } from "@mattermost/client";
+import type { ServerChannel } from "@mattermost/types/channels";
 import type { Post } from "@mattermost/types/posts";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 
 import { type Connection, defaultUserAgent } from "@domain/settings";
-import type { Message, MessagePage, Thread, ThreadPage } from "@domain/thread";
+import type { Channel, Message, MessagePage, Thread, ThreadPage } from "@domain/thread";
 
 import { cached } from "./cached";
 import { gatewaySession } from "./cookie";
@@ -60,13 +61,15 @@ export async function connectMattermost(
       log.error("mattermost", "avatar", { error });
       return undefined;
     });
-  const channelOf = cached(async (id) => {
-    const { type, name } = await client.getChannel(id);
+  const describe = async ({ type, name, display_name }: ServerChannel) => {
+    // A group message channel is named by a hash; its display name lists the members.
+    if (type === "G") return { channel: display_name };
     if (type !== "D") return { channel: name };
     // A direct message channel is named after both user ids; it shows as the other user.
     const other = name.split("__").find((userId) => userId !== me.id) ?? me.id;
     return { channel: await username(other), avatar: await avatar(other) };
-  });
+  };
+  const channelOf = cached(async (id) => describe(await client.getChannel(id)));
   const emojis = customEmojis(client);
   // shortcut: every preview seen stays in memory for the session; bound the cache if that grows too big.
   const preview = cached((id) => fetchImage(client, client.getFilePreviewUrl(id, 0)));
@@ -174,6 +177,19 @@ export async function connectMattermost(
 
   return {
     threads,
+    /** Every channel the user is in across teams, most recently active first. */
+    channels: async (): Promise<Channel[]> => {
+      const lists = await Promise.all(teams.map((team) => client.getMyChannels(team.id)));
+      // Direct message channels show up under every team.
+      const unique = [...new Map(lists.flat().map((c) => [c.id, c])).values()];
+      const listed = await Promise.all(
+        unique.map(async (c) => {
+          const shown = await describe(c);
+          return { id: c.id, name: shown.channel, avatar: shown.avatar, lastAt: c.last_post_at };
+        }),
+      );
+      return listed.sort((a, b) => b.lastAt - a.lastAt);
+    },
     /** `cursor` holds the oldest reply loaded so far, to continue before. */
     messages: async (threadId: string, cursor?: string): Promise<MessagePage> => {
       const from: { id: string; at: number } | undefined = cursor ? JSON.parse(cursor) : undefined;

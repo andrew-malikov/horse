@@ -15,6 +15,7 @@ declare global {
     horseSetPreferences: Host["setPreferences"];
     horseConnect: Host["connect"];
     horseThreads: Host["threads"];
+    horseChannels: Host["channels"];
     horseMessages: Host["messages"];
     horseAsks: Host["asks"];
     horseReply: Host["reply"];
@@ -29,6 +30,7 @@ createRoot(document.getElementById("root")!).render(
       setPreferences: (preferences) => window.horseSetPreferences(preferences),
       connect: (connection) => window.horseConnect(connection),
       threads: (p) => window.horseThreads(p),
+      channels: () => window.horseChannels(),
       messages: (p) => window.horseMessages(p),
       asks: () => window.horseAsks(),
       reply: (p) => window.horseReply(p),
