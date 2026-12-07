@@ -1,5 +1,5 @@
-import type { Ask, Message, Thread } from "@domain/thread";
-import { Bot, ChevronDown, ChevronUp, Paperclip } from "lucide-react";
+import type { Ask, Message } from "@domain/thread";
+import { Bot, ChevronDown, ChevronUp, MessageSquare, Paperclip } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 
 import { AppActor, isPending } from "@view/app-machine";
@@ -12,22 +12,24 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/too
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
+import { Composer, type FindUsers } from "./Composer";
 import { continues, formatTime, isLong } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
 import { whenVisible } from "./whenVisible";
 
-export function Conversation({ thread }: { thread: Thread }) {
+/** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
+export function Conversation({ id, name, users }: { id: string; name: string; users: FindUsers }) {
   // Undefined while they load.
-  const messages = AppActor.useSelector((s) => s.context.messages[thread.id]);
+  const messages = AppActor.useSelector((s) => s.context.messages[id]);
   // Older messages are on the server.
-  const older = AppActor.useSelector((s) => s.context.older[thread.id] !== undefined);
+  const older = AppActor.useSelector((s) => s.context.older[id] !== undefined);
   const sending = AppActor.useSelector((s) => s.matches("sending"));
   const { send } = AppActor.useActorRef();
   // Agent boxes the user opened or closed by hand; conversations themselves live in the machine.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   return (
-    <section aria-label={`~${thread.channel}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <section aria-label={name} className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* Reversed scroller starts at, and stays pinned to, the newest message. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
         <ol className="flex flex-col px-5 py-4">
@@ -47,17 +49,16 @@ export function Conversation({ thread }: { thread: Thread }) {
             // while the top is still in view.
             key={messages?.length}
             className="h-px shrink-0"
-            ref={whenVisible(() => send({ type: "older" }))}
+            ref={whenVisible(() => send({ type: "older", id }))}
           />
         )}
       </div>
-      <Textarea
-        rows={2}
-        aria-label="Reply"
-        placeholder="Reply… (Enter to send, Shift+Enter for newline)"
+      <Composer
+        label="Reply"
+        placeholder="Reply… @ to mention"
         disabled={sending}
-        className="mx-5 mb-4 w-auto resize-none"
-        onKeyDown={(e) => sendOnEnter(e, (text) => send({ type: "reply", text }))}
+        users={users}
+        onSend={(text) => send({ type: "reply", text })}
       />
     </section>
   );
@@ -176,6 +177,7 @@ function MessageItem({
           )}
           <Reactions message={m} />
         </Bubble>
+        {m.replies ? <Replies root={m} /> : null}
         {open && (
           <AgentPanel
             user={m.user}
@@ -188,6 +190,61 @@ function MessageItem({
         )}
       </div>
     </li>
+  );
+}
+
+/** A channel post's replies, folded until asked for; they load then. */
+function Replies({ root }: { root: Message }) {
+  const [open, setOpen] = useState(false);
+  // The thread's messages, root post included, once loaded.
+  const thread = AppActor.useSelector((s) => s.context.messages[root.id]);
+  const earlier = AppActor.useSelector((s) => s.context.older[root.id] !== undefined);
+  const { send } = AppActor.useActorRef();
+  // Agent boxes the user opened or closed by hand, as in the conversation.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const replies = thread?.filter((m) => m.id !== root.id) ?? [];
+  const count = root.replies ?? 0;
+  return (
+    <div className="mt-1">
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-expanded={open}
+        className="text-muted-foreground"
+        onClick={() => {
+          if (!open && !thread) send({ type: "older", id: root.id });
+          setOpen(!open);
+        }}
+      >
+        <MessageSquare />
+        {count} {count === 1 ? "reply" : "replies"}
+      </Button>
+      {open && (
+        <div className="mt-1 ml-1 border-l pl-3">
+          {earlier && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground"
+              onClick={() => send({ type: "older", id: root.id })}
+            >
+              Earlier replies
+            </Button>
+          )}
+          <ol aria-label={`Replies to ${root.user}`} className="flex flex-col">
+            {replies.map((m, index) => (
+              <MessageItem
+                key={m.id}
+                message={m}
+                grouped={continues(replies[index - 1], m)}
+                expanded={expanded[m.id]}
+                onExpand={(value) => setExpanded({ ...expanded, [m.id]: value })}
+              />
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
   );
 }
 

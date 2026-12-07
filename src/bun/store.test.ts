@@ -113,3 +113,25 @@ it("counts unread threads per space, leaving out settled ones and ones read else
   expect(opened).toMatchObject({ unread: false });
   expect(store.counts("s")).toEqual({ duty: 1 });
 });
+
+it("deletes a space, sending its threads to the guest space", async () => {
+  // Arrange
+  const store = tempStore();
+  const [added] = store.spaces({ type: "add", name: "Later" });
+  store.saveThread("s", { id: "t", lastAt: 1, data: "{}" });
+  store.place("t", { space: added!.id, settled: true });
+
+  // Act
+  const spaces = store.spaces({ type: "delete", id: added!.id });
+
+  // Assert
+  expect(spaces.map((s) => s.name)).not.toContain("Later");
+  const { threads } = await store.threads("s", [], { space: "guest", settled: true }, async () => ({
+    threads: [],
+    before: null,
+  }));
+  expect(threads).toHaveLength(1);
+  expect(() => store.spaces({ type: "delete", id: "guest" })).toThrow(
+    "Guest, People and Bots stay",
+  );
+});

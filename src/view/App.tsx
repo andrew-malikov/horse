@@ -27,22 +27,26 @@ export function App({ backend }: { backend: Backend }) {
           setPreferences: fromPromise(({ input }) => backend.setPreferences(input)),
           connect: fromPromise(({ input }) => backend.connect(input)),
           load: fromPromise(async () => {
-            const [asks, counts, me] = await Promise.all([
+            const [asks, counts, me, spaces] = await Promise.all([
               backend.asks(),
               backend.counts(),
               backend.me(),
+              backend.spaces(),
             ]);
-            return { asks, counts, me };
+            return { asks, counts, me, spaces };
           }),
           threads: fromPromise(({ input }) => backend.threads(input)),
           place: fromPromise(({ input }) => backend.place(input)),
           read: fromPromise(({ input }) => backend.read(input)),
+          spaces: fromPromise(({ input }) => backend.spaces(input)),
           counts: fromPromise(() => backend.counts()),
           me: fromPromise(() => backend.me()),
           setStatus: fromPromise(({ input }) => backend.setStatus(input)),
           clearCustomStatus: fromPromise(() => backend.clearCustomStatus()),
           logout: fromPromise(() => backend.logout()),
           channels: fromPromise(() => backend.channels()),
+          people: fromPromise(() => backend.people()),
+          posts: fromPromise(({ input }) => backend.posts(input)),
           messages: fromPromise(({ input }) => backend.messages(input)),
           updates: fromCallback(({ sendBack }) => backend.subscribe(sendBack)),
           reply: fromPromise(({ input }) => backend.reply(input)),
@@ -50,13 +54,16 @@ export function App({ backend }: { backend: Backend }) {
         },
       })}
     >
-      <Layout />
+      <Layout users={backend.users} />
     </AppActor.Provider>
   );
 }
 
-function Layout() {
+function Layout({ users }: { users: Backend["users"] }) {
   const selected = AppActor.useSelector((s) => selectedThread(s.context));
+  const person = AppActor.useSelector((s) =>
+    s.context.people?.find((c) => c.id === s.context.channelId),
+  );
   const unconfigured = AppActor.useSelector(
     (s) => !s.matches("booting") && !isConfigured(s.context.settings),
   );
@@ -69,28 +76,34 @@ function Layout() {
       className="relative h-screen"
       style={{ "--sidebar-width": "320px" } as CSSProperties}
     >
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="relative flex min-w-0 flex-1 flex-col">
         {/* Titlebar: macOS draws the window buttons over the left padding. */}
         <header className="electrobun-webkit-app-region-drag flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
-          <div className="electrobun-webkit-app-region-no-drag mr-2 flex">
-            <ProfileMenu />
-          </div>
           {selected ? (
             <>
               ~{selected.channel}
               <small className="text-muted-foreground ml-2 font-normal">
                 {selected.replies + 1} messages
               </small>
+              {!unconfigured && (
+                <div className="electrobun-webkit-app-region-no-drag ml-2 flex">
+                  <SettleButton thread={selected} />
+                </div>
+              )}
             </>
+          ) : person ? (
+            `@${person.name}`
           ) : (
             "Horse"
           )}
-          {!unconfigured && selected && <TitlebarActions thread={selected} />}
+          <TitlebarActions />
         </header>
         {unconfigured ? (
           <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
         ) : selected ? (
-          <Conversation thread={selected} />
+          <Conversation id={selected.id} name={`~${selected.channel}`} users={users} />
+        ) : person ? (
+          <Conversation id={person.id} name={`@${person.name}`} users={users} />
         ) : (
           <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
         )}
@@ -113,14 +126,14 @@ function Layout() {
   );
 }
 
-function TitlebarActions({ thread }: { thread: Thread }) {
+function TitlebarActions() {
   // With the sidebar closed, its trigger sits in this titlebar's corner.
   const { open } = useSidebar();
   return (
     <div
       className={`electrobun-webkit-app-region-no-drag ml-auto flex items-center gap-1 ${open ? "mr-2" : "mr-10"}`}
     >
-      <SettleButton thread={thread} />
+      <ProfileMenu />
     </div>
   );
 }

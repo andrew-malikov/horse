@@ -39,8 +39,32 @@ When("I reply {string}", async ({ page }, text: string) => {
   await page.getByRole("textbox", { name: "Reply" }).press("Enter");
 });
 
+When("I mention {string} in a reply", async ({ page }, name: string) => {
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.pressSequentially("@" + name.slice(0, 2));
+  await page.getByRole("option", { name }).click();
+  await reply.press("Enter");
+});
+
 Then("I see the message {string}", async ({ page }, text: string) => {
   await expect(page.getByRole("listitem").filter({ hasText: text })).toBeVisible();
+});
+
+Then("I do not see the message {string}", async ({ page }, text: string) => {
+  await expect(page.getByRole("listitem").filter({ hasText: text })).toHaveCount(0);
+});
+
+Then("the replies show the message {string}", async ({ page }, text: string) => {
+  await expect(
+    page
+      .getByRole("list", { name: /^Replies to/ })
+      .getByRole("listitem")
+      .filter({ hasText: text }),
+  ).toBeVisible();
+});
+
+When("I open the person {string}", async ({ page }, name: string) => {
+  await page.getByRole("region", { name: "People" }).getByRole("button", { name }).click();
 });
 
 Then(
@@ -218,11 +242,71 @@ When("I collapse the {string} space", async ({ page }, name: string) => {
 Then(
   "the {string} space has {int} unread thread(s)",
   async ({ page }, name: string, count: number) => {
-    await expect(space(page, name).locator("button[aria-expanded]")).toContainText(
-      `${count} unread`,
-    );
+    await expect(space(page, name)).toContainText(`${count} unread`);
   },
 );
+
+When("I add the space {string}", async ({ page }, name: string) => {
+  await page.getByRole("button", { name: "New space" }).click();
+  await page.getByRole("textbox", { name: "New space" }).fill(name);
+  await page.getByRole("textbox", { name: "New space" }).press("Enter");
+});
+
+When("I rename the {string} space to {string}", async ({ page }, name: string, renamed: string) => {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: `${name} actions` })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Space name" }).fill(renamed);
+  await page.getByRole("textbox", { name: "Space name" }).press("Enter");
+});
+
+When("I delete the {string} space", async ({ page }, name: string) => {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: `${name} actions` })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+});
+
+When(
+  "I drag the thread {string} to the {string} space",
+  async ({ page }, text: string, name: string) => {
+    await threadButton(page, text).dragTo(space(page, name));
+  },
+);
+
+When("I choose {string} in the spaces menu", async ({ page }, name: string) => {
+  await page.getByRole("button", { name: "Spaces" }).click();
+  await page.getByRole("menuitemcheckbox", { name }).click();
+  await page.keyboard.press("Escape");
+});
+
+When("I hide the {string} space", async ({ page }, name: string) => {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: `${name} actions` })
+    .click();
+  await page.getByRole("menuitem", { name: "Hide" }).click();
+});
+
+Then("the {string} space lists {string}", async ({ page }, name: string, text: string) => {
+  await expect(space(page, name).getByRole("button", { name: text })).toBeVisible();
+});
+
+Then("the {string} space does not list {string}", async ({ page }, name: string, text: string) => {
+  await expect(space(page, name).getByRole("button", { name: text })).toHaveCount(0);
+});
+
+Then("I see the space {string}", async ({ page }, name: string) => {
+  await expect(space(page, name)).toBeVisible();
+});
+
+Then("I do not see the space {string}", async ({ page }, name: string) => {
+  await expect(space(page, name)).toHaveCount(0);
+});
 
 When("I show the settled threads", async ({ page }) => {
   await page.getByRole("button", { name: "Settled" }).click();

@@ -1,4 +1,5 @@
 import type { Profile, Status } from "@domain/thread";
+import { useState } from "react";
 import { Circle, CircleCheck, CircleMinus, Clock, LogOut, X } from "lucide-react";
 
 import { AppActor } from "@view/app-machine";
@@ -34,6 +35,7 @@ const dndFor: [string, (now: number) => number | undefined][] = [
 export function ProfileMenu() {
   const me = AppActor.useSelector((s) => s.context.me);
   const { send } = AppActor.useActorRef();
+  const [open, setOpen] = useState(false);
   if (!me) return null;
 
   const status = (props: { status: Status; dndUntil?: number }) =>
@@ -50,15 +52,22 @@ export function ProfileMenu() {
 
   // Reopening fetches the status anew: it changes on the server too.
   return (
-    <DropdownMenu onOpenChange={(open) => open && send({ type: "profile" })}>
+    <DropdownMenu
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) send({ type: "profile" });
+      }}
+    >
+      {/* Dims the conversation, the nearest positioned ancestor, while the menu is open. */}
+      {open && <div className="absolute inset-0 z-10 bg-black/50" />}
       {/* Open, the trigger becomes a tab of the menu in its fill and border; the menu shows the avatar. */}
       <DropdownMenuTrigger
         aria-label="Profile"
-        className="focus-visible:ring-ring/50 data-[state=open]:bg-popover data-[state=open]:border-border flex size-8 items-center justify-center rounded-md border border-transparent outline-none data-[state=open]:border-b-0 not-data-[state=open]:hover:bg-accent/50 focus-visible:ring-[3px] data-[state=open]:rounded-b-none data-[state=open]:*:invisible"
+        className="focus-visible:ring-ring/50 relative z-20 data-[state=open]:bg-popover data-[state=open]:border-border flex size-8 items-center justify-center rounded-md border border-transparent outline-none data-[state=open]:border-b-0 not-data-[state=open]:hover:bg-accent/50 focus-visible:ring-[3px] data-[state=open]:rounded-b-none data-[state=open]:*:invisible"
       >
         <StatusAvatar me={me} className="size-6 text-[10px]" dot="size-2 ring-background" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" sideOffset={0} className="w-64 rounded-tl-none">
+      <DropdownMenuContent align="end" sideOffset={0} className="w-64 rounded-tr-none">
         {/* Who I am reads as a card; the groups below are set apart by space and a heading, not lines. */}
         <div className="bg-muted/50 rounded-sm">
           <div className="flex items-center gap-3 p-2">

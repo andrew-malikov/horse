@@ -8,9 +8,12 @@ import type {
   Profile,
   Status,
   Question,
+  Space,
+  SpaceChange,
   Thread,
   ThreadPage,
   Category,
+  Channel,
 } from "@domain/thread";
 
 export type HorseRPC = {
@@ -36,10 +39,16 @@ export type HorseRPC = {
       clearCustomStatus: { params: void; response: Profile };
       /** Forgets the login and disconnects. */
       logout: { params: void; response: void };
+      /** Applies the change, if any; answers with every space in order. */
+      spaces: { params: SpaceChange | undefined; response: Space[] };
       /** Unread threads per space, across every thread stored. */
       counts: { params: void; response: Counts };
       /** Every channel the user is in, by category, all at once. */
       channels: { params: void; response: Category[] };
+      /** The user's direct and group message channels, latest first. */
+      people: { params: void; response: Channel[] };
+      /** A channel's newest top-level posts, or the ones before `cursor`; their replies load by `messages`. */
+      posts: { params: { channelId: string; cursor?: string }; response: MessagePage };
       /** The thread's newest messages, or the ones before `cursor`. */
       messages: {
         params: { threadId: string; cursor?: string };
@@ -47,8 +56,11 @@ export type HorseRPC = {
       };
       /** The user's saved agent conversations, keyed by message id. */
       asks: { params: void; response: Record<string, Ask[]> };
+      /** Posts in the thread; given a direct message channel's id, posts in the channel itself. */
       reply: { params: { threadId: string; text: string }; response: Message };
       ask: { params: Question; response: string };
+      /** Users whose name or username starts with the term, for @mentions. */
+      users: { params: { term: string }; response: Pick<Profile, "name" | "username">[] };
     };
     messages: {};
   };

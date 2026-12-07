@@ -1,15 +1,20 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
-import type {
-  Category,
-  Counts,
-  Message,
-  MessagePage,
-  Place,
-  Profile,
-  Status,
-  Question,
-  Thread,
-  ThreadPage,
+import {
+  type Category,
+  type Channel,
+  type Counts,
+  type Message,
+  type MessagePage,
+  type Place,
+  type Profile,
+  type Status,
+  type Question,
+  type Space,
+  type SpaceChange,
+  type Thread,
+  type ThreadPage,
+  defaultSpaces,
+  guest,
 } from "@domain/thread";
 
 const minutes = (n: number) => Date.now() - n * 60_000;
@@ -111,13 +116,40 @@ export function mockBackend(
     },
   ];
 
+  // Direct message channels, with their top-level posts, and the replies to those by root id.
+  const deploy = message("alice", 20, "Can you look at my deploy script?", { replies: 2 });
+  const people: { channel: Channel; posts: Message[] }[] = [
+    {
+      channel: { id: "dm-alice", name: "alice", lastAt: minutes(18) },
+      posts: [message("alice", 90, "Lunch today?"), deploy],
+    },
+    {
+      channel: { id: "dm-bob", name: "bob", lastAt: minutes(600) },
+      posts: [message("bob", 600, "Thanks for the review!")],
+    },
+    {
+      channel: { id: "dm-ci", name: "ci-bot", lastAt: minutes(5), bot: true },
+      posts: [message("ci-bot", 5, "Nightly build failed", { bot: true })],
+    },
+  ];
+  const replies: Record<string, Message[]> = {
+    [deploy.id]: [
+      deploy,
+      message("me", 19, "Sure, which branch?"),
+      message("alice", 18, "deploy-fix"),
+    ],
+  };
+
+  let spaces: Space[] = [...defaultSpaces];
   const places: Record<string, Place> = {};
-  const placeOf = (id: string) => places[id] ?? { space: "guest", settled: false };
+  const placeOf = (id: string) => places[id] ?? { space: guest, settled: false };
 
   let settings: Settings = {
     theme: "dark",
     debug: false,
     collapsed: [],
+    hidden: [],
+    hideEmpty: false,
     server: "",
     token: "",
     session: "",
@@ -176,13 +208,31 @@ export function mockBackend(
     logout: async () => {
       settings = { ...settings, token: "", session: "", antibot: "" };
     },
+    spaces: async (change?: SpaceChange) => {
+      if (change?.type === "add")
+        spaces = [{ id: crypto.randomUUID(), name: change.name }, ...spaces];
+      if (change?.type === "rename")
+        spaces = spaces.map((s) => (s.id === change.id ? { ...s, name: change.name } : s));
+      if (change?.type === "delete") {
+        spaces = spaces.filter((s) => s.id !== change.id);
+        for (const [id, place] of Object.entries(places))
+          if (place.space === change.id) places[id] = { ...place, space: guest };
+      }
+      return spaces;
+    },
     counts: async (): Promise<Counts> => {
-      const counts: Partial<Record<Place["space"], number>> = {};
+      const counts: Record<string, number> = {};
       for (const t of threads) {
         const { space, settled } = placeOf(t.id);
         if (t.unread && !settled) counts[space] = (counts[space] ?? 0) + 1;
       }
       return counts;
+    },
+    people: async () => people.map((p) => p.channel),
+    posts: async ({ channelId }: { channelId: string; cursor?: string }): Promise<MessagePage> => {
+      const person = people.find((p) => p.channel.id === channelId);
+      if (!person) throw new Error(`No channel ${channelId}`);
+      return { messages: person.posts };
     },
     // Three per page, newest first, so the first thread's root post loads on demand.
     messages: async ({
@@ -192,6 +242,7 @@ export function mockBackend(
       threadId: string;
       cursor?: string;
     }): Promise<MessagePage> => {
+      if (replies[threadId]) return { messages: replies[threadId] };
       const thread = threads.find((t) => t.id === threadId);
       if (!thread) throw new Error(`No thread ${threadId}`);
       const end = Number(cursor ?? thread.messages.length);
@@ -212,7 +263,23 @@ export function mockBackend(
       },
     ],
     asks: async () => ({}),
+    users: async (term: string) =>
+      [
+        { name: "Alice Liddell", username: "alice" },
+        { name: "Bob Builder", username: "bob" },
+        { name: "Me Myself", username: "me" },
+      ].filter((u) =>
+        [u.username, ...u.name.split(" ")].some((part) =>
+          part.toLowerCase().startsWith(term.toLowerCase()),
+        ),
+      ),
     reply: async ({ threadId, text }: { threadId: string; text: string }) => {
+      const person = people.find((p) => p.channel.id === threadId);
+      if (person) {
+        const posted = message("me", 0, text);
+        person.posts = [...person.posts, posted];
+        return posted;
+      }
       const index = threads.findIndex((t) => t.id === threadId);
       const thread = threads[index];
       if (!thread) throw new Error(`No thread ${threadId}`);

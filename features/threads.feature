@@ -24,6 +24,72 @@ Feature: Read and reply in threads
     Then the "Guest" space does not list the thread "Thread list on the right"
     And the "Duty" space lists the thread "Thread list on the right"
 
+  Scenario: Dragging a thread onto a space files it there
+    Given the app is open
+    When I drag the thread "Thread list on the right" to the "Duty" space
+    Then the "Guest" space does not list the thread "Thread list on the right"
+    And the "Duty" space lists the thread "Thread list on the right"
+
+  Scenario: A new space takes threads
+    Given the app is open
+    When I add the space "Later"
+    And I open the thread "Thread list on the right"
+    And I press Shift twice
+    And I run the command "Move to Later"
+    Then the "Later" space lists the thread "Thread list on the right"
+
+  Scenario: Empty spaces hide on request
+    Given the app is open
+    Then I see the space "Duty"
+    When I choose "Hide empty spaces" in the spaces menu
+    Then I do not see the space "Duty"
+    And I see the space "Guest"
+    When I choose "Hide empty spaces" in the spaces menu
+    Then I see the space "Duty"
+
+  Scenario: A hidden space shows again from the spaces menu
+    Given the app is open
+    When I hide the "People" space
+    Then I do not see the space "People"
+    When I choose "People" in the spaces menu
+    Then I see the space "People"
+
+  Scenario: Direct messages with bots go to the Bots space
+    Given the app is open
+    Then the "Bots" space lists "ci-bot"
+    And the "People" space does not list "ci-bot"
+
+  Scenario: Renaming a space
+    Given the app is open
+    When I rename the "Duty" space to "Chores"
+    Then I see the space "Chores"
+    And I do not see the space "Duty"
+
+  Scenario: Deleting a space sends its threads to Guest
+    Given the app is open
+    When I drag the thread "Thread list on the right" to the "Duty" space
+    And I delete the "Duty" space
+    Then I do not see the space "Duty"
+    And the "Guest" space lists the thread "Thread list on the right"
+
+  Scenario: Opening a person shows our direct messages
+    Given the app is open
+    When I open the person "alice"
+    Then I see the message "Lunch today?"
+    And I do not see the message "deploy-fix"
+
+  Scenario: Replies to a direct message unfold under it
+    Given the app is open
+    When I open the person "alice"
+    And I click "2 replies"
+    Then the replies show the message "deploy-fix"
+
+  Scenario: Writing to a person posts in our direct messages
+    Given the app is open
+    When I open the person "alice"
+    And I reply "On my way"
+    Then I see the message "On my way"
+
   Scenario: A settled thread waits in the settled list
     Given the app is open
     When I open the thread "Thread list on the right"
@@ -88,6 +154,11 @@ Feature: Read and reply in threads
     Given the app is open
     When I reply "Ship it"
     Then I see the message "Ship it"
+
+  Scenario: Mentioning someone sends their username
+    Given the app is open
+    When I mention "Alice Liddell" in a reply
+    Then I see the message "@alice"
 
   Scenario: Asking the agent about a message answers below it, not in the thread
     Given the app is open

@@ -69,8 +69,9 @@ export async function connectMattermost(
   const me = await client.getMe();
   const teams = await client.getMyTeams();
   // Full name when the profile has one, the username otherwise.
+  const userById = cached((id) => client.getUser(id));
   const username = cached(async (id) => {
-    const { first_name, last_name, username: handle } = await client.getUser(id);
+    const { first_name, last_name, username: handle } = await userById(id);
     return [first_name, last_name].filter(Boolean).join(" ") || handle;
   });
   const picture = cached((id) => fetchImage(client, client.getProfilePictureUrl(id, 0)));
@@ -80,12 +81,13 @@ export async function connectMattermost(
       log.error("mattermost", "avatar", { error });
       return undefined;
     });
+  // A direct message channel is named after both user ids; it shows as the other user.
+  const otherUser = (name: string) => name.split("__").find((userId) => userId !== me.id) ?? me.id;
   const describe = async ({ type, name, display_name }: ServerChannel) => {
     // A group message channel is named by a hash; its display name lists the members.
     if (type === "G") return { channel: display_name };
     if (type !== "D") return { channel: name };
-    // A direct message channel is named after both user ids; it shows as the other user.
-    const other = name.split("__").find((userId) => userId !== me.id) ?? me.id;
+    const other = otherUser(name);
     return { channel: await username(other), avatar: await avatar(other) };
   };
   const channel = cached((id) => client.getChannel(id));
@@ -130,6 +132,18 @@ export async function connectMattermost(
   };
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
+  // Ids of the direct and group message channels listed so far; their posts show by channel.
+  const direct = new Set<string>();
+  // Direct message channels show up under every team.
+  const myChannels = async () => {
+    const lists = await Promise.all(teams.map((team) => client.getMyChannels(team.id)));
+    return [...new Map(lists.flat().map((c) => [c.id, c])).values()];
+  };
+  const toChannel = async (c: ServerChannel): Promise<Channel> => {
+    const shown = await describe(c);
+    const bot = c.type === "D" && (await userById(otherUser(c.name))).is_bot;
+    return { id: c.id, name: shown.channel, avatar: shown.avatar, lastAt: c.last_post_at, bot };
+  };
 
   const toMessage = async (post: Post): Promise<Message> => ({
     id: post.id,
@@ -219,8 +233,10 @@ export async function connectMattermost(
     try {
       if (event === "posted") {
         const post: Post = JSON.parse(data.post!);
-        if (!channels.has(post.root_id) || post.type.startsWith("system_")) return;
-        onMessage(post.root_id, await toMessage(post));
+        const known = channels.has(post.root_id) || direct.has(post.channel_id);
+        if (!known || post.type.startsWith("system_")) return;
+        // shortcut: a reply in a direct channel doesn't bump its root's reply count until reloaded.
+        onMessage(post.root_id || post.channel_id, await toMessage(post));
       } else if (event === "thread_updated") {
         // Fires for followed threads only, on every reply, so it is also how new threads arrive.
         const thread: UserThreadWithPost = JSON.parse(data.thread!);
@@ -293,27 +309,39 @@ export async function connectMattermost(
     },
     /** Every channel the user is in across teams, under the sidebar categories they set up. */
     channels: async (): Promise<Category[]> => {
-      const [lists, sidebars] = await Promise.all([
-        Promise.all(teams.map((team) => client.getMyChannels(team.id))),
+      const [unique, sidebars] = await Promise.all([
+        myChannels(),
         Promise.all(teams.map((team) => client.getChannelCategories(me.id, team.id))),
       ]);
-      // Direct message channels show up under every team.
-      const unique = [...new Map(lists.flat().map((c) => [c.id, c])).values()];
-      const listed = await Promise.all(
-        unique.map(async (c): Promise<Channel> => {
-          const shown = await describe(c);
-          return {
-            id: c.id,
-            name: shown.channel,
-            avatar: shown.avatar,
-            lastAt: c.last_post_at,
-          };
-        }),
-      );
+      const listed = await Promise.all(unique.map(toChannel));
       const ordered = sidebars.flatMap(({ categories, order }) =>
         order.flatMap((id) => categories.filter((c) => c.id === id)),
       );
       return categorize(ordered, listed);
+    },
+    people: async () => {
+      const people = (await myChannels()).filter((c) => c.type === "D" || c.type === "G");
+      for (const c of people) direct.add(c.id);
+      const listed = await Promise.all(people.map(toChannel));
+      return listed.sort((a, b) => b.lastAt - a.lastAt);
+    },
+    /** `cursor` holds the oldest post loaded so far, to continue before. */
+    posts: async (channelId: string, cursor?: string): Promise<MessagePage> => {
+      // Collapsed threads: top-level posts only, each with its reply count.
+      const { posts, order } = cursor
+        ? await client.getPostsBefore(channelId, cursor, 0, pageSize, false, true)
+        : await client.getPosts(channelId, 0, pageSize, false, true);
+      const page = order.map((id) => posts[id]!).sort((a, b) => a.create_at - b.create_at);
+      return {
+        messages: await Promise.all(
+          page
+            .filter((post) => !post.root_id && !post.type.startsWith("system_"))
+            .map(async (post) =>
+              Object.assign(await toMessage(post), { replies: post.reply_count }),
+            ),
+        ),
+        cursor: order.length === pageSize ? page[0]!.id : undefined,
+      };
     },
     /** `cursor` holds the oldest reply loaded so far, to continue before. */
     messages: async (threadId: string, cursor?: string): Promise<MessagePage> => {
@@ -336,16 +364,24 @@ export async function connectMattermost(
       };
     },
     reply: async ({ threadId, text }: { threadId: string; text: string }) => {
-      const channel_id = channels.get(threadId);
+      const top = direct.has(threadId);
+      const channel_id = top ? threadId : channels.get(threadId);
       if (!channel_id) throw new Error(`No thread ${threadId}`);
       // The websocket echo of this post reaches the view too; it skips messages it already has.
       return toMessage(
         await client.createPost({
           channel_id,
-          root_id: threadId,
+          root_id: top ? "" : threadId,
           message: text,
         }),
       );
+    },
+    users: async (term: string) => {
+      const { users } = await client.autocompleteUsers(term, "", "");
+      return users.map((user) => ({
+        name: [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
+        username: user.username,
+      }));
     },
     close: () => socket.close(),
   };

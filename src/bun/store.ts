@@ -2,7 +2,19 @@ import { Database } from "bun:sqlite";
 import { secrets } from "bun";
 
 import type { Connection, Preferences, Settings, Theme } from "@domain/settings";
-import type { Ask, Counts, Place, Question, Space } from "@domain/thread";
+import {
+  type Ask,
+  type Counts,
+  bots,
+  defaultSpaces,
+  fixedSpaces,
+  guest,
+  people,
+  type Place,
+  type Question,
+  type Space,
+  type SpaceChange,
+} from "@domain/thread";
 
 // The session cookies live in the OS keychain, never in the database file.
 const cookiesKey = { service: "dev.horse.app", name: "mattermost-cookies" };
@@ -53,6 +65,23 @@ export function openStore(path: string) {
   db.run(
     "create index if not exists threads_list on threads (server, space, settled, last_at desc, id desc)",
   );
+  db.run(`create table if not exists spaces (
+    id text primary key,
+    name text not null,
+    position integer not null
+  )`);
+  if (!db.query("select 1 from spaces limit 1").get())
+    defaultSpaces.forEach(({ id, name }, position) =>
+      db.run("insert into spaces (id, name, position) values (?, ?, ?)", [id, name, position]),
+    );
+  // Spaces added to the defaults since go on top of the user's, People first.
+  for (const { id, name } of defaultSpaces
+    .filter((s) => s.id === bots || s.id === people)
+    .reverse())
+    db.run(
+      "insert or ignore into spaces (id, name, position) values (?, ?, (select min(position) - 1 from spaces))",
+      [id, name],
+    );
   db.run(`create table if not exists horizons (
     team_id text primary key,
     before text,
@@ -73,7 +102,7 @@ export function openStore(path: string) {
   // The server's own view of the thread: unread until the user views its latest post.
   const isUnread = "json_extract(data, '$.last_viewed_at') < last_at";
   const columns = `data, space, settled, ${isUnread} as unread`;
-  type Row = { data: string; space: Space; settled: number; unread: number };
+  type Row = { data: string; space: string; settled: number; unread: number };
   const filed = ({ data, space, settled, unread }: Row): Filed => ({
     data,
     space,
@@ -107,10 +136,35 @@ export function openStore(path: string) {
       synced,
     ]);
 
+  const named = (name: string) => {
+    if (name.trim() === "") throw new Error("A space needs a name");
+    return name.trim();
+  };
+  /** Applies the change, if any, and answers with every space in order. */
+  const spaces = (change?: SpaceChange) => {
+    if (change && change.type !== "add" && fixedSpaces.includes(change.id))
+      throw new Error("Guest, People and Bots stay as they are");
+    if (change?.type === "add")
+      db.run(
+        "insert into spaces (id, name, position) values (?, ?, (select coalesce(min(position), 0) - 1 from spaces))",
+        [crypto.randomUUID(), named(change.name)],
+      );
+    if (change?.type === "rename")
+      db.run("update spaces set name = ? where id = ?", [named(change.name), change.id]);
+    // The deleted space's threads go to the guest space, settled ones staying settled.
+    if (change?.type === "delete")
+      db.transaction(() => {
+        db.run("update threads set space = ? where space = ?", [guest, change.id]);
+        db.run("delete from spaces where id = ?", [change.id]);
+      })();
+    return db.query<Space, []>("select id, name from spaces order by position, rowid").all();
+  };
+
   return {
     saveThread,
     horizon,
     setHorizon,
+    spaces,
     /** Files the thread; undefined when it isn't stored. */
     place: (id: string, { space, settled }: Place) => {
       const row = db
@@ -139,7 +193,7 @@ export function openStore(path: string) {
     counts: (server: string): Counts =>
       Object.fromEntries(
         db
-          .query<{ space: Space; n: number }, [string]>(
+          .query<{ space: string; n: number }, [string]>(
             `select space, count(*) as n from threads
              where server = ? and settled = 0 and ${isUnread} group by space`,
           )
@@ -179,7 +233,7 @@ export function openStore(path: string) {
         const rows = db
           .query<
             Row & { id: string; last_at: number },
-            [string, Space, number, number, number, string, number]
+            [string, string, number, number, number, string, number]
           >(
             `select id, last_at, ${columns} from threads
              where server = ? and space = ? and settled = ? and last_at >= ? and (last_at, id) < (?, ?)
@@ -213,7 +267,9 @@ export function openStore(path: string) {
       theme: (get("theme") as Theme | undefined) ?? "dark",
       debug: get("debug") === "true",
       // Saved comma separated, as String() writes an array.
-      collapsed: (get("collapsed")?.split(",").filter(Boolean) ?? []) as Space[],
+      collapsed: get("collapsed")?.split(",").filter(Boolean) ?? [],
+      hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
+      hideEmpty: get("hideEmpty") === "true",
       server: get("server") ?? "",
       userAgent: get("userAgent") ?? "",
       ...noCookies,

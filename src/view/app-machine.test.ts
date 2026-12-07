@@ -13,6 +13,7 @@ import type {
   Thread,
   ThreadPage,
 } from "@domain/thread";
+import { defaultSpaces } from "@domain/thread";
 import { appMachine } from "./app-machine";
 
 const thread = (id: string, extra: Partial<Thread> = {}): Thread => ({
@@ -58,6 +59,8 @@ const start = (
           theme: "dark",
           debug: false,
           collapsed: [],
+          hidden: [],
+          hideEmpty: false,
           server: "s",
           token: "t",
           session: "",
@@ -67,6 +70,7 @@ const start = (
         load: fromPromise(async () => ({
           asks: {},
           counts: {},
+          spaces: [...defaultSpaces],
           me: {
             name: "Me",
             username: "me",

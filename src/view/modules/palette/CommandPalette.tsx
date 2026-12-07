@@ -8,7 +8,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { spaces, type Space } from "@domain/thread";
+import { isDirect } from "@domain/thread";
+
 import { doublePress } from "@shared/double-press";
 import { AppActor, selectedThread } from "@view/app-machine";
 import {
@@ -24,6 +25,7 @@ import {
 export function CommandPalette({ onSettings }: { onSettings: () => void }) {
   const [open, setOpen] = useState(false);
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
+  const spaces = AppActor.useSelector((s) => s.context.spaces);
   const { send } = AppActor.useActorRef();
 
   useEffect(() => {
@@ -72,9 +74,9 @@ export function CommandPalette({ onSettings }: { onSettings: () => void }) {
               {thread.settled ? <ArchiveRestore /> : <Archive />}
               {thread.settled ? "Unsettle" : "Settle"}
             </CommandItem>
-            {(Object.entries(spaces) as [Space, string][])
-              .filter(([space]) => space !== thread.space)
-              .map(([space, name]) => (
+            {spaces
+              .filter((space) => space.id !== thread.space && !isDirect(space.id))
+              .map(({ id: space, name }) => (
                 <CommandItem
                   key={space}
                   onSelect={run(() =>

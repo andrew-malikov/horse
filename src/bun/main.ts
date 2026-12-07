@@ -115,12 +115,16 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         (await session.catch(() => null))?.close();
         session = start(connection);
       },
+      spaces: (change) => store.spaces(change),
       counts: async () => (await mattermost()).counts(),
       channels: async () => (await mattermost()).channels(),
+      people: async () => (await mattermost()).people(),
+      posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
       asks: store.asks,
       reply: async (params) => (await mattermost()).reply(params),
       ask: (question) => store.ask(question, agent),
+      users: async ({ term }) => (await mattermost()).users(term),
     }),
     messages: {},
   },

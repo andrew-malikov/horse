@@ -20,6 +20,8 @@ export type Message = {
   }[];
   /** Who reacted with each emoji, by emoji name, in the order they were first used. */
   readonly reactions?: Readonly<Record<string, readonly string[]>>;
+  /** How many replies it has; set only on a channel's posts, whose replies load apart. */
+  readonly replies?: number;
 };
 
 /** A private question to the agent about one message; never posted to the thread. */
@@ -29,19 +31,41 @@ export type Question = {
   readonly text: string;
 };
 
-/** The spaces the user files threads into, by id; new threads arrive in the guest space. */
-export const spaces = {
-  imbox: "Imbox",
-  duty: "Duty",
-  review: "Code review",
-  project: "Project",
-  consultation: "Consultation",
-  guest: "Guest",
-} as const;
-export type Space = keyof typeof spaces;
+/** A space the user files threads into. */
+export type Space = { readonly id: string; readonly name: string };
+
+/** Where new threads arrive, and where a deleted space's threads go; it can't be renamed, deleted or hidden. */
+export const guest = "guest";
+/** Lists the direct and group message channels with people. */
+export const people = "people";
+/** Lists the direct message channels with bots. */
+export const bots = "bots";
+/** Spaces every install has, which can't be renamed or deleted. */
+export const fixedSpaces: readonly string[] = [guest, people, bots];
+/** The space lists direct message channels rather than threads. */
+export const isDirect = (space: string) => space === people || space === bots;
+
+/** An edit to the user's spaces; a new space goes on top. */
+export type SpaceChange =
+  | { readonly type: "add"; readonly name: string }
+  | { readonly type: "rename"; readonly id: string; readonly name: string }
+  | { readonly type: "delete"; readonly id: string };
+
+/** The spaces a new install starts with, in order. */
+export const defaultSpaces: readonly Space[] = [
+  { id: people, name: "People" },
+  { id: bots, name: "Bots" },
+  { id: "imbox", name: "Imbox" },
+  { id: "duty", name: "Duty" },
+  { id: "review", name: "Code review" },
+  { id: "project", name: "Project" },
+  { id: "consultation", name: "Consultation" },
+  { id: guest, name: "Guest" },
+];
 
 /** Where a thread is filed: a space, and whether the user settled it there. Also names a thread list. */
-export type Place = { readonly space: Space; readonly settled: boolean };
+/** `space` is a space id. */
+export type Place = { readonly space: string; readonly settled: boolean };
 
 /** A Mattermost thread as the list shows it; its messages load when it is opened. */
 export type Thread = Place & {
@@ -61,7 +85,7 @@ export type Thread = Place & {
 };
 
 /** How many unread threads each space holds, settled ones aside; a space with none is left out. */
-export type Counts = Readonly<Partial<Record<Space, number>>>;
+export type Counts = Readonly<Record<string, number>>;
 
 /** A section of the channel list, as the user arranged it on the server. */
 export type Category = {
@@ -119,4 +143,6 @@ export type Channel = {
   readonly avatar?: string;
   /** Epoch milliseconds of the latest post. */
   readonly lastAt: number;
+  /** A direct message channel with a bot. */
+  readonly bot?: boolean;
 };

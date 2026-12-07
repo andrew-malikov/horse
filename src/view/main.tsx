@@ -37,12 +37,16 @@ createRoot(document.getElementById("root")!).render(
       setStatus: (p) => rpc.request.setStatus(p),
       clearCustomStatus: () => rpc.request.clearCustomStatus(),
       logout: () => rpc.request.logout(),
+      spaces: (change) => rpc.request.spaces(change),
       counts: () => rpc.request.counts(),
       channels: () => rpc.request.channels(),
+      people: () => rpc.request.people(),
+      posts: (params) => rpc.request.posts(params),
       messages: (params) => rpc.request.messages(params),
       asks: () => rpc.request.asks(),
       reply: (params) => rpc.request.reply(params),
       ask: (question) => rpc.request.ask(question),
+      users: (term) => rpc.request.users({ term }),
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);

@@ -8,9 +8,12 @@ import type {
   Profile,
   Status,
   Question,
+  Space,
+  SpaceChange,
   Thread,
   ThreadPage,
   Category,
+  Channel,
 } from "@domain/thread";
 
 /** What the view needs from the host; Electrobun in the app, Playwright in tests. */
@@ -25,13 +28,19 @@ export type Backend = {
   readonly setStatus: (params: { status: Status; dndUntil?: number }) => Promise<Profile>;
   readonly clearCustomStatus: () => Promise<Profile>;
   readonly logout: () => Promise<void>;
+  readonly spaces: (change?: SpaceChange) => Promise<Space[]>;
   readonly counts: () => Promise<Counts>;
   readonly channels: () => Promise<Category[]>;
+  readonly people: () => Promise<Channel[]>;
+  readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly asks: () => Promise<Record<string, Ask[]>>;
+  /** `threadId` may be a direct message channel's, to post in the channel itself. */
   readonly reply: (params: { threadId: string; text: string }) => Promise<Message>;
   /** Resolves with the agent's answer, which may take minutes. */
   readonly ask: (question: Question) => Promise<string>;
+  /** Users whose name or username starts with the term, for @mentions. */
+  readonly users: (term: string) => Promise<Pick<Profile, "name" | "username">[]>;
   /** Hears threads and posts changing on the server; returns the unsubscribe. */
   readonly subscribe: (listener: (update: Update) => void) => () => void;
 };

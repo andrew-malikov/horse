@@ -1,5 +1,3 @@
-import type { Space } from "./thread";
-
 export type Theme = "system" | "light" | "dark";
 
 /** Chrome's User-Agent on a Mac; a gateway may only accept the one of the browser its cookies came from. */
@@ -25,8 +23,12 @@ export const isConfigured = ({ server, token }: Connection) => server !== "" && 
 export type Preferences = {
   readonly theme: Theme;
   readonly debug: boolean;
-  /** Spaces whose threads the list hides. */
-  readonly collapsed: readonly Space[];
+  /** Ids of the spaces whose threads the list hides. */
+  readonly collapsed: readonly string[];
+  /** Ids of the spaces the list leaves out; never the guest space. */
+  readonly hidden: readonly string[];
+  /** Leaves out the spaces with no threads in the shown list. */
+  readonly hideEmpty: boolean;
 };
 
 export type Settings = Connection & Preferences;

@@ -21,12 +21,16 @@ declare global {
     horseSetStatus: Host["setStatus"];
     horseClearCustomStatus: Host["clearCustomStatus"];
     horseLogout: Host["logout"];
+    horseSpaces: Host["spaces"];
     horseCounts: Host["counts"];
     horseChannels: Host["channels"];
+    horsePeople: Host["people"];
+    horsePosts: Host["posts"];
     horseMessages: Host["messages"];
     horseAsks: Host["asks"];
     horseReply: Host["reply"];
     horseAsk: Host["ask"];
+    horseUsers: Host["users"];
   }
 }
 
@@ -43,12 +47,16 @@ createRoot(document.getElementById("root")!).render(
       setStatus: (p) => window.horseSetStatus(p),
       clearCustomStatus: () => window.horseClearCustomStatus(),
       logout: () => window.horseLogout(),
+      spaces: (change) => window.horseSpaces(change),
       counts: () => window.horseCounts(),
       channels: () => window.horseChannels(),
+      people: () => window.horsePeople(),
+      posts: (p) => window.horsePosts(p),
       messages: (p) => window.horseMessages(p),
       asks: () => window.horseAsks(),
       reply: (p) => window.horseReply(p),
       ask: (q) => window.horseAsk(q),
+      users: (term) => window.horseUsers(term),
       // shortcut: the mock server never changes threads on its own.
       subscribe: () => () => {},
     }}
