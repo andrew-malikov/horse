@@ -13,7 +13,13 @@ it("formats age in the largest whole unit", () => {
 });
 
 it("groups a message only under the same author within five minutes", () => {
-  const msg = (user: string, at: number): Message => ({ id: `${user}${at}`, user, at, text: "" });
+  const msg = (user: string, at: number): Message => ({
+    id: `${user}${at}`,
+    user,
+    username: user,
+    at,
+    text: "",
+  });
   expect(continues(undefined, msg("a", 0))).toBe(false);
   expect(continues(msg("a", 0), msg("a", 4 * 60_000))).toBe(true);
   expect(continues(msg("a", 0), msg("a", 5 * 60_000))).toBe(false);

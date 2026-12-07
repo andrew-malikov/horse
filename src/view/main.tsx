@@ -46,7 +46,8 @@ createRoot(document.getElementById("root")!).render(
       asks: () => rpc.request.asks(),
       reply: (params) => rpc.request.reply(params),
       ask: (question) => rpc.request.ask(question),
-      users: (term) => rpc.request.users({ term }),
+      users: (term, id) => rpc.request.users({ term, id }),
+      user: (username) => rpc.request.user({ username }),
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);

@@ -26,3 +26,10 @@ export const attachmentTexts = (post: Post) => {
 /** A post's text followed by its attachments, for places that show it as one text. */
 export const postText = (post: Post) =>
   [post.message, ...attachmentTexts(post)].filter(Boolean).join("\n\n");
+
+/** Ids of the posts the text links to on the server at `origin`, each once, in order. */
+export const permalinks = (text: string, origin: string) => {
+  const escaped = origin.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const pattern = new RegExp(`${escaped}/[^/\\s]+/pl/([a-z0-9]{26})`, "g");
+  return [...new Set(Array.from(text.matchAll(pattern), (match) => match[1]!))];
+};

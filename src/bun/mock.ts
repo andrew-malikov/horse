@@ -13,6 +13,7 @@ import {
   type SpaceChange,
   type Thread,
   type ThreadPage,
+  type Upload,
   defaultSpaces,
   guest,
 } from "@domain/thread";
@@ -21,12 +22,38 @@ const minutes = (n: number) => Date.now() - n * 60_000;
 const message = (user: string, ago: number, text: string, extra?: Partial<Message>): Message => ({
   id: crypto.randomUUID(),
   user,
+  username: user,
   at: minutes(ago),
   text,
   ...extra,
 });
 const chart =
   "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='120'><rect width='100%25' height='100%25' fill='%23888'/></svg>";
+
+const team: Pick<
+  Profile,
+  "name" | "username" | "position" | "customStatus" | "email" | "timeZone"
+>[] = [
+  { name: "Alice Liddell", username: "alice" },
+  { name: "Bob Builder", username: "bob" },
+  {
+    name: "Carol Danvers",
+    username: "carol",
+    position: "Acme | QA Engineer",
+    email: "carol@example.com",
+    timeZone: "Europe/Minsk",
+    customStatus: { emoji: "palm_tree", text: "Holidays December 7-13th" },
+  },
+  { name: "Me Myself", username: "me" },
+];
+
+/** A posted message's files; images preview as themselves. */
+const uploaded = (files: readonly Upload[] = []) =>
+  files.map(({ name, data }) => ({
+    id: crypto.randomUUID(),
+    name,
+    src: data.startsWith("data:image/") ? data : undefined,
+  }));
 
 type Mocked = {
   id: string;
@@ -83,7 +110,30 @@ export function mockBackend(
             },
           },
         ),
-        message("alice", 32, "Nice, can you open a PR?"),
+        message(
+          "dave",
+          33,
+          "Same race as before: https://mock.example.com/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa and https://mock.example.com/team/pl/bbbbbbbbbbbbbbbbbbbbbbbbbb",
+          {
+            quotes: [
+              {
+                id: "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+                user: "erin",
+                at: minutes(20_000),
+                text: "The db fixture teardown races the next suite's setup.",
+                channel: "town-square",
+              },
+              {
+                id: "bbbbbbbbbbbbbbbbbbbbbbbbbb",
+                user: "bob",
+                at: minutes(19_000),
+                text: "Fixed by awaiting teardown in `afterAll`.",
+                channel: "dev",
+              },
+            ],
+          },
+        ),
+        message("alice", 32, "Nice, can you open a PR? cc @carol"),
       ],
     },
     {
@@ -271,26 +321,40 @@ export function mockBackend(
     ],
     asks: async () => ({}),
     users: async (term: string) =>
-      [
-        { name: "Alice Liddell", username: "alice" },
-        { name: "Bob Builder", username: "bob" },
-        { name: "Me Myself", username: "me" },
-      ].filter((u) =>
+      team.filter((u) =>
         [u.username, ...u.name.split(" ")].some((part) =>
           part.toLowerCase().startsWith(term.toLowerCase()),
         ),
       ),
-    reply: async ({ threadId, text }: { threadId: string; text: string }) => {
+    // Anyone posting is someone; the team just has fuller profiles.
+    user: async (username: string): Promise<Profile> =>
+      username === profile.username
+        ? profile
+        : {
+            name: username,
+            status: "away",
+            ...team.find((u) => u.username === username),
+            username,
+          },
+    reply: async ({
+      threadId,
+      text,
+      files,
+    }: {
+      threadId: string;
+      text: string;
+      files?: readonly Upload[];
+    }) => {
       const person = people.find((p) => p.channel.id === threadId);
       if (person) {
-        const posted = message("me", 0, text);
+        const posted = message("me", 0, text, { files: uploaded(files) });
         person.posts = [...person.posts, posted];
         return posted;
       }
       const index = threads.findIndex((t) => t.id === threadId);
       const thread = threads[index];
       if (!thread) throw new Error(`No thread ${threadId}`);
-      const posted = message("me", 0, text);
+      const posted = message("me", 0, text, { files: uploaded(files) });
       threads[index] = { ...thread, messages: [...thread.messages, posted] };
       return posted;
     },

@@ -1,4 +1,4 @@
-import type { Profile, Status } from "@domain/thread";
+import type { Status } from "@domain/thread";
 import { useState } from "react";
 import { Circle, CircleCheck, CircleMinus, Clock, LogOut, X } from "lucide-react";
 
@@ -16,8 +16,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
-import { cn } from "@view/lib/tw";
-import { Avatar } from "@view/modules/threads/Avatar";
+import { StatusAvatar } from "@view/modules/threads/Avatar";
 import { formatUntil } from "@view/modules/threads/format";
 import { MarkdownPreview } from "@view/modules/threads/Markdown";
 
@@ -65,13 +64,13 @@ export function ProfileMenu() {
         aria-label="Profile"
         className="focus-visible:ring-ring/50 relative z-20 data-[state=open]:bg-popover data-[state=open]:border-border flex size-8 items-center justify-center rounded-md border border-transparent outline-none data-[state=open]:border-b-0 not-data-[state=open]:hover:bg-accent/50 focus-visible:ring-[3px] data-[state=open]:rounded-b-none data-[state=open]:*:invisible"
       >
-        <StatusAvatar me={me} className="size-6 text-[10px]" dot="size-2 ring-background" />
+        <StatusAvatar user={me} className="size-6 text-[10px]" dot="size-2 ring-background" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={0} className="w-64 rounded-tr-none">
         {/* Who I am reads as a card; the groups below are set apart by space and a heading, not lines. */}
         <div className="bg-muted/50 rounded-sm">
           <div className="flex items-center gap-3 p-2">
-            <StatusAvatar me={me} className="size-10 text-sm" dot="size-3 ring-popover" />
+            <StatusAvatar user={me} className="size-10 text-sm" dot="size-3 ring-popover" />
             <div className="min-w-0 text-sm">
               <p className="truncate font-semibold">{me.name}</p>
               <p className="text-muted-foreground truncate">@{me.username}</p>
@@ -137,28 +136,5 @@ export function ProfileMenu() {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-const statusColor: Record<Status, string> = {
-  online: "bg-green-600",
-  away: "bg-amber-500",
-  dnd: "bg-red-600",
-  offline: "bg-popover border-2 border-muted-foreground",
-};
-
-/** My picture with my status as a dot on its corner; the menu names the status for screen readers. */
-function StatusAvatar({ me, className, dot }: { me: Profile; className: string; dot: string }) {
-  return (
-    <span className="relative">
-      <Avatar name={me.name} src={me.avatar} className={className} />
-      <span
-        className={cn(
-          "absolute -right-0.5 -bottom-0.5 rounded-full ring-2",
-          statusColor[me.status],
-          dot,
-        )}
-      />
-    </span>
   );
 }

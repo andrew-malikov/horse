@@ -1,6 +1,6 @@
 import type { Root } from "mdast";
 import { findAndReplace } from "mdast-util-find-and-replace";
-import type { ElementType } from "react";
+import type { ComponentProps, ElementType } from "react";
 import ReactMarkdown, {
   type Components,
   type ExtraProps,
@@ -11,6 +11,7 @@ import remarkBreaks from "remark-breaks";
 import remarkEmoji from "remark-emoji";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "./CodeBlock";
+import { UserCard } from "./UserCard";
 
 // Mattermost, unlike CommonMark, turns a single newline into a line break.
 // shortcut: remark-emoji misses some Mattermost aliases (:thumbsup:, :thinking_face:); map Mattermost's own names when that shows.
@@ -39,6 +40,40 @@ const customEmoji =
           },
         },
     ]);
+
+// Mattermost's mentions of everyone, not of a user.
+const everyone = new Set(["all", "channel", "here"]);
+
+/** Marks each `@username` so it renders as a mention; a dot ending it, like a sentence's, stays text. */
+const mentions = () => (tree: Root) =>
+  findAndReplace(
+    tree,
+    [
+      /(?<![\w@])@([\w-]+(?:\.[\w-]+)*)/g,
+      (match: string, username: string) =>
+        // Not a bare text node, which would merge into the text around it.
+        !everyone.has(username) && {
+          type: "emphasis",
+          children: [{ type: "text", value: match }],
+          data: { hName: "span", hProperties: { dataMention: username } },
+        },
+    ],
+    // Email addresses and links keep their text.
+    { ignore: ["link", "linkReference"] },
+  );
+
+/** A mention opens a quick look at the user; any other span stays a span. */
+const span = ({ node: _node, ...props }: ExtraProps & ComponentProps<"span">) => {
+  const username = (props as { "data-mention"?: string })["data-mention"];
+  if (username === undefined) return <span {...props} />;
+  return (
+    <UserCard username={username}>
+      <button type="button" className="bg-primary/15 text-primary rounded px-1 hover:underline">
+        {props.children}
+      </button>
+    </UserCard>
+  );
+};
 
 // Custom emoji arrive as data URIs, which the default transform blanks out.
 const urlTransform: UrlTransform = (url, key) =>
@@ -73,6 +108,7 @@ const components: Components = {
   table: styled("table", "block overflow-x-auto text-sm"),
   th: styled("th", "border px-2 py-1 text-left font-semibold"),
   td: styled("td", "border px-2 py-1"),
+  span,
 };
 
 /** A post or agent answer as Mattermost-flavoured Markdown; raw HTML in it stays inert. */
@@ -80,7 +116,7 @@ export function Markdown({ text, emojis }: { text: string; emojis?: Emojis }) {
   return (
     <div className="flex flex-col gap-2 [overflow-wrap:anywhere]">
       <ReactMarkdown
-        remarkPlugins={[...plugins, customEmoji(emojis)]}
+        remarkPlugins={[...plugins, mentions, customEmoji(emojis)]}
         urlTransform={urlTransform}
         components={components}
       >

@@ -2,6 +2,7 @@ import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
   Counts,
+  MentionUser,
   Message,
   MessagePage,
   Place,
@@ -12,6 +13,7 @@ import type {
   SpaceChange,
   Thread,
   ThreadPage,
+  Upload,
   Category,
   Channel,
 } from "@domain/thread";
@@ -57,10 +59,18 @@ export type HorseRPC = {
       /** The user's saved agent conversations, keyed by message id. */
       asks: { params: void; response: Record<string, Ask[]> };
       /** Posts in the thread; given a direct message channel's id, posts in the channel itself. */
-      reply: { params: { threadId: string; text: string }; response: Message };
+      reply: {
+        params: { threadId: string; text: string; files?: readonly Upload[] };
+        response: Message;
+      };
       ask: { params: Question; response: string };
-      /** Users whose name or username starts with the term, for @mentions. */
-      users: { params: { term: string }; response: Pick<Profile, "name" | "username">[] };
+      /** Users whose name or username starts with the term, for @mentions; the conversation's channel members first. */
+      users: {
+        params: { term: string; id: string };
+        response: MentionUser[];
+      };
+      /** The user's profile as it now is, status included. */
+      user: { params: { username: string }; response: Profile };
     };
     messages: {};
   };

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 
-import { MarkdownPreview } from "./Markdown";
+import { Markdown, MarkdownPreview } from "./Markdown";
 
 it("previews a post as inline formatting only, so it fits one line inside a button", () => {
   const html = renderToStaticMarkup(
@@ -26,4 +26,14 @@ it("shows a custom emoji the post carries as its image, and only that one", () =
   expect(html).toContain(`src="${src}" alt=":opszone_p2:"`);
   expect(html).toContain(":constructor:");
   expect(html).not.toContain("x.test");
+});
+
+it("turns @usernames into mentions, but not email addresses, @here or a sentence's dot", () => {
+  const html = renderToStaticMarkup(
+    createElement(Markdown, {
+      text: "cc @carol.d. and @bob, mail bob@x.test or @here, `@code`",
+    }),
+  );
+  const mentioned = [...html.matchAll(/<button[^>]*>(@[^<]*)<\/button>/g)].map((m) => m[1]);
+  expect(mentioned).toEqual(["@carol.d", "@bob"]);
 });

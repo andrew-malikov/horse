@@ -2,11 +2,13 @@ import { Client4, WebSocketClient } from "@mattermost/client";
 import type { ServerChannel } from "@mattermost/types/channels";
 import type { Post } from "@mattermost/types/posts";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
+import type { UserProfile, UserStatus } from "@mattermost/types/users";
 
 import { type Connection, defaultUserAgent } from "@domain/settings";
 import type {
   Category,
   Channel,
+  MentionUser,
   Message,
   MessagePage,
   Place,
@@ -14,12 +16,13 @@ import type {
   Status,
   Thread,
   ThreadPage,
+  Upload,
 } from "@domain/thread";
 
 import { cached } from "./cached";
 import { categorize } from "./categories";
 import { gatewaySession } from "./cookie";
-import { attachmentTexts, postText } from "./attachments";
+import { attachmentTexts, permalinks, postText } from "./attachments";
 import { customEmojis } from "./emoji";
 import { customStatus } from "./status";
 import { fetchImage } from "./image";
@@ -27,6 +30,16 @@ import { log } from "./log";
 import type { openStore, Stored } from "./store";
 
 const pageSize = 30;
+
+/** The zone the user's clock follows; the server sends the flag as a boolean or a string. */
+const timeZone = (zone: UserProfile["timezone"]) =>
+  (String(zone?.useAutomaticTimezone) === "true"
+    ? zone?.automaticTimezone
+    : zone?.manualTimezone) || undefined;
+
+/** Full name when the profile has one, the username otherwise. */
+const fullName = ({ first_name, last_name, username }: UserProfile) =>
+  [first_name, last_name].filter(Boolean).join(" ") || username;
 
 // Client4 calls the global fetch and offers no hook, so requests to the connected server are
 // routed through its gateway session here.
@@ -68,12 +81,8 @@ export async function connectMattermost(
 
   const me = await client.getMe();
   const teams = await client.getMyTeams();
-  // Full name when the profile has one, the username otherwise.
   const userById = cached((id) => client.getUser(id));
-  const username = cached(async (id) => {
-    const { first_name, last_name, username: handle } = await userById(id);
-    return [first_name, last_name].filter(Boolean).join(" ") || handle;
-  });
+  const username = cached(async (id) => fullName(await userById(id)));
   const picture = cached((id) => fetchImage(client, client.getProfilePictureUrl(id, 0)));
   // A missing picture leaves the initials in its place.
   const avatar = (userId: string) =>
@@ -115,21 +124,50 @@ export async function connectMattermost(
     list.forEach(({ emoji_name }, i) => (users[emoji_name] ??= []).push(names[i]!));
     return users;
   };
-  // Fetched afresh each time: the status changes on the server, by other clients and by itself.
-  const profile = async (): Promise<Profile> => {
-    const [user, { status, dnd_end_time }] = await Promise.all([
-      client.getMe(),
-      client.getStatus(me.id),
-    ]);
-    return {
-      name: [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
-      username: user.username,
-      avatar: await avatar(me.id),
-      status: status as Status,
-      dndUntil: status === "dnd" && dnd_end_time ? dnd_end_time * 1000 : undefined,
-      customStatus: customStatus(user.props?.customStatus),
-    };
+  // shortcut: a linked post stays as first seen for the session; edits show after a restart.
+  const linked = cached((id) => client.getPost(id));
+  // A link to a post the user can't read, or that's gone, stays just a link.
+  const quotes = async (post: Post) => {
+    const found = await Promise.all(
+      permalinks(post.message, url).map(async (id) => {
+        try {
+          const quoted = await linked(id);
+          return [
+            {
+              id,
+              user: await username(quoted.user_id),
+              avatar: await avatar(quoted.user_id),
+              at: quoted.create_at,
+              text: postText(quoted),
+              emojis: await emojis(quoted),
+              channel: (await channelOf(quoted.channel_id)).channel,
+            },
+          ];
+        } catch (error) {
+          log.error("mattermost", "quote", { error });
+          return [];
+        }
+      }),
+    );
+    return found.flat();
   };
+  const toProfile = async (
+    user: UserProfile,
+    { status, dnd_end_time }: UserStatus,
+  ): Promise<Profile> => ({
+    name: fullName(user),
+    username: user.username,
+    position: user.position || undefined,
+    email: user.email || undefined,
+    timeZone: timeZone(user.timezone),
+    avatar: await avatar(user.id),
+    status: status as Status,
+    dndUntil: status === "dnd" && dnd_end_time ? dnd_end_time * 1000 : undefined,
+    customStatus: customStatus(user.props?.customStatus),
+  });
+  // Fetched afresh each time: the status changes on the server, by other clients and by itself.
+  const profile = async () =>
+    toProfile(...(await Promise.all([client.getMe(), client.getStatus(me.id)])));
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
   // Ids of the channels whose posts show by channel: direct and group messages listed, and any opened.
@@ -148,6 +186,7 @@ export async function connectMattermost(
   const toMessage = async (post: Post): Promise<Message> => ({
     id: post.id,
     user: await username(post.user_id),
+    username: (await userById(post.user_id)).username,
     avatar: await avatar(post.user_id),
     at: post.create_at,
     text: post.message,
@@ -156,6 +195,7 @@ export async function connectMattermost(
     emojis: await emojis(post),
     files: await files(post),
     reactions: await reactions(post),
+    quotes: await quotes(post),
   });
 
   const toThread = async (
@@ -373,25 +413,57 @@ export async function connectMattermost(
           has_next && oldest ? JSON.stringify({ id: oldest.id, at: oldest.create_at }) : undefined,
       };
     },
-    reply: async ({ threadId, text }: { threadId: string; text: string }) => {
+    reply: async ({
+      threadId,
+      text,
+      files: uploads = [],
+    }: {
+      threadId: string;
+      text: string;
+      files?: readonly Upload[];
+    }) => {
       const top = direct.has(threadId);
       const channel_id = top ? threadId : channels.get(threadId);
       if (!channel_id) throw new Error(`No thread ${threadId}`);
+      const form = new FormData();
+      form.append("channel_id", channel_id);
+      const blobs = await Promise.all(
+        uploads.map(async ({ data }) => (await plainFetch(data)).blob()),
+      );
+      blobs.forEach((blob, i) => form.append("files", blob, uploads[i]!.name));
+      const file_ids =
+        uploads.length > 0 ? (await client.uploadFile(form)).file_infos.map(({ id }) => id) : [];
       // The websocket echo of this post reaches the view too; it skips messages it already has.
       return toMessage(
         await client.createPost({
           channel_id,
           root_id: top ? "" : threadId,
           message: text,
+          file_ids,
         }),
       );
     },
-    users: async (term: string) => {
-      const { users } = await client.autocompleteUsers(term, "", "");
-      return users.map((user) => ({
-        name: [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
-        username: user.username,
-      }));
+    users: async (term: string, id: string): Promise<MentionUser[]> => {
+      // As Mattermost's own box asks: those in the channel, then everyone else.
+      const channel_id = direct.has(id) ? id : channels.get(id);
+      // The server wants a team with a channel; direct and group messages have none, so any of ours.
+      const team_id = channel_id && ((await channel(channel_id)).team_id || teamIds[0]!);
+      const { users, out_of_channel = [] } = await client.autocompleteUsers(
+        term,
+        team_id ?? "",
+        channel_id ?? "",
+      );
+      return Promise.all(
+        [...users, ...out_of_channel].map(async (user) => ({
+          name: fullName(user),
+          username: user.username,
+          avatar: await avatar(user.id),
+        })),
+      );
+    },
+    user: async (name: string) => {
+      const user = await client.getUserByUsername(name);
+      return toProfile(user, await client.getStatus(user.id));
     },
     close: () => socket.close(),
   };

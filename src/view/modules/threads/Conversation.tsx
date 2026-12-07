@@ -1,24 +1,49 @@
-import type { Ask, Message } from "@domain/thread";
-import { Bot, ChevronDown, ChevronUp, MessageSquare, Paperclip } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import type { Ask, Message, Quote } from "@domain/thread";
+import {
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  MessageSquare,
+  Paperclip,
+  X,
+} from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useCallback, useState } from "react";
 
 import { AppActor, isPending } from "@view/app-machine";
+import type { Backend } from "@view/backend";
 import { Badge } from "@view/components/ui/badge";
 import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
 import { Button } from "@view/components/ui/button";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@view/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@view/components/ui/dialog";
 import { Textarea } from "@view/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/tooltip";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
-import { Composer, type FindUsers } from "./Composer";
+import { Composer } from "./Composer";
 import { continues, formatTime, isLong } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
+import { UserCard } from "./UserCard";
 import { whenVisible } from "./whenVisible";
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
-export function Conversation({ id, name, users }: { id: string; name: string; users: FindUsers }) {
+export function Conversation({
+  id,
+  name,
+  users,
+}: {
+  id: string;
+  name: string;
+  users: Backend["users"];
+}) {
+  const findUsers = useCallback((term: string) => users(term, id), [users, id]);
   // Undefined while they load.
   const messages = AppActor.useSelector((s) => s.context.messages[id]);
   // Older messages are on the server.
@@ -60,8 +85,8 @@ export function Conversation({ id, name, users }: { id: string; name: string; us
           label="Reply"
           placeholder="Reply… @ to mention"
           disabled={sending}
-          users={users}
-          onSend={(text) => send({ type: "reply", text })}
+          users={findUsers}
+          onSend={(text, files) => send({ type: "reply", text, files })}
         />
       </div>
     </section>
@@ -116,7 +141,12 @@ function MessageItem({
       {grouped ? (
         <div />
       ) : (
-        <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
+        <UserCard username={m.username}>
+          {/* The name next to it opens the same card for keyboard and screen reader users. */}
+          <button type="button" tabIndex={-1} className="self-start">
+            <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
+          </button>
+        </UserCard>
       )}
       <div>
         {/* Grouped messages float their time and agent button over the top-right corner, backed only on hover so it doesn't sit as a box over a code block. */}
@@ -126,7 +156,16 @@ function MessageItem({
             grouped && "group-hover:bg-background absolute top-0 right-0 rounded-md",
           )}
         >
-          {!grouped && <b className="text-foreground mr-1.5 text-sm">{m.user}</b>}
+          {!grouped && (
+            <UserCard username={m.username}>
+              <button
+                type="button"
+                className="text-foreground mr-1.5 text-sm font-bold hover:underline"
+              >
+                {m.user}
+              </button>
+            </UserCard>
+          )}
           {!grouped && m.bot && (
             <Badge variant="secondary" className="mr-1.5 px-1.5 py-0 text-[10px]">
               Bot
@@ -171,7 +210,7 @@ function MessageItem({
             </div>
           ))}
           {m.files && m.files.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            <div className="mt-2 flex flex-wrap items-start gap-2">
               {m.files.map((file) =>
                 file.src === undefined ? (
                   <span
@@ -182,23 +221,12 @@ function MessageItem({
                     {file.name}
                   </span>
                 ) : (
-                  <Dialog key={file.id}>
-                    <DialogTrigger className="cursor-zoom-in overflow-hidden rounded-md border">
-                      <img src={file.src} alt={file.name} className="h-24 max-w-48 object-cover" />
-                    </DialogTrigger>
-                    <DialogContent className="w-max max-w-[95vw] p-2 sm:max-w-[95vw]">
-                      <DialogTitle className="sr-only">{file.name}</DialogTitle>
-                      <img
-                        src={file.src}
-                        alt={file.name}
-                        className="max-h-[90vh] max-w-full rounded"
-                      />
-                    </DialogContent>
-                  </Dialog>
+                  <ImagePreview key={file.id} name={file.name} src={file.src} />
                 ),
               )}
             </div>
           )}
+          {m.quotes && m.quotes.length > 0 && <Quotes quotes={m.quotes} />}
           {!m.replies && <Reactions message={m} className="mt-1.5" />}
         </Bubble>
         {open && (
@@ -218,6 +246,82 @@ function MessageItem({
         </Replies>
       ) : null}
     </li>
+  );
+}
+
+/** Messages the text links to, side by side; more than fit scroll sideways. */
+function Quotes({ quotes }: { quotes: readonly Quote[] }) {
+  return (
+    <div
+      role="group"
+      aria-label="Linked messages"
+      className="mt-2 flex snap-x gap-2 overflow-x-auto"
+    >
+      {quotes.map((q) => (
+        <blockquote
+          key={q.id}
+          aria-label={`${q.user}'s message`}
+          className="bg-card flex w-80 max-w-full shrink-0 snap-start flex-col gap-1 rounded-lg border p-3 shadow-xs"
+        >
+          <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+            <Avatar name={q.user} src={q.avatar} className="size-5 rounded text-[8px]" />
+            <span className="text-foreground truncate font-bold">{q.user}</span>
+            <span className="truncate">{q.channel}</span>
+            <span className="ml-auto shrink-0">{formatTime(q.at)}</span>
+          </div>
+          <div className="line-clamp-3 text-sm">
+            <MarkdownPreview text={q.text} emojis={q.emojis} />
+          </div>
+        </blockquote>
+      ))}
+    </div>
+  );
+}
+
+/** An attached image under its name, which folds it away; the image opens full size. */
+function ImagePreview({ name, src }: { name: string; src: string }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-expanded={open}
+        className="text-muted-foreground -ml-1.5"
+        onClick={() => setOpen(!open)}
+      >
+        {open ? <ChevronDown /> : <ChevronRight />}
+        {name}
+      </Button>
+      {open && (
+        <Dialog>
+          <DialogTrigger
+            aria-label={`View ${name}`}
+            className="cursor-zoom-in overflow-hidden rounded-md border"
+          >
+            <img src={src} alt={name} className="max-h-72 max-w-full object-contain" />
+          </DialogTrigger>
+          {/* Just the picture; its close button floats above its corner, off the image. */}
+          <DialogContent
+            showCloseButton={false}
+            className="w-max max-w-[95vw] border-0 bg-transparent p-0 shadow-none sm:max-w-[95vw]"
+          >
+            <DialogTitle className="sr-only">{name}</DialogTitle>
+            <img src={src} alt={name} className="max-h-[calc(100vh-6rem)] max-w-full rounded-md" />
+            <DialogClose asChild>
+              <Button
+                variant="secondary"
+                size="icon-sm"
+                aria-label="Close"
+                className="absolute -top-10 right-0 rounded-full"
+              >
+                <X />
+              </Button>
+            </DialogClose>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
   );
 }
 

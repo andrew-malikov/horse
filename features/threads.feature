@@ -127,6 +127,11 @@ Feature: Read and reply in threads
     And the message "I checked the last 10 runs" shows the file "nightly.log"
     And the message "I checked the last 10 runs" has 2 "👍" reactions
 
+  Scenario: A message shows the messages it links to
+    Given the app is open
+    Then the message "Same race as before" quotes "erin" saying "The db fixture teardown races"
+    And the message "Same race as before" quotes "bob" saying "Fixed by awaiting teardown"
+
   Scenario: Hovering a message's reactions lists who reacted
     Given the app is open
     Then hovering the reactions on "I checked the last 10 runs" lists "alice, bob, dave"
@@ -135,6 +140,48 @@ Feature: Read and reply in threads
     Given the app is open
     When I open the image "failures.png"
     Then I see the image "failures.png" full size
+
+  Scenario: An image preview folds away under its name
+    Given the app is open
+    When I toggle the image "failures.png"
+    Then I do not see the image "failures.png"
+    When I toggle the image "failures.png"
+    Then the message "I checked the last 10 runs" shows the image "failures.png"
+
+  Scenario: Attaching an image sends it along with the reply
+    Given the app is open
+    When I attach the image "screenshot.png"
+    Then the reply box shows the image "screenshot.png"
+    When I reply "See attached"
+    Then the message "See attached" shows the image "screenshot.png"
+
+  Scenario: Files alone make a reply, without the ones removed
+    Given the app is open
+    When I attach the file "notes.txt"
+    And I attach the image "screenshot.png"
+    And I remove the attachment "screenshot.png"
+    And I send the reply
+    Then the conversation shows the file "notes.txt"
+    And the conversation does not show the image "screenshot.png"
+
+  Scenario: Typing an emoji's name suggests it
+    Given the app is open
+    When I type "Ship it :tad" in a reply and pick "tada"
+    And I send the reply
+    Then I see the message "Ship it 🎉"
+
+  Scenario: Clicking a mention shows who it is
+    Given the app is open
+    When I click the mention "@carol"
+    Then the card for "@carol" shows "Carol Danvers"
+    And the card for "@carol" shows "QA Engineer"
+    And the card for "@carol" shows "carol@example.com"
+    And the card for "@carol" shows "GMT+3"
+
+  Scenario: Clicking a name shows who posted
+    Given the app is open
+    When I click the name "alice"
+    Then the card for "@alice" shows "Alice Liddell"
 
   Scenario: A code block shows its language and copies its code
     Given the app is open
@@ -170,7 +217,7 @@ Feature: Read and reply in threads
     Given the app is open
     When I ask the agent "Is this fixed?" about the message "Nice, can you open a PR?"
     Then the agent answers below that message
-    And the thread still has 5 messages
+    And the thread still has 6 messages
 
   Scenario: Following up keeps the conversation with the agent
     Given the app is open

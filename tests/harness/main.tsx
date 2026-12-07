@@ -31,6 +31,7 @@ declare global {
     horseReply: Host["reply"];
     horseAsk: Host["ask"];
     horseUsers: Host["users"];
+    horseUser: Host["user"];
   }
 }
 
@@ -56,7 +57,8 @@ createRoot(document.getElementById("root")!).render(
       asks: () => window.horseAsks(),
       reply: (p) => window.horseReply(p),
       ask: (q) => window.horseAsk(q),
-      users: (term) => window.horseUsers(term),
+      users: (term, id) => window.horseUsers(term, id),
+      user: (username) => window.horseUser(username),
       // shortcut: the mock server never changes threads on its own.
       subscribe: () => () => {},
     }}

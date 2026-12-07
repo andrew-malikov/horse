@@ -1,6 +1,8 @@
 export type Message = {
   readonly id: string;
   readonly user: string;
+  /** Who posted it, to look them up by. */
+  readonly username: string;
   /** The user's picture, as a data URI. */
   readonly avatar?: string;
   /** Epoch milliseconds. */
@@ -24,6 +26,13 @@ export type Message = {
   readonly replies?: number;
   /** Who replied, set along with `replies`. */
   readonly participants?: readonly { readonly name: string; readonly avatar?: string }[];
+  /** Messages the text links to on the same server, in the order linked. */
+  readonly quotes?: readonly Quote[];
+};
+
+/** A message another one links to, as its card shows it. */
+export type Quote = Pick<Message, "id" | "user" | "avatar" | "at" | "text" | "emojis"> & {
+  readonly channel: string;
 };
 
 /** A private question to the agent about one message; never posted to the thread. */
@@ -114,10 +123,23 @@ export type Ask = {
   readonly error?: string;
 };
 
-/** The connected user, as their profile shows them. */
+/** A file to attach to a post, as the user picked it. */
+export type Upload = {
+  readonly name: string;
+  /** The file's contents, as a data URI. */
+  readonly data: string;
+};
+
+/** A user, as their profile shows them. */
 export type Profile = {
   readonly name: string;
   readonly username: string;
+  /** Their job title; absent when unset. */
+  readonly position?: string;
+  /** Absent when unset or the server hides it. */
+  readonly email?: string;
+  /** Where they are, as an IANA time zone like `Europe/Minsk`; absent when unset. */
+  readonly timeZone?: string;
   /** As a data URI; absent when it fails to load. */
   readonly avatar?: string;
   readonly status: Status;
@@ -126,6 +148,8 @@ export type Profile = {
   /** What the user says they are up to; absent when unset or expired. */
   readonly customStatus?: CustomStatus;
 };
+
+export type MentionUser = Pick<Profile, "name" | "username" | "avatar">;
 
 export type Status = "online" | "away" | "dnd" | "offline";
 

@@ -17,6 +17,7 @@ import { type SettingsSection, SettingsDialog } from "./modules/settings/Setting
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
 import { Sidebar } from "./modules/threads/ThreadList";
+import { LookUpUser } from "./modules/threads/UserCard";
 
 export function App({ backend }: { backend: Backend }) {
   return (
@@ -54,7 +55,9 @@ export function App({ backend }: { backend: Backend }) {
         },
       })}
     >
-      <Layout users={backend.users} />
+      <LookUpUser.Provider value={backend.user}>
+        <Layout users={backend.users} />
+      </LookUpUser.Provider>
     </AppActor.Provider>
   );
 }

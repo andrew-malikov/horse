@@ -16,6 +16,7 @@ import {
   type SpaceChange,
   type Thread,
   type ThreadPage,
+  type Upload,
 } from "@domain/thread";
 import { createActorContext } from "@xstate/react";
 import type { Update } from "./backend";
@@ -29,7 +30,7 @@ import {
   setup,
 } from "xstate";
 
-type Reply = { threadId: string; text: string };
+type Reply = { threadId: string; text: string; files?: readonly Upload[] };
 type Loaded = { asks: Record<string, Ask[]>; counts: Counts; me: Profile; spaces: Space[] };
 type List = {
   threads: Thread[];
@@ -114,7 +115,7 @@ export const appMachine = setup({
       | { type: "logout" }
       /** Loads the conversation, a thread or a channel, or its next older page. */
       | { type: "older"; id: string }
-      | { type: "reply"; text: string }
+      | { type: "reply"; text: string; files?: readonly Upload[] }
       | { type: "ask"; messageId: string; text: string }
       | { type: "preferences"; preferences: Partial<Preferences> }
       | { type: "connect"; connection: Connection }
@@ -612,13 +613,16 @@ export const appMachine = setup({
         connect: { target: "connecting", actions: "rememberConnection" },
         logout: "loggingOut",
         reply: {
+          // Files alone make a post too.
           guard: ({ context, event }) =>
-            conversationId(context) !== null && event.text.trim() !== "",
+            conversationId(context) !== null &&
+            (event.text.trim() !== "" || (event.files?.length ?? 0) > 0),
           target: "sending",
           actions: assign({
             pending: ({ context, event }) => ({
               threadId: conversationId(context)!,
               text: event.text.trim(),
+              files: event.files,
             }),
             error: null,
           }),

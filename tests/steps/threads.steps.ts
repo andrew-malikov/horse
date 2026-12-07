@@ -76,6 +76,17 @@ Then(
 );
 
 Then(
+  "the message {string} quotes {string} saying {string}",
+  async ({ page }, text: string, user: string, quoted: string) => {
+    const message = page.getByRole("listitem").filter({ hasText: text });
+    const quote = message
+      .getByRole("group", { name: "Linked messages" })
+      .getByLabel(`${user}'s message`);
+    await expect(quote).toContainText(quoted);
+  },
+);
+
+Then(
   "the message {string} shows the file {string}",
   async ({ page }, text: string, name: string) => {
     const message = page.getByRole("listitem").filter({ hasText: text });
@@ -165,7 +176,81 @@ When("I open the channel {string}", async ({ page }, name: string) => {
 const message = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
 
 When("I open the image {string}", async ({ page }, name: string) => {
-  await page.locator("main").getByRole("button", { name }).click();
+  await page
+    .locator("main")
+    .getByRole("button", { name: `View ${name}` })
+    .click();
+});
+
+When("I toggle the image {string}", async ({ page }, name: string) => {
+  await page.locator("main").getByRole("button", { name, exact: true }).click();
+});
+
+Then("I do not see the image {string}", async ({ page }, name: string) => {
+  await expect(page.locator("main").getByRole("img", { name })).toHaveCount(0);
+});
+
+// A 1×1 PNG, so the preview has something to draw.
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+When("I attach the image {string}", async ({ page }, name: string) => {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  await (await chooser).setFiles({ name, mimeType: "image/png", buffer: png });
+});
+
+When("I attach the file {string}", async ({ page }, name: string) => {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from("notes") });
+});
+
+When("I remove the attachment {string}", async ({ page }, name: string) => {
+  await page.getByRole("button", { name: `Remove ${name}` }).click();
+});
+
+Then("the reply box shows the image {string}", async ({ page }, name: string) => {
+  await expect(page.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  await expect(page.locator("main").getByRole("img", { name })).toBeVisible();
+});
+
+When("I send the reply", async ({ page }) => {
+  await page.getByRole("textbox", { name: "Reply" }).press("Enter");
+});
+
+Then("the conversation shows the file {string}", async ({ page }, name: string) => {
+  await expect(page.getByRole("listitem").getByText(name, { exact: true })).toBeVisible();
+});
+
+Then("the conversation does not show the image {string}", async ({ page }, name: string) => {
+  await expect(page.locator("main").getByRole("img", { name })).toHaveCount(0);
+});
+
+When(
+  "I type {string} in a reply and pick {string}",
+  async ({ page }, typed: string, name: string) => {
+    await page.getByRole("textbox", { name: "Reply" }).pressSequentially(typed);
+    await page
+      .getByRole("listbox", { name: "Emoji" })
+      .getByRole("option", { name })
+      .first()
+      .click();
+  },
+);
+
+When("I click the mention {string}", async ({ page }, mention: string) => {
+  await page.locator("main").getByRole("button", { name: mention, exact: true }).click();
+});
+
+When("I click the name {string}", async ({ page }, name: string) => {
+  await page.locator("main").getByRole("button", { name, exact: true }).first().click();
+});
+
+Then("the card for {string} shows {string}", async ({ page }, mention: string, text: string) => {
+  await expect(page.getByRole("dialog", { name: mention })).toContainText(text);
 });
 
 Then("I see the image {string} full size", async ({ page }, name: string) => {

@@ -1,4 +1,4 @@
-import type { Profile } from "@domain/thread";
+import type { MentionUser, Upload } from "@domain/thread";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
@@ -22,17 +22,19 @@ import {
   type SerializedTextNode,
   TextNode,
 } from "lexical";
-import { ArrowUp } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowUp, Paperclip, X } from "lucide-react";
+import { search } from "node-emoji";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 
-export type User = Pick<Profile, "name" | "username">;
-export type FindUsers = (term: string) => Promise<User[]>;
+import { Avatar } from "./Avatar";
 
-/** The message box: plain markdown text, with @mentions shown as chips that send as `@username`. */
+type FindUsers = (term: string) => Promise<MentionUser[]>;
+
+/** The message box: plain markdown text, with @mentions shown as chips that send as `@username`, and files. */
 export function Composer({
   label,
   placeholder,
@@ -44,8 +46,19 @@ export function Composer({
   placeholder: string;
   disabled: boolean;
   users: FindUsers;
-  onSend: (text: string) => void;
+  onSend: (text: string, files: Upload[]) => void;
 }) {
+  const [files, setFiles] = useState<Upload[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  // Suggestions open above the whole box, so they never cover what is typed.
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  // Files alone make a post too; blank text without any stays.
+  const submit = (text: string) => {
+    if (!text.trim() && files.length === 0) return false;
+    onSend(text, files);
+    setFiles([]);
+    return true;
+  };
   return (
     <LexicalComposer
       initialConfig={{
@@ -56,7 +69,40 @@ export function Composer({
         },
       }}
     >
-      <div className="focus-within:border-ring bg-card mx-5 mb-4 rounded-2xl border shadow-xs">
+      <div
+        ref={setBox}
+        className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs has-[>[data-slot=composer-suggestions]]:rounded-t-none"
+      >
+        {files.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-3 pt-3">
+            {files.map((file, i) => (
+              // oxlint-disable-next-line no-array-index-key -- two picks of one file share everything else
+              <div key={i} className="relative">
+                {file.data.startsWith("data:image/") ? (
+                  <img
+                    src={file.data}
+                    alt={file.name}
+                    className="size-16 rounded-md border object-cover"
+                  />
+                ) : (
+                  <span className="text-muted-foreground flex h-8 items-center gap-1 rounded-md border px-2 text-sm">
+                    <Paperclip className="size-3.5" />
+                    {file.name}
+                  </span>
+                )}
+                <Button
+                  variant="secondary"
+                  size="icon-xs"
+                  aria-label={`Remove ${file.name}`}
+                  className="absolute -top-1.5 -right-1.5 size-5 rounded-full border"
+                  onClick={() => setFiles(files.filter((_, j) => j !== i))}
+                >
+                  <X />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="relative px-4 pt-3">
           <PlainTextPlugin
             contentEditable={
@@ -74,27 +120,63 @@ export function Composer({
             ErrorBoundary={LexicalErrorBoundary}
           />
         </div>
-        <div className="flex justify-end px-2 pb-2">
-          <SendButton disabled={disabled} onSend={onSend} />
+        <div className="flex justify-between px-2 pb-2">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-full"
+            aria-label="Attach files"
+            disabled={disabled}
+            onClick={() => picker.current?.click()}
+          >
+            <Paperclip />
+          </Button>
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            onChange={async (e) => {
+              const picked = [...(e.currentTarget.files ?? [])];
+              // Picking the same file again then still counts as a change.
+              e.currentTarget.value = "";
+              const read = await Promise.all(
+                picked.map(async (file) => ({ name: file.name, data: await dataUri(file) })),
+              );
+              setFiles((current) => [...current, ...read]);
+            }}
+          />
+          <SendButton disabled={disabled} onSend={submit} />
         </div>
       </div>
       <HistoryPlugin />
-      <Mentions users={users} />
-      <SendOnEnter onSend={onSend} />
+      <Mentions users={users} box={box} />
+      <Emojis box={box} />
+      <SendOnEnter onSend={submit} />
       <Editable editable={!disabled} />
     </LexicalComposer>
   );
 }
 
-/** Sends the text as typed, chips as their `@username`, and empties the box; blank text stays. */
-function send(editor: LexicalEditor, onSend: (text: string) => void) {
+/** A file's contents as a data URI, which crosses to the host as text. */
+const dataUri = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+/** `onSend` takes the text as typed, chips as their `@username`, and says whether it sent it. */
+type Submit = (text: string) => boolean;
+
+/** Sends the text and, once sent, empties the box. */
+function send(editor: LexicalEditor, onSend: Submit) {
   const text = editor.getEditorState().read(() => $getRoot().getTextContent());
-  if (!text.trim()) return;
-  onSend(text);
-  editor.update(() => $getRoot().clear().append($createParagraphNode()));
+  if (onSend(text)) editor.update(() => $getRoot().clear().append($createParagraphNode()));
 }
 
-function SendButton({ disabled, onSend }: { disabled: boolean; onSend: (text: string) => void }) {
+function SendButton({ disabled, onSend }: { disabled: boolean; onSend: Submit }) {
   const [editor] = useLexicalComposerContext();
   return (
     <Button
@@ -110,7 +192,7 @@ function SendButton({ disabled, onSend }: { disabled: boolean; onSend: (text: st
 }
 
 /** Enter sends; Shift+Enter keeps the newline. Below the mention menu, which takes Enter while open. */
-function SendOnEnter({ onSend }: { onSend: (text: string) => void }) {
+function SendOnEnter({ onSend }: { onSend: Submit }) {
   const [editor] = useLexicalComposerContext();
   useEffect(
     () =>
@@ -155,28 +237,33 @@ class MentionNode extends TextNode {
 }
 
 class UserOption extends MenuOption {
-  constructor(readonly user: User) {
+  constructor(readonly user: MentionUser) {
     super(user.username);
   }
 }
 
-function Mentions({ users }: { users: FindUsers }) {
+function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null }) {
   const [editor] = useLexicalComposerContext();
   const [query, setQuery] = useState<string | null>(null);
-  const [found, setFound] = useState<User[]>([]);
+  const [found, setFound] = useState<MentionUser[]>([]);
   const trigger = useBasicTypeaheadTriggerMatch("@", { minLength: 0 });
   const options = useMemo(() => found.map((user) => new UserOption(user)), [found]);
 
   useEffect(() => {
     if (query === null) return;
-    // Answers to older queries arrive late; only the latest one shows.
+    // Asks once typing pauses; answers to older queries arrive late, and only the latest one shows.
     let latest = true;
-    users(query).then(
-      (list) => latest && setFound(list),
-      () => latest && setFound([]),
+    const timer = setTimeout(
+      () =>
+        users(query).then(
+          (list) => latest && setFound(list),
+          () => latest && setFound([]),
+        ),
+      150,
     );
     return () => {
       latest = false;
+      clearTimeout(timer);
     };
   }, [users, query]);
 
@@ -196,37 +283,118 @@ function Mentions({ users }: { users: FindUsers }) {
         });
         close();
       }}
-      menuRenderFn={(anchor, { selectedIndex, selectOptionAndCleanUp, setHighlightedIndex }) =>
-        anchor.current && options.length > 0
-          ? createPortal(
-              // The box sits at the window's bottom, so the menu opens above the caret.
-              <ul
-                role="listbox"
-                aria-label="Mention"
-                className="bg-popover text-popover-foreground absolute bottom-full mb-1 w-64 rounded-md border p-1 text-sm shadow-md"
-              >
-                {options.map((option, i) => (
-                  <li
-                    key={option.key}
-                    ref={(el) => option.setRefElement(el)}
-                    role="option"
-                    aria-selected={selectedIndex === i}
-                    className={cn(
-                      "flex cursor-default gap-2 rounded-sm px-2 py-1.5",
-                      selectedIndex === i && "bg-accent text-accent-foreground",
-                    )}
-                    onMouseEnter={() => setHighlightedIndex(i)}
-                    onClick={() => selectOptionAndCleanUp(option)}
-                  >
-                    <span className="truncate">{option.user.name}</span>
-                    <span className="text-muted-foreground">@{option.user.username}</span>
-                  </li>
-                ))}
-              </ul>,
-              anchor.current,
-            )
-          : null
+      menuRenderFn={(_, menu) =>
+        suggestions("Mention", box, options, menu, ({ user }) => (
+          <>
+            <Avatar name={user.name} src={user.avatar} className="size-5 text-[8px]" />
+            <span className="truncate">{user.name}</span>
+            <span className="text-muted-foreground truncate">@{user.username}</span>
+          </>
+        ))
       }
     />
+  );
+}
+
+class EmojiOption extends MenuOption {
+  constructor(
+    readonly emoji: string,
+    readonly name: string,
+  ) {
+    super(name);
+  }
+}
+
+/** Emoji whose name holds the typed text, those starting with it first. */
+export const findEmoji = (query: string, limit = 8) => {
+  const typed = query.toLowerCase();
+  const later = (name: string) => Number(!name.startsWith(typed));
+  return search(typed)
+    .toSorted((a, b) => later(a.name) - later(b.name))
+    .slice(0, limit);
+};
+
+/** `:` and two letters suggest emoji; picking one puts the emoji itself in, which every client shows. */
+function Emojis({ box }: { box: HTMLElement | null }) {
+  const [editor] = useLexicalComposerContext();
+  const [query, setQuery] = useState<string | null>(null);
+  const trigger = useBasicTypeaheadTriggerMatch(":", { minLength: 2 });
+  const options = useMemo(
+    () => (query ? findEmoji(query).map(({ emoji, name }) => new EmojiOption(emoji, name)) : []),
+    [query],
+  );
+  return (
+    <LexicalTypeaheadMenuPlugin
+      options={options}
+      triggerFn={trigger}
+      onQueryChange={setQuery}
+      commandPriority={COMMAND_PRIORITY_NORMAL}
+      onSelectOption={(option, typed, close) => {
+        editor.update(() => {
+          const emoji = $createTextNode(`${option.emoji} `);
+          typed?.replace(emoji);
+          emoji.select();
+        });
+        close();
+      }}
+      menuRenderFn={(_, menu) =>
+        suggestions("Emoji", box, options, menu, ({ emoji, name }) => (
+          <>
+            <span>{emoji}</span>
+            <span className="truncate">:{name}:</span>
+          </>
+        ))
+      }
+    />
+  );
+}
+
+/** The suggestions under a typeahead trigger, as a listbox above the message box. */
+function suggestions<T extends MenuOption>(
+  label: string,
+  anchor: HTMLElement | null,
+  options: T[],
+  {
+    selectedIndex,
+    selectOptionAndCleanUp,
+    setHighlightedIndex,
+  }: {
+    selectedIndex: number | null;
+    selectOptionAndCleanUp: (option: T) => void;
+    setHighlightedIndex: (index: number) => void;
+  },
+  render: (option: T) => ReactNode,
+) {
+  if (!anchor || options.length === 0) return null;
+  return createPortal(
+    // Clip the slide at the composer's top edge so it never crosses the text input.
+    <div
+      data-slot="composer-suggestions"
+      className="absolute -inset-x-px bottom-full z-10 mb-px overflow-hidden rounded-t-2xl"
+    >
+      <ul
+        role="listbox"
+        aria-label={label}
+        className="bg-card text-card-foreground max-h-72 overflow-y-auto rounded-t-2xl border border-b-0 p-1.5 text-sm motion-safe:transition-[translate,opacity] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:translate-y-3 motion-safe:starting:opacity-0"
+      >
+        {options.map((option, i) => (
+          <li
+            key={option.key}
+            ref={(el) => option.setRefElement(el)}
+            role="option"
+            aria-selected={selectedIndex === i}
+            className={cn(
+              "flex cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5",
+              selectedIndex === i && "bg-accent text-accent-foreground",
+            )}
+            onMouseEnter={() => setHighlightedIndex(i)}
+            onClick={() => selectOptionAndCleanUp(option)}
+          >
+            {render(option)}
+          </li>
+        ))}
+      </ul>
+    </div>,
+    anchor,
   );
 }

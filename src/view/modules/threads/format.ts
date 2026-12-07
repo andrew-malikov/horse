@@ -30,6 +30,20 @@ export const continues = (prev: Message | undefined, m: Message) =>
 export const isLong = (text: string) => text.length > 512 || text.split("\n").length > 20;
 
 /** When something set for a while ends: the time today, the weekday within a week, else the date. */
+/** The time now in the zone, with its offset, like "11:55 PM GMT+3"; undefined for a zone the browser doesn't know. */
+export const formatLocalTime = (timeZone: string, now = Date.now()) => {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "shortOffset",
+    }).format(now);
+  } catch {
+    return undefined;
+  }
+};
+
 export const formatUntil = (at: number, now = Date.now()) => {
   const days = (at - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000;
   const date = new Date(at);

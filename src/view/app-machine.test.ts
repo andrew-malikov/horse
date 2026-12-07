@@ -89,7 +89,7 @@ const start = (
     }),
   ).start();
 
-const noReply = async () => ({ id: "m", user: "me", at: 0, text: "" });
+const noReply = async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" });
 
 describe("appMachine", () => {
   it("adds a reply to the thread it was sent from after the user switches threads", async () => {
@@ -101,7 +101,7 @@ describe("appMachine", () => {
     // Act
     actor.send({ type: "reply", text: "hi" });
     actor.send({ type: "select", threadId: "b" });
-    resolve({ id: "m", user: "me", at: 0, text: "hi" });
+    resolve({ id: "m", user: "me", username: "me", at: 0, text: "hi" });
     await waitFor(actor, (s) => s.matches("ready") && s.context.messages.b !== undefined);
 
     // Assert
@@ -129,7 +129,7 @@ describe("appMachine", () => {
     // Arrange
     const answers = new Map<string, (answer: string) => void>();
     const actor = start(
-      async () => ({ id: "m", user: "me", at: 0, text: "" }),
+      async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" }),
       (q) => new Promise((r) => answers.set(q.messageId, r)),
     );
     await waitFor(actor, (s) => s.matches("ready"));
@@ -150,7 +150,7 @@ describe("appMachine", () => {
   it("reports a failed ask on its message", async () => {
     // Arrange
     const actor = start(
-      async () => ({ id: "m", user: "me", at: 0, text: "" }),
+      async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" }),
       async () => {
         throw new Error("agent crashed");
       },
@@ -168,7 +168,7 @@ describe("appMachine", () => {
   it("keeps the conversation when asking a follow-up", async () => {
     // Arrange
     const actor = start(
-      async () => ({ id: "m", user: "me", at: 0, text: "" }),
+      async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" }),
       async (q) => `re: ${q.text}`,
     );
     await waitFor(actor, (s) => s.matches("ready"));
@@ -227,7 +227,7 @@ describe("appMachine with a live server", () => {
     let resolve!: (m: Message) => void;
     const actor = start(() => new Promise((r) => (resolve = r)));
     await waitFor(actor, (s) => s.context.messages.a !== undefined);
-    const posted = { id: "m", user: "me", at: 0, text: "hi" };
+    const posted = { id: "m", user: "me", username: "me", at: 0, text: "hi" };
 
     // Act
     actor.send({ type: "reply", text: "hi" });
