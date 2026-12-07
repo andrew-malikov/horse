@@ -18,7 +18,10 @@ import { openStore } from "./store";
 
 const channel = await Updater.localInfo.channel();
 openLog(paths.userLogs, { echo: channel === "dev" });
-log.info("main", "Starting", { channel, version: await Updater.localInfo.version() });
+log.info("main", "Starting", {
+  channel,
+  version: await Updater.localInfo.version(),
+});
 
 mkdirSync(paths.userData, { recursive: true });
 const store = openStore(join(paths.userData, "horse.sqlite"));
@@ -32,9 +35,11 @@ const start = (connection: Connection) => {
         (threadId, message) => rpc.send.message({ threadId, message }),
         (cookie) => {
           log.info("mattermost", "The gateway refreshed the session cookie");
-          store
-            .setConnection({ ...connection, session: cookie })
-            .catch((error) => log.error("store", "Saving the refreshed session failed", { error }));
+          store.setConnection({ ...connection, session: cookie }).catch((error) =>
+            log.error("store", "Saving the refreshed session failed", {
+              error,
+            }),
+          );
         },
       )
     : Promise.resolve(null);
@@ -64,7 +69,9 @@ const logged = <T extends Record<string, (...args: never[]) => unknown>>(handler
         try {
           const started = performance.now();
           const result = await handler(...args);
-          log.debug("rpc", name, { ms: Math.round(performance.now() - started) });
+          log.debug("rpc", name, {
+            ms: Math.round(performance.now() - started),
+          });
           return result;
         } catch (error) {
           log.error("rpc", name, { error });
@@ -91,6 +98,23 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       threads: async (query) => (await mattermost()).threads(query),
       place: async (params) => (await mattermost()).place(params),
       read: async ({ threadId }) => (await mattermost()).read(threadId),
+      me: async () => (await mattermost()).me(),
+      setStatus: async (params) => (await mattermost()).setStatus(params),
+      clearCustomStatus: async () => (await mattermost()).clearCustomStatus(),
+      // Forgets the login here only: it is the browser's, so revoking it would sign that out too.
+      logout: async () => {
+        const { server, userAgent } = await store.settings();
+        const connection = {
+          server,
+          userAgent,
+          token: "",
+          session: "",
+          antibot: "",
+        };
+        await store.setConnection(connection);
+        (await session.catch(() => null))?.close();
+        session = start(connection);
+      },
       counts: async () => (await mattermost()).counts(),
       channels: async () => (await mattermost()).channels(),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),

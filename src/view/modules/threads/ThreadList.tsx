@@ -45,8 +45,13 @@ export function Sidebar() {
             Channels
           </ToggleGroup.Item>
         </ToggleGroup.Root>
-        {list === "threads" && <SettledToggle />}
       </SidebarHeader>
+      {/* The toolbar for the shown list. */}
+      {list === "threads" && (
+        <div className="flex justify-end px-2">
+          <SettledToggle />
+        </div>
+      )}
       <SidebarContent>{list === "threads" ? <ThreadList /> : <ChannelList />}</SidebarContent>
     </SidebarRoot>
   );
@@ -61,7 +66,7 @@ function SettledToggle() {
       size="icon-sm"
       aria-label="Settled"
       aria-pressed={settled}
-      className="electrobun-webkit-app-region-no-drag aria-pressed:bg-sidebar-accent mr-7 ml-auto"
+      className="aria-pressed:bg-sidebar-accent"
       onClick={() => send({ type: "settled" })}
     >
       <Archive />

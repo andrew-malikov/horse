@@ -5,6 +5,8 @@ import type {
   Message,
   MessagePage,
   Place,
+  Profile,
+  Status,
   Question,
   Thread,
   ThreadPage,
@@ -21,7 +23,12 @@ const message = (user: string, ago: number, text: string, extra?: Partial<Messag
 const chart =
   "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='120'><rect width='100%25' height='100%25' fill='%23888'/></svg>";
 
-type Mocked = { id: string; channel: string; messages: Message[]; unread?: boolean };
+type Mocked = {
+  id: string;
+  channel: string;
+  messages: Message[];
+  unread?: boolean;
+};
 
 const summary = ({ id, channel, messages, unread = false }: Mocked, place: Place) =>
   ({
@@ -36,7 +43,10 @@ const summary = ({ id, channel, messages, unread = false }: Mocked, place: Place
 
 /** An in-memory host for feature tests; the app talks to Mattermost. */
 export function mockBackend(
-  initial: Partial<Connection> = { server: "https://mock.example.com", token: "mock" },
+  initial: Partial<Connection> = {
+    server: "https://mock.example.com",
+    token: "mock",
+  },
 ) {
   // All unread, so opening one leaves the other two counted.
   const threads: Mocked[] = [
@@ -47,12 +57,19 @@ export function mockBackend(
       messages: [
         message("alice", 50, "Anyone looked at why the nightly build is flaky?"),
         message("bob", 42, "Looks like the integration tests race on the db fixture."),
+        message("ci-bot", 41.5, "", {
+          bot: true,
+          attachments: ["**Nightly build failed**\n\n3 of 120 tests failed in `fixtures/db.ts`."],
+        }),
         message(
           "carol",
           41,
           "I checked the last 10 runs: 7 failures, all in `fixtures/db.ts` setup. The teardown isn't awaited.",
           {
-            images: [{ id: "f1", name: "failures.png", src: chart }],
+            files: [
+              { id: "f1", name: "failures.png", src: chart },
+              { id: "f2", name: "nightly.log" },
+            ],
             reactions: {
               "+1": ["alice", "bob"],
               eyes: ["dave"],
@@ -109,6 +126,13 @@ export function mockBackend(
     ...initial,
   };
 
+  let profile: Profile = {
+    name: "Me Myself",
+    username: "me",
+    status: "online",
+    customStatus: { emoji: "palm_tree", text: "On holiday" },
+  };
+
   return {
     settings: async () => settings,
     setPreferences: async (preferences: Partial<Preferences>) => {
@@ -144,6 +168,13 @@ export function mockBackend(
       if (!thread) throw new Error(`No thread ${threadId}`);
       thread.unread = false;
       return summary(thread, placeOf(threadId));
+    },
+    me: async () => profile,
+    setStatus: async ({ status, dndUntil }: { status: Status; dndUntil?: number }) =>
+      (profile = { ...profile, status, dndUntil }),
+    clearCustomStatus: async () => (profile = { ...profile, customStatus: undefined }),
+    logout: async () => {
+      settings = { ...settings, token: "", session: "", antibot: "" };
     },
     counts: async (): Promise<Counts> => {
       const counts: Partial<Record<Place["space"], number>> = {};

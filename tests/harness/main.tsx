@@ -17,6 +17,10 @@ declare global {
     horseThreads: Host["threads"];
     horsePlace: Host["place"];
     horseRead: Host["read"];
+    horseMe: Host["me"];
+    horseSetStatus: Host["setStatus"];
+    horseClearCustomStatus: Host["clearCustomStatus"];
+    horseLogout: Host["logout"];
     horseCounts: Host["counts"];
     horseChannels: Host["channels"];
     horseMessages: Host["messages"];
@@ -35,6 +39,10 @@ createRoot(document.getElementById("root")!).render(
       threads: (p) => window.horseThreads(p),
       place: (p) => window.horsePlace(p),
       read: (p) => window.horseRead(p),
+      me: () => window.horseMe(),
+      setStatus: (p) => window.horseSetStatus(p),
+      clearCustomStatus: () => window.horseClearCustomStatus(),
+      logout: () => window.horseLogout(),
       counts: () => window.horseCounts(),
       channels: () => window.horseChannels(),
       messages: (p) => window.horseMessages(p),

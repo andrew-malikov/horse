@@ -6,6 +6,8 @@ import {
   type Message,
   type MessagePage,
   type Place,
+  type Profile,
+  type Status,
   type Question,
   type Space,
   spaces,
@@ -25,7 +27,7 @@ import {
 } from "xstate";
 
 type Reply = { threadId: string; text: string };
-type Loaded = { asks: Record<string, Ask[]>; counts: Counts };
+type Loaded = { asks: Record<string, Ask[]>; counts: Counts; me: Profile };
 type List = {
   threads: Thread[];
   /** Where the next page starts; undefined once all are listed. */
@@ -57,6 +59,8 @@ const listPrefix = "list.";
 const placePrefix = "place.";
 // Child id per thread being marked read.
 const readPrefix = "read.";
+// Child id per profile fetch or change.
+const profilePrefix = "profile.";
 // Child id per count of unread threads requested.
 const countsPrefix = "counts.";
 
@@ -64,6 +68,8 @@ export const appMachine = setup({
   types: {
     context: {} as {
       settings: Settings;
+      /** The connected user; null until loaded. */
+      me: Profile | null;
       /** Whether the lists show the settled threads rather than the ones still to deal with. */
       settled: boolean;
       lists: Lists;
@@ -86,25 +92,69 @@ export const appMachine = setup({
       | { type: "settled" }
       | { type: "place"; threadId: string; place: Place }
       | { type: "channels" }
+      | { type: "profile" }
+      | { type: "status"; status: Status; dndUntil?: number }
+      | { type: "clearCustomStatus" }
+      | { type: "logout" }
       | { type: "older" }
       | { type: "reply"; text: string }
       | { type: "ask"; messageId: string; text: string }
       | { type: "preferences"; preferences: Partial<Preferences> }
       | { type: "connect"; connection: Connection }
       | Update
-      | { type: `xstate.done.actor.ask.${string}`; actorId: string; output: string }
-      | { type: `xstate.done.actor.messages.${string}`; actorId: string; output: MessagePage }
-      | { type: `xstate.done.actor.list.${string}`; actorId: string; output: ThreadPage }
-      | { type: `xstate.done.actor.place.${string}`; actorId: string; output: Thread }
-      | { type: `xstate.done.actor.read.${string}`; actorId: string; output: Thread }
-      | { type: `xstate.done.actor.counts.${string}`; actorId: string; output: Counts }
-      | { type: "xstate.done.actor.channels"; actorId: string; output: Category[] }
-      | { type: `xstate.error.actor.${string}`; actorId: string; error: unknown },
+      | {
+          type: `xstate.done.actor.ask.${string}`;
+          actorId: string;
+          output: string;
+        }
+      | {
+          type: `xstate.done.actor.messages.${string}`;
+          actorId: string;
+          output: MessagePage;
+        }
+      | {
+          type: `xstate.done.actor.list.${string}`;
+          actorId: string;
+          output: ThreadPage;
+        }
+      | {
+          type: `xstate.done.actor.place.${string}`;
+          actorId: string;
+          output: Thread;
+        }
+      | {
+          type: `xstate.done.actor.read.${string}`;
+          actorId: string;
+          output: Thread;
+        }
+      | {
+          type: `xstate.done.actor.counts.${string}`;
+          actorId: string;
+          output: Counts;
+        }
+      | {
+          type: "xstate.done.actor.channels";
+          actorId: string;
+          output: Category[];
+        }
+      | {
+          type: `xstate.done.actor.profile.${string}`;
+          actorId: string;
+          output: Profile;
+        }
+      | {
+          type: `xstate.error.actor.${string}`;
+          actorId: string;
+          error: unknown;
+        },
   },
   actions: {
     rememberConnection: assign(({ context, event }) => {
       assertEvent(event, "connect");
-      return { settings: { ...context.settings, ...event.connection }, error: null };
+      return {
+        settings: { ...context.settings, ...event.connection },
+        error: null,
+      };
     }),
     /** Loads the open thread's messages unless they are here or on the way, and marks it read. */
     open: enqueueActions(({ context, enqueue, self }) => {
@@ -124,7 +174,10 @@ export const appMachine = setup({
         if (lists[space] || context.settings.collapsed.includes(space)) continue;
         const id = listPrefix + crypto.randomUUID();
         lists[space] = { threads: [], cursor: undefined, listing: id };
-        enqueue.spawnChild("threads", { id, input: { space, settled: context.settled } });
+        enqueue.spawnChild("threads", {
+          id,
+          input: { space, settled: context.settled },
+        });
       }
       enqueue.assign({ lists });
     }),
@@ -138,8 +191,12 @@ export const appMachine = setup({
     settings: fromPromise<Settings>(async () => defaults),
     setPreferences: fromPromise<void, Partial<Preferences>>(async () => {}),
     connect: fromPromise<void, Connection>(async () => {}),
-    load: fromPromise<Loaded>(async () => ({ asks: {}, counts: {} })),
-    threads: fromPromise<ThreadPage, Place & { cursor?: string }>(async () => ({ threads: [] })),
+    load: fromPromise<Loaded>(async () => {
+      throw new Error("No backend");
+    }),
+    threads: fromPromise<ThreadPage, Place & { cursor?: string }>(async () => ({
+      threads: [],
+    })),
     place: fromPromise<Thread, Place & { threadId: string }>(async () => {
       throw new Error("No backend");
     }),
@@ -147,6 +204,16 @@ export const appMachine = setup({
       throw new Error("No backend");
     }),
     counts: fromPromise<Counts>(async () => ({})),
+    me: fromPromise<Profile>(async () => {
+      throw new Error("No backend");
+    }),
+    setStatus: fromPromise<Profile, { status: Status; dndUntil?: number }>(async () => {
+      throw new Error("No backend");
+    }),
+    clearCustomStatus: fromPromise<Profile>(async () => {
+      throw new Error("No backend");
+    }),
+    logout: fromPromise<void>(async () => {}),
     channels: fromPromise<Category[]>(async () => []),
     messages: fromPromise<MessagePage, { threadId: string; cursor?: string }>(async () => ({
       messages: [],
@@ -164,6 +231,7 @@ export const appMachine = setup({
   id: "app",
   context: {
     settings: defaults,
+    me: null,
     settled: false,
     lists: {},
     counts: {},
@@ -178,7 +246,9 @@ export const appMachine = setup({
   initial: "booting",
   invoke: { src: "updates" },
   on: {
-    select: { actions: [assign({ selectedId: ({ event }) => event.threadId }), "open"] },
+    select: {
+      actions: [assign({ selectedId: ({ event }) => event.threadId }), "open"],
+    },
     settled: {
       actions: [assign({ settled: ({ context }) => !context.settled, lists: {} }), "list"],
     },
@@ -187,10 +257,16 @@ export const appMachine = setup({
         const list = context.lists[event.space];
         if (list?.cursor === undefined || list.listing !== null) return;
         const id = listPrefix + crypto.randomUUID();
-        enqueue.assign({ lists: { ...context.lists, [event.space]: { ...list, listing: id } } });
+        enqueue.assign({
+          lists: { ...context.lists, [event.space]: { ...list, listing: id } },
+        });
         enqueue.spawnChild("threads", {
           id,
-          input: { space: event.space, settled: context.settled, cursor: list.cursor },
+          input: {
+            space: event.space,
+            settled: context.settled,
+            cursor: list.cursor,
+          },
         });
       }),
     },
@@ -234,7 +310,10 @@ export const appMachine = setup({
       actions: enqueueActions(({ event, enqueue, self }) => {
         const id = placePrefix + event.threadId;
         if (running(self, id)) return;
-        enqueue.spawnChild("place", { id, input: { threadId: event.threadId, ...event.place } });
+        enqueue.spawnChild("place", {
+          id,
+          input: { threadId: event.threadId, ...event.place },
+        });
       }),
     },
     "xstate.done.actor.place.*": {
@@ -249,6 +328,33 @@ export const appMachine = setup({
     "xstate.error.actor.read.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
+    // shortcut: profiles that resolve out of order may show the older one until the menu reopens.
+    profile: {
+      actions: enqueueActions(({ enqueue }) =>
+        enqueue.spawnChild("me", { id: profilePrefix + crypto.randomUUID() }),
+      ),
+    },
+    status: {
+      actions: enqueueActions(({ event, enqueue }) =>
+        enqueue.spawnChild("setStatus", {
+          id: profilePrefix + crypto.randomUUID(),
+          input: { status: event.status, dndUntil: event.dndUntil },
+        }),
+      ),
+    },
+    clearCustomStatus: {
+      actions: enqueueActions(({ enqueue }) =>
+        enqueue.spawnChild("clearCustomStatus", {
+          id: profilePrefix + crypto.randomUUID(),
+        }),
+      ),
+    },
+    "xstate.done.actor.profile.*": {
+      actions: assign({ me: ({ event }) => event.output }),
+    },
+    "xstate.error.actor.profile.*": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
+    },
     "xstate.done.actor.counts.*": {
       actions: assign({ counts: ({ event }) => event.output }),
     },
@@ -261,7 +367,10 @@ export const appMachine = setup({
         const cursor = threadId === null ? undefined : context.older[threadId];
         const id = messagesPrefix + threadId;
         if (cursor === undefined || running(self, id)) return;
-        enqueue.spawnChild("messages", { id, input: { threadId: threadId!, cursor } });
+        enqueue.spawnChild("messages", {
+          id,
+          input: { threadId: threadId!, cursor },
+        });
       }),
     },
     "xstate.done.actor.messages.*": {
@@ -301,7 +410,9 @@ export const appMachine = setup({
     },
     preferences: {
       actions: enqueueActions(({ context, event, enqueue }) => {
-        enqueue.assign({ settings: { ...context.settings, ...event.preferences } });
+        enqueue.assign({
+          settings: { ...context.settings, ...event.preferences },
+        });
         enqueue.spawnChild("setPreferences", {
           id: `preferences.${crypto.randomUUID()}`,
           input: event.preferences,
@@ -321,10 +432,16 @@ export const appMachine = setup({
       actions: enqueueActions(({ context, event, enqueue }) => {
         const text = event.text.trim();
         const conversation = [...(context.asks[event.messageId] ?? []), { question: text }];
-        enqueue.assign({ asks: { ...context.asks, [event.messageId]: conversation } });
+        enqueue.assign({
+          asks: { ...context.asks, [event.messageId]: conversation },
+        });
         enqueue.spawnChild("ask", {
           id: askPrefix + event.messageId,
-          input: { threadId: context.selectedId!, messageId: event.messageId, text },
+          input: {
+            threadId: context.selectedId!,
+            messageId: event.messageId,
+            text,
+          },
         });
       }),
     },
@@ -351,7 +468,10 @@ export const appMachine = setup({
             target: "loading",
             actions: assign({ settings: ({ event }) => event.output }),
           },
-          { target: "ready", actions: assign({ settings: ({ event }) => event.output }) },
+          {
+            target: "ready",
+            actions: assign({ settings: ({ event }) => event.output }),
+          },
         ],
         onError: {
           target: "loading",
@@ -369,6 +489,7 @@ export const appMachine = setup({
             assign({
               lists: {},
               counts: ({ event }) => event.output.counts,
+              me: ({ event }) => event.output.me,
               messages: {},
               older: {},
               // Another server may have other channels; the list loads them again when shown.
@@ -406,6 +527,7 @@ export const appMachine = setup({
     ready: {
       on: {
         connect: { target: "connecting", actions: "rememberConnection" },
+        logout: "loggingOut",
         reply: {
           guard: ({ context, event }) => context.selectedId !== null && event.text.trim() !== "",
           target: "sending",
@@ -416,6 +538,35 @@ export const appMachine = setup({
             }),
             error: null,
           }),
+        },
+      },
+    },
+    loggingOut: {
+      invoke: {
+        src: "logout",
+        // The view asks to connect again once the login is gone.
+        onDone: {
+          target: "ready",
+          actions: assign({
+            settings: ({ context }) => ({
+              ...context.settings,
+              token: "",
+              session: "",
+              antibot: "",
+            }),
+            me: null,
+            lists: {},
+            counts: {},
+            channels: undefined,
+            messages: {},
+            older: {},
+            selectedId: null,
+            error: null,
+          }),
+        },
+        onError: {
+          target: "ready",
+          actions: assign({ error: ({ event }) => String(event.error) }),
         },
       },
     },
@@ -434,7 +585,10 @@ export const appMachine = setup({
         },
         onError: {
           target: "ready",
-          actions: assign({ error: ({ event }) => String(event.error), pending: null }),
+          actions: assign({
+            error: ({ event }) => String(event.error),
+            pending: null,
+          }),
         },
       },
     },
@@ -525,5 +679,8 @@ function settle(
   const conversation = asks[messageId];
   const last = conversation?.at(-1);
   if (!conversation || !last) return asks;
-  return { ...asks, [messageId]: [...conversation.slice(0, -1), { ...last, ...result }] };
+  return {
+    ...asks,
+    [messageId]: [...conversation.slice(0, -1), { ...last, ...result }],
+  };
 }

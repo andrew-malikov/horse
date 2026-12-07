@@ -10,6 +10,8 @@ import type {
   Message,
   MessagePage,
   Place,
+  Profile,
+  Status,
   Thread,
   ThreadPage,
 } from "@domain/thread";
@@ -17,7 +19,9 @@ import type {
 import { cached } from "./cached";
 import { categorize } from "./categories";
 import { gatewaySession } from "./cookie";
+import { attachmentTexts, postText } from "./attachments";
 import { customEmojis } from "./emoji";
+import { customStatus } from "./status";
 import { fetchImage } from "./image";
 import { log } from "./log";
 import type { openStore, Stored } from "./store";
@@ -27,7 +31,10 @@ const pageSize = 30;
 // Client4 calls the global fetch and offers no hook, so requests to the connected server are
 // routed through its gateway session here.
 const plainFetch = globalThis.fetch;
-let routed: { origin: string; fetch: (input: string, init?: RequestInit) => Promise<Response> };
+let routed: {
+  origin: string;
+  fetch: (input: string, init?: RequestInit) => Promise<Response>;
+};
 globalThis.fetch = Object.assign(
   (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
     routed && typeof input === "string" && input.startsWith(`${routed.origin}/`)
@@ -86,28 +93,40 @@ export async function connectMattermost(
   const emojis = customEmojis(client);
   // shortcut: every preview seen stays in memory for the session; bound the cache if that grows too big.
   const preview = cached((id) => fetchImage(client, client.getFilePreviewUrl(id, 0)));
-  // Attachments without a preview, like PDFs, are left out; a preview that fails to load too.
-  const images = async (post: Post) =>
-    (
-      await Promise.all(
-        (post.metadata?.files ?? [])
-          .filter((file) => file.has_preview_image)
-          .map(async ({ id, name }) => {
-            try {
-              return [{ id, name, src: await preview(id) }];
-            } catch (error) {
-              log.error("mattermost", "preview", { error });
-              return [];
-            }
-          }),
-      )
-    ).flat();
+  // A file without a preview, like a PDF, or whose preview fails to load, shows by name only.
+  const files = (post: Post) =>
+    Promise.all(
+      (post.metadata?.files ?? []).map(async ({ id, name, has_preview_image }) => {
+        if (!has_preview_image) return { id, name };
+        try {
+          return { id, name, src: await preview(id) };
+        } catch (error) {
+          log.error("mattermost", "preview", { error });
+          return { id, name };
+        }
+      }),
+    );
   const reactions = async (post: Post) => {
     const list = post.metadata?.reactions ?? [];
     const names = await Promise.all(list.map(({ user_id }) => username(user_id)));
     const users: Record<string, string[]> = {};
     list.forEach(({ emoji_name }, i) => (users[emoji_name] ??= []).push(names[i]!));
     return users;
+  };
+  // Fetched afresh each time: the status changes on the server, by other clients and by itself.
+  const profile = async (): Promise<Profile> => {
+    const [user, { status, dnd_end_time }] = await Promise.all([
+      client.getMe(),
+      client.getStatus(me.id),
+    ]);
+    return {
+      name: [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
+      username: user.username,
+      avatar: await avatar(me.id),
+      status: status as Status,
+      dndUntil: status === "dnd" && dnd_end_time ? dnd_end_time * 1000 : undefined,
+      customStatus: customStatus(user.props?.customStatus),
+    };
   };
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
@@ -118,8 +137,10 @@ export async function connectMattermost(
     avatar: await avatar(post.user_id),
     at: post.create_at,
     text: post.message,
+    bot: post.props?.from_bot === "true" || post.props?.from_webhook === "true",
+    attachments: attachmentTexts(post),
     emojis: await emojis(post),
-    images: await images(post),
+    files: await files(post),
     reactions: await reactions(post),
   });
 
@@ -134,7 +155,7 @@ export async function connectMattermost(
       settled,
       unread,
       ...(await channelOf(post.channel_id)),
-      text: post.message,
+      text: postText(post),
       emojis: await emojis(post),
       replies: reply_count,
       lastAt: Math.max(last_reply_at, post.create_at),
@@ -190,7 +211,10 @@ export async function connectMattermost(
   });
   // The library's event enum is a const enum, which this build can't import; match on the wire names.
   socket.addMessageListener(async (message) => {
-    const { event, data } = message as { event: string; data: Record<string, string> };
+    const { event, data } = message as {
+      event: string;
+      data: Record<string, string>;
+    };
     log.debug("mattermost", event);
     try {
       if (event === "posted") {
@@ -245,6 +269,21 @@ export async function connectMattermost(
       if (!filed) throw new Error(`No thread ${threadId}`);
       return toThread(JSON.parse(filed.data), filed);
     },
+    me: profile,
+    setStatus: async ({ status, dndUntil }: { status: Status; dndUntil?: number }) => {
+      await client.updateStatus({
+        user_id: me.id,
+        status,
+        manual: true,
+        // Mattermost counts this one in seconds.
+        dnd_end_time: dndUntil && Math.floor(dndUntil / 1000),
+      });
+      return profile();
+    },
+    clearCustomStatus: async () => {
+      await client.unsetCustomStatus();
+      return profile();
+    },
     counts: () => store.counts(url),
     /** Files the thread at the place. */
     place: async ({ threadId, ...place }: Place & { threadId: string }) => {
@@ -263,7 +302,12 @@ export async function connectMattermost(
       const listed = await Promise.all(
         unique.map(async (c): Promise<Channel> => {
           const shown = await describe(c);
-          return { id: c.id, name: shown.channel, avatar: shown.avatar, lastAt: c.last_post_at };
+          return {
+            id: c.id,
+            name: shown.channel,
+            avatar: shown.avatar,
+            lastAt: c.last_post_at,
+          };
         }),
       );
       const ordered = sidebars.flatMap(({ categories, order }) =>
@@ -295,7 +339,13 @@ export async function connectMattermost(
       const channel_id = channels.get(threadId);
       if (!channel_id) throw new Error(`No thread ${threadId}`);
       // The websocket echo of this post reaches the view too; it skips messages it already has.
-      return toMessage(await client.createPost({ channel_id, root_id: threadId, message: text }));
+      return toMessage(
+        await client.createPost({
+          channel_id,
+          root_id: threadId,
+          message: text,
+        }),
+      );
     },
     close: () => socket.close(),
   };

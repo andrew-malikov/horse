@@ -1,0 +1,28 @@
+Feature: My profile from the titlebar
+
+  Scenario: The menu shows who I am and what I am up to
+    Given the app is open
+    When I open my profile
+    Then my profile shows "Me Myself"
+    And my profile shows "On holiday"
+    And my status is "Online"
+
+  Scenario: Setting myself away
+    Given the app is open
+    When I open my profile
+    And I choose "Away" in my profile
+    And I open my profile
+    Then my status is "Away"
+
+  Scenario: Clearing my custom status
+    Given the app is open
+    When I open my profile
+    And I clear my custom status
+    Then my profile does not show "On holiday"
+
+  Scenario: Logging out asks to connect again
+    Given the app is open
+    When I open my profile
+    And I choose "Log Out" in my profile
+    And I click "Open Settings"
+    Then I see the settings "Mattermost"

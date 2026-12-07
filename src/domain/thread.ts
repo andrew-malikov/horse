@@ -6,10 +6,18 @@ export type Message = {
   /** Epoch milliseconds. */
   readonly at: number;
   readonly text: string;
+  /** Posted by a bot or an integration rather than a person. */
+  readonly bot?: boolean;
+  /** Cards bots and integrations attach to the text, each as markdown. */
+  readonly attachments?: readonly string[];
   /** Images of the custom emoji the text and reactions use, as data URIs by name. */
   readonly emojis?: Readonly<Record<string, string>>;
-  /** Attached images, as data URIs. */
-  readonly images?: readonly { readonly id: string; readonly name: string; readonly src: string }[];
+  /** Attached files; `src` is the preview as a data URI, for files that have one. */
+  readonly files?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly src?: string;
+  }[];
   /** Who reacted with each emoji, by emoji name, in the order they were first used. */
   readonly reactions?: Readonly<Record<string, readonly string[]>>;
 };
@@ -56,16 +64,52 @@ export type Thread = Place & {
 export type Counts = Readonly<Partial<Record<Space, number>>>;
 
 /** A section of the channel list, as the user arranged it on the server. */
-export type Category = { readonly name: string; readonly channels: readonly Channel[] };
+export type Category = {
+  readonly name: string;
+  readonly channels: readonly Channel[];
+};
 
 /** One page of threads, newest first; pass `cursor` back for the next, absent on the last page. */
-export type ThreadPage = { readonly threads: readonly Thread[]; readonly cursor?: string };
+export type ThreadPage = {
+  readonly threads: readonly Thread[];
+  readonly cursor?: string;
+};
 
 /** One page of a thread's messages, oldest first; pass `cursor` back for the page before it, absent once the root post is in. */
-export type MessagePage = { readonly messages: readonly Message[]; readonly cursor?: string };
+export type MessagePage = {
+  readonly messages: readonly Message[];
+  readonly cursor?: string;
+};
 
 /** One question to the agent and its result; pending until answered or failed. */
-export type Ask = { readonly question: string; readonly answer?: string; readonly error?: string };
+export type Ask = {
+  readonly question: string;
+  readonly answer?: string;
+  readonly error?: string;
+};
+
+/** The connected user, as their profile shows them. */
+export type Profile = {
+  readonly name: string;
+  readonly username: string;
+  /** As a data URI; absent when it fails to load. */
+  readonly avatar?: string;
+  readonly status: Status;
+  /** Epoch milliseconds when Do Not Disturb ends; absent when it lasts until changed. */
+  readonly dndUntil?: number;
+  /** What the user says they are up to; absent when unset or expired. */
+  readonly customStatus?: CustomStatus;
+};
+
+export type Status = "online" | "away" | "dnd" | "offline";
+
+export type CustomStatus = {
+  /** An emoji name, without colons. */
+  readonly emoji: string;
+  readonly text: string;
+  /** Epoch milliseconds when it clears; absent when it stays until cleared. */
+  readonly until?: number;
+};
 
 /** A channel the user is a member of, as the channel list shows it. */
 export type Channel = {

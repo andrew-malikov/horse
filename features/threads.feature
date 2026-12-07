@@ -49,9 +49,10 @@ Feature: Read and reply in threads
     Given the app is open
     Then I see the message "Anyone looked at why the nightly build is flaky?"
 
-  Scenario: A message shows its images and reactions
+  Scenario: A message shows its files and reactions
     Given the app is open
     Then the message "I checked the last 10 runs" shows the image "failures.png"
+    And the message "I checked the last 10 runs" shows the file "nightly.log"
     And the message "I checked the last 10 runs" has 2 "👍" reactions
 
   Scenario: Hovering a message's reactions lists who reacted
@@ -92,7 +93,7 @@ Feature: Read and reply in threads
     Given the app is open
     When I ask the agent "Is this fixed?" about the message "Nice, can you open a PR?"
     Then the agent answers below that message
-    And the thread still has 4 messages
+    And the thread still has 5 messages
 
   Scenario: Following up keeps the conversation with the agent
     Given the app is open

@@ -1,7 +1,10 @@
 import type { Message } from "@domain/thread";
 
 export const formatTime = (at: number) =>
-  new Date(at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+  new Date(at).toLocaleString(undefined, {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 
 const units = [
   ["d", 86_400_000],
@@ -25,3 +28,12 @@ export const continues = (prev: Message | undefined, m: Message) =>
 
 /** Too long to show in full until the user expands it: many characters or many lines. */
 export const isLong = (text: string) => text.length > 1000 || text.split("\n").length > 20;
+
+/** When something set for a while ends: the time today, the weekday within a week, else the date. */
+export const formatUntil = (at: number, now = Date.now()) => {
+  const days = (at - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000;
+  const date = new Date(at);
+  if (days < 1) return date.toLocaleTimeString(undefined, { timeStyle: "short" });
+  if (days < 7) return date.toLocaleDateString(undefined, { weekday: "long" });
+  return date.toLocaleDateString(undefined, { dateStyle: "medium" });
+};

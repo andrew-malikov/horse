@@ -1,8 +1,9 @@
 import type { Ask, Message, Thread } from "@domain/thread";
-import { Bot, ChevronDown, ChevronUp } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, Paperclip } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 
 import { AppActor, isPending } from "@view/app-machine";
+import { Badge } from "@view/components/ui/badge";
 import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
 import { Button } from "@view/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@view/components/ui/dialog";
@@ -84,7 +85,6 @@ function MessageItem({
   const open = expanded ?? asked;
   const long = isLong(m.text);
   const [full, setFull] = useState(false);
-  const reacted = Object.keys(m.reactions ?? {}).length > 0;
 
   return (
     <li className={cn("group relative flex gap-2.5", grouped ? "mt-0.5" : "mt-3.5 first:mt-0")}>
@@ -102,6 +102,11 @@ function MessageItem({
           )}
         >
           {!grouped && <b className="text-foreground mr-1.5 text-sm">{m.user}</b>}
+          {!grouped && m.bot && (
+            <Badge variant="secondary" className="mr-1.5 px-1.5 py-0 text-[10px]">
+              Bot
+            </Badge>
+          )}
           <span className={cn(grouped && "opacity-0 group-hover:opacity-100")}>
             {formatTime(m.at)}
           </span>
@@ -113,8 +118,7 @@ function MessageItem({
             onClick={() => onExpand(!open)}
           />
         </div>
-        {/* Reactions float over its bottom edge, so it keeps room for them below. */}
-        <Bubble variant="ghost" className={cn("w-full gap-0", reacted && "mb-5")}>
+        <Bubble variant="ghost" className="w-full gap-0">
           <div
             className={cn(
               long &&
@@ -135,23 +139,39 @@ function MessageItem({
               {full ? "Show less" : "Show more"}
             </Button>
           )}
-          {m.images && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {m.images.map((image) => (
-                <Dialog key={image.id}>
-                  <DialogTrigger className="cursor-zoom-in overflow-hidden rounded-md border">
-                    <img src={image.src} alt={image.name} className="h-24 max-w-48 object-cover" />
-                  </DialogTrigger>
-                  <DialogContent className="w-max max-w-[95vw] p-2 sm:max-w-[95vw]">
-                    <DialogTitle className="sr-only">{image.name}</DialogTitle>
-                    <img
-                      src={image.src}
-                      alt={image.name}
-                      className="max-h-[90vh] max-w-full rounded"
-                    />
-                  </DialogContent>
-                </Dialog>
-              ))}
+          {m.attachments?.map((text, i) => (
+            // oxlint-disable-next-line no-array-index-key -- a post's attachments never reorder
+            <div key={i} className="bg-card mt-2 rounded-lg border p-3 shadow-xs">
+              <Markdown text={text} emojis={m.emojis} />
+            </div>
+          ))}
+          {m.files && m.files.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {m.files.map((file) =>
+                file.src === undefined ? (
+                  <span
+                    key={file.id}
+                    className="text-muted-foreground flex items-center gap-1 rounded-md border px-2 py-1 text-sm"
+                  >
+                    <Paperclip className="size-3.5" />
+                    {file.name}
+                  </span>
+                ) : (
+                  <Dialog key={file.id}>
+                    <DialogTrigger className="cursor-zoom-in overflow-hidden rounded-md border">
+                      <img src={file.src} alt={file.name} className="h-24 max-w-48 object-cover" />
+                    </DialogTrigger>
+                    <DialogContent className="w-max max-w-[95vw] p-2 sm:max-w-[95vw]">
+                      <DialogTitle className="sr-only">{file.name}</DialogTitle>
+                      <img
+                        src={file.src}
+                        alt={file.name}
+                        className="max-h-[90vh] max-w-full rounded"
+                      />
+                    </DialogContent>
+                  </Dialog>
+                ),
+              )}
             </div>
           )}
           <Reactions message={m} />
@@ -219,7 +239,8 @@ function Reactions({ message: m }: { message: Message }) {
           aria-label="Reactions"
           tabIndex={0}
           align="start"
-          className="left-0 text-xs"
+          // A ghost bubble has no edge to float over, so the pill sits in flow below the text.
+          className="static mt-1.5 translate-y-0 text-xs"
         >
           {ranked.slice(0, 3).map(([name, users]) => (
             <span key={name} className="inline-flex items-center gap-1">

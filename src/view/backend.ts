@@ -5,6 +5,8 @@ import type {
   Message,
   MessagePage,
   Place,
+  Profile,
+  Status,
   Question,
   Thread,
   ThreadPage,
@@ -19,6 +21,10 @@ export type Backend = {
   readonly threads: (params: Place & { cursor?: string }) => Promise<ThreadPage>;
   readonly place: (params: Place & { threadId: string }) => Promise<Thread>;
   readonly read: (params: { threadId: string }) => Promise<Thread>;
+  readonly me: () => Promise<Profile>;
+  readonly setStatus: (params: { status: Status; dndUntil?: number }) => Promise<Profile>;
+  readonly clearCustomStatus: () => Promise<Profile>;
+  readonly logout: () => Promise<void>;
   readonly counts: () => Promise<Counts>;
   readonly channels: () => Promise<Category[]>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;

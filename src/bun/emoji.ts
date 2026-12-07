@@ -2,6 +2,7 @@ import type { Client4 } from "@mattermost/client";
 import type { CustomEmoji } from "@mattermost/types/emojis";
 import type { Post } from "@mattermost/types/posts";
 
+import { postText } from "./attachments";
 import { cached } from "./cached";
 import { fetchImage } from "./image";
 import { log } from "./log";
@@ -30,7 +31,9 @@ export function customEmojis(client: Client4) {
   const used = async (post: Post): Promise<CustomEmoji[]> =>
     post.metadata?.emojis ??
     (
-      await Promise.all(emojiNames(post.message).map((name) => named(name).catch(() => undefined)))
+      await Promise.all(
+        emojiNames(postText(post)).map((name) => named(name).catch(() => undefined)),
+      )
     ).filter((emoji) => emoji !== undefined);
 
   return async (post: Post) => {

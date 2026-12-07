@@ -8,6 +8,7 @@ import type {
   Message,
   MessagePage,
   Place,
+  Profile,
   Question,
   Thread,
   ThreadPage,
@@ -63,7 +64,15 @@ const start = (
           antibot: "",
           userAgent: "",
         })),
-        load: fromPromise(async () => ({ asks: {}, counts: {} })),
+        load: fromPromise(async () => ({
+          asks: {},
+          counts: {},
+          me: {
+            name: "Me",
+            username: "me",
+            status: "online",
+          } as Profile,
+        })),
         threads: fromPromise(({ input }) => threads(input)),
         messages: fromPromise(({ input }) => messages(input)),
         channels: fromPromise(() => channels()),
@@ -180,7 +189,9 @@ describe("appMachine reconnecting", () => {
     const servers = [["old"], ["new"]].map((names) =>
       names.map((name): Category => ({ name, channels: [] })),
     );
-    const actor = start(noReply, undefined, { channels: async () => servers.shift()! });
+    const actor = start(noReply, undefined, {
+      channels: async () => servers.shift()!,
+    });
     await waitFor(actor, (s) => s.matches("ready"));
     actor.send({ type: "channels" });
     await waitFor(actor, (s) => s.context.channels !== undefined);
@@ -188,7 +199,13 @@ describe("appMachine reconnecting", () => {
     // Act
     actor.send({
       type: "connect",
-      connection: { server: "s2", token: "t", session: "", antibot: "", userAgent: "" },
+      connection: {
+        server: "s2",
+        token: "t",
+        session: "",
+        antibot: "",
+        userAgent: "",
+      },
     });
     // The channel list asks again once a reconnect drops them.
     await waitFor(actor, (s) => s.matches("ready") && s.context.channels === undefined);
@@ -264,7 +281,11 @@ describe("appMachine with a live server", () => {
     await waitFor(actor, (s) => guest(s)?.length === 2);
 
     // Act
-    actor.send({ type: "place", threadId: "a", place: { space: "guest", settled: true } });
+    actor.send({
+      type: "place",
+      threadId: "a",
+      place: { space: "guest", settled: true },
+    });
     await waitFor(actor, (s) => guest(s)?.length === 1);
 
     // Assert
@@ -279,7 +300,10 @@ describe("appMachine with a live server", () => {
       threads: ({ space, settled, cursor }) => {
         if (space !== "guest") return Promise.resolve({ threads: [] });
         if (!settled && cursor === undefined)
-          return Promise.resolve({ threads: [thread("a"), thread("b")], cursor: "next" });
+          return Promise.resolve({
+            threads: [thread("a"), thread("b")],
+            cursor: "next",
+          });
         return new Promise((r) => pending.push(r));
       },
     });
