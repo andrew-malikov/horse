@@ -132,7 +132,7 @@ export async function connectMattermost(
   };
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
-  // Ids of the direct and group message channels listed so far; their posts show by channel.
+  // Ids of the channels whose posts show by channel: direct and group messages listed, and any opened.
   const direct = new Set<string>();
   // Direct message channels show up under every team.
   const myChannels = async () => {
@@ -327,6 +327,7 @@ export async function connectMattermost(
     },
     /** `cursor` holds the oldest post loaded so far, to continue before. */
     posts: async (channelId: string, cursor?: string): Promise<MessagePage> => {
+      direct.add(channelId);
       // Collapsed threads: top-level posts only, each with its reply count.
       const { posts, order } = cursor
         ? await client.getPostsBefore(channelId, cursor, 0, pageSize, false, true)
@@ -337,7 +338,16 @@ export async function connectMattermost(
           page
             .filter((post) => !post.root_id && !post.type.startsWith("system_"))
             .map(async (post) =>
-              Object.assign(await toMessage(post), { replies: post.reply_count }),
+              Object.assign(await toMessage(post), {
+                replies: post.reply_count,
+                // Without the extended flag the server sends each participant as just an id.
+                participants: await Promise.all(
+                  ((post.participants ?? []) as { id: string }[]).map(async ({ id }) => ({
+                    name: await username(id),
+                    avatar: await avatar(id),
+                  })),
+                ),
+              }),
             ),
         ),
         cursor: order.length === pageSize ? page[0]!.id : undefined,

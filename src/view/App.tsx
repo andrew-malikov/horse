@@ -61,9 +61,14 @@ export function App({ backend }: { backend: Backend }) {
 
 function Layout({ users }: { users: Backend["users"] }) {
   const selected = AppActor.useSelector((s) => selectedThread(s.context));
-  const person = AppActor.useSelector((s) =>
-    s.context.people?.find((c) => c.id === s.context.channelId),
-  );
+  const channelId = AppActor.useSelector((s) => s.context.channelId);
+  // A direct message channel reads as @person, any other as ~channel.
+  const channelName = AppActor.useSelector(({ context: { people, channels, channelId: id } }) => {
+    const person = people?.find((c) => c.id === id);
+    if (person) return `@${person.name}`;
+    const other = channels?.flatMap((c) => c.channels).find((c) => c.id === id);
+    return other && `~${other.name}`;
+  });
   const unconfigured = AppActor.useSelector(
     (s) => !s.matches("booting") && !isConfigured(s.context.settings),
   );
@@ -91,8 +96,8 @@ function Layout({ users }: { users: Backend["users"] }) {
                 </div>
               )}
             </>
-          ) : person ? (
-            `@${person.name}`
+          ) : channelId && channelName ? (
+            channelName
           ) : (
             "Horse"
           )}
@@ -102,8 +107,8 @@ function Layout({ users }: { users: Backend["users"] }) {
           <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
         ) : selected ? (
           <Conversation id={selected.id} name={`~${selected.channel}`} users={users} />
-        ) : person ? (
-          <Conversation id={person.id} name={`@${person.name}`} users={users} />
+        ) : channelId && channelName ? (
+          <Conversation id={channelId} name={channelName} users={users} />
         ) : (
           <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
         )}

@@ -158,6 +158,10 @@ Then("I see the channel {string}", async ({ page }, name: string) => {
   await expect(page.getByRole("navigation", { name: "Channels" }).getByText(name)).toBeVisible();
 });
 
+When("I open the channel {string}", async ({ page }, name: string) => {
+  await page.getByRole("navigation", { name: "Channels" }).getByRole("button", { name }).click();
+});
+
 const message = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
 
 When("I open the image {string}", async ({ page }, name: string) => {

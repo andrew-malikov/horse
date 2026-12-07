@@ -117,7 +117,11 @@ export function mockBackend(
   ];
 
   // Direct message channels, with their top-level posts, and the replies to those by root id.
-  const deploy = message("alice", 20, "Can you look at my deploy script?", { replies: 2 });
+  const deploy = message("alice", 20, "Can you look at my deploy script?", {
+    replies: 2,
+    participants: [{ name: "me" }, { name: "alice" }],
+    reactions: { eyes: ["me"] },
+  });
   const people: { channel: Channel; posts: Message[] }[] = [
     {
       channel: { id: "dm-alice", name: "alice", lastAt: minutes(18) },
@@ -231,8 +235,11 @@ export function mockBackend(
     people: async () => people.map((p) => p.channel),
     posts: async ({ channelId }: { channelId: string; cursor?: string }): Promise<MessagePage> => {
       const person = people.find((p) => p.channel.id === channelId);
-      if (!person) throw new Error(`No channel ${channelId}`);
-      return { messages: person.posts };
+      if (person) return { messages: person.posts };
+      // shortcut: a channel shows its threads' root posts without reply counts; add them if a test needs them.
+      const roots = threads.filter((t) => t.channel === channelId).map((t) => t.messages[0]!);
+      if (roots.length === 0) throw new Error(`No channel ${channelId}`);
+      return { messages: roots };
     },
     // Three per page, newest first, so the first thread's root post loads on demand.
     messages: async ({

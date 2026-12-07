@@ -5,6 +5,12 @@ Feature: Read and reply in threads
     When I show the "Channels" list
     Then I see the channel "design"
 
+  Scenario: Opening a channel shows its posts
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "design"
+    Then I see the message "Thread list on the right"
+
   Scenario: Opening a thread shows its messages
     Given the app is open
     When I open the thread "Thread list on the right"

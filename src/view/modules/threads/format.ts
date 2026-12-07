@@ -27,7 +27,7 @@ export const continues = (prev: Message | undefined, m: Message) =>
   prev !== undefined && prev.user === m.user && m.at - prev.at < 5 * 60_000;
 
 /** Too long to show in full until the user expands it: many characters or many lines. */
-export const isLong = (text: string) => text.length > 1000 || text.split("\n").length > 20;
+export const isLong = (text: string) => text.length > 512 || text.split("\n").length > 20;
 
 /** When something set for a while ends: the time today, the weekday within a week, else the date. */
 export const formatUntil = (at: number, now = Date.now()) => {

@@ -18,7 +18,7 @@ Do not add [Change Detector Tests](https://testing.googleblog.com/2015/01/testin
 
 ## Tooling
 
-Format and lint with `vp` (`bun run fmt`, `bun run lint`), not prettier or eslint directly. `bun run check` runs everything.
+Format and lint with `vp` (`bun run fmt`, `bun run lint`), not prettier or eslint directly. `bun run check` runs everything. `vp` isn't on PATH; run it through bun (`bunx vp ...` or a `bun run` script).
 
 ## Taste
 

@@ -22,6 +22,8 @@ export type Message = {
   readonly reactions?: Readonly<Record<string, readonly string[]>>;
   /** How many replies it has; set only on a channel's posts, whose replies load apart. */
   readonly replies?: number;
+  /** Who replied, set along with `replies`. */
+  readonly participants?: readonly { readonly name: string; readonly avatar?: string }[];
 };
 
 /** A private question to the agent about one message; never posted to the thread. */

@@ -1,6 +1,6 @@
 import type { Ask, Message } from "@domain/thread";
 import { Bot, ChevronDown, ChevronUp, MessageSquare, Paperclip } from "lucide-react";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 
 import { AppActor, isPending } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
@@ -29,9 +29,10 @@ export function Conversation({ id, name, users }: { id: string; name: string; us
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   return (
-    <section aria-label={name} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {/* Reversed scroller starts at, and stays pinned to, the newest message. */}
-      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
+    <section aria-label={name} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* Reversed scroller starts at, and stays pinned to, the newest message; it pads by the
+          composer's height so messages slide under the composer yet the last one stays reachable. */}
+      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto pb-(--composer)">
         <ol className="flex flex-col px-5 py-4">
           {messages?.map((m, index) => (
             <MessageItem
@@ -53,16 +54,29 @@ export function Conversation({ id, name, users }: { id: string; name: string; us
           />
         )}
       </div>
-      <Composer
-        label="Reply"
-        placeholder="Reply… @ to mention"
-        disabled={sending}
-        users={users}
-        onSend={(text) => send({ type: "reply", text })}
-      />
+      {/* Outside the scroller: the mention menu closes when its caret sits in a scrolling box. */}
+      <div className="absolute inset-x-0 bottom-0" ref={padComposer}>
+        <Composer
+          label="Reply"
+          placeholder="Reply… @ to mention"
+          disabled={sending}
+          users={users}
+          onSend={(text) => send({ type: "reply", text })}
+        />
+      </div>
     </section>
   );
 }
+
+/** Keeps the composer's height in `--composer` on its parent, for the scroller to pad by. */
+const padComposer = (element: HTMLElement | null) => {
+  if (!element) return;
+  const observer = new ResizeObserver(() =>
+    element.parentElement?.style.setProperty("--composer", `${element.offsetHeight}px`),
+  );
+  observer.observe(element);
+  return () => observer.disconnect();
+};
 
 function MessageItem({
   message: m,
@@ -86,15 +100,25 @@ function MessageItem({
   const open = expanded ?? asked;
   const long = isLong(m.text);
   const [full, setFull] = useState(false);
+  const [thread, setThread] = useState(false);
 
   return (
-    <li className={cn("group relative flex gap-2.5", grouped ? "mt-0.5" : "mt-3.5 first:mt-0")}>
+    <li
+      className={cn(
+        "group relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2.5",
+        grouped ? "mt-0.5" : "mt-3.5 first:mt-0",
+        // An open thread frames its root and replies as one, drawn outside the box so the text doesn't shift:
+        // the root's lighter fill behind the content, the border over the replies panel's fill.
+        thread &&
+          "isolate before:absolute before:-inset-x-3 before:-top-2 before:bottom-0 before:-z-10 before:rounded-xl before:bg-[color-mix(in_oklch,var(--card)_50%,var(--background))] after:pointer-events-none after:absolute after:-inset-x-3 after:-top-2 after:bottom-0 after:rounded-xl after:border after:border-border",
+      )}
+    >
       {grouped ? (
-        <div className="w-8 shrink-0" />
+        <div />
       ) : (
         <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
       )}
-      <div className="min-w-0 flex-1">
+      <div>
         {/* Grouped messages float their time and agent button over the top-right corner, backed only on hover so it doesn't sit as a box over a code block. */}
         <div
           className={cn(
@@ -175,9 +199,8 @@ function MessageItem({
               )}
             </div>
           )}
-          <Reactions message={m} />
+          {!m.replies && <Reactions message={m} className="mt-1.5" />}
         </Bubble>
-        {m.replies ? <Replies root={m} /> : null}
         {open && (
           <AgentPanel
             user={m.user}
@@ -189,13 +212,27 @@ function MessageItem({
           />
         )}
       </div>
+      {m.replies ? (
+        <Replies root={m} open={thread} onOpen={setThread}>
+          <Reactions message={m} />
+        </Replies>
+      ) : null}
     </li>
   );
 }
 
-/** A channel post's replies, folded until asked for; they load then. */
-function Replies({ root }: { root: Message }) {
-  const [open, setOpen] = useState(false);
+/** A channel post's replies, folded until asked for; they load then. `children` sit after the toggle, in its row. */
+function Replies({
+  root,
+  open,
+  onOpen,
+  children,
+}: {
+  root: Message;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  children: ReactNode;
+}) {
   // The thread's messages, root post included, once loaded.
   const thread = AppActor.useSelector((s) => s.context.messages[root.id]);
   const earlier = AppActor.useSelector((s) => s.context.older[root.id] !== undefined);
@@ -205,30 +242,57 @@ function Replies({ root }: { root: Message }) {
   const replies = thread?.filter((m) => m.id !== root.id) ?? [];
   const count = root.replies ?? 0;
   return (
-    <div className="mt-1">
-      <Button
-        variant="ghost"
-        size="xs"
-        aria-expanded={open}
-        className="text-muted-foreground"
-        onClick={() => {
-          if (!open && !thread) send({ type: "older", id: root.id });
-          setOpen(!open);
-        }}
+    // Its toggle lines up with the post's text; the open thread spans the whole row.
+    <div className="contents">
+      {/* Open, the row sits on the panel's top edge, half over it, tying the replies to the post. */}
+      <div
+        className={cn("col-start-2 mt-1.5 flex items-center gap-2", open && "relative z-10 -mb-3")}
       >
-        <MessageSquare />
-        {count} {count === 1 ? "reply" : "replies"}
-      </Button>
+        <Button
+          variant="secondary"
+          size="xs"
+          aria-expanded={open}
+          className="rounded-full"
+          onClick={() => {
+            if (!open && !thread) send({ type: "older", id: root.id });
+            onOpen(!open);
+          }}
+        >
+          {root.participants?.length ? (
+            <span className="flex -space-x-1.5">
+              {root.participants.slice(0, 3).map((p) => (
+                <Avatar
+                  key={p.name}
+                  name={p.name}
+                  src={p.avatar}
+                  className="ring-secondary size-4 rounded-full text-[8px] ring-2"
+                />
+              ))}
+            </span>
+          ) : (
+            <MessageSquare />
+          )}
+          {count} {count === 1 ? "reply" : "replies"}
+          {open ? <ChevronUp /> : <ChevronDown />}
+        </Button>
+        {children}
+      </div>
       {open && (
-        <div className="mt-1 ml-1 border-l pl-3">
+        // Fills the frame's bottom edge to edge, so the replies read as sliding out from under the root.
+        <div className="bg-card col-span-full -mx-3 flex max-h-[50vh] flex-col overflow-y-auto rounded-xl px-3 pt-6 pb-3">
           {earlier && (
+            // Styled like the toggle above, as it extends the same list.
             <Button
-              variant="ghost"
+              variant="secondary"
               size="xs"
-              className="text-muted-foreground"
+              // Indented past the avatar column, in line with the replies toggle.
+              className="mb-2 ml-10.5 self-start rounded-full"
               onClick={() => send({ type: "older", id: root.id })}
             >
-              Earlier replies
+              {/* The count misses live replies, so it can run out before the replies do. */}
+              {count > replies.length && `${count - replies.length} `}earlier{" "}
+              {count - replies.length === 1 ? "reply" : "replies"}
+              <ChevronUp />
             </Button>
           )}
           <ol aria-label={`Replies to ${root.user}`} className="flex flex-col">
@@ -284,7 +348,7 @@ function AgentToggle({
   );
 }
 
-function Reactions({ message: m }: { message: Message }) {
+function Reactions({ message: m, className }: { message: Message; className?: string }) {
   // Most used first; the sort is stable, so ties keep the order they were first used in.
   const ranked = Object.entries(m.reactions ?? {}).sort(([, a], [, b]) => b.length - a.length);
   if (ranked.length === 0) return null;
@@ -296,8 +360,9 @@ function Reactions({ message: m }: { message: Message }) {
           aria-label="Reactions"
           tabIndex={0}
           align="start"
-          // A ghost bubble has no edge to float over, so the pill sits in flow below the text.
-          className="static mt-1.5 translate-y-0 text-xs"
+          // A ghost bubble has no edge to float over, so the pill sits in flow below the text, unstacked, so a
+          // scrolled reply's pill passes under the replies toggle.
+          className={cn("static z-auto translate-y-0 text-xs", className)}
         >
           {ranked.slice(0, 3).map(([name, users]) => (
             <span key={name} className="inline-flex items-center gap-1">
