@@ -141,6 +141,18 @@ Feature: Read and reply in threads
     And I click "2 replies"
     Then the replies show the message "deploy-fix"
 
+  Scenario: Reconnecting keeps inline replies open and preserves the draft
+    Given a direct message is edited and receives a reply while Horse is offline
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    And I draft the reply "I can review it"
+    And Horse reconnects
+    Then I see the message "Review my deployment script"
+    And the replies show the message "The deployment is ready"
+    And the replies show the message "deploy-fix"
+    And the reply draft contains "I can review it"
+
   Scenario: Writing to a person posts in our direct messages
     Given the app is open
     When I show the "Channels" list
@@ -189,6 +201,47 @@ Feature: Read and reply in threads
   Scenario: Hovering a message's reactions lists who reacted
     Given the app is open
     Then hovering the reactions on "I checked the last 10 runs" lists "alice, bob, dave"
+
+  Scenario: Reacting in an expanded thread and removing the reaction
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    And I add the reaction "tada" to "deploy-fix"
+    Then the message "deploy-fix" has 1 "🎉" reactions
+    When I toggle the reaction "tada" on "deploy-fix"
+    Then the message "deploy-fix" has no "tada" reaction
+
+  Scenario: Editing and deleting my own post in a direct message
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I reply "I am on my way"
+    And I edit the message "I am on my way" to "I will be there in five"
+    Then I see the message "I will be there in five"
+    When I delete the message "I will be there in five"
+    Then I do not see the message "I will be there in five"
+
+  Scenario: A draft and attachment survive reloading
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I draft the reply "Take a look at this"
+    And I attach the image "screenshot.png"
+    Then the reply box shows the image "screenshot.png"
+    When I reload the app
+    And I open the thread "Anyone looked at why"
+    Then the reply draft contains "Take a look at this"
+    And the reply box shows the image "screenshot.png"
+    When I send the reply
+    Then I see the message "Take a look at this"
+    When I reload the app
+    And I open the thread "Anyone looked at why"
+    Then the reply draft is empty
+
+  Scenario: Downloading an attachment reports where it was saved
+    Given the app is open
+    When I download "nightly.log"
+    Then I see "nightly.log" was saved to Downloads
 
   Scenario: Opening an image shows it full size
     Given the app is open

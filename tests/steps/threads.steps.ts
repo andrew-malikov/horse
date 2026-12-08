@@ -17,6 +17,59 @@ const open = async (page: Page, backend: Omit<Backend, "subscribe">) => {
 
 Given("the app is open", ({ page }) => open(page, mockBackend()));
 
+const reconnect = new WeakMap<Page, () => void>();
+
+Given("a direct message is edited and receives a reply while Horse is offline", ({ page }) => {
+  const backend = mockBackend();
+  let caughtUp = false;
+  let rootId: string | undefined;
+  reconnect.set(page, () => (caughtUp = true));
+  return open(page, {
+    ...backend,
+    posts: async (params) => {
+      const result = await backend.posts(params);
+      if (params.channelId !== "dm-alice") return result;
+      rootId = result.messages.find((post) => post.replies)?.id;
+      return caughtUp
+        ? {
+            messages: result.messages.map((post) =>
+              post.id === rootId
+                ? { ...post, text: "Review my deployment script", replies: 3 }
+                : post,
+            ),
+          }
+        : result;
+    },
+    messages: async (params) => {
+      const result = await backend.messages(params);
+      if (!caughtUp || params.threadId !== rootId) return result;
+      return {
+        messages: [
+          ...result.messages,
+          {
+            id: "while-offline",
+            user: "Alice",
+            username: "alice",
+            at: Date.now(),
+            text: "The deployment is ready",
+          },
+        ],
+      };
+    },
+  });
+});
+
+When("Horse reconnects", async ({ page }) => {
+  reconnect.get(page)!();
+  await page.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("horse:update", { detail: { type: "postsChanged" } })),
+  );
+});
+
+When("I draft the reply {string}", async ({ page }, text: string) => {
+  await page.getByRole("textbox", { name: "Reply" }).fill(text);
+});
+
 Given("the first reply fails", ({ page }) => {
   const backend = mockBackend();
   let fail = true;
@@ -139,22 +192,62 @@ Then(
   },
 );
 
+const messageRow = (page: Page, text: string) =>
+  page.getByRole("main").getByRole("listitem").filter({ hasText: text }).last();
+
 Then(
   "the message {string} has {int} {string} reactions",
   async ({ page }, text: string, count: number, emoji: string) => {
-    const message = page.getByRole("listitem").filter({ hasText: text });
-    await expect(message.getByLabel("Reactions")).toContainText(`${emoji} ${count}`);
+    await expect(messageRow(page, text).getByLabel("Reactions")).toContainText(`${emoji} ${count}`);
   },
 );
 
 Then(
   "hovering the reactions on {string} lists {string}",
   async ({ page }, text: string, users: string) => {
-    const message = page.getByRole("listitem").filter({ hasText: text });
-    await message.getByLabel("Reactions").hover();
+    await messageRow(page, text).getByLabel("Reactions").hover();
     await expect(page.getByRole("tooltip")).toContainText(users);
   },
 );
+
+When("I add the reaction {string} to {string}", async ({ page }, name, text) => {
+  await messageRow(page, text).getByRole("button", { name: "Add reaction", exact: true }).click();
+  const search = page.getByRole("combobox", { name: "Search emoji" });
+  await search.fill(name);
+  await search.press("Enter");
+});
+
+const reaction = (page: Page, text: string, name: string) =>
+  messageRow(page, text).getByRole("button", { name: new RegExp(`^:${name}:`) });
+
+When("I toggle the reaction {string} on {string}", async ({ page }, name, text) => {
+  await reaction(page, text, name).click();
+});
+
+Then("the message {string} has no {string} reaction", async ({ page }, text, name) => {
+  await expect(reaction(page, text, name)).toHaveCount(0);
+});
+
+When("I edit the message {string} to {string}", async ({ page }, original, edited) => {
+  await messageRow(page, original).getByRole("button", { name: "Message actions" }).click();
+  await page.getByRole("menuitem", { name: "Edit message" }).click();
+  await page.getByRole("textbox", { name: "Message text" }).fill(edited);
+  await page.getByRole("button", { name: "Save changes" }).click();
+});
+
+When("I delete the message {string}", async ({ page }, text) => {
+  await messageRow(page, text).getByRole("button", { name: "Message actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete message" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete message" }).click();
+});
+
+When("I download {string}", async ({ page }, name) => {
+  await page.getByRole("button", { name: `Download ${name}`, exact: true }).click();
+});
+
+Then("I see {string} was saved to Downloads", async ({ page }, name) => {
+  await expect(page.getByText(`Saved to Downloads as ${name}.`)).toBeVisible();
+});
 
 When(
   "I ask the agent {string} about the message {string}",

@@ -55,7 +55,7 @@ const toggleClass =
   "text-sidebar-foreground flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2.5 text-sm font-semibold";
 
 export function Sidebar() {
-  const [list, setList] = useState<"focus" | "channels">("focus");
+  const [list, setList] = useState<"spaces" | "channels">("spaces");
   // The new space's name field shows on top of the list while true.
   const [creating, setCreating] = useState(false);
   return (
@@ -70,8 +70,8 @@ export function Sidebar() {
           aria-label="List"
           className="electrobun-webkit-app-region-no-drag bg-sidebar-accent flex rounded-md p-0.5 text-xs"
         >
-          <ToggleGroup.Item value="focus" className={item}>
-            Focus
+          <ToggleGroup.Item value="spaces" className={item}>
+            Spaces
           </ToggleGroup.Item>
           <ToggleGroup.Item value="channels" className={item}>
             Channels
@@ -79,7 +79,7 @@ export function Sidebar() {
         </ToggleGroup.Root>
       </SidebarHeader>
       {/* The toolbar for the shown list. */}
-      {list === "focus" && (
+      {list === "spaces" && (
         <div className="flex justify-between px-2">
           <Button
             variant="ghost"
@@ -96,7 +96,7 @@ export function Sidebar() {
         </div>
       )}
       <SidebarContent>
-        {list === "focus" ? (
+        {list === "spaces" ? (
           <ThreadList creating={creating} onCreated={() => setCreating(false)} />
         ) : (
           <ChannelList />

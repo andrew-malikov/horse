@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
 import { SidebarProvider, SidebarTrigger, useSidebar } from "./components/ui/sidebar";
 import { AppActor, appMachine, selectedThread } from "./app-machine";
-import type { Backend } from "./backend";
+import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { CommandPalette } from "./modules/palette/CommandPalette";
 import { ProfileMenu } from "./modules/profile/ProfileMenu";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
@@ -49,16 +49,28 @@ export function App({ backend }: { backend: Backend }) {
           channels: fromPromise(() => backend.channels()),
           setChannelMuted: fromPromise(({ input }) => backend.setChannelMuted(input)),
           viewChannel: fromPromise(({ input }) => backend.viewChannel(input)),
-          posts: fromPromise(({ input }) => backend.posts(input)),
-          messages: fromPromise(({ input }) => backend.messages(input)),
-          updates: fromCallback(({ sendBack }) => backend.subscribe(sendBack)),
+          messages: fromPromise(({ input, signal }) => fetchConversation(backend, input, signal)),
+          updates: fromCallback(({ sendBack }) => {
+            const focus = () => sendBack({ type: "focusChanged", focused: document.hasFocus() });
+            const unsubscribe = backend.subscribe(sendBack);
+            window.addEventListener("focus", focus);
+            window.addEventListener("blur", focus);
+            focus();
+            return () => {
+              unsubscribe();
+              window.removeEventListener("focus", focus);
+              window.removeEventListener("blur", focus);
+            };
+          }),
           reply: fromPromise(({ input }) => backend.reply(input)),
           ask: fromPromise(({ input }) => backend.ask(input)),
         },
       })}
     >
       <LookUpMention.Provider value={backend.mention}>
-        <Layout users={backend.users} />
+        <ConversationServices.Provider value={backend}>
+          <Layout users={backend.users} />
+        </ConversationServices.Provider>
       </LookUpMention.Provider>
     </AppActor.Provider>
   );

@@ -5,12 +5,15 @@ import type { Connection, Preferences, Settings, Theme } from "@domain/settings"
 import {
   type Ask,
   type Counts,
+  type DraftRequest,
   defaultSpaces,
   guest,
   type Place,
   type Question,
+  type SavedDraft,
   type Space,
   type SpaceChange,
+  type Upload,
 } from "@domain/thread";
 
 // The session cookies live in the OS keychain, never in the database file.
@@ -43,6 +46,13 @@ export type Older = (
 export function openStore(path: string) {
   const db = new Database(path, { create: true, strict: true });
   db.run("create table if not exists settings (key text primary key, value text not null)");
+  db.run(`create table if not exists drafts (
+    owner text not null,
+    id text not null,
+    state text,
+    files text,
+    primary key (owner, id)
+  )`);
   db.run(`create table if not exists asks (
     id integer primary key,
     thread_id text not null,
@@ -100,7 +110,8 @@ export function openStore(path: string) {
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
 
   // The server's own view of the thread: unread until the user views its latest post.
-  const isUnread = "json_extract(data, '$.last_viewed_at') < last_at";
+  const isUnread =
+    "json_extract(data, '$.last_viewed_at') < coalesce(json_extract(data, '$.last_reply_at'), last_at)";
   const columns = `data, space, settled, ${isUnread} as unread`;
   type Row = { data: string; space: string; settled: number; unread: number };
   const filed = ({ data, space, settled, unread }: Row): Filed => ({
@@ -192,10 +203,47 @@ export function openStore(path: string) {
   };
 
   return {
+    draft: db.transaction(({ owner, id, patch }: DraftRequest): SavedDraft | null => {
+      if (patch === undefined) {
+        const row = db
+          .query<{ state: string | null; files: string | null }, [string, string]>(
+            "select state, files from drafts where owner = ? and id = ?",
+          )
+          .get(owner, id);
+        return row
+          ? {
+              state: row.state ?? undefined,
+              files: row.files ? (JSON.parse(row.files) as Upload[]) : [],
+            }
+          : null;
+      }
+      db.run("insert or ignore into drafts (owner, id) values (?, ?)", [owner, id]);
+      if (patch.state !== undefined)
+        db.run("update drafts set state = ? where owner = ? and id = ?", [patch.state, owner, id]);
+      if (patch.files !== undefined)
+        db.run("update drafts set files = ? where owner = ? and id = ?", [
+          patch.files.length ? JSON.stringify(patch.files) : null,
+          owner,
+          id,
+        ]);
+      db.run("delete from drafts where owner = ? and id = ? and state is null and files is null", [
+        owner,
+        id,
+      ]);
+      return null;
+    }),
     saveThread,
     horizon,
     setHorizon,
     spaces,
+    thread: (id: string, server: string): Filed | undefined => {
+      const row = db
+        .query<Row, [string, string]>(`select ${columns} from threads where id = ? and server = ?`)
+        .get(id, server);
+      return row ? filed(row) : undefined;
+    },
+    removeThread: (id: string, server: string) =>
+      db.run("delete from threads where id = ? and server = ?", [id, server]).changes > 0,
     unreadThread: (id: string, server: string): Filed | undefined => {
       const row = db
         .query<Row, [string, string]>(
@@ -224,13 +272,16 @@ export function openStore(path: string) {
         .get(at, mentions ?? null, id);
       return row ? filed(row) : undefined;
     },
-    /** Marks read every thread of the server but the ones the server still has unread. */
+    /** Returns the threads whose read state changed, for lists already on screen. */
     readAllBut: (server: string, unreadIds: readonly string[]) =>
-      db.run(
-        `update threads set data = json_set(data, '$.last_viewed_at', last_at)
-         where server = ? and ${isUnread} and id not in (select value from json_each(?))`,
-        [server, JSON.stringify(unreadIds)],
-      ),
+      db
+        .query<Row, [string, string]>(
+          `update threads set data = json_set(data, '$.last_viewed_at', last_at, '$.unread_mentions', 0)
+         where server = ? and ${isUnread} and id not in (select value from json_each(?))
+         returning ${columns}`,
+        )
+        .all(server, JSON.stringify(unreadIds))
+        .map(filed),
     counts: (server: string): Counts =>
       Object.fromEntries(
         db

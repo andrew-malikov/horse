@@ -31,10 +31,12 @@ const punctuation = PUNCTUATION.replace("\\-", "").replace("_", "");
 
 /** Emoji whose name contains the query, with prefix matches first. */
 export function findEmoji(query: string) {
-  const typed = query.toLowerCase();
+  const typed = query.toLowerCase().replace(/^:|:$/g, "");
   if (!typed) return catalog;
   const later = (name: string) => Number(!name.startsWith(typed));
-  return search(typed).toSorted((a, b) => later(a.name) - later(b.name));
+  return catalog
+    .filter(({ name }) => name.includes(typed))
+    .toSorted((a, b) => later(a.name) - later(b.name));
 }
 
 class EmojiOption extends MenuOption {

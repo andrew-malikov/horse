@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "@view/App";
 
-import type { Backend } from "@view/backend";
+import type { Backend, Update } from "@view/backend";
 
 type Host = Omit<Backend, "subscribe">;
 
@@ -31,6 +31,10 @@ declare global {
     horseAsks: Host["asks"];
     horseCanSchedule: Host["canSchedule"];
     horseReply: Host["reply"];
+    horsePostAction: Host["postAction"];
+    horseReactionEmojis: Host["reactionEmojis"];
+    horseDownload: Host["download"];
+    horseDraft: Host["draft"];
     horseAsk: Host["ask"];
     horseUsers: Host["users"];
     horseMention: Host["mention"];
@@ -60,11 +64,21 @@ createRoot(document.getElementById("root")!).render(
       asks: () => window.horseAsks(),
       canSchedule: () => window.horseCanSchedule(),
       reply: (p) => window.horseReply(p),
+      postAction: async (p) => {
+        await window.horsePostAction(p);
+        window.dispatchEvent(new CustomEvent("horse:update", { detail: { type: "postsChanged" } }));
+      },
+      reactionEmojis: (term) => window.horseReactionEmojis(term),
+      download: (p) => window.horseDownload(p),
+      draft: (p) => window.horseDraft(p),
       ask: (q) => window.horseAsk(q),
       users: (term, id) => window.horseUsers(term, id),
       mention: (handle) => window.horseMention(handle),
-      // shortcut: the mock server never changes threads on its own.
-      subscribe: () => () => {},
+      subscribe: (listener) => {
+        const receive = (event: Event) => listener((event as CustomEvent<Update>).detail);
+        window.addEventListener("horse:update", receive);
+        return () => window.removeEventListener("horse:update", receive);
+      },
     }}
   />,
 );

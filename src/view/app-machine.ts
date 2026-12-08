@@ -18,7 +18,7 @@ import {
   type ThreadPage,
 } from "@domain/thread";
 import { createActorContext } from "@xstate/react";
-import type { Update } from "./backend";
+import type { ConversationQuery, Update } from "./backend";
 import {
   type AnyActorRef,
   assertEvent,
@@ -46,6 +46,13 @@ type List = {
 };
 /** The threads listed per space id; a space gets its list once first expanded. */
 type Lists = Record<string, List>;
+type Fetch = {
+  refresh: boolean;
+  arrivals: readonly Message[];
+  invalidated?: boolean;
+  loadOlder?: boolean;
+  retry?: boolean;
+};
 
 const defaults: Settings = {
   theme: "dark",
@@ -76,7 +83,7 @@ const profilePrefix = "profile.";
 // Child id per change to the spaces.
 const spacesPrefix = "spaces.";
 // Child id per count of unread threads requested.
-const countsPrefix = "counts.";
+const countsId = "counts";
 
 export const appMachine = setup({
   types: {
@@ -98,6 +105,9 @@ export const appMachine = setup({
       messages: Record<string, readonly Message[]>;
       /** Where each loaded thread's older messages start; undefined once its root post is in. */
       older: Record<string, string | undefined>;
+      channelHistory: Record<string, true>;
+      fetching: Record<string, Fetch>;
+      focused: boolean;
       selectedId: string | null;
       pending: { reply: Reply; onSent?: () => void } | null;
       canSchedule: boolean;
@@ -116,12 +126,14 @@ export const appMachine = setup({
       | ({ type: "setChannelMuted" } & ChannelMute)
       | { type: "viewChannel"; channelId: string }
       | { type: "readThread"; threadId: string }
+      | { type: "focusChanged"; focused: boolean }
       | { type: "profile" }
       | { type: "status"; status: Status; dndUntil?: number }
       | { type: "clearCustomStatus" }
       | { type: "logout" }
       /** Loads the conversation, a thread or a channel, or its next older page. */
       | { type: "older"; id: string }
+      | { type: "refreshMessages"; id: string; retry?: boolean }
       | ReplyEvent
       | { type: "ask"; messageId: string; text: string }
       | { type: "preferences"; preferences: Partial<Preferences> }
@@ -158,7 +170,7 @@ export const appMachine = setup({
           output: Space[];
         }
       | {
-          type: `xstate.done.actor.counts.${string}`;
+          type: "xstate.done.actor.counts";
           actorId: string;
           output: Counts;
         }
@@ -189,14 +201,13 @@ export const appMachine = setup({
         error: null,
       };
     }),
-    /** Loads the open thread's messages unless they are here or on the way, and marks it read. */
-    open: enqueueActions(({ context, enqueue, self }) => {
+    /** Loads the open thread's messages, then marks only the history on screen read. */
+    open: enqueueActions(({ context, enqueue }) => {
       const threadId = context.selectedId;
       if (threadId === null) return;
-      const messages = messagesPrefix + threadId;
-      if (!context.messages[threadId] && !running(self, messages))
-        enqueue.spawnChild("messages", { id: messages, input: { threadId } });
-      if (selectedThread(context)?.unread) enqueue.raise({ type: "readThread", threadId });
+      const messages = context.messages[threadId];
+      if (!messages) enqueue.raise({ type: "older", id: threadId });
+      else if (selectedThread(context)?.unread) enqueue.raise({ type: "readThread", threadId });
     }),
     /** Lists every expanded space not listed yet. */
     list: enqueueActions(({ context, enqueue }) => {
@@ -213,14 +224,62 @@ export const appMachine = setup({
       }
       enqueue.assign({ lists });
     }),
-    // shortcut: counts that resolve out of order may show the older one until the next change.
-    count: enqueueActions(({ enqueue }) =>
-      enqueue.spawnChild("counts", { id: countsPrefix + crypto.randomUUID() }),
-    ),
+    count: enqueueActions(({ enqueue }) => {
+      enqueue.stopChild(countsId);
+      enqueue.spawnChild("counts", { id: countsId });
+    }),
     stopAccountRequests: enqueueActions(({ enqueue, self }) => {
       enqueue.stopChild("channels");
+      enqueue.stopChild(countsId);
       for (const id of Object.keys(self.getSnapshot().children))
-        if (id.startsWith(spacesPrefix)) enqueue.stopChild(id);
+        if (
+          id.startsWith(spacesPrefix) ||
+          id.startsWith(messagesPrefix) ||
+          id.startsWith(readPrefix)
+        )
+          enqueue.stopChild(id);
+      enqueue.assign({ fetching: {} });
+    }),
+    fetchMessages: enqueueActions(({ context, event, enqueue }) => {
+      assertEvent(event, ["older", "refreshMessages"]);
+      const { id } = event;
+      const refresh = event.type === "refreshMessages";
+      const loaded = context.messages[id];
+      const active = context.fetching[id];
+      const cursor = context.older[id];
+      if (active) {
+        if (refresh || active.refresh)
+          enqueue.assign({
+            fetching: {
+              ...context.fetching,
+              [id]: {
+                ...active,
+                invalidated: active.invalidated || refresh,
+                loadOlder: active.loadOlder || !refresh,
+              },
+            },
+          });
+        return;
+      }
+      if (refresh && event.retry && !loaded && id !== conversationId(context)) return;
+      if (!refresh && loaded && cursor === undefined) return;
+      const channel = !!context.channelHistory[id];
+      const oldest = loaded?.find((message) => channel || message.id !== id);
+      enqueue.assign({
+        fetching: {
+          ...context.fetching,
+          [id]: { refresh, arrivals: [], retry: refresh && event.retry },
+        },
+      });
+      enqueue.spawnChild("messages", {
+        id: messagesPrefix + id,
+        input: {
+          id,
+          channel,
+          cursor: refresh ? undefined : cursor,
+          through: refresh && loaded ? (oldest?.at ?? -Infinity) : undefined,
+        },
+      });
     }),
   },
   actors: {
@@ -237,7 +296,7 @@ export const appMachine = setup({
     place: fromPromise<Thread, Place & { threadId: string }>(async () => {
       throw new Error("No backend");
     }),
-    read: fromPromise<Thread | null, { threadId: string }>(async () => {
+    read: fromPromise<Thread | null, { threadId: string; through: number }>(async () => {
       throw new Error("No backend");
     }),
     spaces: fromPromise<Space[], SpaceChange | undefined>(async () => []),
@@ -255,10 +314,7 @@ export const appMachine = setup({
     channels: fromPromise<Category[]>(async () => []),
     setChannelMuted: fromPromise<void, ChannelMute>(async () => {}),
     viewChannel: fromPromise<void, { channelId: string }>(async () => {}),
-    posts: fromPromise<MessagePage, { channelId: string; cursor?: string }>(async () => ({
-      messages: [],
-    })),
-    messages: fromPromise<MessagePage, { threadId: string; cursor?: string }>(async () => ({
+    messages: fromPromise<MessagePage, ConversationQuery>(async () => ({
       messages: [],
     })),
     /** Sends an event whenever the server changes a thread or posts in one. */
@@ -283,6 +339,9 @@ export const appMachine = setup({
     channelId: null,
     messages: {},
     older: {},
+    channelHistory: {},
+    fetching: {},
+    focused: true,
     selectedId: null,
     pending: null,
     canSchedule: false,
@@ -297,7 +356,11 @@ export const appMachine = setup({
     },
     selectChannel: {
       actions: enqueueActions(({ context, event, enqueue }) => {
-        enqueue.assign({ channelId: event.channelId, selectedId: null });
+        enqueue.assign({
+          channelId: event.channelId,
+          selectedId: null,
+          channelHistory: { ...context.channelHistory, [event.channelId]: true },
+        });
         if (context.messages[event.channelId])
           enqueue.raise({ type: "viewChannel", channelId: event.channelId });
         else enqueue.raise({ type: "older", id: event.channelId });
@@ -376,11 +439,16 @@ export const appMachine = setup({
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
     readThread: {
-      actions: enqueueActions(({ event: { threadId }, self, enqueue }) => {
+      actions: enqueueActions(({ context, event: { threadId }, self, enqueue }) => {
         const id = readPrefix + threadId;
-        if (running(self, id)) return;
-        enqueue.spawnChild("read", { id, input: { threadId } });
+        const messages = context.messages[threadId];
+        if (!context.focused || !messages || context.fetching[threadId] || running(self, id))
+          return;
+        enqueue.spawnChild("read", { id, input: { threadId, through: messages.at(-1)?.at ?? 0 } });
       }),
+    },
+    focusChanged: {
+      actions: [assign({ focused: ({ event }) => event.focused }), "open"],
     },
     "xstate.done.actor.read.*": {
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -445,37 +513,34 @@ export const appMachine = setup({
     "xstate.error.actor.spaces.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
-    "xstate.done.actor.counts.*": {
+    "xstate.done.actor.counts": {
       actions: assign({ counts: ({ event }) => event.output }),
     },
-    "xstate.error.actor.counts.*": {
+    "xstate.error.actor.counts": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
-    older: {
-      actions: enqueueActions(({ context, event, enqueue, self }) => {
-        const cursor = context.older[event.id];
-        const id = messagesPrefix + event.id;
-        const loaded = context.messages[event.id] !== undefined;
-        if ((loaded && cursor === undefined) || running(self, id)) return;
-        // Either way the page lands in `messages` under the conversation's id.
-        if (event.id === context.channelId)
-          enqueue.spawnChild("posts", { id, input: { channelId: event.id, cursor } });
-        else enqueue.spawnChild("messages", { id, input: { threadId: event.id, cursor } });
-      }),
-    },
+    older: { actions: "fetchMessages" },
+    refreshMessages: { actions: "fetchMessages" },
     "xstate.done.actor.messages.*": {
       actions: enqueueActions(({ context, event, enqueue }) => {
-        const threadId = event.actorId.slice(messagesPrefix.length);
-        const firstChannelPage =
-          threadId === context.channelId && context.older[threadId] === undefined;
+        const id = event.actorId.slice(messagesPrefix.length);
+        const { [id]: fetch, ...fetching } = context.fetching;
+        if (!fetch) return;
+        const loaded = context.messages[id];
+        const messages = merge(
+          fetch.refresh ? fetch.arrivals : (loaded ?? fetch.arrivals),
+          event.output.messages,
+        );
         enqueue.assign({
-          messages: {
-            ...context.messages,
-            [threadId]: merge(context.messages[threadId] ?? [], event.output.messages),
-          },
-          older: { ...context.older, [threadId]: event.output.cursor },
+          fetching,
+          messages: { ...context.messages, [id]: messages },
+          older: { ...context.older, [id]: event.output.cursor },
         });
-        if (firstChannelPage) enqueue.raise({ type: "viewChannel", channelId: threadId });
+        if (fetch.invalidated) enqueue.raise({ type: "refreshMessages", id });
+        else if (!loaded && id === context.channelId)
+          enqueue.raise({ type: "viewChannel", channelId: id });
+        if (id === context.selectedId) enqueue("open");
+        if (fetch.loadOlder) enqueue.raise({ type: "older", id });
       }),
     },
     channels: {
@@ -524,14 +589,59 @@ export const appMachine = setup({
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
     "xstate.error.actor.messages.*": {
-      actions: assign({ error: ({ event }) => String(event.error) }),
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        const id = event.actorId.slice(messagesPrefix.length);
+        const { [id]: fetch, ...fetching } = context.fetching;
+        if (!fetch) return;
+        enqueue.assign({ fetching });
+        if (fetch.invalidated) enqueue.raise({ type: "refreshMessages", id });
+        else if (fetch.refresh && !fetch.retry)
+          enqueue.raise({ type: "refreshMessages", id, retry: true }, { delay: 1500 });
+        else enqueue.assign({ error: String(event.error) });
+        if (fetch.loadOlder) enqueue.raise({ type: "older", id });
+      }),
     },
     thread: {
       actions: [assign(({ context, event }) => file(context, event.thread)), "open", "count"],
     },
     message: {
-      actions: assign({
-        messages: ({ context, event }) => append(context.messages, event.threadId, event.message),
+      actions: [
+        assign(({ context, event }) => receive(context, event.threadId, event.message)),
+        enqueueActions(({ context, event, enqueue }) => {
+          if (context.selectedId === event.threadId) enqueue("open");
+        }),
+      ],
+    },
+    postsChanged: {
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        const open = conversationId(context);
+        const ids =
+          event.ids ??
+          new Set([open, ...Object.keys(context.messages), ...Object.keys(context.fetching)]);
+        for (const id of ids)
+          if (id && (id === open || context.messages[id] || context.fetching[id]))
+            enqueue.raise({ type: "refreshMessages", id });
+      }),
+    },
+    synced: {
+      actions: enqueueActions(({ event, enqueue }) => {
+        for (const thread of event.threads) enqueue.assign((args) => file(args.context, thread));
+        if (event.removed.length) {
+          const removed = new Set(event.removed);
+          enqueue.assign(({ context }) => ({
+            lists: Object.fromEntries(
+              Object.entries(context.lists).map(([space, list]) => [
+                space,
+                { ...list, threads: list.threads.filter((thread) => !removed.has(thread.id)) },
+              ]),
+            ),
+            selectedId:
+              context.selectedId && removed.has(context.selectedId) ? null : context.selectedId,
+          }));
+        }
+        enqueue("count");
+        enqueue.raise({ type: "channelsChanged" });
+        enqueue("open");
       }),
     },
     preferences: {
@@ -620,6 +730,8 @@ export const appMachine = setup({
               canSchedule: ({ event }) => event.output.canSchedule,
               messages: {},
               older: {},
+              channelHistory: {},
+              fetching: {},
               // Another server may have other channels; the list loads them again when shown.
               channels: undefined,
               channelId: null,
@@ -703,6 +815,8 @@ export const appMachine = setup({
             channelId: null,
             messages: {},
             older: {},
+            channelHistory: {},
+            fetching: {},
             selectedId: null,
             error: null,
           }),
@@ -722,13 +836,10 @@ export const appMachine = setup({
           // The reply belongs to the thread it was sent from, even if the user moved on.
           actions: [
             ({ context }) => context.pending!.onSent?.(),
-            assign({
-              messages: ({ context, event }) =>
-                event.output
-                  ? append(context.messages, context.pending!.reply.threadId, event.output)
-                  : context.messages,
+            assign(({ context, event }) => ({
+              ...(event.output && receive(context, context.pending!.reply.threadId, event.output)),
               pending: null,
-            }),
+            })),
           ],
         },
         onError: {
@@ -815,7 +926,28 @@ const append = (
   const thread = messages[threadId];
   // An unloaded thread gets the message with the rest when it is opened.
   if (!thread || thread.some((m) => m.id === message.id)) return messages;
-  return { ...messages, [threadId]: [...thread, message] };
+  return { ...messages, [threadId]: merge(thread, [message]) };
+};
+
+/** Keeps a post delivered during a request, including before the first page appears. */
+const receive = (
+  {
+    messages,
+    fetching,
+  }: {
+    messages: Record<string, readonly Message[]>;
+    fetching: Record<string, Fetch>;
+  },
+  id: string,
+  message: Message,
+) => {
+  const active = fetching[id];
+  return {
+    messages: append(messages, id, message),
+    fetching: active
+      ? { ...fetching, [id]: { ...active, arrivals: merge(active.arrivals, [message]) } }
+      : fetching,
+  };
 };
 
 /** Joins a page into the messages loaded so far, each once, oldest first; pages may overlap. */

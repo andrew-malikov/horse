@@ -1,13 +1,5 @@
 import type { Ask, Message } from "@domain/thread";
-import {
-  Bot,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  MessageSquare,
-  Paperclip,
-  X,
-} from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { AppActor, isPending } from "@view/app-machine";
@@ -30,6 +22,7 @@ import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { continues, formatTime, isLong } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
+import { DownloadButton, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
 import { whenVisible } from "./whenVisible";
 
@@ -135,6 +128,7 @@ function MessageItem({
   const long = isLong(m.text);
   const [full, setFull] = useState(false);
   const [thread, setThread] = useState(false);
+  const action = usePostAction();
 
   return (
     <li
@@ -162,7 +156,8 @@ function MessageItem({
         <div
           className={cn(
             "text-muted-foreground flex items-center text-xs",
-            grouped && "group-hover:bg-background absolute top-0 right-0 rounded-md",
+            grouped &&
+              "group-hover:bg-background group-focus-within:bg-background absolute top-0 right-0 z-10 rounded-md",
           )}
         >
           {!grouped && (
@@ -182,7 +177,9 @@ function MessageItem({
           )}
           <span className={cn(grouped && "opacity-0 group-hover:opacity-100")}>
             {formatTime(m.at)}
+            {m.edited && " (edited)"}
           </span>
+          <MessageActions message={m} action={action} />
           <AgentToggle
             user={m.user}
             count={conversation.length}
@@ -222,20 +219,19 @@ function MessageItem({
             <div className="mt-2 flex flex-wrap items-start gap-2">
               {m.files.map((file) =>
                 file.src === undefined ? (
-                  <span
-                    key={file.id}
-                    className="text-muted-foreground flex items-center gap-1 rounded-md border px-2 py-1 text-sm"
-                  >
-                    <Paperclip className="size-3.5" />
-                    {file.name}
-                  </span>
+                  <DownloadButton key={file.id} file={file} />
                 ) : (
-                  <ImagePreview key={file.id} name={file.name} src={file.src} />
+                  <ImagePreview key={file.id} id={file.id} name={file.name} src={file.src} />
                 ),
               )}
             </div>
           )}
-          {!m.replies && <Reactions message={m} className="mt-1.5" />}
+          {!m.replies && <Reactions message={m} action={action} className="mt-1.5" />}
+          {action.error && (
+            <p role="alert" className="text-destructive text-xs">
+              {action.error}
+            </p>
+          )}
         </Bubble>
         {open && (
           <AgentPanel
@@ -250,7 +246,7 @@ function MessageItem({
       </div>
       {m.replies ? (
         <Replies root={m} open={thread} onOpen={setThread}>
-          <Reactions message={m} />
+          <Reactions message={m} action={action} />
         </Replies>
       ) : null}
     </li>
@@ -258,20 +254,23 @@ function MessageItem({
 }
 
 /** An attached image under its name, which folds it away; the image opens full size. */
-function ImagePreview({ name, src }: { name: string; src: string }) {
+function ImagePreview({ id, name, src }: { id: string; name: string; src: string }) {
   const [open, setOpen] = useState(true);
   return (
     <div className="flex flex-col items-start gap-1">
-      <Button
-        variant="ghost"
-        size="xs"
-        aria-expanded={open}
-        className="text-muted-foreground -ml-1.5"
-        onClick={() => setOpen(!open)}
-      >
-        {open ? <ChevronDown /> : <ChevronRight />}
-        {name}
-      </Button>
+      <div className="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-expanded={open}
+          className="text-muted-foreground -ml-1.5"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <ChevronDown /> : <ChevronRight />}
+          {name}
+        </Button>
+        <DownloadButton file={{ id, name }} iconOnly />
+      </div>
       {open && (
         <Dialog>
           <DialogTrigger
@@ -319,10 +318,21 @@ function Replies({
   // The thread's messages, root post included, once loaded.
   const thread = AppActor.useSelector((s) => s.context.messages[root.id]);
   const earlier = AppActor.useSelector((s) => s.context.older[root.id] !== undefined);
+  const focused = AppActor.useSelector((s) => s.context.focused);
+  const fetching = AppActor.useSelector((s) => s.context.fetching[root.id] !== undefined);
+  const unread = AppActor.useSelector((s) => {
+    if (!open) return false;
+    for (const list of Object.values(s.context.lists)) {
+      const summary = list.threads.find((candidate) => candidate.id === root.id);
+      if (summary) return summary.unread;
+    }
+    return undefined;
+  });
   const { send } = AppActor.useActorRef();
   useEffect(() => {
-    if (open && thread) send({ type: "readThread", threadId: root.id });
-  }, [open, thread, root.id, send]);
+    if (open && thread && focused && !fetching && unread !== false)
+      send({ type: "readThread", threadId: root.id });
+  }, [open, thread, root.id, send, focused, fetching, unread]);
   // Agent boxes the user opened or closed by hand, as in the conversation.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const replies = thread?.filter((m) => m.id !== root.id) ?? [];
@@ -375,7 +385,6 @@ function Replies({
               className="mb-2 ml-10.5 self-start rounded-full"
               onClick={() => send({ type: "older", id: root.id })}
             >
-              {/* The count misses live replies, so it can run out before the replies do. */}
               {count > replies.length && `${count - replies.length} `}earlier{" "}
               {count - replies.length === 1 ? "reply" : "replies"}
               <ChevronUp />
@@ -434,7 +443,15 @@ function AgentToggle({
   );
 }
 
-function Reactions({ message: m, className }: { message: Message; className?: string }) {
+function Reactions({
+  message: m,
+  action,
+  className,
+}: {
+  message: Message;
+  action: ReturnType<typeof usePostAction>;
+  className?: string;
+}) {
   // Most used first; the sort is stable, so ties keep the order they were first used in.
   const ranked = Object.entries(m.reactions ?? {}).sort(([, a], [, b]) => b.length - a.length);
   if (ranked.length === 0) return null;
@@ -444,18 +461,36 @@ function Reactions({ message: m, className }: { message: Message; className?: st
       <TooltipTrigger asChild>
         <BubbleReactions
           aria-label="Reactions"
-          tabIndex={0}
+          role="group"
           align="start"
           // A ghost bubble has no edge to float over, so the pill sits in flow below the text, unstacked, so a
           // scrolled reply's pill passes under the replies toggle.
-          className={cn("static z-auto translate-y-0 text-xs", className)}
+          className={cn(
+            "static z-auto max-w-full translate-y-0 flex-wrap justify-start text-xs",
+            className,
+          )}
         >
-          {ranked.slice(0, 3).map(([name, users]) => (
-            <span key={name} className="inline-flex items-center gap-1">
+          {ranked.map(([name, users]) => (
+            <Button
+              key={name}
+              variant={m.myReactions?.includes(name) ? "secondary" : "ghost"}
+              size="xs"
+              className="rounded-full"
+              aria-label={`:${name}:, ${users.length} ${users.length === 1 ? "person" : "people"}`}
+              aria-pressed={m.myReactions?.includes(name) ?? false}
+              disabled={action.pending}
+              onClick={() =>
+                void action.run({
+                  id: m.id,
+                  type: "react",
+                  emoji: name,
+                  active: !m.myReactions?.includes(name),
+                })
+              }
+            >
               {emoji(name)} {users.length}
-            </span>
+            </Button>
           ))}
-          {ranked.length > 3 && <span>…</span>}
         </BubbleReactions>
       </TooltipTrigger>
       <TooltipContent side="bottom" align="start" className="text-left">

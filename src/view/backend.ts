@@ -1,14 +1,20 @@
+import { createContext, useContext } from "react";
+
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
   Counts,
+  DraftRequest,
+  FileDownload,
   MentionTarget,
   MentionUser,
   Message,
   MessagePage,
   Place,
+  PostAction,
   Profile,
   Reply,
+  SavedDraft,
   Status,
   Question,
   Space,
@@ -26,7 +32,7 @@ export type Backend = {
   readonly connect: (connection: Connection) => Promise<void>;
   readonly threads: (params: Place & { cursor?: string }) => Promise<ThreadPage>;
   readonly place: (params: Place & { threadId: string }) => Promise<Thread>;
-  readonly read: (params: { threadId: string }) => Promise<Thread | null>;
+  readonly read: (params: { threadId: string; through: number }) => Promise<Thread | null>;
   readonly me: () => Promise<Profile>;
   readonly setStatus: (params: { status: Status; dndUntil?: number }) => Promise<Profile>;
   readonly clearCustomStatus: () => Promise<Profile>;
@@ -42,6 +48,10 @@ export type Backend = {
   readonly canSchedule: () => Promise<boolean>;
   /** Returns the posted message, or null when Mattermost accepted it for later. */
   readonly reply: (params: Reply) => Promise<Message | null>;
+  readonly postAction: (params: PostAction) => Promise<void>;
+  readonly reactionEmojis: (term: string) => Promise<string[]>;
+  readonly download: (params: FileDownload) => Promise<string>;
+  readonly draft: (params: DraftRequest) => Promise<SavedDraft | null>;
   /** Resolves with the agent's answer, which may take minutes. */
   readonly ask: (question: Question) => Promise<string>;
   /** Users whose name or username starts with the term, for @mentions; members of the channel of conversation `id` first. */
@@ -55,4 +65,50 @@ export type Backend = {
 export type Update =
   | { type: "thread"; thread: Thread }
   | { type: "message"; threadId: string; message: Message }
+  | { type: "postsChanged"; ids?: string[] }
+  | { type: "synced"; threads: Thread[]; removed: string[] }
   | { type: "channelsChanged" };
+
+export const ConversationServices = createContext<Pick<
+  Backend,
+  "postAction" | "reactionEmojis" | "download" | "draft"
+> | null>(null);
+
+export function useConversationServices() {
+  const services = useContext(ConversationServices);
+  if (!services) throw new Error("Conversation services are unavailable.");
+  return services;
+}
+
+export type ConversationQuery = {
+  id: string;
+  channel: boolean;
+  cursor?: string;
+  /** During catch-up, page back through the oldest reply or channel post already shown. */
+  through?: number;
+};
+
+export async function fetchConversation(
+  backend: Pick<Backend, "posts" | "messages">,
+  { id, channel, cursor, through }: ConversationQuery,
+  signal: AbortSignal,
+): Promise<MessagePage> {
+  const messages: Message[] = [];
+  for (;;) {
+    signal.throwIfAborted();
+    // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
+    const page = await (channel
+      ? backend.posts({ channelId: id, cursor })
+      : backend.messages({ threadId: id, cursor }));
+    messages.push(...page.messages);
+    if (
+      through === undefined ||
+      page.cursor === undefined ||
+      page.messages.some((message) => message.id !== id && message.at < through)
+    ) {
+      return { messages, cursor: page.cursor };
+    }
+    if (page.cursor === cursor) throw new Error("Mattermost returned the same page twice.");
+    cursor = page.cursor;
+  }
+}

@@ -1,6 +1,7 @@
 import type { Client4 } from "@mattermost/client";
 import type { CustomEmoji } from "@mattermost/types/emojis";
 import type { Post } from "@mattermost/types/posts";
+import { get } from "node-emoji";
 
 import { postText } from "./attachments";
 import { cached } from "./cached";
@@ -28,13 +29,18 @@ export function customEmojis(client: Client4) {
   );
 
   // Thread lists send root posts without metadata, so their emoji are found by name instead.
-  const used = async (post: Post): Promise<CustomEmoji[]> =>
-    post.metadata?.emojis ??
-    (
-      await Promise.all(
-        emojiNames(postText(post)).map((name) => named(name).catch(() => undefined)),
-      )
-    ).filter((emoji) => emoji !== undefined);
+  const used = async (post: Post): Promise<CustomEmoji[]> => {
+    const embedded = post.metadata?.emojis ?? [];
+    const names = new Set([
+      ...(post.metadata?.emojis ? [] : emojiNames(postText(post))),
+      ...(post.metadata?.reactions ?? []).map(({ emoji_name }) => emoji_name),
+    ]);
+    for (const emoji of embedded) names.delete(emoji.name);
+    const lookedUp = await Promise.all(
+      [...names].filter((name) => !get(name)).map((name) => named(name).catch(() => undefined)),
+    );
+    return [...embedded, ...lookedUp.filter((emoji) => emoji !== undefined)];
+  };
 
   return async (post: Post) => {
     const emojis: Record<string, string> = {};

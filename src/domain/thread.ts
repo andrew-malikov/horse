@@ -8,6 +8,7 @@ export type Message = {
   /** Epoch milliseconds. */
   readonly at: number;
   readonly text: string;
+  readonly edited?: boolean;
   /** Posted by a bot or an integration rather than a person. */
   readonly bot?: boolean;
   /** Cards bots and integrations attach to the text, each as markdown. */
@@ -22,6 +23,7 @@ export type Message = {
   }[];
   /** Who reacted with each emoji, by emoji name, in the order they were first used. */
   readonly reactions?: Readonly<Record<string, readonly string[]>>;
+  readonly myReactions?: readonly string[];
   /** How many replies it has; set only on a channel's posts, whose replies load apart. */
   readonly replies?: number;
   /** Who replied, set along with `replies`. */
@@ -137,6 +139,21 @@ export type Upload = {
   readonly data: string;
 };
 
+export type PostAction = { id: string } & (
+  | { type: "edit"; text: string }
+  | { type: "delete" }
+  | { type: "react"; emoji: string; active: boolean }
+);
+
+export type FileDownload = Pick<NonNullable<Message["files"]>[number], "id" | "name">;
+
+export type SavedDraft = { state?: string; files: Upload[] };
+export type DraftRequest = {
+  owner: string;
+  id: string;
+  patch?: { state?: string | null; files?: Upload[] };
+};
+
 /** A message destined for a thread or channel, optionally at a future Unix time in milliseconds. */
 export type Reply = {
   threadId: string;
@@ -147,6 +164,7 @@ export type Reply = {
 
 /** A user, as their profile shows them. */
 export type Profile = {
+  readonly id?: string;
   readonly name: string;
   readonly username: string;
   /** Their job title; absent when unset. */

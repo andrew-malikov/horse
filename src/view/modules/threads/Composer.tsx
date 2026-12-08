@@ -1,4 +1,4 @@
-import type { MentionUser, Upload } from "@domain/thread";
+import type { DraftRequest, MentionUser, SavedDraft, Upload } from "@domain/thread";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
@@ -18,7 +18,6 @@ import {
   COMMAND_PRIORITY_LOW,
   COMMAND_PRIORITY_NORMAL,
   type EditorConfig,
-  type EditorState,
   KEY_ENTER_COMMAND,
   type LexicalEditor,
   type SerializedTextNode,
@@ -36,6 +35,8 @@ import {
 } from "react";
 
 import { Button } from "@view/components/ui/button";
+import { AppActor } from "@view/app-machine";
+import { type Backend, useConversationServices } from "@view/backend";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
@@ -58,9 +59,7 @@ type ComposerProps = {
   ) => boolean;
 };
 
-type Draft = {
-  state?: EditorState;
-  files: Upload[];
+type Draft = SavedDraft & {
   reading: boolean;
   fileError?: string;
   scheduledAt?: number;
@@ -69,15 +68,118 @@ type Draft = {
 const emptyDraft: Draft = { files: [], reading: false, revision: 0 };
 type UpdateDraft = (change: (current: Draft) => Draft) => void;
 
+// Order writes and reads even if the composer unmounts before a save comes back.
+const draftWrites = new WeakMap<Backend["draft"], Map<string, Promise<void>>>();
+
 /** The message box: plain markdown text, with @mentions shown as chips that send as `@username`, and files. */
 export function Composer({ id, ...props }: ComposerProps) {
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const updateDraft: UpdateDraft = useCallback(
-    (change) => setDrafts((current) => ({ ...current, [id]: change(current[id] ?? emptyDraft) })),
-    [id],
+  const { draft: accessDraft } = useConversationServices();
+  const owner = AppActor.useSelector(({ context: { settings, me } }) =>
+    me
+      ? JSON.stringify([
+          URL.parse(settings.server)?.origin ?? settings.server,
+          me.id ?? me.username,
+        ])
+      : "",
   );
+  const key = JSON.stringify([owner, id]);
+  const draftCache = useRef(new Map<string, Draft>());
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [loadError, setLoadError] = useState("");
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+  const current = drafts[key];
+  const putDraft = useCallback(
+    (draftKey: string, draft: Draft) => {
+      draftCache.current.set(draftKey, draft);
+      setDrafts((all) => ({ ...all, [draftKey]: draft }));
+    },
+    [setDrafts],
+  );
+
+  useEffect(() => {
+    if (!owner || loadError === key || draftCache.current.has(key)) return;
+    let active = true;
+    const pending = draftWrites.get(accessDraft)?.get(key);
+    void (async () => {
+      await pending?.catch(() => undefined);
+      const saved = await accessDraft({ owner, id });
+      if (!active) return;
+      putDraft(key, { ...emptyDraft, ...saved });
+    })().catch(() => {
+      if (active) setLoadError(key);
+    });
+    return () => {
+      active = false;
+    };
+  }, [accessDraft, id, key, loadError, owner, putDraft]);
+
+  const persist = useCallback(
+    (patch: NonNullable<DraftRequest["patch"]>, snapshot: SavedDraft) => {
+      let pending = draftWrites.get(accessDraft);
+      if (!pending) draftWrites.set(accessDraft, (pending = new Map()));
+      const writes = pending;
+      const write = (writes.get(key) ?? Promise.resolve())
+        .then(
+          () => accessDraft({ owner, id, patch }),
+          () =>
+            accessDraft({
+              owner,
+              id,
+              patch: { state: snapshot.state ?? null, files: snapshot.files },
+            }),
+        )
+        .then(() => undefined);
+      writes.set(key, write);
+      void write.then(
+        () => {
+          if (writes.get(key) !== write) return;
+          writes.delete(key);
+          setSaveErrors((errors) => (errors[key] ? { ...errors, [key]: "" } : errors));
+        },
+        () => setSaveErrors((errors) => ({ ...errors, [key]: "Couldn’t save this draft." })),
+      );
+    },
+    [accessDraft, id, key, owner, setSaveErrors],
+  );
+  const updateDraft: UpdateDraft = useCallback(
+    (change) => {
+      const before = draftCache.current.get(key) ?? emptyDraft;
+      const next = change(before);
+      putDraft(key, next);
+      const patch = {
+        state: next.state !== before.state ? (next.state ?? null) : undefined,
+        files: next.files !== before.files ? next.files : undefined,
+      };
+      if (patch.state !== undefined || patch.files !== undefined) persist(patch, next);
+    },
+    [key, persist, putDraft],
+  );
+  if (!current)
+    return (
+      <div className="bg-card mx-5 mb-4 rounded-2xl border px-4 py-3 text-sm">
+        {loadError === key ? (
+          <div role="alert">
+            Couldn’t restore this draft.
+            <Button variant="ghost" size="sm" onClick={() => setLoadError("")}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="text-muted-foreground">
+            Loading draft…
+          </p>
+        )}
+      </div>
+    );
   return (
-    <MessageInput key={id} {...props} draft={drafts[id] ?? emptyDraft} updateDraft={updateDraft} />
+    <MessageInput
+      key={key}
+      {...props}
+      draft={current}
+      updateDraft={updateDraft}
+      saveError={saveErrors[key]}
+      retrySave={() => persist({ state: current.state ?? null, files: current.files }, current)}
+    />
   );
 }
 
@@ -90,7 +192,14 @@ function MessageInput({
   onSend,
   draft,
   updateDraft,
-}: Omit<ComposerProps, "id"> & { draft: Draft; updateDraft: UpdateDraft }) {
+  saveError,
+  retrySave,
+}: Omit<ComposerProps, "id"> & {
+  draft: Draft;
+  updateDraft: UpdateDraft;
+  saveError?: string;
+  retrySave: () => void;
+}) {
   const { files, reading, fileError, scheduledAt } = draft;
   const picker = useRef<HTMLInputElement>(null);
   // Suggestions open above the whole box, so they never cover what is typed.
@@ -101,7 +210,7 @@ function MessageInput({
       updateDraft(({ revision }) => ({ ...emptyDraft, scheduledAt: at, revision: revision + 1 })),
     );
   };
-  const hasText = draft.state?.read(() => $getRoot().getTextContent().trim() !== "") ?? false;
+  const hasText = draft.state !== undefined;
   const sendDisabled = disabled || reading || (!hasText && files.length === 0);
   return (
     <LexicalComposer
@@ -231,6 +340,14 @@ function MessageInput({
             {fileError}
           </p>
         )}
+        {saveError && (
+          <div role="alert" className="text-destructive px-4 pb-2 text-xs">
+            {saveError}
+            <Button variant="ghost" size="xs" onClick={retrySave}>
+              Retry
+            </Button>
+          </div>
+        )}
         {scheduledAt !== undefined && (
           <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
             Scheduled for{" "}
@@ -272,7 +389,11 @@ function RememberDraft({ revision, updateDraft }: { revision: number; updateDraf
     () =>
       editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves }) => {
         if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
-        updateDraft((current) => ({ ...current, state: editorState }));
+        const hasText = editorState.read(() => $getRoot().getTextContent().trim() !== "");
+        updateDraft((current) => ({
+          ...current,
+          state: hasText ? JSON.stringify(editorState) : undefined,
+        }));
       }),
     [editor, updateDraft],
   );

@@ -32,6 +32,21 @@ const tempStore = () =>
   openStore(`${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`);
 const guest = { space: "guest", settled: false } as const;
 
+it("restores the draft for its account and preserves attachments when only its text changes", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const store = openStore(path);
+  const draft = { owner: "account", id: "thread" };
+  const files = [{ name: "notes.txt", data: "data:text/plain;base64,YQ==" }];
+  store.draft({ ...draft, patch: { state: "initial", files } });
+  store.draft({ ...draft, patch: { state: "updated" } });
+
+  const reopened = openStore(path);
+  expect(reopened.draft(draft)).toEqual({ state: "updated", files });
+  expect(reopened.draft({ ...draft, owner: "other" })).toBeNull();
+  reopened.draft({ ...draft, patch: { state: null, files: [] } });
+  expect(reopened.draft(draft)).toBeNull();
+});
+
 it("lists guest threads newest first across teams, fetching older ones only as the list reaches them", async () => {
   // Arrange
   const store = tempStore();

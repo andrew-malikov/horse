@@ -12,6 +12,7 @@ import { type Connection, isConfigured } from "@domain/settings";
 import type { Question } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
 import type { HorseRPC } from "@shared/rpc";
+import { saveDownload } from "./download";
 import { log, openLog, setDebug } from "./log";
 import { connectMattermost } from "./mattermost";
 import { openStore } from "./store";
@@ -33,6 +34,8 @@ const start = (connection: Connection) => {
         store,
         (thread) => rpc.send.thread(thread),
         (threadId, message) => rpc.send.message({ threadId, message }),
+        (ids) => rpc.send.postsChanged(ids),
+        (update) => rpc.send.synced(update),
         () => rpc.send.channelsChanged(undefined),
         (cookie) => {
           log.info("mattermost", "The gateway refreshed the session cookie");
@@ -98,7 +101,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       },
       threads: async (query) => (await mattermost()).threads(query),
       place: async (params) => (await mattermost()).place(params),
-      read: async ({ threadId }) => (await mattermost()).read(threadId),
+      read: async ({ threadId, through }) => (await mattermost()).read(threadId, through),
       me: async () => (await mattermost()).me(),
       setStatus: async (params) => (await mattermost()).setStatus(params),
       clearCustomStatus: async () => (await mattermost()).clearCustomStatus(),
@@ -129,6 +132,11 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       asks: store.asks,
       canSchedule: async () => (await mattermost()).canSchedule(),
       reply: async (params) => (await mattermost()).reply(params),
+      postAction: async (params) => (await mattermost()).postAction(params),
+      reactionEmojis: async (term) => (await mattermost()).reactionEmojis(term),
+      download: async ({ id, name }) =>
+        saveDownload(paths.downloads, name, await (await mattermost()).download(id)),
+      draft: store.draft,
       ask: (question) => store.ask(question, agent),
       users: async ({ term, id }) => (await mattermost()).users(term, id),
       mention: async ({ handle }) => (await mattermost()).mention(handle),

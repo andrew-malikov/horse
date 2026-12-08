@@ -15,6 +15,7 @@ import type {
 } from "@domain/thread";
 import { defaultSpaces } from "@domain/thread";
 import { appMachine } from "./app-machine";
+import { fetchConversation } from "./backend";
 
 const thread = (id: string, extra: Partial<Thread> = {}): Thread => ({
   id,
@@ -41,14 +42,16 @@ const start = (
         ? { threads: [thread("a"), thread("b")], cursor: "next" }
         : { threads: [] },
     messages = async () => ({ messages: [] }),
+    posts = async () => ({ messages: [] }),
     channels = async () => [],
     read = async ({ threadId }) => thread(threadId),
     counts = async () => ({}),
   }: {
     threads?: (input: Place & { cursor?: string }) => Promise<ThreadPage>;
-    read?: (input: { threadId: string }) => Promise<Thread>;
+    read?: (input: { threadId: string; through: number }) => Promise<Thread>;
     counts?: () => Promise<Counts>;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
+    posts?: (input: { channelId: string; cursor?: string }) => Promise<MessagePage>;
     channels?: () => Promise<Category[]>;
   } = {},
 ) =>
@@ -80,7 +83,9 @@ const start = (
           } as Profile,
         })),
         threads: fromPromise(({ input }) => threads(input)),
-        messages: fromPromise(({ input }) => messages(input)),
+        messages: fromPromise(({ input, signal }) =>
+          fetchConversation({ posts, messages }, input, signal),
+        ),
         channels: fromPromise(() => channels()),
         place: fromPromise(async ({ input: { threadId, ...place } }) => thread(threadId, place)),
         read: fromPromise(({ input }) => read(input)),
@@ -224,6 +229,73 @@ describe("appMachine reconnecting", () => {
 });
 
 describe("appMachine with a live server", () => {
+  it("catches up a channel and its inline replies across pages without dropping history or a live post", async () => {
+    const msg = (id: string, at: number, text = id): Message => ({
+      id,
+      at,
+      text,
+      user: "me",
+      username: "me",
+    });
+    const root = { ...msg("root", 4), replies: 2 };
+    const old = msg("old", 1);
+    const edited = msg("edited", 3);
+    const deleted = msg("deleted", 2);
+    const live = msg("live", 8);
+    const latest = msg("latest", 9);
+    let reconnected = false;
+    let finish!: (page: MessagePage) => void;
+    const actor = start(noReply, undefined, {
+      posts: async ({ cursor }) => {
+        if (!reconnected)
+          return cursor
+            ? { messages: [old] }
+            : { messages: [deleted, edited, root], cursor: "old" };
+        if (cursor) return { messages: [old, { ...edited, text: "fixed" }, root] };
+        return new Promise((resolve) => (finish = resolve));
+      },
+      messages: async ({ threadId }) => ({
+        messages:
+          threadId === root.id
+            ? [root, msg("early reply", 5), ...(reconnected ? [msg("offline reply", 6)] : [])]
+            : [],
+      }),
+    });
+    await waitFor(actor, (s) => guest(s)?.length === 2);
+    actor.send({ type: "selectChannel", channelId: "chat" });
+    await waitFor(actor, (s) => s.context.messages.chat?.length === 3);
+    actor.send({ type: "older", id: "chat" });
+    actor.send({ type: "older", id: root.id });
+    await waitFor(actor, (s) => s.context.messages.chat?.length === 4 && !!s.context.messages.root);
+
+    reconnected = true;
+    actor.send({ type: "postsChanged" });
+    actor.send({ type: "synced", threads: [thread("b", { unread: true })], removed: [] });
+    expect(finish).toBeTypeOf("function");
+    actor.send({ type: "message", threadId: "chat", message: live });
+    actor.send({ type: "message", threadId: "chat", message: latest });
+    finish({ messages: [msg("offline", 7), live], cursor: "catch-up" });
+
+    const result = await waitFor(
+      actor,
+      (s) =>
+        s.context.messages.chat?.some((m) => m.id === "offline") === true &&
+        s.context.messages.root?.length === 3,
+    );
+    expect(result.context.channelId).toBe("chat");
+    expect(result.context.messages.chat?.map((m) => m.text)).toEqual([
+      "old",
+      "fixed",
+      "root",
+      "offline",
+      "live",
+      "latest",
+    ]);
+    expect(result.context.lists.guest?.threads.find((t) => t.id === "b")?.unread).toBe(true);
+    expect(result.context.older.chat).toBeUndefined();
+    actor.stop();
+  });
+
   it("does not repeat a reply the server already pushed", async () => {
     // Arrange
     let resolve!: (m: Message) => void;
@@ -349,5 +421,38 @@ describe("appMachine with a live server", () => {
       id: "a",
       unread: false,
     });
+  });
+
+  it("waits for the focused thread to catch up before marking its loaded replies read", async () => {
+    const reads: number[] = [];
+    let finish!: (page: MessagePage) => void;
+    const root = { id: "a", user: "me", username: "me", at: 10, text: "First post" };
+    const missed = { ...root, id: "missed", at: 20, text: "Offline reply" };
+    let offline = false;
+    const actor = start(noReply, undefined, {
+      messages: async ({ threadId }) =>
+        offline && threadId === "a"
+          ? new Promise((resolve) => (finish = resolve))
+          : { messages: [root] },
+      read: async ({ threadId, through }) => {
+        reads.push(through);
+        return thread(threadId);
+      },
+    });
+    await waitFor(actor, (s) => !!s.context.messages.a);
+    actor.send({ type: "focusChanged", focused: false });
+    offline = true;
+    actor.send({ type: "postsChanged" });
+    actor.send({
+      type: "synced",
+      threads: [thread("a", { unread: true, lastAt: 20 })],
+      removed: [],
+    });
+    actor.send({ type: "focusChanged", focused: true });
+    expect(reads).toEqual([]);
+    finish({ messages: [root, missed] });
+    await waitFor(actor, (s) => s.context.lists.guest?.threads[0]?.unread === false);
+    expect(reads).toEqual([20]);
+    actor.stop();
   });
 });

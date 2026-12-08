@@ -4,11 +4,15 @@ import {
   type Channel,
   type ChannelMute,
   type Counts,
+  type DraftRequest,
+  type FileDownload,
   type MentionTarget,
   type Message,
   type MessagePage,
   type Place,
+  type PostAction,
   type Profile,
+  type SavedDraft,
   type Status,
   type Question,
   type Space,
@@ -179,6 +183,7 @@ export function mockBackend(
     replies: 2,
     participants: [{ name: "me" }, { name: "alice" }],
     reactions: { eyes: ["me"] },
+    myReactions: ["eyes"],
   });
   const people: { channel: Channel; posts: Message[] }[] = [
     {
@@ -207,6 +212,7 @@ export function mockBackend(
   const places: Record<string, Place> = {};
   const channelMentions: Record<string, number> = { design: 1 };
   const mutedChannels = new Set<string>();
+  const drafts = new Map<string, SavedDraft>();
   const placeOf = (id: string) => places[id] ?? { space: guest, settled: false };
 
   let settings: Settings = {
@@ -363,6 +369,45 @@ export function mockBackend(
       delete channelMentions[channelId];
     },
     asks: async () => ({}),
+    draft: async ({ owner, id, patch }: DraftRequest) => {
+      const key = JSON.stringify([owner, id]);
+      const before = drafts.get(key);
+      if (!patch) return before ?? null;
+      drafts.set(key, {
+        state: patch.state === undefined ? before?.state : (patch.state ?? undefined),
+        files: patch.files ?? before?.files ?? [],
+      });
+      return null;
+    },
+    postAction: async (action: PostAction) => {
+      const collections = [
+        ...people.map(({ posts }) => posts),
+        ...Object.values(replies),
+        ...threads.map(({ messages }) => messages),
+      ];
+      for (const messages of collections) {
+        const index = messages.findIndex((post) => post.id === action.id);
+        const post = messages[index];
+        if (!post) continue;
+        if (action.type === "delete") messages.splice(index, 1);
+        else if (action.type === "edit")
+          messages[index] = { ...post, edited: true, text: action.text };
+        else {
+          const reactions = { ...post.reactions };
+          const users = (reactions[action.emoji] ?? []).filter((name) => name !== "me");
+          const mine = (post.myReactions ?? []).filter((name) => name !== action.emoji);
+          if (action.active) {
+            users.push("me");
+            mine.push(action.emoji);
+          }
+          if (users.length) reactions[action.emoji] = users;
+          else delete reactions[action.emoji];
+          messages[index] = { ...post, reactions, myReactions: mine };
+        }
+      }
+    },
+    reactionEmojis: async () => [],
+    download: async ({ name }: FileDownload) => name,
     canSchedule: async () => false,
     users: async (term: string) =>
       team.filter((u) =>

@@ -2,13 +2,17 @@ import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
   Counts,
+  DraftRequest,
+  FileDownload,
   MentionTarget,
   MentionUser,
   Message,
   MessagePage,
   Place,
+  PostAction,
   Profile,
   Reply,
+  SavedDraft,
   Status,
   Question,
   Space,
@@ -31,7 +35,7 @@ export type HorseRPC = {
       /** Files the thread at the place; answers with the thread as filed. */
       place: { params: Place & { threadId: string }; response: Thread };
       /** Marks an unread followed thread read and returns its updated summary. */
-      read: { params: { threadId: string }; response: Thread | null };
+      read: { params: { threadId: string; through: number }; response: Thread | null };
       /** The connected user. */
       me: { params: void; response: Profile };
       /** Answers with the profile as it now is. */
@@ -62,6 +66,10 @@ export type HorseRPC = {
       canSchedule: { params: void; response: boolean };
       /** Returns the posted message, or null when Mattermost accepted it for later. */
       reply: { params: Reply; response: Message | null };
+      postAction: { params: PostAction; response: void };
+      reactionEmojis: { params: string; response: string[] };
+      download: { params: FileDownload; response: string };
+      draft: { params: DraftRequest; response: SavedDraft | null };
       ask: { params: Question; response: string };
       /** Users whose name or username starts with the term, for @mentions; the conversation's channel members first. */
       users: {
@@ -80,6 +88,8 @@ export type HorseRPC = {
       thread: Thread;
       /** A post arrived in a thread. */
       message: { threadId: string; message: Message };
+      postsChanged: string[] | undefined;
+      synced: { threads: Thread[]; removed: string[] };
       channelsChanged: undefined;
     };
   };
