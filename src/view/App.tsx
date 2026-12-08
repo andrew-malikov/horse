@@ -17,7 +17,7 @@ import { type SettingsSection, SettingsDialog } from "./modules/settings/Setting
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
 import { Sidebar } from "./modules/threads/ThreadList";
-import { LookUpUser } from "./modules/threads/UserCard";
+import { LookUpMention } from "./modules/threads/QuickLook";
 
 export function App({ backend }: { backend: Backend }) {
   return (
@@ -28,13 +28,14 @@ export function App({ backend }: { backend: Backend }) {
           setPreferences: fromPromise(({ input }) => backend.setPreferences(input)),
           connect: fromPromise(({ input }) => backend.connect(input)),
           load: fromPromise(async () => {
-            const [asks, counts, me, spaces] = await Promise.all([
+            const [asks, counts, me, spaces, canSchedule] = await Promise.all([
               backend.asks(),
               backend.counts(),
               backend.me(),
               backend.spaces(),
+              backend.canSchedule().catch(() => false),
             ]);
-            return { asks, counts, me, spaces };
+            return { asks, counts, me, spaces, canSchedule };
           }),
           threads: fromPromise(({ input }) => backend.threads(input)),
           place: fromPromise(({ input }) => backend.place(input)),
@@ -46,7 +47,8 @@ export function App({ backend }: { backend: Backend }) {
           clearCustomStatus: fromPromise(() => backend.clearCustomStatus()),
           logout: fromPromise(() => backend.logout()),
           channels: fromPromise(() => backend.channels()),
-          people: fromPromise(() => backend.people()),
+          setChannelMuted: fromPromise(({ input }) => backend.setChannelMuted(input)),
+          viewChannel: fromPromise(({ input }) => backend.viewChannel(input)),
           posts: fromPromise(({ input }) => backend.posts(input)),
           messages: fromPromise(({ input }) => backend.messages(input)),
           updates: fromCallback(({ sendBack }) => backend.subscribe(sendBack)),
@@ -55,9 +57,9 @@ export function App({ backend }: { backend: Backend }) {
         },
       })}
     >
-      <LookUpUser.Provider value={backend.user}>
+      <LookUpMention.Provider value={backend.mention}>
         <Layout users={backend.users} />
-      </LookUpUser.Provider>
+      </LookUpMention.Provider>
     </AppActor.Provider>
   );
 }
@@ -66,11 +68,9 @@ function Layout({ users }: { users: Backend["users"] }) {
   const selected = AppActor.useSelector((s) => selectedThread(s.context));
   const channelId = AppActor.useSelector((s) => s.context.channelId);
   // A direct message channel reads as @person, any other as ~channel.
-  const channelName = AppActor.useSelector(({ context: { people, channels, channelId: id } }) => {
-    const person = people?.find((c) => c.id === id);
-    if (person) return `@${person.name}`;
-    const other = channels?.flatMap((c) => c.channels).find((c) => c.id === id);
-    return other && `~${other.name}`;
+  const channelName = AppActor.useSelector(({ context: { channels, channelId: id } }) => {
+    const channel = channels?.flatMap((c) => c.channels).find((c) => c.id === id);
+    return channel && `${channel.direct ? "@" : "~"}${channel.name}`;
   });
   const unconfigured = AppActor.useSelector(
     (s) => !s.matches("booting") && !isConfigured(s.context.settings),

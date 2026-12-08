@@ -2,21 +2,20 @@ import { type Connection, isConfigured, type Preferences, type Settings } from "
 import {
   type Ask,
   type Category,
-  type Channel,
+  type ChannelMute,
   type Counts,
   type Message,
   type MessagePage,
   type Place,
   type Profile,
+  type Reply,
   type Status,
   type Question,
   guest,
-  isDirect,
   type Space,
   type SpaceChange,
   type Thread,
   type ThreadPage,
-  type Upload,
 } from "@domain/thread";
 import { createActorContext } from "@xstate/react";
 import type { Update } from "./backend";
@@ -30,8 +29,14 @@ import {
   setup,
 } from "xstate";
 
-type Reply = { threadId: string; text: string; files?: readonly Upload[] };
-type Loaded = { asks: Record<string, Ask[]>; counts: Counts; me: Profile; spaces: Space[] };
+type Loaded = {
+  asks: Record<string, Ask[]>;
+  counts: Counts;
+  me: Profile;
+  spaces: Space[];
+  canSchedule: boolean;
+};
+type ReplyEvent = { type: "reply"; onSent?: () => void } & Omit<Reply, "threadId">;
 type List = {
   threads: Thread[];
   /** Where the next page starts; undefined once all are listed. */
@@ -46,6 +51,7 @@ const defaults: Settings = {
   theme: "dark",
   debug: false,
   collapsed: [],
+  collapsedChannelCategories: [],
   hidden: [],
   hideEmpty: false,
   server: "",
@@ -86,16 +92,15 @@ export const appMachine = setup({
       counts: Counts;
       /** Every channel the user is in; undefined until the list is first shown. */
       channels: Category[] | undefined;
-      /** The user's direct message channels; undefined until first shown. */
-      people: Channel[] | undefined;
-      /** The open direct message channel; at most one of it and `selectedId` is set. */
+      /** The open channel; at most one of it and `selectedId` is set. */
       channelId: string | null;
       /** Messages of the threads opened so far, keyed by thread id. */
       messages: Record<string, readonly Message[]>;
       /** Where each loaded thread's older messages start; undefined once its root post is in. */
       older: Record<string, string | undefined>;
       selectedId: string | null;
-      pending: Reply | null;
+      pending: { reply: Reply; onSent?: () => void } | null;
+      canSchedule: boolean;
       error: string | null;
       /** The user's private conversation with the agent about each message, keyed by message id. */
       asks: Record<string, readonly Ask[]>;
@@ -103,19 +108,21 @@ export const appMachine = setup({
     events: {} as
       | { type: "select"; threadId: string }
       | { type: "selectChannel"; channelId: string }
-      | { type: "people" }
       | { type: "more"; space: string }
       | { type: "spaces"; change: SpaceChange }
       | { type: "settled" }
       | { type: "place"; threadId: string; place: Place }
       | { type: "channels" }
+      | ({ type: "setChannelMuted" } & ChannelMute)
+      | { type: "viewChannel"; channelId: string }
+      | { type: "readThread"; threadId: string }
       | { type: "profile" }
       | { type: "status"; status: Status; dndUntil?: number }
       | { type: "clearCustomStatus" }
       | { type: "logout" }
       /** Loads the conversation, a thread or a channel, or its next older page. */
       | { type: "older"; id: string }
-      | { type: "reply"; text: string; files?: readonly Upload[] }
+      | ReplyEvent
       | { type: "ask"; messageId: string; text: string }
       | { type: "preferences"; preferences: Partial<Preferences> }
       | { type: "connect"; connection: Connection }
@@ -143,7 +150,7 @@ export const appMachine = setup({
       | {
           type: `xstate.done.actor.read.${string}`;
           actorId: string;
-          output: Thread;
+          output: Thread | null;
         }
       | {
           type: `xstate.done.actor.spaces.${string}`;
@@ -156,15 +163,12 @@ export const appMachine = setup({
           output: Counts;
         }
       | {
-          type: "xstate.done.actor.people";
-          actorId: string;
-          output: Channel[];
-        }
-      | {
           type: "xstate.done.actor.channels";
           actorId: string;
           output: Category[];
         }
+      | { type: `xstate.done.actor.muteChannel.${string}`; actorId: string }
+      | { type: `xstate.done.actor.viewChannel.${string}`; actorId: string }
       | {
           type: `xstate.done.actor.profile.${string}`;
           actorId: string;
@@ -181,6 +185,7 @@ export const appMachine = setup({
       assertEvent(event, "connect");
       return {
         settings: { ...context.settings, ...event.connection },
+        canSchedule: false,
         error: null,
       };
     }),
@@ -191,17 +196,14 @@ export const appMachine = setup({
       const messages = messagesPrefix + threadId;
       if (!context.messages[threadId] && !running(self, messages))
         enqueue.spawnChild("messages", { id: messages, input: { threadId } });
-      const read = readPrefix + threadId;
-      if (selectedThread(context)?.unread && !running(self, read))
-        enqueue.spawnChild("read", { id: read, input: { threadId } });
+      if (selectedThread(context)?.unread) enqueue.raise({ type: "readThread", threadId });
     }),
     /** Lists every expanded space not listed yet. */
     list: enqueueActions(({ context, enqueue }) => {
       const lists = { ...context.lists };
       for (const { id: space } of context.spaces) {
         const { collapsed, hidden } = context.settings;
-        if (lists[space] || isDirect(space) || collapsed.includes(space) || hidden.includes(space))
-          continue;
+        if (lists[space] || collapsed.includes(space) || hidden.includes(space)) continue;
         const id = listPrefix + crypto.randomUUID();
         lists[space] = { threads: [], cursor: undefined, listing: id };
         enqueue.spawnChild("threads", {
@@ -215,6 +217,11 @@ export const appMachine = setup({
     count: enqueueActions(({ enqueue }) =>
       enqueue.spawnChild("counts", { id: countsPrefix + crypto.randomUUID() }),
     ),
+    stopAccountRequests: enqueueActions(({ enqueue, self }) => {
+      enqueue.stopChild("channels");
+      for (const id of Object.keys(self.getSnapshot().children))
+        if (id.startsWith(spacesPrefix)) enqueue.stopChild(id);
+    }),
   },
   actors: {
     // Replaced via `.provide` with the host backend.
@@ -230,7 +237,7 @@ export const appMachine = setup({
     place: fromPromise<Thread, Place & { threadId: string }>(async () => {
       throw new Error("No backend");
     }),
-    read: fromPromise<Thread, { threadId: string }>(async () => {
+    read: fromPromise<Thread | null, { threadId: string }>(async () => {
       throw new Error("No backend");
     }),
     spaces: fromPromise<Space[], SpaceChange | undefined>(async () => []),
@@ -246,7 +253,8 @@ export const appMachine = setup({
     }),
     logout: fromPromise<void>(async () => {}),
     channels: fromPromise<Category[]>(async () => []),
-    people: fromPromise<Channel[]>(async () => []),
+    setChannelMuted: fromPromise<void, ChannelMute>(async () => {}),
+    viewChannel: fromPromise<void, { channelId: string }>(async () => {}),
     posts: fromPromise<MessagePage, { channelId: string; cursor?: string }>(async () => ({
       messages: [],
     })),
@@ -255,7 +263,7 @@ export const appMachine = setup({
     })),
     /** Sends an event whenever the server changes a thread or posts in one. */
     updates: fromCallback<Update>(() => () => {}),
-    reply: fromPromise<Message, Reply>(async () => {
+    reply: fromPromise<Message | null, Reply>(async () => {
       throw new Error("No backend");
     }),
     ask: fromPromise<string, Question>(async () => {
@@ -272,12 +280,12 @@ export const appMachine = setup({
     lists: {},
     counts: {},
     channels: undefined,
-    people: undefined,
     channelId: null,
     messages: {},
     older: {},
     selectedId: null,
     pending: null,
+    canSchedule: false,
     error: null,
     asks: {},
   },
@@ -290,21 +298,10 @@ export const appMachine = setup({
     selectChannel: {
       actions: enqueueActions(({ context, event, enqueue }) => {
         enqueue.assign({ channelId: event.channelId, selectedId: null });
-        if (!context.messages[event.channelId])
-          enqueue.raise({ type: "older", id: event.channelId });
+        if (context.messages[event.channelId])
+          enqueue.raise({ type: "viewChannel", channelId: event.channelId });
+        else enqueue.raise({ type: "older", id: event.channelId });
       }),
-    },
-    people: {
-      actions: enqueueActions(({ context, enqueue, self }) => {
-        if (context.people !== undefined || running(self, "people")) return;
-        enqueue.spawnChild("people", { id: "people" });
-      }),
-    },
-    "xstate.done.actor.people": {
-      actions: assign({ people: ({ event }) => event.output }),
-    },
-    "xstate.error.actor.people": {
-      actions: assign({ error: ({ event }) => String(event.error) }),
     },
     settled: {
       actions: [assign({ settled: ({ context }) => !context.settled, lists: {} }), "list"],
@@ -378,8 +375,20 @@ export const appMachine = setup({
     "xstate.error.actor.place.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
+    readThread: {
+      actions: enqueueActions(({ event: { threadId }, self, enqueue }) => {
+        const id = readPrefix + threadId;
+        if (running(self, id)) return;
+        enqueue.spawnChild("read", { id, input: { threadId } });
+      }),
+    },
     "xstate.done.actor.read.*": {
-      actions: [assign(({ context, event }) => file(context, event.output)), "count"],
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        if (!event.output) return;
+        enqueue.assign(file(context, event.output));
+        enqueue("count");
+        enqueue.raise({ type: "channelsChanged" });
+      }),
     },
     "xstate.error.actor.read.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
@@ -455,20 +464,30 @@ export const appMachine = setup({
       }),
     },
     "xstate.done.actor.messages.*": {
-      actions: assign(({ context, event }) => {
+      actions: enqueueActions(({ context, event, enqueue }) => {
         const threadId = event.actorId.slice(messagesPrefix.length);
-        return {
+        const firstChannelPage =
+          threadId === context.channelId && context.older[threadId] === undefined;
+        enqueue.assign({
           messages: {
             ...context.messages,
             [threadId]: merge(context.messages[threadId] ?? [], event.output.messages),
           },
           older: { ...context.older, [threadId]: event.output.cursor },
-        };
+        });
+        if (firstChannelPage) enqueue.raise({ type: "viewChannel", channelId: threadId });
       }),
     },
     channels: {
       actions: enqueueActions(({ context, enqueue, self }) => {
-        if (context.channels !== undefined || running(self, "channels")) return;
+        if (!context.me || running(self, "channels")) return;
+        enqueue.spawnChild("channels", { id: "channels" });
+      }),
+    },
+    channelsChanged: {
+      actions: enqueueActions(({ context, enqueue, self }) => {
+        if (!context.me || (context.channels === undefined && !running(self, "channels"))) return;
+        enqueue.stopChild("channels");
         enqueue.spawnChild("channels", { id: "channels" });
       }),
     },
@@ -476,6 +495,32 @@ export const appMachine = setup({
       actions: assign({ channels: ({ event }) => event.output }),
     },
     "xstate.error.actor.channels": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
+    },
+    setChannelMuted: {
+      actions: enqueueActions(({ event: { channelId, muted }, enqueue, self }) => {
+        const id = `muteChannel.${channelId}`;
+        if (running(self, id)) return;
+        enqueue.spawnChild("setChannelMuted", { id, input: { channelId, muted } });
+      }),
+    },
+    "xstate.done.actor.muteChannel.*": {
+      actions: enqueueActions(({ enqueue }) => enqueue.raise({ type: "channelsChanged" })),
+    },
+    "xstate.error.actor.muteChannel.*": {
+      actions: assign({ error: ({ event }) => String(event.error) }),
+    },
+    viewChannel: {
+      actions: enqueueActions(({ event: { channelId }, enqueue, self }) => {
+        const id = `viewChannel.${channelId}`;
+        if (running(self, id)) return;
+        enqueue.spawnChild("viewChannel", { id, input: { channelId } });
+      }),
+    },
+    "xstate.done.actor.viewChannel.*": {
+      actions: enqueueActions(({ enqueue }) => enqueue.raise({ type: "channelsChanged" })),
+    },
+    "xstate.error.actor.viewChannel.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
     "xstate.error.actor.messages.*": {
@@ -572,11 +617,11 @@ export const appMachine = setup({
               counts: ({ event }) => event.output.counts,
               spaces: ({ event }) => event.output.spaces,
               me: ({ event }) => event.output.me,
+              canSchedule: ({ event }) => event.output.canSchedule,
               messages: {},
               older: {},
               // Another server may have other channels; the list loads them again when shown.
               channels: undefined,
-              people: undefined,
               channelId: null,
               asks: ({ event }) => event.output.asks,
               error: null,
@@ -592,6 +637,7 @@ export const appMachine = setup({
       },
     },
     connecting: {
+      entry: "stopAccountRequests",
       invoke: {
         src: "connect",
         input: ({ context: { settings } }) => ({
@@ -616,13 +662,18 @@ export const appMachine = setup({
           // Files alone make a post too.
           guard: ({ context, event }) =>
             conversationId(context) !== null &&
+            (event.scheduledAt === undefined || context.canSchedule) &&
             (event.text.trim() !== "" || (event.files?.length ?? 0) > 0),
           target: "sending",
           actions: assign({
             pending: ({ context, event }) => ({
-              threadId: conversationId(context)!,
-              text: event.text.trim(),
-              files: event.files,
+              reply: {
+                threadId: conversationId(context)!,
+                text: event.text.trim(),
+                files: event.files,
+                scheduledAt: event.scheduledAt,
+              },
+              onSent: event.onSent,
             }),
             error: null,
           }),
@@ -630,6 +681,7 @@ export const appMachine = setup({
       },
     },
     loggingOut: {
+      entry: "stopAccountRequests",
       invoke: {
         src: "logout",
         // The view asks to connect again once the login is gone.
@@ -643,10 +695,11 @@ export const appMachine = setup({
               antibot: "",
             }),
             me: null,
+            canSchedule: false,
+            spaces: [],
             lists: {},
             counts: {},
             channels: undefined,
-            people: undefined,
             channelId: null,
             messages: {},
             older: {},
@@ -663,15 +716,20 @@ export const appMachine = setup({
     sending: {
       invoke: {
         src: "reply",
-        input: ({ context }) => context.pending!,
+        input: ({ context }) => context.pending!.reply,
         onDone: {
           target: "ready",
           // The reply belongs to the thread it was sent from, even if the user moved on.
-          actions: assign({
-            messages: ({ context, event }) =>
-              append(context.messages, context.pending!.threadId, event.output),
-            pending: null,
-          }),
+          actions: [
+            ({ context }) => context.pending!.onSent?.(),
+            assign({
+              messages: ({ context, event }) =>
+                event.output
+                  ? append(context.messages, context.pending!.reply.threadId, event.output)
+                  : context.messages,
+              pending: null,
+            }),
+          ],
         },
         onError: {
           target: "ready",

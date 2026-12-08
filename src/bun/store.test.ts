@@ -80,15 +80,15 @@ it("keeps a filed thread where it was put, unsettling it when a new message arri
   // Arrange
   const store = tempStore();
   store.saveThread("s", { id: "t", lastAt: 1, data: "{}" });
-  store.place("t", { space: "duty", settled: true });
+  store.place("t", { space: "imbox", settled: true });
 
   // Act
   const resaved = store.saveThread("s", { id: "t", lastAt: 1, data: "{}" });
   const replied = store.saveThread("s", { id: "t", lastAt: 2, data: "{}" });
 
   // Assert
-  expect(resaved).toMatchObject({ space: "duty", settled: true });
-  expect(replied).toMatchObject({ space: "duty", settled: false });
+  expect(resaved).toMatchObject({ space: "imbox", settled: true });
+  expect(replied).toMatchObject({ space: "imbox", settled: false });
 });
 
 it("counts unread threads per space, leaving out settled ones and ones read elsewhere", () => {
@@ -103,7 +103,7 @@ it("counts unread threads per space, leaving out settled ones and ones read else
     store.saveThread("s", thread(id, 1));
   store.saveThread("s", thread("seen", 2));
   store.place("settled", { space: "guest", settled: true });
-  store.place("filed", { space: "duty", settled: false });
+  store.place("filed", { space: "imbox", settled: false });
 
   // Act
   store.readAllBut("s", ["opened", "settled", "filed"]);
@@ -111,7 +111,34 @@ it("counts unread threads per space, leaving out settled ones and ones read else
 
   // Assert
   expect(opened).toMatchObject({ unread: false });
-  expect(store.counts("s")).toEqual({ duty: 1 });
+  expect(store.counts("s")).toEqual({ imbox: 1 });
+});
+
+it("counts unread reply mentions per channel, including filed threads", () => {
+  const store = openStore(":memory:");
+  for (const [id, channel, unreadMentions] of [
+    ["filed", "design", 2],
+    ["open", "design", 1],
+    ["ordinary", "design", 0],
+    ["elsewhere", "ops", 1],
+  ] as const) {
+    store.saveThread("s", {
+      id,
+      lastAt: 3,
+      data: JSON.stringify({
+        last_viewed_at: 1,
+        unread_mentions: unreadMentions,
+        post: { channel_id: channel },
+      }),
+    });
+  }
+  store.place("filed", { space: "imbox", settled: true });
+  expect(store.threadMentions("s")).toEqual({ design: 3, ops: 1 });
+
+  store.read("open", 3);
+  store.read("filed", 2, 1);
+  store.readAllBut("s", ["filed"]);
+  expect(store.threadMentions("s")).toEqual({ design: 1 });
 });
 
 it("deletes a space, sending its threads to the guest space", async () => {
@@ -131,7 +158,26 @@ it("deletes a space, sending its threads to the guest space", async () => {
     before: null,
   }));
   expect(threads).toHaveLength(1);
-  expect(() => store.spaces({ type: "delete", id: "guest" })).toThrow(
-    "Guest, People and Bots stay",
-  );
+  expect(() => store.spaces({ type: "delete", id: "guest" })).toThrow("Guest stays");
+});
+
+it("keeps one pin per channel and account across restarts, and clears it on space deletion", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const store = openStore(path);
+  store.spaces({ type: "pin", channelId: "dm", spaceId: "guest" }, "first");
+  store.spaces({ type: "pin", channelId: "dm", spaceId: "guest" }, "other");
+  store.spaces({ type: "pin", channelId: "dm", spaceId: "imbox" }, "first");
+
+  const reopened = openStore(path);
+  const pinnedIn = (owner: string) =>
+    reopened.spaces(undefined, owner).find((space) => space.pinnedChannelIds?.includes("dm"))?.id;
+  expect(pinnedIn("first")).toBe("imbox");
+  expect(pinnedIn("other")).toBe("guest");
+  expect(
+    reopened.spaces(undefined, "first").find((space) => space.id === "guest")?.pinnedChannelIds,
+  ).toEqual([]);
+
+  reopened.spaces({ type: "delete", id: "imbox" });
+  expect(pinnedIn("first")).toBeUndefined();
+  expect(pinnedIn("other")).toBe("guest");
 });

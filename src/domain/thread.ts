@@ -30,10 +30,19 @@ export type Message = {
   readonly quotes?: readonly Quote[];
 };
 
-/** A message another one links to, as its card shows it. */
-export type Quote = Pick<Message, "id" | "user" | "avatar" | "at" | "text" | "emojis"> & {
+/** A linked message preview, scoped to its server. */
+export type Quote = Pick<Message, "id" | "user" | "username" | "avatar" | "text" | "emojis"> & {
+  readonly origin: string;
   readonly channel: string;
 };
+
+/** Finds a preview for the actual link destination, including links with a query or fragment. */
+export function quoteForLink(quotes: readonly Quote[], href: string) {
+  const url = URL.parse(href);
+  if (!url) return undefined;
+  const id = /^\/[^/]+\/pl\/([a-z0-9]{26})\/?$/.exec(url.pathname)?.[1];
+  return quotes.find((quote) => quote.id === id && quote.origin === url.origin);
+}
 
 /** A private question to the agent about one message; never posted to the thread. */
 export type Question = {
@@ -42,35 +51,26 @@ export type Question = {
   readonly text: string;
 };
 
-/** A space the user files threads into. */
-export type Space = { readonly id: string; readonly name: string };
+/** A space the user files threads into and pins channels to. */
+export type Space = {
+  readonly id: string;
+  readonly name: string;
+  readonly pinnedChannelIds?: readonly string[];
+};
 
 /** Where new threads arrive, and where a deleted space's threads go; it can't be renamed, deleted or hidden. */
 export const guest = "guest";
-/** Lists the direct and group message channels with people. */
-export const people = "people";
-/** Lists the direct message channels with bots. */
-export const bots = "bots";
-/** Spaces every install has, which can't be renamed or deleted. */
-export const fixedSpaces: readonly string[] = [guest, people, bots];
-/** The space lists direct message channels rather than threads. */
-export const isDirect = (space: string) => space === people || space === bots;
 
 /** An edit to the user's spaces; a new space goes on top. */
 export type SpaceChange =
   | { readonly type: "add"; readonly name: string }
   | { readonly type: "rename"; readonly id: string; readonly name: string }
-  | { readonly type: "delete"; readonly id: string };
+  | { readonly type: "delete"; readonly id: string }
+  | { readonly type: "pin"; readonly channelId: string; readonly spaceId: string | null };
 
 /** The spaces a new install starts with, in order. */
 export const defaultSpaces: readonly Space[] = [
-  { id: people, name: "People" },
-  { id: bots, name: "Bots" },
   { id: "imbox", name: "Imbox" },
-  { id: "duty", name: "Duty" },
-  { id: "review", name: "Code review" },
-  { id: "project", name: "Project" },
-  { id: "consultation", name: "Consultation" },
   { id: guest, name: "Guest" },
 ];
 
@@ -101,8 +101,15 @@ export type Counts = Readonly<Record<string, number>>;
 /** A section of the channel list, as the user arranged it on the server. */
 export type Category = {
   readonly name: string;
-  readonly channels: readonly Channel[];
+  readonly channels: readonly ListedChannel[];
 };
+
+export type ListedChannel = Channel & {
+  readonly mentions: number;
+  readonly muted: boolean;
+};
+
+export type ChannelMute = { readonly channelId: string; readonly muted: boolean };
 
 /** One page of threads, newest first; pass `cursor` back for the next, absent on the last page. */
 export type ThreadPage = {
@@ -130,6 +137,14 @@ export type Upload = {
   readonly data: string;
 };
 
+/** A message destined for a thread or channel, optionally at a future Unix time in milliseconds. */
+export type Reply = {
+  threadId: string;
+  text: string;
+  files?: readonly Upload[];
+  scheduledAt?: number;
+};
+
 /** A user, as their profile shows them. */
 export type Profile = {
   readonly name: string;
@@ -151,6 +166,15 @@ export type Profile = {
 
 export type MentionUser = Pick<Profile, "name" | "username" | "avatar">;
 
+export type MentionTarget =
+  | Profile
+  | {
+      readonly handle: string;
+      readonly name: string;
+      readonly memberCount: number;
+      readonly members?: readonly Pick<Profile, "name" | "username">[];
+    };
+
 export type Status = "online" | "away" | "dnd" | "offline";
 
 export type CustomStatus = {
@@ -169,6 +193,6 @@ export type Channel = {
   readonly avatar?: string;
   /** Epoch milliseconds of the latest post. */
   readonly lastAt: number;
-  /** A direct message channel with a bot. */
-  readonly bot?: boolean;
+  /** A direct or group message channel. */
+  readonly direct?: boolean;
 };

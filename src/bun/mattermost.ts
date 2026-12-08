@@ -1,4 +1,4 @@
-import { Client4, WebSocketClient } from "@mattermost/client";
+import { Client4, ClientError, WebSocketClient } from "@mattermost/client";
 import type { ServerChannel } from "@mattermost/types/channels";
 import type { Post } from "@mattermost/types/posts";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
@@ -8,15 +8,18 @@ import { type Connection, defaultUserAgent } from "@domain/settings";
 import type {
   Category,
   Channel,
+  ChannelMute,
+  MentionTarget,
   MentionUser,
   Message,
   MessagePage,
   Place,
   Profile,
+  Reply,
+  SpaceChange,
   Status,
   Thread,
   ThreadPage,
-  Upload,
 } from "@domain/thread";
 
 import { cached } from "./cached";
@@ -58,14 +61,14 @@ globalThis.fetch = Object.assign(
 
 /**
  * Lists the threads the user follows from the store, which it fills from the server and keeps
- * current over the websocket. `onThread` hears thread changes, `onMessage` hears new posts in
- * threads already listed.
+ * current over the websocket.
  */
 export async function connectMattermost(
   { server, token, session: etc, antibot, userAgent }: Connection,
   store: ReturnType<typeof openStore>,
   onThread: (thread: Thread) => void,
   onMessage: (threadId: string, message: Message) => void,
+  onChannelsChanged: () => void,
   onSession: (session: string) => void,
 ) {
   const url = new URL(server).origin;
@@ -129,15 +132,17 @@ export async function connectMattermost(
   // A link to a post the user can't read, or that's gone, stays just a link.
   const quotes = async (post: Post) => {
     const found = await Promise.all(
-      permalinks(post.message, url).map(async (id) => {
+      permalinks(postText(post), url).map(async (id) => {
         try {
           const quoted = await linked(id);
+          const author = await userById(quoted.user_id);
           return [
             {
               id,
-              user: await username(quoted.user_id),
+              origin: url,
+              user: fullName(author),
+              username: author.username,
               avatar: await avatar(quoted.user_id),
-              at: quoted.create_at,
               text: postText(quoted),
               emojis: await emojis(quoted),
               channel: (await channelOf(quoted.channel_id)).channel,
@@ -179,8 +184,15 @@ export async function connectMattermost(
   };
   const toChannel = async (c: ServerChannel): Promise<Channel> => {
     const shown = await describe(c);
-    const bot = c.type === "D" && (await userById(otherUser(c.name))).is_bot;
-    return { id: c.id, name: shown.channel, avatar: shown.avatar, lastAt: c.last_post_at, bot };
+    const isDirect = c.type === "D" || c.type === "G";
+    if (isDirect) direct.add(c.id);
+    return {
+      id: c.id,
+      name: shown.channel,
+      avatar: shown.avatar,
+      lastAt: c.last_post_at,
+      direct: isDirect,
+    };
   };
 
   const toMessage = async (post: Post): Promise<Message> => ({
@@ -240,8 +252,11 @@ export async function connectMattermost(
     }
   };
   // Every unread thread gets stored, so the counts are whole however far back the lists reach.
-  const unreadIds = await Promise.all(teamIds.map((teamId) => drain(teamId, { unread: true })));
-  store.readAllBut(url, unreadIds.flat());
+  const syncUnread = async () => {
+    const unreadIds = await Promise.all(teamIds.map((teamId) => drain(teamId, { unread: true })));
+    store.readAllBut(url, unreadIds.flat());
+  };
+  await syncUnread();
   // Catch up on threads that changed while Horse was closed; teams never paged have nothing to catch up.
   await Promise.all(
     teamIds.map(async (teamId) => {
@@ -263,6 +278,17 @@ export async function connectMattermost(
         headers: session.headers(),
       } satisfies Bun.WebSocketOptions as never),
   });
+  let connectionId = "";
+  let channelRefresh: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  // A mention may arrive as both a post and a thread update.
+  const channelsChanged = () => {
+    if (closed || channelRefresh !== undefined) return;
+    channelRefresh = setTimeout(() => {
+      channelRefresh = undefined;
+      onChannelsChanged();
+    }, 150);
+  };
   // The library's event enum is a const enum, which this build can't import; match on the wire names.
   socket.addMessageListener(async (message) => {
     const { event, data } = message as {
@@ -271,8 +297,17 @@ export async function connectMattermost(
     };
     log.debug("mattermost", event);
     try {
-      if (event === "posted") {
+      if (event === "hello") {
+        const reconnected = connectionId !== "";
+        connectionId = data.connection_id ?? "";
+        if (reconnected) {
+          await syncUnread();
+          channelsChanged();
+        }
+      } else if (event === "posted") {
         const post: Post = JSON.parse(data.post!);
+        if (data.mentions && (JSON.parse(data.mentions) as string[]).includes(me.id))
+          channelsChanged();
         const known = channels.has(post.root_id) || direct.has(post.channel_id);
         if (!known || post.type.startsWith("system_")) return;
         // shortcut: a reply in a direct channel doesn't bump its root's reply count until reloaded.
@@ -280,11 +315,29 @@ export async function connectMattermost(
       } else if (event === "thread_updated") {
         // Fires for followed threads only, on every reply, so it is also how new threads arrive.
         const thread: UserThreadWithPost = JSON.parse(data.thread!);
-        onThread(await toThread(thread, store.saveThread(url, stored(thread))));
+        const filed = store.saveThread(url, stored(thread));
+        if (thread.unread_mentions || Number(data.previous_unread_mentions)) channelsChanged();
+        onThread(await toThread(thread, filed));
       } else if (event === "thread_read_changed") {
         // The user read the thread, here or in another client.
-        const filed = store.read(data.thread_id!, Number(data.timestamp));
+        if (!data.thread_id) {
+          await syncUnread();
+          channelsChanged();
+          return;
+        }
+        const mentions =
+          data.unread_mentions === undefined ? undefined : Number(data.unread_mentions);
+        const filed = store.read(data.thread_id, Number(data.timestamp), mentions);
+        if (mentions || Number(data.previous_unread_mentions)) channelsChanged();
         if (filed) onThread(await toThread(JSON.parse(filed.data), filed));
+      } else if (
+        event === "channel_member_updated" ||
+        event === "channel_viewed" ||
+        event === "multiple_channels_viewed" ||
+        event === "post_unread" ||
+        event.startsWith("sidebar_category_")
+      ) {
+        channelsChanged();
       }
     } catch (error) {
       log.error("mattermost", event, { error });
@@ -313,15 +366,18 @@ export async function connectMattermost(
     },
     /** Marks the thread read up to now, on the server too, so other clients see it read. */
     read: async (threadId: string) => {
-      const { team_id } = await channel(channels.get(threadId)!);
+      const unread = store.unreadThread(threadId, url);
+      if (!unread) return null;
+      const thread: UserThreadWithPost = JSON.parse(unread.data);
+      const { team_id } = await channel(thread.post.channel_id);
       // Direct messages belong to no team; any of the user's teams reaches them.
-      const { last_viewed_at } = await client.updateThreadReadForUser(
+      const { last_viewed_at, unread_mentions } = await client.updateThreadReadForUser(
         me.id,
         team_id || teamIds[0]!,
         threadId,
         Date.now(),
       );
-      const filed = store.read(threadId, last_viewed_at);
+      const filed = store.read(threadId, last_viewed_at, unread_mentions);
       if (!filed) throw new Error(`No thread ${threadId}`);
       return toThread(JSON.parse(filed.data), filed);
     },
@@ -341,6 +397,7 @@ export async function connectMattermost(
       return profile();
     },
     counts: () => store.counts(url),
+    spaces: (change?: SpaceChange) => store.spaces(change, JSON.stringify([url, me.id])),
     /** Files the thread at the place. */
     place: async ({ threadId, ...place }: Place & { threadId: string }) => {
       const filed = store.place(threadId, place);
@@ -349,21 +406,37 @@ export async function connectMattermost(
     },
     /** Every channel the user is in across teams, under the sidebar categories they set up. */
     channels: async (): Promise<Category[]> => {
-      const [unique, sidebars] = await Promise.all([
+      const [unique, sidebars, memberships] = await Promise.all([
         myChannels(),
         Promise.all(teams.map((team) => client.getChannelCategories(me.id, team.id))),
+        Promise.all(teamIds.map((teamId) => client.getMyChannelMembers(teamId))),
       ]);
-      const listed = await Promise.all(unique.map(toChannel));
+      const byChannel = new Map(memberships.flat().map((member) => [member.channel_id, member]));
+      const replies = store.threadMentions(url);
+      const listed = await Promise.all(
+        unique.map(async (item) => {
+          const member = byChannel.get(item.id);
+          return Object.assign(await toChannel(item), {
+            mentions:
+              (member?.mention_count_root ?? member?.mention_count ?? 0) + (replies[item.id] ?? 0),
+            muted: member?.notify_props?.mark_unread === "mention",
+          });
+        }),
+      );
       const ordered = sidebars.flatMap(({ categories, order }) =>
         order.flatMap((id) => categories.filter((c) => c.id === id)),
       );
       return categorize(ordered, listed);
     },
-    people: async () => {
-      const people = (await myChannels()).filter((c) => c.type === "D" || c.type === "G");
-      for (const c of people) direct.add(c.id);
-      const listed = await Promise.all(people.map(toChannel));
-      return listed.sort((a, b) => b.lastAt - a.lastAt);
+    setChannelMuted: async ({ channelId, muted }: ChannelMute) => {
+      await client.updateChannelNotifyProps({
+        channel_id: channelId,
+        user_id: me.id,
+        mark_unread: muted ? "mention" : "all",
+      });
+    },
+    viewChannel: async (channelId: string) => {
+      await client.viewMyChannel(channelId);
     },
     /** `cursor` holds the oldest post loaded so far, to continue before. */
     posts: async (channelId: string, cursor?: string): Promise<MessagePage> => {
@@ -413,15 +486,14 @@ export async function connectMattermost(
           has_next && oldest ? JSON.stringify({ id: oldest.id, at: oldest.create_at }) : undefined,
       };
     },
-    reply: async ({
-      threadId,
-      text,
-      files: uploads = [],
-    }: {
-      threadId: string;
-      text: string;
-      files?: readonly Upload[];
-    }) => {
+    canSchedule: async () => (await client.getClientConfig()).ScheduledPosts === "true",
+    reply: async ({ threadId, text, files: uploads = [], scheduledAt }: Reply) => {
+      if (
+        scheduledAt !== undefined &&
+        !(scheduledAt > Date.now() && Number.isSafeInteger(scheduledAt))
+      ) {
+        throw new Error("Choose a send time in the future.");
+      }
       const top = direct.has(threadId);
       const channel_id = top ? threadId : channels.get(threadId);
       if (!channel_id) throw new Error(`No thread ${threadId}`);
@@ -431,17 +503,29 @@ export async function connectMattermost(
         uploads.map(async ({ data }) => (await plainFetch(data)).blob()),
       );
       blobs.forEach((blob, i) => form.append("files", blob, uploads[i]!.name));
-      const file_ids =
-        uploads.length > 0 ? (await client.uploadFile(form)).file_infos.map(({ id }) => id) : [];
+      const uploaded = uploads.length > 0 ? (await client.uploadFile(form)).file_infos : [];
+      const file_ids = uploaded.map(({ id }) => id);
+      const post = { channel_id, root_id: top ? "" : threadId, message: text, file_ids };
+      if (scheduledAt !== undefined) {
+        await client.createScheduledPost({ ...post, scheduled_at: scheduledAt }, connectionId);
+        return null;
+      }
       // The websocket echo of this post reaches the view too; it skips messages it already has.
-      return toMessage(
-        await client.createPost({
-          channel_id,
-          root_id: top ? "" : threadId,
-          message: text,
-          file_ids,
-        }),
-      );
+      const sent = await client.createPost(post);
+      try {
+        return await toMessage(sent);
+      } catch (error) {
+        // The post already exists. A failed preview or profile lookup must not prompt a resend.
+        log.error("mattermost", "sent post details", { error });
+        return {
+          id: sent.id,
+          user: fullName(me),
+          username: me.username,
+          text: sent.message,
+          at: sent.create_at,
+          files: uploaded.map(({ id, name }) => ({ id, name })),
+        };
+      }
     },
     users: async (term: string, id: string): Promise<MentionUser[]> => {
       // As Mattermost's own box asks: those in the channel, then everyone else.
@@ -461,10 +545,39 @@ export async function connectMattermost(
         })),
       );
     },
-    user: async (name: string) => {
-      const user = await client.getUserByUsername(name);
-      return toProfile(user, await client.getStatus(user.id));
+    mention: async (handle: string): Promise<MentionTarget> => {
+      const name = handle.toLowerCase();
+      const user = await client.getUserByUsername(name).catch((error: unknown) => {
+        if (error instanceof ClientError && error.status_code === 404) return null;
+        throw error;
+      });
+      if (user) return toProfile(user, await client.getStatus(user.id));
+
+      // Search is also available on servers without the groups-by-name endpoint.
+      const groups = await client.searchGroups({
+        q: name,
+        filter_allow_reference: true,
+        include_member_count: true,
+      });
+      const group = groups.find((candidate) => candidate.name.toLowerCase() === name);
+      if (!group) throw new Error(`Mention not found: @${handle}`);
+
+      // shortcut: quick look previews 10 members; paginate if it needs to show the whole group.
+      const members = await client.getProfilesInGroup(group.id, 0, 10).catch((error) => {
+        log.error("mattermost", "group members", { error });
+        return undefined;
+      });
+      return {
+        handle: group.name,
+        name: group.display_name || group.name,
+        memberCount: group.member_count,
+        members: members?.map((member) => ({ name: fullName(member), username: member.username })),
+      };
     },
-    close: () => socket.close(),
+    close: () => {
+      closed = true;
+      clearTimeout(channelRefresh);
+      socket.close();
+    },
   };
 }

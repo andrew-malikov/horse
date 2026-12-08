@@ -37,3 +37,26 @@ it("turns @usernames into mentions, but not email addresses, @here or a sentence
   const mentioned = [...html.matchAll(/<button[^>]*>(@[^<]*)<\/button>/g)].map((m) => m[1]);
   expect(mentioned).toEqual(["@carol.d", "@bob"]);
 });
+
+it("only previews the linked destination on the server where the post was found", () => {
+  const id = "abcdefghijklmnopqrstuvwxyz";
+  const html = renderToStaticMarkup(
+    createElement(Markdown, {
+      text: `[post](https://chat.test/team/pl/${id}) [other server](https://other.test/team/pl/${id}) [missing](https://chat.test/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa)`,
+      quotes: [
+        {
+          id,
+          origin: "https://chat.test",
+          channel: "dev",
+          user: "Alice",
+          username: "alice",
+          text: "Fixed.",
+        },
+      ],
+    }),
+  );
+  expect(html).toContain("Fixed.");
+  expect(html).not.toContain(">post</a>");
+  expect(html).toContain(">other server</a>");
+  expect(html).toContain(">missing</a>");
+});

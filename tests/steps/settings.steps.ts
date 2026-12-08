@@ -12,6 +12,27 @@ When("I run the command {string}", async ({ page }, name: string) => {
   await page.getByRole("option", { name }).click();
 });
 
+When("I run the command {string} with the keyboard", async ({ page }, name: string) => {
+  const dialog = page.getByRole("dialog");
+  const search = dialog.getByRole("combobox");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await search.fill(name);
+  await expect(dialog.getByRole("option", { name, exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await search.press("Enter");
+});
+
+Then("the command bar excludes {string}", async ({ page }, name: string) => {
+  await expect(page.getByRole("dialog").getByRole("option", { name, exact: true })).toHaveCount(0);
+});
+
+Then("the move picker shows {string}", async ({ page }, text: string) => {
+  await expect(page.getByRole("dialog", { name: "Move thread" }).getByText(text)).toBeVisible();
+});
+
 Then("I see the settings {string}", async ({ page }, section: string) => {
   await expect(page.getByRole("dialog", { name: `Settings / ${section}` })).toBeVisible();
 });

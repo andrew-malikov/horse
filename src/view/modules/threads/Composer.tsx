@@ -14,56 +14,101 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
+  CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_LOW,
   COMMAND_PRIORITY_NORMAL,
   type EditorConfig,
+  type EditorState,
   KEY_ENTER_COMMAND,
   type LexicalEditor,
   type SerializedTextNode,
   TextNode,
 } from "lexical";
 import { ArrowUp, Paperclip, X } from "lucide-react";
-import { search } from "node-emoji";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
+import { ComposerSuggestions } from "./ComposerSuggestions";
+import { ComposerTools, ScheduleButton } from "./ComposerTools";
 
 type FindUsers = (term: string) => Promise<MentionUser[]>;
-
-/** The message box: plain markdown text, with @mentions shown as chips that send as `@username`, and files. */
-export function Composer({
-  label,
-  placeholder,
-  disabled,
-  users,
-  onSend,
-}: {
+type ComposerProps = {
+  id: string;
   label: string;
   placeholder: string;
   disabled: boolean;
+  canSchedule: boolean;
   users: FindUsers;
-  onSend: (text: string, files: Upload[]) => void;
-}) {
-  const [files, setFiles] = useState<Upload[]>([]);
+  onSend: (
+    text: string,
+    files: Upload[],
+    scheduledAt: number | undefined,
+    onSent: () => void,
+  ) => boolean;
+};
+
+type Draft = {
+  state?: EditorState;
+  files: Upload[];
+  reading: boolean;
+  fileError?: string;
+  scheduledAt?: number;
+  revision: number;
+};
+const emptyDraft: Draft = { files: [], reading: false, revision: 0 };
+type UpdateDraft = (change: (current: Draft) => Draft) => void;
+
+/** The message box: plain markdown text, with @mentions shown as chips that send as `@username`, and files. */
+export function Composer({ id, ...props }: ComposerProps) {
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const updateDraft: UpdateDraft = useCallback(
+    (change) => setDrafts((current) => ({ ...current, [id]: change(current[id] ?? emptyDraft) })),
+    [id],
+  );
+  return (
+    <MessageInput key={id} {...props} draft={drafts[id] ?? emptyDraft} updateDraft={updateDraft} />
+  );
+}
+
+function MessageInput({
+  label,
+  placeholder,
+  disabled,
+  canSchedule,
+  users,
+  onSend,
+  draft,
+  updateDraft,
+}: Omit<ComposerProps, "id"> & { draft: Draft; updateDraft: UpdateDraft }) {
+  const { files, reading, fileError, scheduledAt } = draft;
   const picker = useRef<HTMLInputElement>(null);
   // Suggestions open above the whole box, so they never cover what is typed.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  // Files alone make a post too; blank text without any stays.
-  const submit = (text: string) => {
-    if (!text.trim() && files.length === 0) return false;
-    onSend(text, files);
-    setFiles([]);
-    return true;
+  const submit: Submit = (text, at) => {
+    if (disabled || reading || (!text.trim() && files.length === 0)) return false;
+    return onSend(text, files, at, () =>
+      updateDraft(({ revision }) => ({ ...emptyDraft, scheduledAt: at, revision: revision + 1 })),
+    );
   };
+  const hasText = draft.state?.read(() => $getRoot().getTextContent().trim() !== "") ?? false;
+  const sendDisabled = disabled || reading || (!hasText && files.length === 0);
   return (
     <LexicalComposer
       initialConfig={{
         namespace: label,
         nodes: [MentionNode],
+        editorState: draft.state,
         onError: (error) => {
           throw error;
         },
@@ -95,7 +140,13 @@ export function Composer({
                   size="icon-xs"
                   aria-label={`Remove ${file.name}`}
                   className="absolute -top-1.5 -right-1.5 size-5 rounded-full border"
-                  onClick={() => setFiles(files.filter((_, j) => j !== i))}
+                  disabled={disabled}
+                  onClick={() =>
+                    updateDraft((current) => ({
+                      ...current,
+                      files: current.files.filter((_, j) => j !== i),
+                    }))
+                  }
                 >
                   <X />
                 </Button>
@@ -120,17 +171,22 @@ export function Composer({
             ErrorBoundary={LexicalErrorBoundary}
           />
         </div>
-        <div className="flex justify-between px-2 pb-2">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-full"
-            aria-label="Attach files"
-            disabled={disabled}
-            onClick={() => picker.current?.click()}
-          >
-            <Paperclip />
-          </Button>
+        <ComposerTools
+          box={box}
+          disabled={disabled}
+          attachments={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="rounded-full"
+              aria-label="Attach files"
+              disabled={disabled || reading}
+              onClick={() => picker.current?.click()}
+            >
+              <Paperclip />
+            </Button>
+          }
+        >
           <input
             ref={picker}
             type="file"
@@ -140,20 +196,56 @@ export function Composer({
               const picked = [...(e.currentTarget.files ?? [])];
               // Picking the same file again then still counts as a change.
               e.currentTarget.value = "";
-              const read = await Promise.all(
-                picked.map(async (file) => ({ name: file.name, data: await dataUri(file) })),
-              );
-              setFiles((current) => [...current, ...read]);
+              if (!picked.length) return;
+              updateDraft((current) => ({ ...current, reading: true, fileError: undefined }));
+              try {
+                const read = await Promise.all(
+                  picked.map(async (file) => ({ name: file.name, data: await dataUri(file) })),
+                );
+                updateDraft((current) => ({
+                  ...current,
+                  reading: false,
+                  files: [...current.files, ...read],
+                }));
+              } catch {
+                updateDraft((current) => ({
+                  ...current,
+                  reading: false,
+                  fileError: "Could not read the selected files.",
+                }));
+              }
             }}
           />
-          <SendButton disabled={disabled} onSend={submit} />
-        </div>
+          <div className="ml-auto flex gap-1">
+            <SendButton disabled={sendDisabled} onSend={submit} />
+            {canSchedule && (
+              <ScheduleButton
+                disabled={sendDisabled}
+                onSchedule={(editor, at) => send(editor, submit, at)}
+              />
+            )}
+          </div>
+        </ComposerTools>
+        {fileError && (
+          <p role="alert" className="text-destructive px-4 pb-2 text-xs">
+            {fileError}
+          </p>
+        )}
+        {scheduledAt !== undefined && (
+          <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
+            Scheduled for{" "}
+            {new Date(scheduledAt).toLocaleString(undefined, {
+              dateStyle: "medium",
+              timeStyle: "short",
+            })}
+          </p>
+        )}
       </div>
       <HistoryPlugin />
       <Mentions users={users} box={box} />
-      <Emojis box={box} />
       <SendOnEnter onSend={submit} />
       <Editable editable={!disabled} />
+      <RememberDraft revision={draft.revision} updateDraft={updateDraft} />
     </LexicalComposer>
   );
 }
@@ -167,13 +259,31 @@ const dataUri = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-/** `onSend` takes the text as typed, chips as their `@username`, and says whether it sent it. */
-type Submit = (text: string) => boolean;
+function RememberDraft({ revision, updateDraft }: { revision: number; updateDraft: UpdateDraft }) {
+  const [editor] = useLexicalComposerContext();
+  const lastRevision = useRef(revision);
+  useLayoutEffect(() => {
+    if (lastRevision.current === revision) return;
+    lastRevision.current = revision;
+    editor.update(() => $getRoot().clear().append($createParagraphNode()), { discrete: true });
+    editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+  }, [revision, editor]);
+  useLayoutEffect(
+    () =>
+      editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves }) => {
+        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
+        updateDraft((current) => ({ ...current, state: editorState }));
+      }),
+    [editor, updateDraft],
+  );
+  return null;
+}
 
-/** Sends the text and, once sent, empties the box. */
-function send(editor: LexicalEditor, onSend: Submit) {
+/** Mention chips contribute their `@username` to the Markdown sent to Mattermost. */
+type Submit = (text: string, scheduledAt?: number) => boolean;
+function send(editor: LexicalEditor, onSend: Submit, scheduledAt?: number) {
   const text = editor.getEditorState().read(() => $getRoot().getTextContent());
-  if (onSend(text)) editor.update(() => $getRoot().clear().append($createParagraphNode()));
+  return onSend(text, scheduledAt);
 }
 
 function SendButton({ disabled, onSend }: { disabled: boolean; onSend: Submit }) {
@@ -199,7 +309,7 @@ function SendOnEnter({ onSend }: { onSend: Submit }) {
       editor.registerCommand(
         KEY_ENTER_COMMAND,
         (event) => {
-          if (event?.shiftKey) return false;
+          if (event?.shiftKey || event?.isComposing || editor.isComposing()) return false;
           event?.preventDefault();
           send(editor, onSend);
           return true;
@@ -296,59 +406,6 @@ function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null })
   );
 }
 
-class EmojiOption extends MenuOption {
-  constructor(
-    readonly emoji: string,
-    readonly name: string,
-  ) {
-    super(name);
-  }
-}
-
-/** Emoji whose name holds the typed text, those starting with it first. */
-export const findEmoji = (query: string, limit = 8) => {
-  const typed = query.toLowerCase();
-  const later = (name: string) => Number(!name.startsWith(typed));
-  return search(typed)
-    .toSorted((a, b) => later(a.name) - later(b.name))
-    .slice(0, limit);
-};
-
-/** `:` and two letters suggest emoji; picking one puts the emoji itself in, which every client shows. */
-function Emojis({ box }: { box: HTMLElement | null }) {
-  const [editor] = useLexicalComposerContext();
-  const [query, setQuery] = useState<string | null>(null);
-  const trigger = useBasicTypeaheadTriggerMatch(":", { minLength: 2 });
-  const options = useMemo(
-    () => (query ? findEmoji(query).map(({ emoji, name }) => new EmojiOption(emoji, name)) : []),
-    [query],
-  );
-  return (
-    <LexicalTypeaheadMenuPlugin
-      options={options}
-      triggerFn={trigger}
-      onQueryChange={setQuery}
-      commandPriority={COMMAND_PRIORITY_NORMAL}
-      onSelectOption={(option, typed, close) => {
-        editor.update(() => {
-          const emoji = $createTextNode(`${option.emoji} `);
-          typed?.replace(emoji);
-          emoji.select();
-        });
-        close();
-      }}
-      menuRenderFn={(_, menu) =>
-        suggestions("Emoji", box, options, menu, ({ emoji, name }) => (
-          <>
-            <span>{emoji}</span>
-            <span className="truncate">:{name}:</span>
-          </>
-        ))
-      }
-    />
-  );
-}
-
 /** The suggestions under a typeahead trigger, as a listbox above the message box. */
 function suggestions<T extends MenuOption>(
   label: string,
@@ -365,18 +422,10 @@ function suggestions<T extends MenuOption>(
   },
   render: (option: T) => ReactNode,
 ) {
-  if (!anchor || options.length === 0) return null;
-  return createPortal(
-    // Clip the slide at the composer's top edge so it never crosses the text input.
-    <div
-      data-slot="composer-suggestions"
-      className="absolute -inset-x-px bottom-full z-10 mb-px overflow-hidden rounded-t-2xl"
-    >
-      <ul
-        role="listbox"
-        aria-label={label}
-        className="bg-card text-card-foreground max-h-72 overflow-y-auto rounded-t-2xl border border-b-0 p-1.5 text-sm motion-safe:transition-[translate,opacity] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:translate-y-3 motion-safe:starting:opacity-0"
-      >
+  if (options.length === 0) return null;
+  return (
+    <ComposerSuggestions anchor={anchor}>
+      <ul role="listbox" aria-label={label} className="max-h-72 overflow-y-auto p-1.5 text-sm">
         {options.map((option, i) => (
           <li
             key={option.key}
@@ -394,7 +443,6 @@ function suggestions<T extends MenuOption>(
           </li>
         ))}
       </ul>
-    </div>,
-    anchor,
+    </ComposerSuggestions>
   );
 }

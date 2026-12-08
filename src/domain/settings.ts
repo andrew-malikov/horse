@@ -25,6 +25,8 @@ export type Preferences = {
   readonly debug: boolean;
   /** Ids of the spaces whose threads the list hides. */
   readonly collapsed: readonly string[];
+  /** Names of collapsed channel categories. */
+  readonly collapsedChannelCategories: readonly string[];
   /** Ids of the spaces the list leaves out; never the guest space. */
   readonly hidden: readonly string[];
   /** Leaves out the spaces with no threads in the shown list. */

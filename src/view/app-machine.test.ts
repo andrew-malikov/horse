@@ -59,6 +59,7 @@ const start = (
           theme: "dark",
           debug: false,
           collapsed: [],
+          collapsedChannelCategories: [],
           hidden: [],
           hideEmpty: false,
           server: "s",
@@ -70,6 +71,7 @@ const start = (
         load: fromPromise(async () => ({
           asks: {},
           counts: {},
+          canSchedule: false as boolean,
           spaces: [...defaultSpaces],
           me: {
             name: "Me",

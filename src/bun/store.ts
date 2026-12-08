@@ -5,11 +5,8 @@ import type { Connection, Preferences, Settings, Theme } from "@domain/settings"
 import {
   type Ask,
   type Counts,
-  bots,
   defaultSpaces,
-  fixedSpaces,
   guest,
-  people,
   type Place,
   type Question,
   type Space,
@@ -74,14 +71,17 @@ export function openStore(path: string) {
     defaultSpaces.forEach(({ id, name }, position) =>
       db.run("insert into spaces (id, name, position) values (?, ?, ?)", [id, name, position]),
     );
-  // Spaces added to the defaults since go on top of the user's, People first.
-  for (const { id, name } of defaultSpaces
-    .filter((s) => s.id === bots || s.id === people)
-    .reverse())
-    db.run(
-      "insert or ignore into spaces (id, name, position) values (?, ?, (select min(position) - 1 from spaces))",
-      [id, name],
-    );
+  // Retire the reserved People and Bots spaces. Their channels are in the channel list.
+  db.transaction(() => {
+    db.run("update threads set space = ? where space in ('people', 'bots')", [guest]);
+    db.run("delete from spaces where id in ('people', 'bots')");
+  })();
+  db.run(`create table if not exists channel_pins (
+    owner text not null,
+    channel_id text not null,
+    space_id text not null,
+    primary key (owner, channel_id)
+  )`);
   db.run(`create table if not exists horizons (
     team_id text primary key,
     before text,
@@ -141,9 +141,9 @@ export function openStore(path: string) {
     return name.trim();
   };
   /** Applies the change, if any, and answers with every space in order. */
-  const spaces = (change?: SpaceChange) => {
-    if (change && change.type !== "add" && fixedSpaces.includes(change.id))
-      throw new Error("Guest, People and Bots stay as they are");
+  const spaces = (change?: SpaceChange, owner?: string) => {
+    if ((change?.type === "rename" || change?.type === "delete") && change.id === guest)
+      throw new Error("Guest stays as it is");
     if (change?.type === "add")
       db.run(
         "insert into spaces (id, name, position) values (?, ?, (select coalesce(min(position), 0) - 1 from spaces))",
@@ -155,9 +155,40 @@ export function openStore(path: string) {
     if (change?.type === "delete")
       db.transaction(() => {
         db.run("update threads set space = ? where space = ?", [guest, change.id]);
+        db.run("delete from channel_pins where space_id = ?", [change.id]);
         db.run("delete from spaces where id = ?", [change.id]);
       })();
-    return db.query<Space, []>("select id, name from spaces order by position, rowid").all();
+    if (change?.type === "pin") {
+      if (owner === undefined) throw new Error("Channel pins need a connected account");
+      if (change.spaceId === null) {
+        db.run("delete from channel_pins where owner = ? and channel_id = ?", [
+          owner,
+          change.channelId,
+        ]);
+      } else {
+        const { changes } = db.run(
+          `insert into channel_pins (owner, channel_id, space_id)
+           select ?, ?, id from spaces where id = ?
+           on conflict (owner, channel_id) do update set space_id = excluded.space_id`,
+          [owner, change.channelId, change.spaceId],
+        );
+        if (changes === 0) throw new Error("The destination space no longer exists");
+      }
+    }
+    const listed = db
+      .query<Space, []>("select id, name from spaces order by position, rowid")
+      .all();
+    if (owner === undefined) return listed;
+    const pins = db
+      .query<{ channel_id: string; space_id: string }, [string]>(
+        "select channel_id, space_id from channel_pins where owner = ? order by rowid",
+      )
+      .all(owner);
+    return listed.map(({ id, name }) => ({
+      id,
+      name,
+      pinnedChannelIds: pins.filter((pin) => pin.space_id === id).map((pin) => pin.channel_id),
+    }));
   };
 
   return {
@@ -165,6 +196,14 @@ export function openStore(path: string) {
     horizon,
     setHorizon,
     spaces,
+    unreadThread: (id: string, server: string): Filed | undefined => {
+      const row = db
+        .query<Row, [string, string]>(
+          `select ${columns} from threads where id = ? and server = ? and ${isUnread}`,
+        )
+        .get(id, server);
+      return row ? filed(row) : undefined;
+    },
     /** Files the thread; undefined when it isn't stored. */
     place: (id: string, { space, settled }: Place) => {
       const row = db
@@ -175,12 +214,14 @@ export function openStore(path: string) {
       return row ? filed(row) : undefined;
     },
     /** Notes the user viewed the thread at `at`; undefined when it isn't stored. */
-    read: (id: string, at: number) => {
+    read: (id: string, at: number, mentions?: number) => {
       const row = db
-        .query<Row, [number, string]>(
-          `update threads set data = json_set(data, '$.last_viewed_at', ?) where id = ? returning ${columns}`,
+        .query<Row, [number, number | null, string]>(
+          `update threads set data = json_set(data, '$.last_viewed_at', ?,
+             '$.unread_mentions', coalesce(?, json_extract(data, '$.unread_mentions')))
+           where id = ? returning ${columns}`,
         )
-        .get(at, id);
+        .get(at, mentions ?? null, id);
       return row ? filed(row) : undefined;
     },
     /** Marks read every thread of the server but the ones the server still has unread. */
@@ -199,6 +240,20 @@ export function openStore(path: string) {
           )
           .all(server)
           .map(({ space, n }) => [space, n]),
+      ),
+    /** Unread mentions in replies, which Mattermost tracks separately from channel root posts. */
+    threadMentions: (server: string): Counts =>
+      Object.fromEntries(
+        db
+          .query<{ channel: string; n: number }, [string]>(
+            `select json_extract(data, '$.post.channel_id') as channel,
+                    sum(json_extract(data, '$.unread_mentions')) as n
+             from threads
+             where server = ? and ${isUnread} and json_extract(data, '$.unread_mentions') > 0
+             group by channel`,
+          )
+          .all(server)
+          .map(({ channel, n }) => [channel, n]),
       ),
     /**
      * A page of the threads filed at `place`, newest first; pass `cursor` back for the next.
@@ -268,6 +323,7 @@ export function openStore(path: string) {
       debug: get("debug") === "true",
       // Saved comma separated, as String() writes an array.
       collapsed: get("collapsed")?.split(",").filter(Boolean) ?? [],
+      collapsedChannelCategories: JSON.parse(get("collapsedChannelCategories") ?? "[]"),
       hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
       hideEmpty: get("hideEmpty") === "true",
       server: get("server") ?? "",
@@ -276,7 +332,8 @@ export function openStore(path: string) {
       ...JSON.parse((await secrets.get(cookiesKey)) ?? "{}"),
     }),
     setPreferences: (preferences: Partial<Preferences>) => {
-      for (const [key, value] of Object.entries(preferences)) set(key, String(value));
+      for (const [key, value] of Object.entries(preferences))
+        set(key, key === "collapsedChannelCategories" ? JSON.stringify(value) : String(value));
     },
     setConnection: async ({ server, userAgent, token, session, antibot }: Connection) => {
       set("server", server);

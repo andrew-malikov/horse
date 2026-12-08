@@ -2,7 +2,9 @@ import type { Connection, Preferences, Settings } from "@domain/settings";
 import {
   type Category,
   type Channel,
+  type ChannelMute,
   type Counts,
+  type MentionTarget,
   type Message,
   type MessagePage,
   type Place,
@@ -60,6 +62,7 @@ type Mocked = {
   channel: string;
   messages: Message[];
   unread?: boolean;
+  replyMentions?: number;
 };
 
 const summary = ({ id, channel, messages, unread = false }: Mocked, place: Place) =>
@@ -87,7 +90,7 @@ export function mockBackend(
       channel: "town-square",
       unread: true,
       messages: [
-        message("alice", 50, "Anyone looked at why the nightly build is flaky?"),
+        message("alice", 50, "Anyone looked at why the nightly build is flaky?", { id: "t1" }),
         message("bob", 42, "Looks like the integration tests race on the db fixture."),
         message("ci-bot", 41.5, "", {
           bot: true,
@@ -113,20 +116,22 @@ export function mockBackend(
         message(
           "dave",
           33,
-          "Same race as before: https://mock.example.com/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa and https://mock.example.com/team/pl/bbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "Same race as before: https://mock.example.com/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa?from=thread\n\nAnd [the fix](https://mock.example.com/team/pl/bbbbbbbbbbbbbbbbbbbbbbbbbb)",
           {
             quotes: [
               {
                 id: "aaaaaaaaaaaaaaaaaaaaaaaaaa",
-                user: "erin",
-                at: minutes(20_000),
+                origin: "https://mock.example.com",
+                user: "Erin",
+                username: "erin",
                 text: "The db fixture teardown races the next suite's setup.",
                 channel: "town-square",
               },
               {
                 id: "bbbbbbbbbbbbbbbbbbbbbbbbbb",
-                user: "bob",
-                at: minutes(19_000),
+                origin: "https://mock.example.com",
+                user: "Bob Builder",
+                username: "bob",
                 text: "Fixed by awaiting teardown in `afterAll`.",
                 channel: "dev",
               },
@@ -140,8 +145,11 @@ export function mockBackend(
       id: "t2",
       channel: "design",
       unread: true,
+      replyMentions: 1,
       messages: [
-        message("carol", 1500, "Thread list on the right, messages on the left. Thoughts?"),
+        message("carol", 1500, "Thread list on the right, messages on the left. Thoughts?", {
+          id: "t2",
+        }),
         message("dave", 1440, "Feels odd at first, but the reading area gets the prime spot."),
         message(
           "carol",
@@ -160,7 +168,7 @@ export function mockBackend(
       channel: "agents",
       unread: true,
       messages: [
-        message("bob", 5000, "Who's writing the release notes for this week?"),
+        message("bob", 5000, "Who's writing the release notes for this week?", { id: "t3" }),
         message("dave", 4990, "On it, 14 PRs merged so far."),
       ],
     },
@@ -182,7 +190,7 @@ export function mockBackend(
       posts: [message("bob", 600, "Thanks for the review!")],
     },
     {
-      channel: { id: "dm-ci", name: "ci-bot", lastAt: minutes(5), bot: true },
+      channel: { id: "dm-ci", name: "ci-bot", lastAt: minutes(5) },
       posts: [message("ci-bot", 5, "Nightly build failed", { bot: true })],
     },
   ];
@@ -195,13 +203,17 @@ export function mockBackend(
   };
 
   let spaces: Space[] = [...defaultSpaces];
+  const pins = new Map<string, string>();
   const places: Record<string, Place> = {};
+  const channelMentions: Record<string, number> = { design: 1 };
+  const mutedChannels = new Set<string>();
   const placeOf = (id: string) => places[id] ?? { space: guest, settled: false };
 
   let settings: Settings = {
     theme: "dark",
     debug: false,
     collapsed: [],
+    collapsedChannelCategories: [],
     hidden: [],
     hideEmpty: false,
     server: "",
@@ -251,7 +263,7 @@ export function mockBackend(
     },
     read: async ({ threadId }: { threadId: string }) => {
       const thread = threads.find((t) => t.id === threadId);
-      if (!thread) throw new Error(`No thread ${threadId}`);
+      if (!thread?.unread) return null;
       thread.unread = false;
       return summary(thread, placeOf(threadId));
     },
@@ -271,8 +283,21 @@ export function mockBackend(
         spaces = spaces.filter((s) => s.id !== change.id);
         for (const [id, place] of Object.entries(places))
           if (place.space === change.id) places[id] = { ...place, space: guest };
+        for (const [channelId, space] of pins) if (space === change.id) pins.delete(channelId);
       }
-      return spaces;
+      if (change?.type === "pin") {
+        if (change.spaceId === null) pins.delete(change.channelId);
+        else if (spaces.some(({ id }) => id === change.spaceId))
+          pins.set(change.channelId, change.spaceId);
+        else throw new Error("The destination space no longer exists");
+      }
+      return spaces.map(({ id, name }) => ({
+        id,
+        name,
+        pinnedChannelIds: [...pins].flatMap(([channelId, space]) =>
+          space === id ? [channelId] : [],
+        ),
+      }));
     },
     counts: async (): Promise<Counts> => {
       const counts: Record<string, number> = {};
@@ -282,12 +307,12 @@ export function mockBackend(
       }
       return counts;
     },
-    people: async () => people.map((p) => p.channel),
     posts: async ({ channelId }: { channelId: string; cursor?: string }): Promise<MessagePage> => {
       const person = people.find((p) => p.channel.id === channelId);
       if (person) return { messages: person.posts };
-      // shortcut: a channel shows its threads' root posts without reply counts; add them if a test needs them.
-      const roots = threads.filter((t) => t.channel === channelId).map((t) => t.messages[0]!);
+      const roots = threads
+        .filter((t) => t.channel === channelId)
+        .map(({ messages }) => Object.assign({}, messages[0]!, { replies: messages.length - 1 }));
       if (roots.length === 0) throw new Error(`No channel ${channelId}`);
       return { messages: roots };
     },
@@ -312,30 +337,53 @@ export function mockBackend(
     channels: async (): Promise<Category[]> => [
       {
         name: "Channels",
-        channels: threads.map(({ channel, messages }) => ({
+        channels: threads.map(({ channel, messages, unread, replyMentions }) => ({
           id: channel,
           name: channel,
           lastAt: messages.at(-1)?.at ?? 0,
+          mentions: (channelMentions[channel] ?? 0) + (unread ? (replyMentions ?? 0) : 0),
+          muted: mutedChannels.has(channel),
+        })),
+      },
+      {
+        name: "Direct Messages",
+        channels: people.map(({ channel }) => ({
+          ...channel,
+          direct: true,
+          mentions: 0,
+          muted: mutedChannels.has(channel.id),
         })),
       },
     ],
+    setChannelMuted: async ({ channelId, muted }: ChannelMute) => {
+      if (muted) mutedChannels.add(channelId);
+      else mutedChannels.delete(channelId);
+    },
+    viewChannel: async ({ channelId }: { channelId: string }) => {
+      delete channelMentions[channelId];
+    },
     asks: async () => ({}),
+    canSchedule: async () => false,
     users: async (term: string) =>
       team.filter((u) =>
         [u.username, ...u.name.split(" ")].some((part) =>
           part.toLowerCase().startsWith(term.toLowerCase()),
         ),
       ),
-    // Anyone posting is someone; the team just has fuller profiles.
-    user: async (username: string): Promise<Profile> =>
-      username === profile.username
-        ? profile
-        : {
-            name: username,
-            status: "away",
-            ...team.find((u) => u.username === username),
-            username,
-          },
+    mention: async (handle: string): Promise<MentionTarget> => {
+      if (handle === "release_team") {
+        const members = team.slice(0, 2).map(({ name, username }) => ({ name, username }));
+        return { handle, name: "Release Team", memberCount: members.length, members };
+      }
+      // Anyone posting is someone; the team just has fuller profiles.
+      if (handle === profile.username) return profile;
+      return {
+        name: handle,
+        status: "away",
+        ...team.find((u) => u.username === handle),
+        username: handle,
+      };
+    },
     reply: async ({
       threadId,
       text,

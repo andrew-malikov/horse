@@ -2,12 +2,18 @@ import { describe, expect, it } from "bun:test";
 
 import { categorize } from "./categories";
 
-const channel = (id: string, lastAt = 0) => ({ id, name: id, lastAt });
+const channel = (id: string, lastAt = 0) => ({ id, name: id, lastAt, mentions: 0, muted: false });
 
 describe("categorize", () => {
-  it("joins same-named categories across teams and lists a shared channel once", () => {
+  it("joins categories, lists shared channels once, and includes conversations outside categories", () => {
     // Arrange
-    const channels = [channel("a"), channel("b"), channel("dm-old", 1), channel("dm-new", 2)];
+    const channels = [
+      channel("a"),
+      channel("b"),
+      channel("dm-old", 1),
+      channel("dm-new", 2),
+      { ...channel("dm-unfiled"), direct: true },
+    ];
     const categories = [
       { display_name: "Channels", sorting: "alpha", channel_ids: ["b", "a"] },
       { display_name: "Direct Messages", sorting: "recent", channel_ids: ["dm-old", "dm-new"] },
@@ -21,7 +27,7 @@ describe("categorize", () => {
     // Assert
     expect(laid.map((c) => [c.name, c.channels.map((ch) => ch.id)])).toEqual([
       ["Channels", ["a", "b"]],
-      ["Direct Messages", ["dm-new", "dm-old"]],
+      ["Direct Messages", ["dm-new", "dm-old", "dm-unfiled"]],
     ]);
   });
 });

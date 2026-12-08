@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 
-import { findEmoji } from "./Composer";
+import { findEmoji } from "./ComposerEmoji";
 
 it("suggests emoji starting with the typed text, whatever its case, before those only containing it", () => {
-  const names = findEmoji("Smile", 50).map((e) => e.name);
+  const names = findEmoji("Smile").map((e) => e.name);
   const starts = names.map((n) => n.startsWith("smile"));
   expect(starts).toContain(true);
   expect(starts).toContain(false);

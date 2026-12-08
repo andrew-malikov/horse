@@ -33,6 +33,7 @@ const start = (connection: Connection) => {
         store,
         (thread) => rpc.send.thread(thread),
         (threadId, message) => rpc.send.message({ threadId, message }),
+        () => rpc.send.channelsChanged(undefined),
         (cookie) => {
           log.info("mattermost", "The gateway refreshed the session cookie");
           store.setConnection({ ...connection, session: cookie }).catch((error) =>
@@ -115,17 +116,22 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         (await session.catch(() => null))?.close();
         session = start(connection);
       },
-      spaces: (change) => store.spaces(change),
+      spaces: async (change) => {
+        const connected = await session.catch(() => null);
+        return connected ? connected.spaces(change) : store.spaces(change);
+      },
       counts: async () => (await mattermost()).counts(),
       channels: async () => (await mattermost()).channels(),
-      people: async () => (await mattermost()).people(),
+      setChannelMuted: async (params) => (await mattermost()).setChannelMuted(params),
+      viewChannel: async ({ channelId }) => (await mattermost()).viewChannel(channelId),
       posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
       asks: store.asks,
+      canSchedule: async () => (await mattermost()).canSchedule(),
       reply: async (params) => (await mattermost()).reply(params),
       ask: (question) => store.ask(question, agent),
       users: async ({ term, id }) => (await mattermost()).users(term, id),
-      user: async ({ username }) => (await mattermost()).user(username),
+      mention: async ({ handle }) => (await mattermost()).mention(handle),
     }),
     messages: {},
   },

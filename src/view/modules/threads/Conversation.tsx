@@ -1,4 +1,4 @@
-import type { Ask, Message, Quote } from "@domain/thread";
+import type { Ask, Message } from "@domain/thread";
 import {
   Bot,
   ChevronDown,
@@ -8,7 +8,7 @@ import {
   Paperclip,
   X,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useCallback, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { AppActor, isPending } from "@view/app-machine";
 import type { Backend } from "@view/backend";
@@ -30,7 +30,7 @@ import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { continues, formatTime, isLong } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
-import { UserCard } from "./UserCard";
+import { QuickLook } from "./QuickLook";
 import { whenVisible } from "./whenVisible";
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
@@ -48,8 +48,10 @@ export function Conversation({
   const messages = AppActor.useSelector((s) => s.context.messages[id]);
   // Older messages are on the server.
   const older = AppActor.useSelector((s) => s.context.older[id] !== undefined);
-  const sending = AppActor.useSelector((s) => s.matches("sending"));
-  const { send } = AppActor.useActorRef();
+  const ready = AppActor.useSelector((s) => s.matches("ready"));
+  const canSchedule = AppActor.useSelector((s) => s.context.canSchedule);
+  const actor = AppActor.useActorRef();
+  const { send } = actor;
   // Agent boxes the user opened or closed by hand; conversations themselves live in the machine.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -82,11 +84,18 @@ export function Conversation({
       {/* Outside the scroller: the mention menu closes when its caret sits in a scrolling box. */}
       <div className="absolute inset-x-0 bottom-0" ref={padComposer}>
         <Composer
+          id={id}
           label="Reply"
           placeholder="Reply… @ to mention"
-          disabled={sending}
+          disabled={!ready}
+          canSchedule={canSchedule}
           users={findUsers}
-          onSend={(text, files) => send({ type: "reply", text, files })}
+          onSend={(text, files, scheduledAt, onSent) => {
+            const event = { type: "reply", text, files, scheduledAt, onSent } as const;
+            if (!actor.getSnapshot().can(event)) return false;
+            send(event);
+            return true;
+          }}
         />
       </div>
     </section>
@@ -141,12 +150,12 @@ function MessageItem({
       {grouped ? (
         <div />
       ) : (
-        <UserCard username={m.username}>
+        <QuickLook handle={m.username}>
           {/* The name next to it opens the same card for keyboard and screen reader users. */}
           <button type="button" tabIndex={-1} className="self-start">
             <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
           </button>
-        </UserCard>
+        </QuickLook>
       )}
       <div>
         {/* Grouped messages float their time and agent button over the top-right corner, backed only on hover so it doesn't sit as a box over a code block. */}
@@ -157,14 +166,14 @@ function MessageItem({
           )}
         >
           {!grouped && (
-            <UserCard username={m.username}>
+            <QuickLook handle={m.username}>
               <button
                 type="button"
                 className="text-foreground mr-1.5 text-sm font-bold hover:underline"
               >
                 {m.user}
               </button>
-            </UserCard>
+            </QuickLook>
           )}
           {!grouped && m.bot && (
             <Badge variant="secondary" className="mr-1.5 px-1.5 py-0 text-[10px]">
@@ -190,7 +199,7 @@ function MessageItem({
                 "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
             )}
           >
-            <Markdown text={m.text} emojis={m.emojis} />
+            <Markdown text={m.text} emojis={m.emojis} quotes={m.quotes} />
           </div>
           {long && (
             <Button
@@ -206,7 +215,7 @@ function MessageItem({
           {m.attachments?.map((text, i) => (
             // oxlint-disable-next-line no-array-index-key -- a post's attachments never reorder
             <div key={i} className="bg-card mt-2 rounded-lg border p-3 shadow-xs">
-              <Markdown text={text} emojis={m.emojis} />
+              <Markdown text={text} emojis={m.emojis} quotes={m.quotes} />
             </div>
           ))}
           {m.files && m.files.length > 0 && (
@@ -226,7 +235,6 @@ function MessageItem({
               )}
             </div>
           )}
-          {m.quotes && m.quotes.length > 0 && <Quotes quotes={m.quotes} />}
           {!m.replies && <Reactions message={m} className="mt-1.5" />}
         </Bubble>
         {open && (
@@ -246,35 +254,6 @@ function MessageItem({
         </Replies>
       ) : null}
     </li>
-  );
-}
-
-/** Messages the text links to, side by side; more than fit scroll sideways. */
-function Quotes({ quotes }: { quotes: readonly Quote[] }) {
-  return (
-    <div
-      role="group"
-      aria-label="Linked messages"
-      className="mt-2 flex snap-x gap-2 overflow-x-auto"
-    >
-      {quotes.map((q) => (
-        <blockquote
-          key={q.id}
-          aria-label={`${q.user}'s message`}
-          className="bg-card flex w-80 max-w-full shrink-0 snap-start flex-col gap-1 rounded-lg border p-3 shadow-xs"
-        >
-          <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-            <Avatar name={q.user} src={q.avatar} className="size-5 rounded text-[8px]" />
-            <span className="text-foreground truncate font-bold">{q.user}</span>
-            <span className="truncate">{q.channel}</span>
-            <span className="ml-auto shrink-0">{formatTime(q.at)}</span>
-          </div>
-          <div className="line-clamp-3 text-sm">
-            <MarkdownPreview text={q.text} emojis={q.emojis} />
-          </div>
-        </blockquote>
-      ))}
-    </div>
   );
 }
 
@@ -341,6 +320,9 @@ function Replies({
   const thread = AppActor.useSelector((s) => s.context.messages[root.id]);
   const earlier = AppActor.useSelector((s) => s.context.older[root.id] !== undefined);
   const { send } = AppActor.useActorRef();
+  useEffect(() => {
+    if (open && thread) send({ type: "readThread", threadId: root.id });
+  }, [open, thread, root.id, send]);
   // Agent boxes the user opened or closed by hand, as in the conversation.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const replies = thread?.filter((m) => m.id !== root.id) ?? [];

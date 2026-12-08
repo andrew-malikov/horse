@@ -11,6 +11,33 @@ Feature: Read and reply in threads
     And I open the channel "design"
     Then I see the message "Thread list on the right"
 
+  Scenario: Filtering finds channels in collapsed categories
+    Given the app is open
+    When I show the "Channels" list
+    And I toggle the "Channels" category
+    Then the "Channels" category is collapsed with 2 unread mentions
+    When I filter channels for "  DES  "
+    Then I see the channel "design"
+    And I do not see the channel "agents"
+    When I filter channels for "no-such-channel"
+    Then I see "No matching channels" in the channel list
+    When I clear the channel filter
+    Then the "Channels" category is collapsed with 2 unread mentions
+    And I do not see the channel "design"
+
+  Scenario: Muting a channel preserves its mention badge
+    Given the app is open
+    When I show the "Channels" list
+    Then "design" has the channel status "2 unread mentions"
+    When I run the channel action "Mute channel" for "design"
+    Then "design" has the channel status "Muted. 2 unread mentions"
+    When I open the channel "design"
+    Then "design" has the channel status "Muted. 1 unread mention"
+    When I click "3 replies"
+    Then "design" has the channel status "Muted."
+    When I run the channel action "Unmute channel" for "design"
+    Then "design" has the channel status ""
+
   Scenario: Opening a thread shows its messages
     Given the app is open
     When I open the thread "Thread list on the right"
@@ -26,73 +53,98 @@ Feature: Read and reply in threads
     Given the app is open
     When I open the thread "Thread list on the right"
     And I press Shift twice
-    And I run the command "Move to Duty"
+    Then the command bar excludes "Move to Imbox"
+    When I run the command "Move" with the keyboard
+    Then the move picker shows "From Guest"
+    And the command bar excludes "Guest"
+    When I run the command "Imbox" with the keyboard
     Then the "Guest" space does not list the thread "Thread list on the right"
-    And the "Duty" space lists the thread "Thread list on the right"
+    And the "Imbox" space lists the thread "Thread list on the right"
 
   Scenario: Dragging a thread onto a space files it there
     Given the app is open
-    When I drag the thread "Thread list on the right" to the "Duty" space
+    When I drag the thread "Thread list on the right" to the "Imbox" space
     Then the "Guest" space does not list the thread "Thread list on the right"
-    And the "Duty" space lists the thread "Thread list on the right"
+    And the "Imbox" space lists the thread "Thread list on the right"
 
   Scenario: A new space takes threads
     Given the app is open
     When I add the space "Later"
     And I open the thread "Thread list on the right"
     And I press Shift twice
-    And I run the command "Move to Later"
+    And I run the command "Move"
+    And I run the command "Later"
     Then the "Later" space lists the thread "Thread list on the right"
 
   Scenario: Empty spaces hide on request
     Given the app is open
-    Then I see the space "Duty"
+    Then I see the space "Imbox"
     When I choose "Hide empty spaces" in the spaces menu
-    Then I do not see the space "Duty"
+    Then I do not see the space "Imbox"
     And I see the space "Guest"
     When I choose "Hide empty spaces" in the spaces menu
-    Then I see the space "Duty"
+    Then I see the space "Imbox"
 
   Scenario: A hidden space shows again from the spaces menu
     Given the app is open
-    When I hide the "People" space
-    Then I do not see the space "People"
-    When I choose "People" in the spaces menu
-    Then I see the space "People"
+    When I hide the "Imbox" space
+    Then I do not see the space "Imbox"
+    When I choose "Imbox" in the spaces menu
+    Then I see the space "Imbox"
 
-  Scenario: Direct messages with bots go to the Bots space
+  Scenario: Pinning a channel from a space keeps the conversation in Channels
     Given the app is open
-    Then the "Bots" space lists "ci-bot"
-    And the "People" space does not list "ci-bot"
+    Then I do not see the space "People"
+    And I do not see the space "Bots"
+    When I collapse the "Imbox" space
+    And I open the channel picker for the "Imbox" space
+    And I choose "ci-bot" in the channel picker with the keyboard
+    Then the "Imbox" space lists "ci-bot"
+    When I reload the app
+    Then the "Imbox" space lists "ci-bot"
+    When I open "ci-bot" from the "Imbox" space
+    Then I see the message "Nightly build failed"
+    When I open the channel picker for the "Guest" space
+    Then the picker offers to move "ci-bot" from "Imbox"
+    When I choose "ci-bot" in the channel picker with the keyboard
+    Then the "Guest" space lists "ci-bot"
+    And the "Imbox" space does not list "ci-bot"
+    When I unpin "ci-bot" from the "Guest" space
+    Then the "Guest" space does not list "ci-bot"
+    When I show the "Channels" list
+    Then I see the channel "ci-bot"
 
   Scenario: Renaming a space
     Given the app is open
-    When I rename the "Duty" space to "Chores"
+    When I rename the "Imbox" space to "Chores"
     Then I see the space "Chores"
-    And I do not see the space "Duty"
+    And I do not see the space "Imbox"
 
   Scenario: Deleting a space sends its threads to Guest
     Given the app is open
-    When I drag the thread "Thread list on the right" to the "Duty" space
-    And I delete the "Duty" space
-    Then I do not see the space "Duty"
+    When I drag the thread "Thread list on the right" to the "Imbox" space
+    And I delete the "Imbox" space
+    Then I do not see the space "Imbox"
     And the "Guest" space lists the thread "Thread list on the right"
 
   Scenario: Opening a person shows our direct messages
     Given the app is open
-    When I open the person "alice"
+    When I show the "Channels" list
+    And I open the channel "alice"
     Then I see the message "Lunch today?"
     And I do not see the message "deploy-fix"
 
   Scenario: Replies to a direct message unfold under it
     Given the app is open
-    When I open the person "alice"
+    When I show the "Channels" list
+    And I open the channel "alice"
     And I click "2 replies"
     Then the replies show the message "deploy-fix"
 
   Scenario: Writing to a person posts in our direct messages
     Given the app is open
-    When I open the person "alice"
+    When I show the "Channels" list
+    And I open the channel "alice"
     And I reply "On my way"
     Then I see the message "On my way"
 
@@ -127,10 +179,12 @@ Feature: Read and reply in threads
     And the message "I checked the last 10 runs" shows the file "nightly.log"
     And the message "I checked the last 10 runs" has 2 "👍" reactions
 
-  Scenario: A message shows the messages it links to
+  Scenario: A message previews its linked messages inline and lets me copy their links
     Given the app is open
-    Then the message "Same race as before" quotes "erin" saying "The db fixture teardown races"
-    And the message "Same race as before" quotes "bob" saying "Fixed by awaiting teardown"
+    Then the message "Same race as before" previews "@erin" on one line saying "The db fixture teardown races"
+    And the message "Same race as before" previews "@bob" on one line saying "Fixed by awaiting teardown"
+    When I copy "@erin"'s message link from "Same race as before"
+    Then the clipboard has "https://mock.example.com/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa?from=thread"
 
   Scenario: Hovering a message's reactions lists who reacted
     Given the app is open
@@ -169,6 +223,40 @@ Feature: Read and reply in threads
     When I type "Ship it :tad" in a reply and pick "tada"
     And I send the reply
     Then I see the message "Ship it 🎉"
+    When I open the thread "Thread list on the right"
+    And I open the emoji picker and type ":smile" in the reply
+    Then the emoji results show "smile" and exclude "100"
+    When I pick "tada" from my emoji favorites
+    Then the reply draft contains "🎉"
+
+  Scenario: Formatting and the emoji picker compose a Markdown reply
+    Given the app is open
+    When I make "Ship it" bold in the reply box
+    And I add the emoji "tada" at the end of the reply
+    And I send the reply
+    Then the message "Ship it 🎉" shows "Ship it" in bold
+    And the reply has no send later control
+
+  Scenario: A failed send keeps the draft and attachments with their thread
+    Given the first reply fails
+    When I open the thread "Anyone looked at why"
+    And I attach the image "screenshot.png"
+    And I reply "Please retry"
+    Then I see the send error "Temporarily offline"
+    When I open the thread "Thread list on the right"
+    Then the reply draft is empty
+    When I open the thread "Anyone looked at why"
+    Then the reply draft contains "Please retry"
+    And the reply box shows the image "screenshot.png"
+    When I send the reply
+    Then the message "Please retry" shows the image "screenshot.png"
+    And the reply draft is empty
+
+  Scenario: Scheduling queues a reply without posting it immediately
+    Given Mattermost supports scheduling
+    When I schedule the reply "Tomorrow's update"
+    Then I see the scheduling confirmation
+    And the reply draft is empty
 
   Scenario: Clicking a mention shows who it is
     Given the app is open
@@ -182,6 +270,14 @@ Feature: Read and reply in threads
     Given the app is open
     When I click the name "alice"
     Then the card for "@alice" shows "Alice Liddell"
+
+  Scenario: Clicking a group mention opens the group card
+    Given the app is open
+    When I reply "Can @release_team take a look?"
+    And I click the mention "@release_team"
+    Then the card for "@release_team" shows "Release Team"
+    And the card for "@release_team" shows "2 members"
+    And the card for "@release_team" shows "Alice Liddell"
 
   Scenario: A code block shows its language and copies its code
     Given the app is open

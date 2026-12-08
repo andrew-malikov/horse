@@ -8,9 +8,9 @@ import {
 } from "@view/components/ui/sidebar";
 import { Archive, ChevronRight, Ellipsis, Eye, MessageSquare, Plus } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
-import { type DragEvent, useEffect, useState } from "react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 
-import { bots, fixedSpaces, guest, isDirect, type Space } from "@domain/thread";
+import { type Channel, guest, type Space } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
 import { Button } from "@view/components/ui/button";
@@ -36,6 +36,7 @@ import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
 import { ChannelList } from "./ChannelList";
+import { ChannelPinPicker, PinnedChannel } from "./ChannelPins";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
 
@@ -176,9 +177,20 @@ function ThreadList({ creating, onCreated }: { creating: boolean; onCreated: () 
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const settled = AppActor.useSelector((s) => s.context.settled);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
+  const categories = AppActor.useSelector((s) => s.context.channels);
   const { send } = AppActor.useActorRef();
-  // Direct messages have nothing to settle.
-  const shown = spaces.filter((s) => !hidden.includes(s.id) && !(settled && isDirect(s.id)));
+  const shown = spaces.filter((s) => !hidden.includes(s.id));
+  const hasPins = !settled && shown.some((space) => space.pinnedChannelIds?.length);
+  const channels = new Map(
+    categories?.flatMap((category) =>
+      category.channels.map((channel) => [channel.id, channel] as const),
+    ),
+  );
+
+  useEffect(() => {
+    if (hasPins && categories === undefined) send({ type: "channels" });
+  }, [categories, hasPins, send]);
+
   return (
     <nav aria-label="Threads" className="flex flex-col gap-3 p-2">
       {creating && (
@@ -190,13 +202,18 @@ function ThreadList({ creating, onCreated }: { creating: boolean; onCreated: () 
           }}
         />
       )}
-      {shown.map((space) =>
-        isDirect(space.id) ? (
-          <PeopleList key={space.id} space={space} />
-        ) : (
-          <SpaceList key={space.id} space={space} />
-        ),
-      )}
+      {shown.map((space) => (
+        <SpaceList
+          key={space.id}
+          space={space}
+          settled={settled}
+          pinned={
+            settled
+              ? []
+              : categories && space.pinnedChannelIds?.flatMap((id) => channels.get(id) ?? [])
+          }
+        />
+      ))}
     </nav>
   );
 }
@@ -228,18 +245,29 @@ function SpaceName({
   );
 }
 
-function SpaceList({ space: { id: space, name } }: { space: Space }) {
+function SpaceList({
+  space: { id: space, name, pinnedChannelIds },
+  settled,
+  pinned,
+}: {
+  space: Space;
+  settled: boolean;
+  pinned: Channel[] | undefined;
+}) {
   const list = AppActor.useSelector((s) => s.context.lists[space]);
   const unread = AppActor.useSelector((s) => s.context.counts[space] ?? 0);
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsed);
   const selectedId = AppActor.useSelector((s) => s.context.selectedId);
+  const channelId = AppActor.useSelector((s) => s.context.channelId);
   const hideEmpty = AppActor.useSelector((s) => s.context.settings.hideEmpty);
   const { send } = AppActor.useActorRef();
   const [renaming, setRenaming] = useState(false);
   // A thread is dragged over this space.
   const [over, setOver] = useState(false);
   const open = !collapsed.includes(space);
-  const active = list?.threads.some((thread) => thread.id === selectedId) ?? false;
+  const active =
+    list?.threads.some((thread) => thread.id === selectedId) ||
+    pinned?.some((channel) => channel.id === channelId);
   const toggle = () =>
     send({
       type: "preferences",
@@ -253,7 +281,8 @@ function SpaceList({ space: { id: space, name } }: { space: Space }) {
     setOver(true);
   };
   // A collapsed space isn't listed, so it isn't known to be empty and stays.
-  if (hideEmpty && list?.threads.length === 0) return null;
+  if (hideEmpty && list?.threads.length === 0 && !(pinned?.length ?? pinnedChannelIds?.length))
+    return null;
   return (
     <section
       aria-label={name}
@@ -296,10 +325,32 @@ function SpaceList({ space: { id: space, name } }: { space: Space }) {
             )}
           </button>
         )}
-        {space !== guest && !renaming && (
-          <SpaceMenu id={space} name={name} onRename={() => setRenaming(true)} />
+        {!renaming && (space !== guest || !settled) && (
+          <SpaceMenu
+            id={space}
+            name={name}
+            onRename={() => setRenaming(true)}
+            onPin={
+              settled
+                ? undefined
+                : (id) => {
+                    send({
+                      type: "spaces",
+                      change: { type: "pin", channelId: id, spaceId: space },
+                    });
+                    if (!open) toggle();
+                  }
+            }
+          />
         )}
       </div>
+      {open && pinned && pinned.length > 0 && (
+        <SidebarMenu aria-label="Pinned channels">
+          {pinned.map((channel) => (
+            <PinnedChannel key={channel.id} channel={channel} active={channel.id === channelId} />
+          ))}
+        </SidebarMenu>
+      )}
       {open && list && (
         <>
           <SidebarMenu>
@@ -360,82 +411,29 @@ function SpaceList({ space: { id: space, name } }: { space: Space }) {
   );
 }
 
-/** One entry per direct message channel, with people or with bots; opening one shows the channel. */
-function PeopleList({ space: { id: space, name } }: { space: Space }) {
-  const all = AppActor.useSelector((s) => s.context.people);
-  const channelId = AppActor.useSelector((s) => s.context.channelId);
-  const { collapsed, hideEmpty } = AppActor.useSelector((s) => s.context.settings);
-  const { send } = AppActor.useActorRef();
-  const open = !collapsed.includes(space);
-  const channels = all?.filter((c) => (c.bot ?? false) === (space === bots));
-  // Loads when first expanded, and again after a reconnect drops them.
-  useEffect(() => {
-    if (open && all === undefined) send({ type: "people" });
-  }, [open, all, send]);
-  const toggle = () =>
-    send({
-      type: "preferences",
-      preferences: {
-        collapsed: open ? [...collapsed, space] : collapsed.filter((c) => c !== space),
-      },
-    });
-  if (hideEmpty && channels?.length === 0) return null;
-  return (
-    <section
-      aria-label={name}
-      className={cn(sectionClass, channels?.some((c) => c.id === channelId) && activeClass)}
-    >
-      <div className={headerClass}>
-        <button type="button" aria-expanded={open} onClick={toggle} className={toggleClass}>
-          <ChevronRight
-            className={cn(
-              "text-muted-foreground size-4 shrink-0 transition-transform",
-              open && "rotate-90",
-            )}
-          />
-          <span className="truncate">{name}</span>
-        </button>
-        <SpaceMenu id={space} name={name} />
-      </div>
-      {open && (
-        <SidebarMenu>
-          {channels?.map((channel) => (
-            <SidebarMenuItem key={channel.id}>
-              <SidebarMenuButton
-                isActive={channel.id === channelId}
-                aria-current={channel.id === channelId}
-                onClick={() => send({ type: "selectChannel", channelId: channel.id })}
-                className="h-9 gap-2 rounded-lg px-3"
-              >
-                <Avatar name={channel.name} src={channel.avatar} className="size-5 text-[10px]" />
-                <span className="truncate">{channel.name}</span>
-                <span className="text-muted-foreground ml-auto shrink-0 text-xs">
-                  {channel.lastAt > 0 && formatAge(channel.lastAt)}
-                </span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      )}
-    </section>
-  );
-}
-
-/**
- * Hides, renames or deletes the space; the fixed ones can only be hidden. Deleting asks first, as
- * filing its threads again is up to the user.
- */
-function SpaceMenu({ id, name, onRename }: { id: string; name: string; onRename?: () => void }) {
+function SpaceMenu({
+  id,
+  name,
+  onRename,
+  onPin,
+}: {
+  id: string;
+  name: string;
+  onRename: () => void;
+  onPin?: (channelId: string) => void;
+}) {
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const { send } = AppActor.useActorRef();
   const [deleting, setDeleting] = useState(false);
-  const fixed = fixedSpaces.includes(id);
+  const [pinning, setPinning] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <>
       {/* Not modal, so the dialog it opens isn't left behind the menu's pointer lock. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={trigger}
             variant="ghost"
             size="icon-sm"
             aria-label={`${name} actions`}
@@ -447,19 +445,42 @@ function SpaceMenu({ id, name, onRename }: { id: string; name: string; onRename?
         </DropdownMenuTrigger>
         {/* Focus stays in the rename field rather than going back to this button. */}
         <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <DropdownMenuItem
-            onSelect={() => send({ type: "preferences", preferences: { hidden: [...hidden, id] } })}
-          >
-            Hide
-          </DropdownMenuItem>
-          {!fixed && onRename && <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>}
-          {!fixed && <DropdownMenuItem onSelect={() => setDeleting(true)}>Delete</DropdownMenuItem>}
+          {onPin && (
+            <DropdownMenuItem onSelect={() => setPinning(true)}>Pin a channel…</DropdownMenuItem>
+          )}
+          {id !== guest && (
+            <>
+              <DropdownMenuItem
+                onSelect={() =>
+                  send({ type: "preferences", preferences: { hidden: [...hidden, id] } })
+                }
+              >
+                Hide
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setDeleting(true)}>Delete</DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {pinning && onPin && (
+        <ChannelPinPicker
+          spaceId={id}
+          name={name}
+          onClose={() => setPinning(false)}
+          onRestoreFocus={() => trigger.current?.focus()}
+          onPick={(channelId) => {
+            onPin(channelId);
+            setPinning(false);
+          }}
+        />
+      )}
       <Dialog open={deleting} onOpenChange={setDeleting}>
         <DialogContent showCloseButton={false} className="sm:max-w-sm">
           <DialogTitle>Delete {name}?</DialogTitle>
-          <DialogDescription>Its threads move to Guest.</DialogDescription>
+          <DialogDescription>
+            Its threads move to Guest and its channel pins are removed.
+          </DialogDescription>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="ghost">Cancel</Button>
