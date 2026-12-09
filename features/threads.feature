@@ -34,6 +34,7 @@ Feature: Read and reply in threads
     When I open the channel "design"
     Then "design" has the channel status "Muted. 1 unread mention"
     When I click "3 replies"
+    And I click "Close thread"
     Then "design" has the channel status "Muted."
     When I run the channel action "Unmute channel" for "design"
     Then "design" has the channel status ""
@@ -134,24 +135,67 @@ Feature: Read and reply in threads
     Then I see the message "Lunch today?"
     And I do not see the message "deploy-fix"
 
-  Scenario: Replies to a direct message unfold under it
+  Scenario: Replies to a direct message open in a bottom sheet
     Given the app is open
     When I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
-    Then the replies show the message "deploy-fix"
+    Then the thread sheet shows the original message "Can you look at my deploy script?"
+    And the replies show the message "deploy-fix"
+    And only the thread reply box is visible
+    When I show the "Spaces" list
+    Then only the thread reply box is visible
+    When I dismiss the thread with Escape
+    Then focus returns to "2 replies"
+    And only the channel reply box is visible
 
-  Scenario: Reconnecting keeps inline replies open and preserves the draft
+  Scenario: Opening and closing the agent panel on a joined code block
+    Given a direct message has consecutive replies by the same author
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    Then the code in the message "deploy-fix" is labelled "text"
+    When I copy the code in the message "deploy-fix"
+    Then the clipboard has "deploy-fix"
+    When I hover over the thread reply box
+    Then the joined reply "deploy-fix" hides its message menu button
+    When I hover over the text "deploy-fix"
+    Then the joined reply "deploy-fix" shows its message menu button
+    When I open the agent panel from the message menu on "deploy-fix"
+    Then the agent input in "deploy-fix" has focus
+    When I click "Close agent panel"
+    Then focus returns to the message menu on "deploy-fix"
+
+  Scenario: Sending from the sheet posts inside the thread and keeps the channel draft
+    Given the first reply fails
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I draft the reply "A separate channel message"
+    And I click "2 replies"
+    Then the reply draft is empty
+    When I reply "I can review it"
+    Then I see the send error "Temporarily offline"
+    And the reply draft contains "I can review it"
+    When I send the reply
+    Then the replies show the message "I can review it"
+    When I click "Close thread"
+    Then I do not see the message "I can review it"
+    And the reply draft contains "A separate channel message"
+
+  Scenario: Reconnecting keeps the thread sheet open and preserves its draft
     Given a direct message is edited and receives a reply while Horse is offline
     When I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     And I draft the reply "I can review it"
     And Horse reconnects
-    Then I see the message "Review my deployment script"
+    Then the thread sheet shows the original message "Review my deployment script"
     And the replies show the message "The deployment is ready"
     And the replies show the message "deploy-fix"
     And the reply draft contains "I can review it"
+    When I click "Close thread"
+    And I click "3 replies"
+    Then the reply draft contains "I can review it"
 
   Scenario: Writing to a person posts in our direct messages
     Given the app is open
@@ -191,36 +235,83 @@ Feature: Read and reply in threads
     And the message "I checked the last 10 runs" shows the file "nightly.log"
     And the message "I checked the last 10 runs" has 2 "👍" reactions
 
-  Scenario: A message previews its linked messages inline and lets me copy their links
+  Scenario: A message previews a bare link inline and a labeled link on hover or focus
     Given the app is open
     Then the message "Same race as before" previews "@erin" on one line saying "The db fixture teardown races"
-    And the message "Same race as before" previews "@bob" on one line saying "Fixed by awaiting teardown"
-    When I copy "@erin"'s message link from "Same race as before"
+    And "the fix" in "Same race as before" previews "Fixed by awaiting teardown" on hover or focus
+    When I copy the message link for "@erin" in "Same race as before"
     Then the clipboard has "https://mock.example.com/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa?from=thread"
 
-  Scenario: Hovering a message's reactions lists who reacted
+  Scenario Outline: An unavailable thread link can be copied
     Given the app is open
-    Then hovering the reactions on "I checked the last 10 runs" lists "alice, bob, dave"
+    When I copy the message link for "<status>" in "Same race as before"
+    Then the clipboard has "https://mock.example.com/team/pl/<id>?from=thread#reply"
+
+    Examples:
+      | status                  | id                          |
+      | no access to the thread | cccccccccccccccccccccccccc  |
+      | thread unavailable      | ddddddddddddddddddddddddddd |
+
+  Scenario: Retrying an unavailable thread link can restore its preview
+    Given an unavailable thread becomes available on the second retry
+    When I click "thread unavailable"
+    Then the unavailable thread's copy button briefly shows a crying face
+    When I click "thread unavailable"
+    Then the message "Same race as before" previews "@mira" on one line saying "Available again"
+    When I copy the message link for "@mira" in "Same race as before"
+    Then the clipboard has "https://mock.example.com/team/pl/ddddddddddddddddddddddddddd?from=thread#reply"
+
+  Scenario: Hovering a message's reactions summarizes who reacted
+    Given the app is open
+    Then hovering the reactions on "I checked the last 10 runs" lists "🎉 alice, bob, dave +2 more"
+    And hovering the reactions on "I checked the last 10 runs" lists "👍 alice, bob"
 
   Scenario: Reacting in an expanded thread and removing the reaction
-    Given the app is open
+    Given a direct message has consecutive replies by the same author
     When I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
-    And I add the reaction "tada" to "deploy-fix"
+    And I add the reaction "tada" from the message menu on "deploy-fix"
     Then the message "deploy-fix" has 1 "🎉" reactions
     When I toggle the reaction "tada" on "deploy-fix"
     Then the message "deploy-fix" has no "tada" reaction
 
-  Scenario: Editing and deleting my own post in a direct message
+  Scenario: Browsing the reaction grid and adding a custom emoji
     Given the app is open
     When I show the "Channels" list
     And I open the channel "alice"
+    And I click "2 replies"
+    And I pick the custom reaction "ship_it" for "deploy-fix"
+    Then "deploy-fix" shows the custom reaction "ship_it"
+
+  Scenario: Editing and deleting my own post in a direct message
+    Given a direct message has a long history
+    When I show the "Channels" list
+    And I open the channel "alice"
     And I reply "I am on my way"
-    And I edit the message "I am on my way" to "I will be there in five"
-    Then I see the message "I will be there in five"
+    And I draft the reply "Bring the keys"
+    And I start editing the message "I am on my way"
+    Then I can jump to the original message "I am on my way"
+    When I change the message to "I will be there in five"
+    And I add a mention of "Alice Liddell" to the edit
+    And I save the edit with Enter
+    Then I see the message "I will be there in five @alice"
+    And the reply draft contains "Bring the keys"
     When I delete the message "I will be there in five"
     Then I do not see the message "I will be there in five"
+
+  Scenario: Cancelling an edit keeps the thread sheet open and restores its draft
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    And I reply "I can review it"
+    And I draft the reply "Tomorrow also works"
+    And I start editing the message "I can review it"
+    And I change the message to "I cannot review it"
+    And I cancel the edit with Escape
+    Then the replies show the message "I can review it"
+    And the reply draft contains "Tomorrow also works"
 
   Scenario: A draft and attachment survive reloading
     Given the app is open
@@ -261,6 +352,30 @@ Feature: Read and reply in threads
     Then the reply box shows the image "screenshot.png"
     When I reply "See attached"
     Then the message "See attached" shows the image "screenshot.png"
+
+  Scenario: Pasting text and a screenshot into a reply
+    Given the app is open
+    When I paste the text "See attached" into the reply
+    Then the reply draft contains "See attached"
+    When I paste a screenshot into the reply
+    Then the reply box shows the image "image.png"
+    And the reply draft contains "See attached"
+    When I send the reply
+    Then the message "See attached" shows the image "image.png"
+
+  Scenario: Images sent one by one can be scrolled side by side
+    Given the app is open
+    When I send the wide image "first.svg" as a reply
+    And I send the wide image "second.svg" as a reply
+    Then I can scroll from "first.svg" to "second.svg" in one row
+    When I open the image "second.svg"
+    Then I see the image "second.svg" full size
+
+  Scenario: Images attached to one post can be scrolled side by side
+    Given the app is open
+    When I attach the wide images "first.svg" and "second.svg"
+    And I send the reply
+    Then I can scroll from "first.svg" to "second.svg" in one row
 
   Scenario: Files alone make a reply, without the ones removed
     Given the app is open
@@ -318,6 +433,7 @@ Feature: Read and reply in threads
     And the card for "@carol" shows "QA Engineer"
     And the card for "@carol" shows "carol@example.com"
     And the card for "@carol" shows "GMT+3"
+    And the card for "@carol" shows the status emoji "pepe-dance"
 
   Scenario: Clicking a name shows who posted
     Given the app is open
@@ -330,7 +446,7 @@ Feature: Read and reply in threads
     And I click the mention "@release_team"
     Then the card for "@release_team" shows "Release Team"
     And the card for "@release_team" shows "2 members"
-    And the card for "@release_team" shows "Alice Liddell"
+    And the group card shows a photo for "Alice Liddell" and initials "BO" for "Bob Builder"
 
   Scenario: A code block shows its language and copies its code
     Given the app is open

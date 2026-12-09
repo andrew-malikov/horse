@@ -2,6 +2,7 @@ import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
   Counts,
+  CustomEmojiPreview,
   DraftRequest,
   FileDownload,
   MentionTarget,
@@ -11,6 +12,7 @@ import type {
   Place,
   PostAction,
   Profile,
+  Quote,
   Reply,
   SavedDraft,
   Status,
@@ -61,13 +63,14 @@ export type HorseRPC = {
         params: { threadId: string; cursor?: string };
         response: MessagePage;
       };
+      retryQuote: { params: string; response: Quote };
       /** The user's saved agent conversations, keyed by message id. */
       asks: { params: void; response: Record<string, Ask[]> };
       canSchedule: { params: void; response: boolean };
       /** Returns the posted message, or null when Mattermost accepted it for later. */
       reply: { params: Reply; response: Message | null };
       postAction: { params: PostAction; response: void };
-      reactionEmojis: { params: string; response: string[] };
+      reactionEmojis: { params: string; response: CustomEmojiPreview[] };
       download: { params: FileDownload; response: string };
       draft: { params: DraftRequest; response: SavedDraft | null };
       ask: { params: Question; response: string };

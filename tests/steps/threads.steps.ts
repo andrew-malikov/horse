@@ -17,6 +17,73 @@ const open = async (page: Page, backend: Omit<Backend, "subscribe">) => {
 
 Given("the app is open", ({ page }) => open(page, mockBackend()));
 
+Given("an unavailable thread becomes available on the second retry", ({ page }) => {
+  const backend = mockBackend();
+  let failed = false;
+  return open(page, {
+    ...backend,
+    retryQuote: async (href) => {
+      const quote = await backend.retryQuote(href);
+      if (!failed) {
+        failed = true;
+        return quote;
+      }
+      return {
+        id: quote.id,
+        origin: quote.origin,
+        user: "Mira",
+        username: "mira",
+        text: "Available again",
+        channel: "dev",
+      };
+    },
+  });
+});
+
+Given("a direct message has a long history", ({ page }) => {
+  const backend = mockBackend();
+  return open(page, {
+    ...backend,
+    posts: async (params) => {
+      const result = await backend.posts(params);
+      const oldest = result.messages[0];
+      if (params.channelId !== "dm-alice" || !oldest) return result;
+      const history = Array.from({ length: 40 }, (_, i) => ({
+        ...oldest,
+        id: `history-${i}`,
+        at: oldest.at - (40 - i) * 60_000,
+        text: `Earlier message ${i}`,
+      }));
+      return { ...result, messages: [...history, ...result.messages] };
+    },
+  });
+});
+
+Given("a direct message has consecutive replies by the same author", ({ page }) => {
+  const backend = mockBackend();
+  return open(page, {
+    ...backend,
+    messages: async (params) => {
+      const result = await backend.messages(params);
+      const last = result.messages.find((post) => post.text === "deploy-fix");
+      if (!last) return result;
+      return {
+        ...result,
+        messages: result.messages.map((post) => {
+          if (post.id === last.id)
+            return Object.assign({}, post, { text: "```text\ndeploy-fix\n```" });
+          if (post.text !== "Sure, which branch?") return post;
+          return Object.assign({}, last, {
+            id: post.id,
+            at: last.at - 1000,
+            text: "It's on this branch:",
+          });
+        }),
+      };
+    },
+  });
+});
+
 const reconnect = new WeakMap<Page, () => void>();
 
 Given("a direct message is edited and receives a reply while Horse is offline", ({ page }) => {
@@ -145,6 +212,54 @@ Then("the replies show the message {string}", async ({ page }, text: string) => 
   ).toBeVisible();
 });
 
+const threadSheet = (page: Page) => page.getByRole("dialog", { name: "Thread", exact: true });
+
+Then("the thread sheet shows the original message {string}", async ({ page }, text: string) => {
+  const sheet = threadSheet(page);
+  await expect(sheet.getByRole("list", { name: "Original message" })).toContainText(text);
+  await expect
+    .poll(() =>
+      sheet.evaluate((panel) => {
+        const pane = panel.closest("main")?.getBoundingClientRect();
+        const { left, right, bottom } = panel.getBoundingClientRect();
+        return pane
+          ? Math.max(
+              Math.abs(pane.left - left),
+              Math.abs(pane.right - right),
+              Math.abs(pane.bottom - bottom),
+            )
+          : Infinity;
+      }),
+    )
+    .toBeLessThan(1);
+});
+
+Then("only the thread reply box is visible", async ({ page }) => {
+  await expect(threadSheet(page).getByRole("textbox", { name: "Reply in thread" })).toBeVisible();
+  await expect(page.getByLabel("Reply", { exact: true })).toBeHidden();
+});
+
+When("I dismiss the thread with Escape", async ({ page }) => {
+  await page.keyboard.press("Escape");
+});
+
+Then("focus returns to {string}", async ({ page }, name: string) => {
+  await expect(page.getByRole("button", { name, exact: true })).toBeFocused();
+});
+
+Then("only the channel reply box is visible", async ({ page }) => {
+  await expect(threadSheet(page)).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Reply", exact: true })).toBeVisible();
+});
+
+When("I hover over the thread reply box", async ({ page }) => {
+  await threadSheet(page).getByRole("textbox", { name: "Reply in thread" }).hover();
+});
+
+When("I hover over the text {string}", async ({ page }, text: string) => {
+  await page.getByText(text, { exact: true }).hover();
+});
+
 Then(
   "the message {string} shows the image {string}",
   async ({ page }, text: string, name: string) => {
@@ -172,17 +287,41 @@ Then(
   },
 );
 
+Then(
+  "{string} in {string} previews {string} on hover or focus",
+  async ({ page }, label: string, text: string, quoted: string) => {
+    const link = message(page, text).getByRole("link", { name: label, exact: true });
+    const preview = page.getByRole("tooltip");
+    await expect(link).toBeVisible();
+    await expect(preview).toHaveCount(0);
+    await link.hover();
+    await expect(preview).toContainText(quoted);
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+    await link.focus();
+    await expect(preview).toContainText(quoted);
+  },
+);
+
 When(
-  "I copy {string}'s message link from {string}",
-  async ({ page }, handle: string, text: string) => {
+  "I copy the message link for {string} in {string}",
+  async ({ page }, label: string, text: string) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await message(page, text)
       .getByRole("group", { name: "Linked message" })
-      .filter({ has: page.getByText(handle, { exact: true }) })
+      .filter({ has: page.getByText(label, { exact: true }) })
       .getByRole("button", { name: "Copy message link" })
       .click();
   },
 );
+
+Then("the unavailable thread's copy button briefly shows a crying face", async ({ page }) => {
+  const group = page.getByRole("group", { name: "Linked message" }).filter({
+    has: page.getByRole("button", { name: "thread unavailable", exact: true }),
+  });
+  await expect(group.getByRole("button", { name: "Copy message link" })).toHaveText("😢");
+  await expect(group.getByRole("status")).toHaveText("Thread still unavailable");
+});
 
 Then(
   "the message {string} shows the file {string}",
@@ -193,12 +332,49 @@ Then(
 );
 
 const messageRow = (page: Page, text: string) =>
-  page.getByRole("main").getByRole("listitem").filter({ hasText: text }).last();
+  page
+    .getByRole("main")
+    .or(threadSheet(page))
+    .getByRole("listitem")
+    .filter({ hasText: text })
+    .last();
+
+const messageMenu = (page: Page, text: string) =>
+  messageRow(page, text).getByRole("button", { name: "Message actions" });
+
+Then("the joined reply {string} hides its message menu button", async ({ page }, text: string) => {
+  await expect(messageMenu(page, text)).toHaveCSS("opacity", "0");
+});
+
+Then("the joined reply {string} shows its message menu button", async ({ page }, text: string) => {
+  await expect(messageMenu(page, text)).toHaveCSS("opacity", "1");
+});
+
+When("I open the agent panel from the message menu on {string}", async ({ page }, text: string) => {
+  await messageMenu(page, text).press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Add reaction" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("menuitem", { name: "Ask the agent" })).toBeFocused();
+  await page.keyboard.press("Enter");
+});
+
+Then("the agent input in {string} has focus", async ({ page }, text: string) => {
+  await expect(messageRow(page, text).getByRole("textbox", { name: "Ask agent" })).toBeFocused();
+});
+
+Then("focus returns to the message menu on {string}", async ({ page }, text: string) => {
+  await expect(messageRow(page, text).getByRole("textbox", { name: "Ask agent" })).toHaveCount(0);
+  await expect(messageMenu(page, text)).toBeFocused();
+});
 
 Then(
   "the message {string} has {int} {string} reactions",
   async ({ page }, text: string, count: number, emoji: string) => {
-    await expect(messageRow(page, text).getByLabel("Reactions")).toContainText(`${emoji} ${count}`);
+    const button = messageRow(page, text)
+      .getByRole("group", { name: "Reactions" })
+      .getByRole("button", { name: new RegExp(`, ${count} ${count === 1 ? "person" : "people"}$`) })
+      .filter({ hasText: emoji });
+    await expect(button).toHaveText(emoji);
   },
 );
 
@@ -210,15 +386,38 @@ Then(
   },
 );
 
-When("I add the reaction {string} to {string}", async ({ page }, name, text) => {
-  await messageRow(page, text).getByRole("button", { name: "Add reaction", exact: true }).click();
-  const search = page.getByRole("combobox", { name: "Search emoji" });
-  await search.fill(name);
-  await search.press("Enter");
-});
+When(
+  "I add the reaction {string} from the message menu on {string}",
+  async ({ page }, name, text) => {
+    await messageMenu(page, text).press("Enter");
+    await page.getByRole("menuitem", { name: "Add reaction" }).press("Enter");
+    const search = page.getByRole("combobox", { name: "Search emoji" });
+    await expect(search).toBeFocused();
+    await search.fill(name);
+    await search.press("Enter");
+    await expect(messageMenu(page, text)).toBeFocused();
+  },
+);
 
 const reaction = (page: Page, text: string, name: string) =>
   messageRow(page, text).getByRole("button", { name: new RegExp(`^:${name}:`) });
+
+When("I pick the custom reaction {string} for {string}", async ({ page }, name, text) => {
+  await messageRow(page, text).getByRole("button", { name: "Add reaction", exact: true }).click();
+  const search = page.getByRole("combobox", { name: "Search emoji" });
+  const option = page.getByRole("option", { name, exact: true });
+  await expect(option.locator("img")).toBeVisible();
+  await search.press("ArrowDown");
+  await expect(option).toHaveAttribute("aria-selected", "true");
+  await search.fill(`:${name}:`);
+  await expect(option.locator("img")).toBeVisible();
+  await search.press("Enter");
+});
+
+Then("{string} shows the custom reaction {string}", async ({ page }, text, name) => {
+  await expect(reaction(page, text, name)).toBeVisible();
+  await expect(reaction(page, text, name).getByRole("img", { name: `:${name}:` })).toBeVisible();
+});
 
 When("I toggle the reaction {string} on {string}", async ({ page }, name, text) => {
   await reaction(page, text, name).click();
@@ -228,11 +427,60 @@ Then("the message {string} has no {string} reaction", async ({ page }, text, nam
   await expect(reaction(page, text, name)).toHaveCount(0);
 });
 
-When("I edit the message {string} to {string}", async ({ page }, original, edited) => {
-  await messageRow(page, original).getByRole("button", { name: "Message actions" }).click();
+const editBox = (page: Page) => page.getByRole("textbox", { name: "Edit message", exact: true });
+const jumpToOriginal = (page: Page) =>
+  page.getByRole("button", { name: "Jump to original message" });
+
+When("I start editing the message {string}", async ({ page }, original) => {
+  await messageMenu(page, original).click();
   await page.getByRole("menuitem", { name: "Edit message" }).click();
-  await page.getByRole("textbox", { name: "Message text" }).fill(edited);
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(editBox(page)).toBeFocused();
+  await expect(editBox(page)).toHaveText(original);
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+});
+
+Then("I can jump to the original message {string}", async ({ page }, original) => {
+  const jump = jumpToOriginal(page);
+  const message = messageRow(page, original);
+  await expect(jump).toContainText(original);
+  await message.hover();
+  await page.mouse.wheel(0, -2000);
+  await expect(message).not.toBeInViewport();
+  await jump.click();
+  await expect(message).toBeInViewport();
+  await expect(editBox(page)).toBeFocused();
+});
+
+When("I change the message to {string}", async ({ page }, text) => {
+  await editBox(page).fill(text);
+});
+
+When("I add a mention of {string} to the edit", async ({ page }, name: string) => {
+  const box = editBox(page);
+  await box.press("End");
+  await box.pressSequentially(" @" + name.slice(0, 2));
+  const mentions = page.getByRole("listbox", { name: "Mention" });
+  await expect(mentions.getByRole("option", { name })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const menu = await mentions.boundingBox();
+      const preview = await jumpToOriginal(page).boundingBox();
+      return !!menu && !!preview && menu.y + menu.height <= preview.y;
+    })
+    .toBe(true);
+  await box.press("Enter");
+  await expect(jumpToOriginal(page)).toBeVisible();
+  await expect(mentions).toBeHidden();
+});
+
+When("I save the edit with Enter", async ({ page }) => {
+  await editBox(page).press("Enter");
+  await expect(editBox(page)).toBeHidden();
+});
+
+When("I cancel the edit with Escape", async ({ page }) => {
+  await editBox(page).press("Escape");
+  await expect(editBox(page)).toBeHidden();
 });
 
 When("I delete the message {string}", async ({ page }, text) => {
@@ -382,11 +630,69 @@ const png = Buffer.from(
   "base64",
 );
 
+When("I paste the text {string} into the reply", async ({ page }, text: string) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+  await page.getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+v");
+});
+
+When("I paste a screenshot into the reply", async ({ page }) => {
+  await page.evaluate(
+    async (bytes) => {
+      const image = new Blob([new Uint8Array(bytes)], { type: "image/png" });
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
+    },
+    [...png],
+  );
+  await page.getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+v");
+});
+
 When("I attach the image {string}", async ({ page }, name: string) => {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Attach files" }).click();
   await (await chooser).setFiles({ name, mimeType: "image/png", buffer: png });
 });
+
+const attachWideImages = async (page: Page, names: string[]) => {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  const files = names.map((name) => ({
+    name,
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="720" height="250"/>'),
+  }));
+  await (await chooser).setFiles(files);
+  await expect(page.getByRole("button", { name: `Remove ${names.at(-1)}` })).toBeVisible();
+};
+
+When("I send the wide image {string} as a reply", async ({ page }, name: string) => {
+  await attachWideImages(page, [name]);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("button", { name: `View ${name}` })).toBeVisible();
+});
+
+When("I attach the wide images {string} and {string}", async ({ page }, first, second) => {
+  await attachWideImages(page, [first, second]);
+});
+
+Then(
+  "I can scroll from {string} to {string} in one row",
+  async ({ page }, first: string, second: string) => {
+    const row = page.getByLabel("Image previews");
+    const firstImage = row.getByRole("img", { name: first });
+    const secondImage = row.getByRole("img", { name: second });
+    await expect(firstImage).toBeVisible();
+    await expect(secondImage).toBeVisible();
+    const [before, after] = await Promise.all([
+      firstImage.boundingBox(),
+      secondImage.boundingBox(),
+    ]);
+    expect(after!.y).toBe(before!.y);
+    expect(after!.x).toBeGreaterThan(before!.x);
+    await row.press("ArrowRight");
+    await expect.poll(() => row.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  },
+);
 
 When("I attach the file {string}", async ({ page }, name: string) => {
   const chooser = page.waitForEvent("filechooser");
@@ -523,6 +829,25 @@ When("I click the name {string}", async ({ page }, name: string) => {
 Then("the card for {string} shows {string}", async ({ page }, mention: string, text: string) => {
   await expect(page.getByRole("dialog", { name: mention })).toContainText(text);
 });
+
+Then(
+  "the card for {string} shows the status emoji {string}",
+  async ({ page }, mention: string, name: string) => {
+    const card = page.getByRole("dialog", { name: mention });
+    await expect(card.getByRole("img", { name: `:${name}:` })).toBeVisible();
+  },
+);
+
+Then(
+  "the group card shows a photo for {string} and initials {string} for {string}",
+  async ({ page }, photoMember: string, initials: string, fallbackMember: string) => {
+    const members = page.getByRole("list", { name: "Group members" }).getByRole("listitem");
+    await expect(members.filter({ hasText: photoMember }).locator("img")).toBeVisible();
+    await expect(
+      members.filter({ hasText: fallbackMember }).getByText(initials, { exact: true }),
+    ).toBeVisible();
+  },
+);
 
 Then("I see the image {string} full size", async ({ page }, name: string) => {
   await expect(page.getByRole("dialog", { name }).getByRole("img", { name })).toBeVisible();

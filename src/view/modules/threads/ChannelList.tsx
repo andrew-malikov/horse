@@ -23,7 +23,6 @@ import {
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
-import { formatAge } from "./format";
 
 const mentionLabel = (count: number) => `${count} unread ${count === 1 ? "mention" : "mentions"}`;
 
@@ -161,7 +160,7 @@ function ChannelRow({ channel }: { channel: ListedChannel }) {
   const id = useId();
   const active = AppActor.useSelector((s) => s.context.channelId === channel.id);
   const { send } = AppActor.useActorRef();
-  const { name, avatar, lastAt, mentions, muted } = channel;
+  const { name, avatar, mentions, muted } = channel;
   const hasStatus = muted || mentions > 0;
 
   return (
@@ -181,12 +180,6 @@ function ChannelRow({ channel }: { channel: ListedChannel }) {
         <Avatar name={name} src={avatar} className="size-[18px] text-[10px]" />
         <span className="truncate">{name}</span>
         {muted && <BellOff aria-hidden="true" className="text-muted-foreground" />}
-        <span
-          aria-hidden="true"
-          className="text-muted-foreground ml-auto shrink-0 text-xs tabular-nums"
-        >
-          {lastAt > 0 && formatAge(lastAt)}
-        </span>
         {mentions > 0 && <MentionBadge count={mentions} />}
       </SidebarMenuButton>
       {hasStatus && (

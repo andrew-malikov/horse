@@ -36,7 +36,10 @@ type Loaded = {
   spaces: Space[];
   canSchedule: boolean;
 };
-type ReplyEvent = { type: "reply"; onSent?: () => void } & Omit<Reply, "threadId">;
+type ReplyEvent = { type: "reply"; threadId?: string; onSent?: () => void } & Omit<
+  Reply,
+  "threadId"
+>;
 type List = {
   threads: Thread[];
   /** Where the next page starts; undefined once all are listed. */
@@ -780,7 +783,7 @@ export const appMachine = setup({
           actions: assign({
             pending: ({ context, event }) => ({
               reply: {
-                threadId: conversationId(context)!,
+                threadId: event.threadId ?? conversationId(context)!,
                 text: event.text.trim(),
                 files: event.files,
                 scheduledAt: event.scheduledAt,

@@ -129,6 +129,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       viewChannel: async ({ channelId }) => (await mattermost()).viewChannel(channelId),
       posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
+      retryQuote: async (href) => (await mattermost()).retryQuote(href),
       asks: store.asks,
       canSchedule: async () => (await mattermost()).canSchedule(),
       reply: async (params) => (await mattermost()).reply(params),
@@ -165,6 +166,15 @@ electrobunEventEmitter.on(
 const quitPressed = doublePress(1000);
 ApplicationMenu.setApplicationMenu([
   { submenu: [{ label: "Quit Horse", action: "quit", accelerator: "q" }] },
+  {
+    label: "Edit",
+    submenu: [
+      { role: "paste" },
+      ...(process.platform === "darwin"
+        ? [{ label: "Paste with Control", role: "paste", accelerator: "Control+V" }]
+        : []),
+    ],
+  },
 ]);
 ApplicationMenu.on("application-menu-clicked", (event) => {
   const { action } = (event as { data: { action: string } }).data;

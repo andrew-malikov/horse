@@ -1,7 +1,8 @@
 import type { Client4 } from "@mattermost/client";
 import type { CustomEmoji } from "@mattermost/types/emojis";
 import type { Post } from "@mattermost/types/posts";
-import { get } from "node-emoji";
+import type { CustomEmojiPreview } from "@domain/thread";
+import { standardEmoji } from "@shared/emoji";
 
 import { postText } from "./attachments";
 import { cached } from "./cached";
@@ -13,12 +14,17 @@ export const emojiNames = (text: string) => [
   ...new Set(Array.from(text.matchAll(/:([\w+-]+):/g), ([, name]) => name!)),
 ];
 
-/**
- * Finds the images of the custom emoji a post uses, as data URIs by name. Each image, and each
- * name looked up, is asked for once per session.
- */
+/** Shares authenticated emoji images between posts and the reaction picker. */
 export function customEmojis(client: Client4) {
   const image = cached((id) => fetchImage(client, client.getCustomEmojiImageUrl(id)));
+  const preview = async ({ name, id }: CustomEmoji): Promise<CustomEmojiPreview> => {
+    try {
+      return { name, src: await image(id) };
+    } catch (error) {
+      log.error("mattermost", "emoji", { error });
+      return { name };
+    }
+  };
 
   // A name that isn't a custom emoji is remembered as such too.
   const named = cached((name) =>
@@ -27,6 +33,8 @@ export function customEmojis(client: Client4) {
       throw error;
     }),
   );
+  const findCustom = (name: string) =>
+    standardEmoji(name) ? undefined : named(name).catch(() => undefined);
 
   // Thread lists send root posts without metadata, so their emoji are found by name instead.
   const used = async (post: Post): Promise<CustomEmoji[]> => {
@@ -36,24 +44,38 @@ export function customEmojis(client: Client4) {
       ...(post.metadata?.reactions ?? []).map(({ emoji_name }) => emoji_name),
     ]);
     for (const emoji of embedded) names.delete(emoji.name);
-    const lookedUp = await Promise.all(
-      [...names].filter((name) => !get(name)).map((name) => named(name).catch(() => undefined)),
-    );
+    const lookedUp = await Promise.all([...names].map(findCustom));
     return [...embedded, ...lookedUp.filter((emoji) => emoji !== undefined)];
   };
 
-  return async (post: Post) => {
-    const emojis: Record<string, string> = {};
-    await Promise.all(
-      (await used(post)).map(async ({ id, name }) => {
-        try {
-          emojis[name] = await image(id);
-        } catch (error) {
-          // It stays as its `:name:` text.
-          log.error("mattermost", "emoji", { error });
-        }
-      }),
-    );
-    return emojis;
+  return {
+    forName: async (name: string) => {
+      const emoji = await findCustom(name);
+      return emoji && (await preview(emoji)).src;
+    },
+    forPost: async (post: Post) => {
+      const resolved = await Promise.all((await used(post)).map(preview));
+      return Object.fromEntries(
+        resolved.flatMap(({ name, src }) => (src ? [[name, src] as const] : [])),
+      );
+    },
+    forPicker: async (term: string) => {
+      try {
+        // shortcut: preview a small batch of images; add paging if browsing the whole server catalog is needed.
+        const matches = term
+          ? await client.autocompleteCustomEmoji(term)
+          : await client.getCustomEmojis(0, 12, "name");
+        const rank = ({ name }: CustomEmoji) => Number(name !== term);
+        return await Promise.all(
+          (matches ?? [])
+            .toSorted((a, b) => rank(a) - rank(b))
+            .slice(0, 12)
+            .map(preview),
+        );
+      } catch (error) {
+        if ((error as { status_code?: number }).status_code === 501) return [];
+        throw error;
+      }
+    },
   };
 }

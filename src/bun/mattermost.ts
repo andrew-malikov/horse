@@ -6,6 +6,7 @@ import type { UserThreadWithPost } from "@mattermost/types/threads";
 import type { UserProfile, UserStatus } from "@mattermost/types/users";
 
 import { type Connection, defaultUserAgent } from "@domain/settings";
+import { parsePermalink } from "@domain/thread";
 import type {
   Category,
   Channel,
@@ -17,6 +18,7 @@ import type {
   Place,
   PostAction,
   Profile,
+  Quote,
   Reply,
   SpaceChange,
   Status,
@@ -26,7 +28,7 @@ import type {
 
 import { cached } from "./cached";
 import { categorize } from "./categories";
-import { gatewaySession } from "./cookie";
+import { GatewaySessionError, gatewaySession } from "./cookie";
 import { attachmentTexts, permalinks, postText } from "./attachments";
 import { customEmojis } from "./emoji";
 import { customStatus } from "./status";
@@ -97,6 +99,11 @@ export async function connectMattermost(
       log.error("mattermost", "avatar", { error });
       return undefined;
     });
+  const toMentionUser = async (user: UserProfile): Promise<MentionUser> => ({
+    name: fullName(user),
+    username: user.username,
+    avatar: await avatar(user.id),
+  });
   // A direct message channel is named after both user ids; it shows as the other user.
   const otherUser = (name: string) => name.split("__").find((userId) => userId !== me.id) ?? me.id;
   const describe = async ({ type, name, display_name }: ServerChannel) => {
@@ -108,7 +115,7 @@ export async function connectMattermost(
   };
   const channel = cached((id) => client.getChannel(id));
   const channelOf = cached(async (id) => describe(await channel(id)));
-  const emojis = customEmojis(client);
+  const { forName: emojiImage, forPost: emojis, forPicker: reactionEmojis } = customEmojis(client);
   // shortcut: every preview seen stays in memory for the session; bound the cache if that grows too big.
   const preview = cached((id) => fetchImage(client, client.getFilePreviewUrl(id, 0)));
   // A file without a preview, like a PDF, or whose preview fails to load, shows by name only.
@@ -133,48 +140,62 @@ export async function connectMattermost(
   };
   // shortcut: a linked post stays as first seen for the session; edits show after a restart.
   const linked = cached((id) => client.getPost(id));
-  // A link to a post the user can't read, or that's gone, stays just a link.
+  const loadQuote = async (id: string, load = linked): Promise<Quote> => {
+    const quoted = await load(id).catch((error: unknown) => {
+      if (error instanceof ClientError && error.status_code === 403) return "forbidden";
+      if (
+        (error instanceof ClientError && error.status_code === 404) ||
+        (error instanceof GatewaySessionError && error.status === 404)
+      )
+        return "not-found";
+      throw error;
+    });
+    if (typeof quoted === "string") return { id, origin: url, unavailable: quoted };
+    const author = await userById(quoted.user_id);
+    return {
+      id,
+      origin: url,
+      user: fullName(author),
+      username: author.username,
+      avatar: await avatar(quoted.user_id),
+      text: postText(quoted),
+      emojis: await emojis(quoted),
+      channel: (await channelOf(quoted.channel_id)).channel,
+    };
+  };
   const quotes = async (post: Post) => {
     const found = await Promise.all(
-      permalinks(postText(post), url).map(async (id) => {
-        try {
-          const quoted = await linked(id);
-          const author = await userById(quoted.user_id);
-          return [
-            {
-              id,
-              origin: url,
-              user: fullName(author),
-              username: author.username,
-              avatar: await avatar(quoted.user_id),
-              text: postText(quoted),
-              emojis: await emojis(quoted),
-              channel: (await channelOf(quoted.channel_id)).channel,
-            },
-          ];
-        } catch (error) {
+      permalinks(postText(post), url).map((id) =>
+        loadQuote(id).catch((error) => {
           log.error("mattermost", "quote", { error });
-          return [];
-        }
-      }),
+          return undefined;
+        }),
+      ),
     );
-    return found.flat();
+    return found.filter((quote) => quote !== undefined);
   };
   const toProfile = async (
     user: UserProfile,
     { status, dnd_end_time }: UserStatus,
-  ): Promise<Profile> => ({
-    id: user.id,
-    name: fullName(user),
-    username: user.username,
-    position: user.position || undefined,
-    email: user.email || undefined,
-    timeZone: timeZone(user.timezone),
-    avatar: await avatar(user.id),
-    status: status as Status,
-    dndUntil: status === "dnd" && dnd_end_time ? dnd_end_time * 1000 : undefined,
-    customStatus: customStatus(user.props?.customStatus),
-  });
+  ): Promise<Profile> => {
+    const shown = customStatus(user.props?.customStatus);
+    const [avatarSrc, emojiSrc] = await Promise.all([
+      avatar(user.id),
+      shown?.emoji ? emojiImage(shown.emoji) : undefined,
+    ]);
+    return {
+      id: user.id,
+      name: fullName(user),
+      username: user.username,
+      position: user.position || undefined,
+      email: user.email || undefined,
+      timeZone: timeZone(user.timezone),
+      avatar: avatarSrc,
+      status: status as Status,
+      dndUntil: status === "dnd" && dnd_end_time ? dnd_end_time * 1000 : undefined,
+      customStatus: shown && { ...shown, emojiSrc },
+    };
+  };
   // Fetched afresh each time: the status changes on the server, by other clients and by itself.
   const profile = async () =>
     toProfile(...(await Promise.all([client.getMe(), client.getStatus(me.id)])));
@@ -526,6 +547,11 @@ export async function connectMattermost(
   socket.initialize(`${url.replace(/^http/, "ws")}/api/v4/websocket`, token);
 
   return {
+    retryQuote: async (href: string) => {
+      const link = parsePermalink(href);
+      if (link?.origin !== url) throw new Error("Expected a link to a message on this server.");
+      return loadQuote(link.id, client.getPost);
+    },
     /** A page of the threads filed at the place, newest first. */
     threads: async (query: Place & { cursor?: string }): Promise<ThreadPage> => {
       const page = await store.threads(url, teamIds, query, async (teamId, before) => {
@@ -732,8 +758,7 @@ export async function connectMattermost(
         }
       }
     },
-    reactionEmojis: async (term: string) =>
-      (await client.autocompleteCustomEmoji(term)).map(({ name }) => name),
+    reactionEmojis,
     download: async (id: string) => {
       const response = await session.fetch(client.getFileUrl(encodeURIComponent(id), 0), {
         headers: { Authorization: `Bearer ${token}` },
@@ -791,13 +816,7 @@ export async function connectMattermost(
         team_id ?? "",
         channel_id ?? "",
       );
-      return Promise.all(
-        [...users, ...out_of_channel].map(async (user) => ({
-          name: fullName(user),
-          username: user.username,
-          avatar: await avatar(user.id),
-        })),
-      );
+      return Promise.all([...users, ...out_of_channel].map(toMentionUser));
     },
     mention: async (handle: string): Promise<MentionTarget> => {
       const name = handle.toLowerCase();
@@ -825,7 +844,7 @@ export async function connectMattermost(
         handle: group.name,
         name: group.display_name || group.name,
         memberCount: group.member_count,
-        members: members?.map((member) => ({ name: fullName(member), username: member.username })),
+        members: members && (await Promise.all(members.map(toMentionUser))),
       };
     },
     close: () => {

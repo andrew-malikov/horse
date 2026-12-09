@@ -1,9 +1,11 @@
-import type { DraftRequest, MentionUser, SavedDraft, Upload } from "@domain/thread";
+import type { DraftRequest, MentionUser, Message, SavedDraft, Upload } from "@domain/thread";
+import { AutoFocusPlugin } from "@lexical/react/LexicalAutoFocusPlugin";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
+import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
 import {
   LexicalTypeaheadMenuPlugin,
@@ -13,6 +15,7 @@ import {
 import {
   $createParagraphNode,
   $createTextNode,
+  $generateNodesFromRawText,
   $getRoot,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_LOW,
@@ -23,7 +26,7 @@ import {
   type SerializedTextNode,
   TextNode,
 } from "lexical";
-import { ArrowUp, Paperclip, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Paperclip, Pencil, X } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -42,6 +45,7 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "./Avatar";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { ComposerTools, ScheduleButton } from "./ComposerTools";
+import { usePostAction } from "./MessageActions";
 
 type FindUsers = (term: string) => Promise<MentionUser[]>;
 type ComposerProps = {
@@ -60,12 +64,12 @@ type ComposerProps = {
 };
 
 type Draft = SavedDraft & {
-  reading: boolean;
+  pendingFileReads: number;
   fileError?: string;
   scheduledAt?: number;
   revision: number;
 };
-const emptyDraft: Draft = { files: [], reading: false, revision: 0 };
+const emptyDraft: Draft = { files: [], pendingFileReads: 0, revision: 0 };
 type UpdateDraft = (change: (current: Draft) => Draft) => void;
 
 // Order writes and reads even if the composer unmounts before a save comes back.
@@ -74,6 +78,7 @@ const draftWrites = new WeakMap<Backend["draft"], Map<string, Promise<void>>>();
 /** The message box: plain markdown text, with @mentions shown as chips that send as `@username`, and files. */
 export function Composer({ id, ...props }: ComposerProps) {
   const { draft: accessDraft } = useConversationServices();
+  const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId === id);
   const owner = AppActor.useSelector(({ context: { settings, me } }) =>
     me
       ? JSON.stringify([
@@ -97,7 +102,8 @@ export function Composer({ id, ...props }: ComposerProps) {
   );
 
   useEffect(() => {
-    if (!owner || loadError === key || draftCache.current.has(key)) return;
+    // A composer reopened during a send waits for that send's draft update before restoring.
+    if (!owner || sending || loadError === key || draftCache.current.has(key)) return;
     let active = true;
     const pending = draftWrites.get(accessDraft)?.get(key);
     void (async () => {
@@ -111,7 +117,7 @@ export function Composer({ id, ...props }: ComposerProps) {
     return () => {
       active = false;
     };
-  }, [accessDraft, id, key, loadError, owner, putDraft]);
+  }, [accessDraft, id, key, loadError, owner, putDraft, sending]);
 
   const persist = useCallback(
     (patch: NonNullable<DraftRequest["patch"]>, snapshot: SavedDraft) => {
@@ -174,50 +180,142 @@ export function Composer({ id, ...props }: ComposerProps) {
   return (
     <MessageInput
       key={key}
-      {...props}
-      draft={current}
-      updateDraft={updateDraft}
-      saveError={saveErrors[key]}
-      retrySave={() => persist({ state: current.state ?? null, files: current.files }, current)}
+      label={props.label}
+      placeholder={props.placeholder}
+      disabled={props.disabled}
+      users={props.users}
+      reply={{
+        draft: current,
+        updateDraft,
+        saveError: saveErrors[key],
+        retrySave: () => persist({ state: current.state ?? null, files: current.files }, current),
+        canSchedule: props.canSchedule,
+        onSend: props.onSend,
+      }}
     />
   );
 }
+
+export type MessageEdit = {
+  message: Message;
+  onJump: () => void;
+  onClose: () => void;
+};
+
+export function EditComposer({
+  edit,
+  disabled,
+  users,
+}: {
+  edit: MessageEdit;
+  disabled: boolean;
+  users: FindUsers;
+}) {
+  const { pending, error, run } = usePostAction();
+  return (
+    <MessageInput
+      label="Edit message"
+      placeholder="Edit message…"
+      disabled={disabled || pending}
+      users={users}
+      edit={{
+        ...edit,
+        pending,
+        error,
+        save: async (text) => {
+          if (await run({ type: "edit", id: edit.message.id, text })) edit.onClose();
+        },
+      }}
+    />
+  );
+}
+
+type ReplyInput = Pick<ComposerProps, "canSchedule" | "onSend"> & {
+  draft: Draft;
+  updateDraft: UpdateDraft;
+  saveError?: string;
+  retrySave: () => void;
+};
+
+type EditInput = MessageEdit & {
+  pending: boolean;
+  error: string;
+  save: (text: string) => Promise<void>;
+};
 
 function MessageInput({
   label,
   placeholder,
   disabled,
-  canSchedule,
   users,
-  onSend,
-  draft,
-  updateDraft,
-  saveError,
-  retrySave,
-}: Omit<ComposerProps, "id"> & {
-  draft: Draft;
-  updateDraft: UpdateDraft;
-  saveError?: string;
-  retrySave: () => void;
-}) {
-  const { files, reading, fileError, scheduledAt } = draft;
+  reply,
+  edit,
+}: Pick<ComposerProps, "label" | "placeholder" | "disabled" | "users"> &
+  ({ reply: ReplyInput; edit?: undefined } | { edit: EditInput; reply?: undefined })) {
+  const draft = reply?.draft ?? emptyDraft;
+  const { files, fileError, scheduledAt } = draft;
+  const reading = draft.pendingFileReads > 0;
+  const [canSaveEdit, setCanSaveEdit] = useState(false);
+  const original = edit?.message.text.replaceAll("\r\n", "\n");
+  const isValidEdit = (text: string) =>
+    text !== original && (text.trim() !== "" || !!edit?.message.files?.length);
   const picker = useRef<HTMLInputElement>(null);
   // Suggestions open above the whole box, so they never cover what is typed.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const attachFiles = async (picked: File[]) => {
+    if (!reply || disabled || picked.length === 0) return;
+    reply.updateDraft((current) => ({
+      ...current,
+      pendingFileReads: current.pendingFileReads + 1,
+      fileError: undefined,
+    }));
+    try {
+      const read = await Promise.all(
+        picked.map(async (file) => ({ name: file.name, data: await dataUri(file) })),
+      );
+      reply.updateDraft((current) => ({
+        ...current,
+        pendingFileReads: current.pendingFileReads - 1,
+        files: [...current.files, ...read],
+      }));
+    } catch {
+      reply.updateDraft((current) => ({
+        ...current,
+        pendingFileReads: current.pendingFileReads - 1,
+        fileError: "Could not read the attachment.",
+      }));
+    }
+  };
   const submit: Submit = (text, at) => {
-    if (disabled || reading || (!text.trim() && files.length === 0)) return false;
-    return onSend(text, files, at, () =>
-      updateDraft(({ revision }) => ({ ...emptyDraft, scheduledAt: at, revision: revision + 1 })),
+    if (disabled) return false;
+    if (edit) {
+      if (!isValidEdit(text)) return false;
+      void edit.save(text);
+      return true;
+    }
+    if (reading || (!text.trim() && files.length === 0)) return false;
+    return reply.onSend(text, files, at, () =>
+      reply.updateDraft(({ revision }) => ({
+        ...emptyDraft,
+        scheduledAt: at,
+        revision: revision + 1,
+      })),
     );
   };
-  const hasText = draft.state !== undefined;
-  const sendDisabled = disabled || reading || (!hasText && files.length === 0);
+  const submitDisabled =
+    disabled || (edit ? !canSaveEdit : reading || (!draft.state && files.length === 0));
   return (
     <LexicalComposer
       initialConfig={{
         namespace: label,
         nodes: [MentionNode],
-        editorState: draft.state,
+        editorState:
+          original === undefined
+            ? draft.state
+            : () =>
+                $getRoot().append(
+                  $createParagraphNode().append(...$generateNodesFromRawText(original)),
+                ),
         onError: (error) => {
           throw error;
         },
@@ -225,9 +323,52 @@ function MessageInput({
     >
       <div
         ref={setBox}
+        data-slot={edit ? "edit-composer" : undefined}
+        onKeyDown={
+          edit &&
+          ((event) => {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing && !edit.pending) {
+              event.preventDefault();
+              edit.onClose();
+            }
+          })
+        }
         className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs has-[>[data-slot=composer-suggestions]]:rounded-t-none"
       >
-        {files.length > 0 && (
+        {edit && (
+          <div className="bg-muted/40 hover:bg-muted focus-within:bg-muted flex items-center gap-1 rounded-t-[inherit] border-b px-2">
+            <Button
+              variant="ghost"
+              className="h-auto min-h-14 min-w-0 flex-1 justify-start gap-2.5 px-2 py-2.5 text-left hover:bg-transparent focus-visible:ring-inset dark:hover:bg-transparent"
+              aria-label="Jump to original message"
+              aria-description={edit.message.text || edit.message.files?.[0]?.name}
+              title="Jump to original message"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={edit.onJump}
+            >
+              <Pencil aria-hidden="true" className="text-muted-foreground" />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="block text-xs font-semibold">Editing message</span>
+                <span className="text-muted-foreground block truncate text-xs">
+                  {edit.message.text || edit.message.files?.[0]?.name}
+                </span>
+              </span>
+              <ArrowUpRight aria-hidden="true" className="text-muted-foreground" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground size-11 hover:bg-transparent dark:hover:bg-transparent"
+              aria-label="Cancel edit"
+              title="Cancel edit"
+              disabled={edit.pending}
+              onClick={edit.onClose}
+            >
+              <X />
+            </Button>
+          </div>
+        )}
+        {reply && files.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {files.map((file, i) => (
               // oxlint-disable-next-line no-array-index-key -- two picks of one file share everything else
@@ -251,7 +392,7 @@ function MessageInput({
                   className="absolute -top-1.5 -right-1.5 size-5 rounded-full border"
                   disabled={disabled}
                   onClick={() =>
-                    updateDraft((current) => ({
+                    reply.updateDraft((current) => ({
                       ...current,
                       files: current.files.filter((_, j) => j !== i),
                     }))
@@ -269,6 +410,19 @@ function MessageInput({
               <ContentEditable
                 aria-label={label}
                 aria-placeholder={placeholder}
+                onPasteCapture={
+                  reply &&
+                  ((event) => {
+                    if (disabled) return;
+                    const images = [...event.clipboardData.files].filter((file) =>
+                      file.type.startsWith("image/"),
+                    );
+                    if (images.length === 0) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void attachFiles(images);
+                  })
+                }
                 placeholder={
                   <div className="text-muted-foreground pointer-events-none absolute top-3 left-4 text-sm">
                     {placeholder}
@@ -284,52 +438,39 @@ function MessageInput({
           box={box}
           disabled={disabled}
           attachments={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="rounded-full"
-              aria-label="Attach files"
-              disabled={disabled || reading}
-              onClick={() => picker.current?.click()}
-            >
-              <Paperclip />
-            </Button>
+            reply && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="rounded-full"
+                aria-label="Attach files"
+                disabled={disabled || reading}
+                onClick={() => picker.current?.click()}
+              >
+                <Paperclip />
+              </Button>
+            )
           }
         >
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            onChange={async (e) => {
-              const picked = [...(e.currentTarget.files ?? [])];
-              // Picking the same file again then still counts as a change.
-              e.currentTarget.value = "";
-              if (!picked.length) return;
-              updateDraft((current) => ({ ...current, reading: true, fileError: undefined }));
-              try {
-                const read = await Promise.all(
-                  picked.map(async (file) => ({ name: file.name, data: await dataUri(file) })),
-                );
-                updateDraft((current) => ({
-                  ...current,
-                  reading: false,
-                  files: [...current.files, ...read],
-                }));
-              } catch {
-                updateDraft((current) => ({
-                  ...current,
-                  reading: false,
-                  fileError: "Could not read the selected files.",
-                }));
-              }
-            }}
-          />
+          {reply && (
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                const picked = [...(e.currentTarget.files ?? [])];
+                // Picking the same file again then still counts as a change.
+                e.currentTarget.value = "";
+                void attachFiles(picked);
+              }}
+            />
+          )}
           <div className="ml-auto flex gap-1">
-            <SendButton disabled={sendDisabled} onSend={submit} />
-            {canSchedule && (
+            <SubmitButton disabled={submitDisabled} onSend={submit} editing={!!edit} />
+            {reply?.canSchedule && (
               <ScheduleButton
-                disabled={sendDisabled}
+                disabled={submitDisabled}
                 onSchedule={(editor, at) => send(editor, submit, at)}
               />
             )}
@@ -340,13 +481,18 @@ function MessageInput({
             {fileError}
           </p>
         )}
-        {saveError && (
+        {reply?.saveError && (
           <div role="alert" className="text-destructive px-4 pb-2 text-xs">
-            {saveError}
-            <Button variant="ghost" size="xs" onClick={retrySave}>
+            {reply.saveError}
+            <Button variant="ghost" size="xs" onClick={reply.retrySave}>
               Retry
             </Button>
           </div>
+        )}
+        {edit?.error && (
+          <p role="alert" className="text-destructive px-4 pb-2 text-xs">
+            {edit.error}
+          </p>
         )}
         {scheduledAt !== undefined && (
           <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
@@ -362,7 +508,19 @@ function MessageInput({
       <Mentions users={users} box={box} />
       <SendOnEnter onSend={submit} />
       <Editable editable={!disabled} />
-      <RememberDraft revision={draft.revision} updateDraft={updateDraft} />
+      {reply && <RememberDraft revision={draft.revision} updateDraft={reply.updateDraft} />}
+      {edit && (
+        <>
+          <AutoFocusPlugin defaultSelection="rootEnd" />
+          <OnChangePlugin
+            ignoreSelectionChange
+            ignoreHistoryMergeTagChange={false}
+            onChange={(state) =>
+              setCanSaveEdit(state.read(() => isValidEdit($getRoot().getTextContent())))
+            }
+          />
+        </>
+      )}
     </LexicalComposer>
   );
 }
@@ -407,17 +565,25 @@ function send(editor: LexicalEditor, onSend: Submit, scheduledAt?: number) {
   return onSend(text, scheduledAt);
 }
 
-function SendButton({ disabled, onSend }: { disabled: boolean; onSend: Submit }) {
+function SubmitButton({
+  disabled,
+  onSend,
+  editing,
+}: {
+  disabled: boolean;
+  onSend: Submit;
+  editing: boolean;
+}) {
   const [editor] = useLexicalComposerContext();
   return (
     <Button
-      size="icon-sm"
+      size={editing ? "sm" : "icon-sm"}
       className="rounded-full"
-      aria-label="Send"
+      aria-label={editing ? undefined : "Send"}
       disabled={disabled}
       onClick={() => send(editor, onSend)}
     >
-      <ArrowUp />
+      {editing ? "Save changes" : <ArrowUp />}
     </Button>
   );
 }

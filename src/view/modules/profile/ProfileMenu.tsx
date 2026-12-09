@@ -18,7 +18,7 @@ import {
 } from "@view/components/ui/dropdown-menu";
 import { StatusAvatar } from "@view/modules/threads/Avatar";
 import { formatUntil } from "@view/modules/threads/format";
-import { MarkdownPreview } from "@view/modules/threads/Markdown";
+import { CustomStatusEmoji } from "@view/modules/threads/Markdown";
 
 const hour = 3_600_000;
 /** How long Do Not Disturb lasts, from now; undefined until changed. */
@@ -59,29 +59,26 @@ export function ProfileMenu() {
     >
       {/* Dims the conversation, the nearest positioned ancestor, while the menu is open. */}
       {open && <div className="absolute inset-0 z-10 bg-black/50" />}
-      {/* Open, the trigger becomes a tab of the menu in its fill and border; the menu shows the avatar. */}
+      {/* The open trigger becomes a tab of the menu. */}
       <DropdownMenuTrigger
         aria-label="Profile"
-        className="focus-visible:ring-ring/50 relative z-20 data-[state=open]:bg-popover data-[state=open]:border-border flex size-8 items-center justify-center rounded-md border border-transparent outline-none data-[state=open]:border-b-0 not-data-[state=open]:hover:bg-accent/50 focus-visible:ring-[3px] data-[state=open]:rounded-b-none data-[state=open]:*:invisible"
+        className="focus-visible:ring-ring/50 relative z-20 data-[state=open]:bg-popover data-[state=open]:border-border flex size-8 items-center justify-center rounded-md border border-transparent outline-none data-[state=open]:border-b-0 not-data-[state=open]:hover:bg-accent/50 focus-visible:ring-[3px] data-[state=open]:rounded-b-none"
       >
         <StatusAvatar user={me} className="size-6 text-[10px]" dot="size-2 ring-background" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={0} className="w-64 rounded-tr-none">
         {/* Who I am reads as a card; the groups below are set apart by space and a heading, not lines. */}
         <div className="bg-muted/50 rounded-sm">
-          <div className="flex items-center gap-3 p-2">
-            <StatusAvatar user={me} className="size-10 text-sm" dot="size-3 ring-popover" />
-            <div className="min-w-0 text-sm">
-              <p className="truncate font-semibold">{me.name}</p>
-              <p className="text-muted-foreground truncate">@{me.username}</p>
-            </div>
+          <div className="p-2 text-sm">
+            <p className="truncate font-semibold">{me.name}</p>
+            <p className="text-muted-foreground truncate">@{me.username}</p>
           </div>
           {me.customStatus && (
             <div className="px-2 pb-2 text-sm">
               <div className="flex items-center gap-2">
                 {me.customStatus.emoji && (
                   <span className="leading-none">
-                    <MarkdownPreview text={`:${me.customStatus.emoji}:`} />
+                    <CustomStatusEmoji {...me.customStatus} />
                   </span>
                 )}
                 <p className="min-w-0 flex-1 truncate">{me.customStatus.text}</p>

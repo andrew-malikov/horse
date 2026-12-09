@@ -47,6 +47,7 @@ createRoot(document.getElementById("root")!).render(
       viewChannel: (params) => rpc.request.viewChannel(params),
       posts: (params) => rpc.request.posts(params),
       messages: (params) => rpc.request.messages(params),
+      retryQuote: (href) => rpc.request.retryQuote(href),
       asks: () => rpc.request.asks(),
       canSchedule: () => rpc.request.canSchedule(),
       reply: (params) => rpc.request.reply(params),

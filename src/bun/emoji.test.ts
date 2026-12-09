@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
+import { Client4 } from "@mattermost/client";
+import { expect, it } from "bun:test";
 
-import { emojiNames } from "./emoji";
+import { customEmojis, emojiNames } from "./emoji";
 
 it("finds each shortcode once, including ones that are just numbers between colons", () => {
   expect(emojiNames(":opszone_p2: [PROD] :+1: at 10:30:00 :opszone_p2:")).toEqual([
@@ -8,4 +9,28 @@ it("finds each shortcode once, including ones that are just numbers between colo
     "+1",
     "30",
   ]);
+});
+
+it("loads a custom status emoji as an image and resolves built-in aliases locally", async () => {
+  const client = new Client4();
+  const lookups: string[] = [];
+  client.getCustomEmojiByName = async (name) => {
+    lookups.push(name);
+    return {
+      id: "custom",
+      name,
+      category: "custom",
+      create_at: 0,
+      update_at: 0,
+      delete_at: 0,
+      creator_id: "",
+    };
+  };
+  const gif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  client.getCustomEmojiImageUrl = () => gif;
+
+  const { forName } = customEmojis(client);
+  expect(await forName("lion_face")).toBeUndefined();
+  expect(await forName("pepe-dance")).toBe(gif);
+  expect(lookups).toEqual(["pepe-dance"]);
 });

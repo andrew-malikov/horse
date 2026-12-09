@@ -25,7 +25,6 @@ export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps
 
   return (
     <div className="bg-muted rounded-md">
-      {/* Controls sit left: a grouped message floats its time over the top-right corner. */}
       <div className="text-muted-foreground flex items-center gap-1 px-3 py-1 text-xs">
         <span className="mr-1 font-mono empty:hidden">{language}</span>
         <Button

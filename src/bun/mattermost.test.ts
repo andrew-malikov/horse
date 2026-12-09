@@ -4,6 +4,95 @@ import type { Thread } from "@domain/thread";
 import { connectMattermost } from "./mattermost";
 import { openStore } from "./store";
 
+it("reports unavailable previews for the full permalink IDs", async () => {
+  const forbidden = "a".repeat(26);
+  const missing = "b".repeat(26);
+  const longer = "c".repeat(27);
+  const requested: string[] = [];
+  let available = false;
+  const user = { id: "me", username: "me" };
+  const json = (data: unknown, status = 200) =>
+    Response.json(data, { status, headers: { "Content-Type": "application/json" } });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname.startsWith("/api/v4/posts/"))
+        requested.push(url.pathname.split("/").at(-1)!);
+      switch (url.pathname) {
+        case "/api/v4/users/me":
+          return json(user);
+        case "/api/v4/users/me/teams":
+          return json([]);
+        case "/api/v4/users/me/image":
+          return new Response("", { headers: { "Content-Type": "image/png" } });
+        case "/api/v4/channels/chat":
+          return json({ name: "chat", type: "O" });
+        case "/api/v4/channels/chat/posts":
+          return json({
+            order: ["root"],
+            posts: {
+              root: {
+                id: "root",
+                channel_id: "chat",
+                user_id: user.id,
+                type: "",
+                message: `See ${url.origin}/team/pl/${forbidden}, ${url.origin}/team/pl/${missing} or ${url.origin}/team/pl/${longer}`,
+              },
+            },
+          });
+        case `/api/v4/posts/${forbidden}`:
+          return json({ status_code: 403 }, 403);
+        case `/api/v4/posts/${longer}`:
+          return available
+            ? json({ id: longer, channel_id: "chat", user_id: user.id, message: "Available now" })
+            : new Response("<h1>Not found</h1>", { status: 404 });
+        default:
+          return json({ status_code: 404 }, 404);
+      }
+    },
+  });
+  const origin = server.url.origin;
+  const noop = () => {};
+  let close: (() => void) | undefined;
+  try {
+    const client = await connectMattermost(
+      { server: origin, token: "local-fixture", session: "", antibot: "", userAgent: "" },
+      openStore(":memory:"),
+      noop,
+      noop,
+      noop,
+      noop,
+      noop,
+      noop,
+    );
+    close = client.close;
+    const { messages } = await client.posts("chat");
+    expect(requested.sort()).toEqual([forbidden, missing, longer]);
+    expect(messages[0]?.quotes).toEqual([
+      { id: forbidden, origin, unavailable: "forbidden" },
+      { id: missing, origin, unavailable: "not-found" },
+      { id: longer, origin, unavailable: "not-found" },
+    ]);
+
+    const href = `${origin}/team/pl/${longer}?from=thread#reply`;
+    expect(await client.retryQuote(href)).toEqual({ id: longer, origin, unavailable: "not-found" });
+    available = true;
+    expect(await client.retryQuote(href)).toMatchObject({
+      id: longer,
+      origin,
+      text: "Available now",
+    });
+    await expect(
+      client.retryQuote(href.replace(origin, "https://other.example.com")),
+    ).rejects.toThrow("Expected a link to a message on this server");
+  } finally {
+    close?.();
+    void server.stop(true);
+  }
+});
+
 it("reconciles cross-client reads after both a fresh socket and a resume without hello", async () => {
   const me = { id: "me", username: "me", first_name: "", last_name: "" };
   const raw = {

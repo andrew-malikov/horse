@@ -69,14 +69,14 @@ export function App({ backend }: { backend: Backend }) {
     >
       <LookUpMention.Provider value={backend.mention}>
         <ConversationServices.Provider value={backend}>
-          <Layout users={backend.users} />
+          <Layout />
         </ConversationServices.Provider>
       </LookUpMention.Provider>
     </AppActor.Provider>
   );
 }
 
-function Layout({ users }: { users: Backend["users"] }) {
+function Layout() {
   const selected = AppActor.useSelector((s) => selectedThread(s.context));
   const channelId = AppActor.useSelector((s) => s.context.channelId);
   // A direct message channel reads as @person, any other as ~channel.
@@ -121,11 +121,16 @@ function Layout({ users }: { users: Backend["users"] }) {
         {unconfigured ? (
           <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
         ) : selected ? (
-          <Conversation id={selected.id} name={`~${selected.channel}`} users={users} />
+          <Conversation id={selected.id} name={`~${selected.channel}`} />
         ) : channelId && channelName ? (
-          <Conversation id={channelId} name={channelName} users={users} />
+          <Conversation id={channelId} name={channelName} />
         ) : (
           <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
+        )}
+        {error && (
+          <Alert variant="destructive" className="absolute top-10 right-2 left-2 z-50 w-auto">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
       </main>
       {!unconfigured && (
@@ -137,11 +142,6 @@ function Layout({ users }: { users: Backend["users"] }) {
       )}
       <CommandPalette onSettings={() => setSettingsSection("appearance")} />
       <SettingsDialog section={settingsSection} onSection={setSettingsSection} />
-      {error && (
-        <Alert variant="destructive" className="absolute top-2 right-2 left-2 w-auto">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
     </SidebarProvider>
   );
 }

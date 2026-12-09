@@ -1,5 +1,6 @@
 import type { Post } from "@mattermost/types/posts";
 import { isMessageAttachmentArray } from "@mattermost/types/message_attachments";
+import { permalinkPath } from "@domain/thread";
 
 /** A post's message attachments (what bots and integrations send), each as markdown. */
 export const attachmentTexts = (post: Post) => {
@@ -30,6 +31,6 @@ export const postText = (post: Post) =>
 /** Ids of the posts the text links to on the server at `origin`, each once, in order. */
 export const permalinks = (text: string, origin: string) => {
   const escaped = origin.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-  const pattern = new RegExp(`${escaped}/[^/\\s]+/pl/([a-z0-9]{26})`, "g");
+  const pattern = new RegExp(`${escaped}${permalinkPath}`, "g");
   return [...new Set(Array.from(text.matchAll(pattern), (match) => match[1]!))];
 };

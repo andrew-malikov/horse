@@ -1,11 +1,12 @@
 import type { MentionTarget, Status } from "@domain/thread";
+import { Users } from "lucide-react";
 import { type ReactNode, createContext, useContext, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 
-import { StatusAvatar } from "./Avatar";
+import { Avatar, StatusAvatar } from "./Avatar";
 import { formatLocalTime, formatUntil } from "./format";
-import { MarkdownPreview } from "./Markdown";
+import { CustomStatusEmoji } from "./Markdown";
 
 /** The app supplies the lookup for people and groups. */
 export const LookUpMention = createContext<(handle: string) => Promise<MentionTarget>>(async () => {
@@ -33,37 +34,49 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
       }}
     >
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent aria-label={`@${handle}`} align="start" className="w-72 p-0 text-sm">
+      <PopoverContent
+        aria-label={`@${handle}`}
+        align="start"
+        className="max-w-[calc(100vw-1rem)] rounded-xl p-0 text-sm"
+      >
         {details === undefined ? (
           <p className="text-muted-foreground animate-pulse p-4">Loading…</p>
         ) : details === null ? (
           <p className="text-muted-foreground p-4">Couldn't load @{handle}.</p>
         ) : "handle" in details ? (
-          <div className="flex flex-col gap-3 p-4">
-            <div>
-              <p className="text-base font-semibold wrap-anywhere">{details.name}</p>
-              <p className="text-muted-foreground wrap-anywhere">@{details.handle}</p>
-              <p className="text-muted-foreground mt-1 text-xs">
+          <article className="overflow-hidden rounded-[inherit]">
+            <header className="bg-muted/35 flex items-center gap-3 border-b p-4">
+              <div className="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-lg">
+                <Users aria-hidden="true" className="size-5" />
+              </div>
+              <div className="min-w-0 wrap-anywhere">
+                <p className="text-base leading-tight font-semibold">{details.name}</p>
+                <p className="text-muted-foreground mt-0.5 text-xs">@{details.handle}</p>
+              </div>
+            </header>
+            <div className="px-4 py-3">
+              <p className="text-muted-foreground text-xs font-medium tabular-nums">
                 {details.memberCount} {details.memberCount === 1 ? "member" : "members"}
               </p>
+              {details.members === undefined ? (
+                <p className="text-muted-foreground mt-2 text-xs">Member list unavailable.</p>
+              ) : (
+                details.members.length > 0 && (
+                  <ul
+                    aria-label="Group members"
+                    className="mt-1 max-h-56 divide-y overflow-y-auto overscroll-contain"
+                  >
+                    {details.members.map(({ name, username, avatar }) => (
+                      <li key={username} className="flex items-center gap-3 py-2">
+                        <Avatar name={name} src={avatar} className="size-8 rounded-md text-xs" />
+                        <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              )}
             </div>
-            {details.members === undefined ? (
-              <p className="text-muted-foreground text-xs">Member list unavailable.</p>
-            ) : (
-              details.members.length > 0 && (
-                <ul
-                  aria-label="Group members"
-                  className="bg-muted/50 max-h-48 space-y-1 overflow-auto rounded-lg p-3"
-                >
-                  {details.members.map(({ name, username }) => (
-                    <li key={username} className="wrap-anywhere">
-                      {name}
-                    </li>
-                  ))}
-                </ul>
-              )
-            )}
-          </div>
+          </article>
         ) : (
           <div className="flex flex-col gap-3 p-4">
             <div className="flex items-center gap-3">
@@ -126,9 +139,7 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
                   <div>
                     <dt className="text-muted-foreground text-xs">Status</dt>
                     <dd className="flex items-center gap-2">
-                      {details.customStatus.emoji && (
-                        <MarkdownPreview text={`:${details.customStatus.emoji}:`} />
-                      )}
+                      <CustomStatusEmoji {...details.customStatus} />
                       <span className="min-w-0">{details.customStatus.text}</span>
                     </dd>
                     {details.customStatus.until && (

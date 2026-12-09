@@ -2,6 +2,17 @@ import type { Connection } from "@domain/settings";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+export class GatewaySessionError extends Error {
+  constructor(
+    host: string,
+    readonly status: number,
+  ) {
+    super(
+      `${host} refused the session (HTTP ${status}). Copy fresh __Secure-ETC and abt_data cookies, and that browser's User-Agent, into Settings.`,
+    );
+  }
+}
+
 /**
  * chatzone's gateway answers a session it does not accept with an HTML page: a 307 with no fresh
  * cookie, or an antibot challenge. Client4 turns those into errors without a message.
@@ -49,10 +60,7 @@ export function gatewaySession(
           onSession(fresh);
         }
       }
-      if (refused(response))
-        throw new Error(
-          `${new URL(input).host} refused the session (HTTP ${response.status}). Copy fresh __Secure-ETC and abt_data cookies, and that browser's User-Agent, into Settings.`,
-        );
+      if (refused(response)) throw new GatewaySessionError(new URL(input).host, response.status);
       return response;
     },
   };

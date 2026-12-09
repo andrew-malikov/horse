@@ -22,6 +22,7 @@ import {
   type Upload,
   defaultSpaces,
   guest,
+  quoteForLink,
 } from "@domain/thread";
 
 const minutes = (n: number) => Date.now() - n * 60_000;
@@ -35,12 +36,13 @@ const message = (user: string, ago: number, text: string, extra?: Partial<Messag
 });
 const chart =
   "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='120'><rect width='100%25' height='100%25' fill='%23888'/></svg>";
+const customReaction = { name: "ship_it", src: chart };
 
 const team: Pick<
   Profile,
-  "name" | "username" | "position" | "customStatus" | "email" | "timeZone"
+  "name" | "username" | "avatar" | "position" | "customStatus" | "email" | "timeZone"
 >[] = [
-  { name: "Alice Liddell", username: "alice" },
+  { name: "Alice Liddell", username: "alice", avatar: chart },
   { name: "Bob Builder", username: "bob" },
   {
     name: "Carol Danvers",
@@ -48,7 +50,7 @@ const team: Pick<
     position: "Acme | QA Engineer",
     email: "carol@example.com",
     timeZone: "Europe/Minsk",
-    customStatus: { emoji: "palm_tree", text: "Holidays December 7-13th" },
+    customStatus: { emoji: "pepe-dance", emojiSrc: chart, text: "Holidays December 7-13th" },
   },
   { name: "Me Myself", username: "me" },
 ];
@@ -112,7 +114,7 @@ export function mockBackend(
             reactions: {
               "+1": ["alice", "bob"],
               eyes: ["dave"],
-              tada: ["alice", "bob", "dave"],
+              tada: ["alice", "bob", "dave", "carol", "erin"],
               heart: ["erin"],
             },
           },
@@ -120,7 +122,7 @@ export function mockBackend(
         message(
           "dave",
           33,
-          "Same race as before: https://mock.example.com/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa?from=thread\n\nAnd [the fix](https://mock.example.com/team/pl/bbbbbbbbbbbbbbbbbbbbbbbbbb)",
+          "Same race as before: https://mock.example.com/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa?from=thread\n\nAnd [the fix](https://mock.example.com/team/pl/bbbbbbbbbbbbbbbbbbbbbbbbbb)\n\nSee also https://mock.example.com/team/pl/cccccccccccccccccccccccccc?from=thread#reply or https://mock.example.com/team/pl/ddddddddddddddddddddddddddd?from=thread#reply",
           {
             quotes: [
               {
@@ -138,6 +140,16 @@ export function mockBackend(
                 username: "bob",
                 text: "Fixed by awaiting teardown in `afterAll`.",
                 channel: "dev",
+              },
+              {
+                id: "cccccccccccccccccccccccccc",
+                origin: "https://mock.example.com",
+                unavailable: "forbidden",
+              },
+              {
+                id: "ddddddddddddddddddddddddddd",
+                origin: "https://mock.example.com",
+                unavailable: "not-found",
               },
             ],
           },
@@ -315,7 +327,13 @@ export function mockBackend(
     },
     posts: async ({ channelId }: { channelId: string; cursor?: string }): Promise<MessagePage> => {
       const person = people.find((p) => p.channel.id === channelId);
-      if (person) return { messages: person.posts };
+      if (person)
+        return {
+          messages: person.posts.map((post) => {
+            const thread = replies[post.id];
+            return thread ? Object.assign({}, post, { replies: thread.length - 1 }) : post;
+          }),
+        };
       const roots = threads
         .filter((t) => t.channel === channelId)
         .map(({ messages }) => Object.assign({}, messages[0]!, { replies: messages.length - 1 }));
@@ -402,11 +420,25 @@ export function mockBackend(
           }
           if (users.length) reactions[action.emoji] = users;
           else delete reactions[action.emoji];
-          messages[index] = { ...post, reactions, myReactions: mine };
+          const emojis =
+            action.active && action.emoji === customReaction.name
+              ? { ...post.emojis, [customReaction.name]: customReaction.src }
+              : post.emojis;
+          messages[index] = { ...post, reactions, myReactions: mine, emojis };
         }
       }
     },
-    reactionEmojis: async () => [],
+    retryQuote: async (href: string) => {
+      for (const thread of threads) {
+        for (const post of thread.messages) {
+          const quote = quoteForLink(post.quotes ?? [], href);
+          if (quote) return quote;
+        }
+      }
+      throw new Error("Unknown message link");
+    },
+    reactionEmojis: async (term: string) =>
+      customReaction.name.startsWith(term) ? [customReaction] : [],
     download: async ({ name }: FileDownload) => name,
     canSchedule: async () => false,
     users: async (term: string) =>
@@ -417,7 +449,7 @@ export function mockBackend(
       ),
     mention: async (handle: string): Promise<MentionTarget> => {
       if (handle === "release_team") {
-        const members = team.slice(0, 2).map(({ name, username }) => ({ name, username }));
+        const members = team.slice(0, 2);
         return { handle, name: "Release Team", memberCount: members.length, members };
       }
       // Anyone posting is someone; the team just has fuller profiles.
@@ -438,16 +470,20 @@ export function mockBackend(
       text: string;
       files?: readonly Upload[];
     }) => {
+      const posted = message("me", 0, text, { files: uploaded(files) });
       const person = people.find((p) => p.channel.id === threadId);
       if (person) {
-        const posted = message("me", 0, text, { files: uploaded(files) });
         person.posts = [...person.posts, posted];
+        return posted;
+      }
+      const inline = replies[threadId];
+      if (inline) {
+        inline.push(posted);
         return posted;
       }
       const index = threads.findIndex((t) => t.id === threadId);
       const thread = threads[index];
       if (!thread) throw new Error(`No thread ${threadId}`);
-      const posted = message("me", 0, text, { files: uploaded(files) });
       threads[index] = { ...thread, messages: [...thread.messages, posted] };
       return posted;
     },

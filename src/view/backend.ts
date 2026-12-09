@@ -4,6 +4,7 @@ import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
   Counts,
+  CustomEmojiPreview,
   DraftRequest,
   FileDownload,
   MentionTarget,
@@ -13,6 +14,7 @@ import type {
   Place,
   PostAction,
   Profile,
+  Quote,
   Reply,
   SavedDraft,
   Status,
@@ -44,12 +46,13 @@ export type Backend = {
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
+  readonly retryQuote: (href: string) => Promise<Quote>;
   readonly asks: () => Promise<Record<string, Ask[]>>;
   readonly canSchedule: () => Promise<boolean>;
   /** Returns the posted message, or null when Mattermost accepted it for later. */
   readonly reply: (params: Reply) => Promise<Message | null>;
   readonly postAction: (params: PostAction) => Promise<void>;
-  readonly reactionEmojis: (term: string) => Promise<string[]>;
+  readonly reactionEmojis: (term: string) => Promise<CustomEmojiPreview[]>;
   readonly download: (params: FileDownload) => Promise<string>;
   readonly draft: (params: DraftRequest) => Promise<SavedDraft | null>;
   /** Resolves with the agent's answer, which may take minutes. */
@@ -71,7 +74,7 @@ export type Update =
 
 export const ConversationServices = createContext<Pick<
   Backend,
-  "postAction" | "reactionEmojis" | "download" | "draft"
+  "postAction" | "reactionEmojis" | "download" | "draft" | "users" | "retryQuote"
 > | null>(null);
 
 export function useConversationServices() {

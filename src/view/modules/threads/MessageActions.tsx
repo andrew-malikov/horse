@@ -1,17 +1,10 @@
 import type { FileDownload, Message, PostAction } from "@domain/thread";
-import { Download, Ellipsis, Pencil, SmilePlus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Bot, Download, Ellipsis, Pencil, SmilePlus, Trash2 } from "lucide-react";
+import { type RefObject, useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
 import { Button } from "@view/components/ui/button";
-import {
-  Command,
-  CommandEmpty,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@view/components/ui/command";
 import {
   Dialog,
   DialogClose,
@@ -26,13 +19,17 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
-import { Textarea } from "@view/components/ui/textarea";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from "@view/components/ui/popover";
 
-import { findEmoji } from "./ComposerEmoji";
+import { ReactionPicker } from "./ReactionPicker";
 
 const actionButton =
-  "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100";
+  "opacity-0 group-hover/message:opacity-100 group-has-focus-visible/message:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100";
 
 export function usePostAction() {
   const { postAction } = useConversationServices();
@@ -57,202 +54,246 @@ export function usePostAction() {
 
 type Action = ReturnType<typeof usePostAction>;
 
-export function MessageActions({ message, action }: { message: Message; action: Action }) {
+export function MessageActions({
+  message,
+  action,
+  onEdit,
+  joined,
+}: {
+  message: Message;
+  action: Action;
+  onEdit: () => void;
+  joined?: {
+    trigger: RefObject<HTMLButtonElement | null>;
+    agentOpen: boolean;
+    agentCount: number;
+    onToggleAgent: () => void;
+  };
+}) {
   const own = AppActor.useSelector(
     (snapshot) => snapshot.context.me?.username === message.username,
   );
-  const [mode, setMode] = useState<"edit" | "delete" | null>(null);
-  const [text, setText] = useState("");
-  const [picker, setPicker] = useState(false);
-  const menu = useRef<HTMLButtonElement>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [reacting, setReacting] = useState(false);
+  const editMenu = useRef<HTMLButtonElement>(null);
+  const menu = joined?.trigger ?? editMenu;
+  const movingFocus = useRef(false);
 
   return (
     <>
-      <Popover open={picker} onOpenChange={setPicker}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className={actionButton}
-            aria-label="Add reaction"
-            disabled={action.pending}
-          >
-            <SmilePlus />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-64 p-0">
-          <ReactionPicker
-            onPick={(emoji) => {
-              setPicker(false);
-              void action.run({
-                id: message.id,
-                type: "react",
-                emoji,
-                active: !message.myReactions?.includes(emoji),
-              });
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-      {own && (
-        <>
+      {!joined && Object.keys(message.reactions ?? {}).length === 0 && (
+        <AddReactionButton message={message} action={action} hoverOnly />
+      )}
+      {(own || joined) && (
+        <Popover open={reacting} onOpenChange={setReacting}>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button
-                ref={menu}
-                variant="ghost"
-                size="icon-xs"
-                className={actionButton}
-                aria-label="Message actions"
-                disabled={action.pending}
-              >
-                <Ellipsis />
-              </Button>
+              <PopoverAnchor asChild>
+                <Button
+                  ref={menu}
+                  variant="ghost"
+                  size="icon-xs"
+                  className={
+                    reacting || joined?.agentOpen || joined?.agentCount ? undefined : actionButton
+                  }
+                  aria-label="Message actions"
+                  disabled={!joined && action.pending}
+                >
+                  <Ellipsis />
+                </Button>
+              </PopoverAnchor>
             </DropdownMenuTrigger>
             <DropdownMenuContent
-              align="end"
-              onCloseAutoFocus={(event) => mode && event.preventDefault()}
-            >
-              <DropdownMenuItem
-                onSelect={() => {
-                  setText(message.text);
-                  setMode("edit");
-                }}
-              >
-                <Pencil /> Edit message
-              </DropdownMenuItem>
-              <DropdownMenuItem className="text-destructive" onSelect={() => setMode("delete")}>
-                <Trash2 /> Delete message
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Dialog
-            open={mode !== null}
-            onOpenChange={(open) => {
-              if (!open && !action.pending) setMode(null);
-            }}
-          >
-            <DialogContent
-              showCloseButton={false}
-              onCloseAutoFocus={(event) => {
+              align={joined ? "start" : "end"}
+              aria-orientation="horizontal"
+              className="flex min-w-0 *:size-8 *:justify-center *:p-0 pointer-coarse:*:size-11"
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
                 event.preventDefault();
-                menu.current?.focus();
+                const items = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>(
+                    '[role="menuitem"]:not([data-disabled])',
+                  ),
+                );
+                const current = items.findIndex((item) => item === event.target);
+                const next = event.key === "ArrowRight" ? current + 1 : current - 1;
+                items[current < 0 && event.key === "ArrowLeft" ? items.length - 1 : next]?.focus();
+              }}
+              onCloseAutoFocus={(event) => {
+                if (deleting || reacting || movingFocus.current) event.preventDefault();
+                movingFocus.current = false;
               }}
             >
-              {mode === "edit" ? (
+              {joined && (
                 <>
-                  <DialogTitle>Edit message</DialogTitle>
-                  <DialogDescription>Markdown is supported.</DialogDescription>
-                  <Textarea
-                    aria-label="Message text"
-                    value={text}
-                    onChange={(event) => setText(event.target.value)}
+                  <DropdownMenuItem disabled={action.pending} onSelect={() => setReacting(true)}>
+                    <SmilePlus />
+                    <span className="sr-only">Add reaction</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      movingFocus.current = !joined.agentOpen;
+                      joined.onToggleAgent();
+                    }}
+                  >
+                    <Bot />
+                    <span className="sr-only">
+                      {joined.agentOpen
+                        ? "Close agent panel"
+                        : joined.agentCount > 0
+                          ? `Open agent conversation (${joined.agentCount})`
+                          : "Ask the agent"}
+                    </span>
+                  </DropdownMenuItem>
+                </>
+              )}
+              {own && (
+                <>
+                  <DropdownMenuItem
                     disabled={action.pending}
-                    className="min-h-28"
-                  />
-                </>
-              ) : (
-                <>
-                  <DialogTitle>Delete message?</DialogTitle>
-                  <DialogDescription>
-                    This removes the message for everyone in the conversation.
-                  </DialogDescription>
+                    onSelect={() => {
+                      movingFocus.current = true;
+                      onEdit();
+                    }}
+                  >
+                    <Pencil />
+                    <span className="sr-only">Edit message</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={action.pending} onSelect={() => setDeleting(true)}>
+                    <Trash2 className="text-destructive" />
+                    <span className="sr-only">Delete message</span>
+                  </DropdownMenuItem>
                 </>
               )}
-              {action.error && (
-                <p role="alert" className="text-destructive text-sm">
-                  {action.error}
-                </p>
-              )}
-              <DialogFooter>
-                <DialogClose asChild>
-                  <Button variant="outline" disabled={action.pending}>
-                    Cancel
-                  </Button>
-                </DialogClose>
-                <Button
-                  variant={mode === "delete" ? "destructive" : "default"}
-                  disabled={
-                    action.pending ||
-                    (mode === "edit" &&
-                      (text === message.text || (!text.trim() && !message.files?.length)))
-                  }
-                  onClick={async () => {
-                    const saved = await action.run(
-                      mode === "edit"
-                        ? { id: message.id, type: "edit", text }
-                        : { id: message.id, type: "delete" },
-                    );
-                    if (saved) setMode(null);
-                  }}
-                >
-                  {mode === "edit" ? "Save changes" : "Delete message"}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {joined && (
+            <ReactionPopover
+              message={message}
+              action={action}
+              onPick={() => setReacting(false)}
+              align="start"
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                const button = menu.current;
+                if (button && button.ownerDocument.activeElement === button.ownerDocument.body) {
+                  button.focus();
+                }
+              }}
+            />
+          )}
+        </Popover>
+      )}
+      {own && (
+        <Dialog
+          open={deleting}
+          onOpenChange={(open) => {
+            if (!open && !action.pending) setDeleting(false);
+          }}
+        >
+          <DialogContent
+            showCloseButton={false}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              menu.current?.focus();
+            }}
+          >
+            <DialogTitle>Delete message?</DialogTitle>
+            <DialogDescription>
+              This removes the message for everyone in the conversation.
+            </DialogDescription>
+            {action.error && (
+              <p role="alert" className="text-destructive text-sm">
+                {action.error}
+              </p>
+            )}
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button variant="outline" disabled={action.pending}>
+                  Cancel
                 </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        </>
+              </DialogClose>
+              <Button
+                variant="destructive"
+                disabled={action.pending}
+                onClick={async () => {
+                  if (await action.run({ id: message.id, type: "delete" })) setDeleting(false);
+                }}
+              >
+                Delete message
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </>
   );
 }
 
-function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
-  const { reactionEmojis } = useConversationServices();
-  const [query, setQuery] = useState("");
-  const [custom, setCustom] = useState<{ term: string; names: string[] }>();
-  const term = query.trim().toLowerCase().replace(/^:|:$/g, "");
-  useEffect(() => {
-    if (!term) return;
-    let active = true;
-    const wait = setTimeout(() => {
-      void reactionEmojis(term).then(
-        (names) => {
-          if (active) setCustom({ term, names });
-        },
-        () => undefined,
-      );
-    }, 150);
-    return () => {
-      active = false;
-      clearTimeout(wait);
-    };
-  }, [reactionEmojis, term]);
-
-  const standard = (
-    term
-      ? findEmoji(term)
-      : [
-          { name: "+1", emoji: "👍" },
-          { name: "heart", emoji: "❤️" },
-          { name: "tada", emoji: "🎉" },
-          { name: "eyes", emoji: "👀" },
-          { name: "white_check_mark", emoji: "✅" },
-          { name: "smile", emoji: "😄" },
-        ]
-  ).slice(0, 40);
-  const names = new Map(standard.map(({ name, emoji }) => [name, emoji]));
-  for (const name of custom?.term === term ? custom.names : []) {
-    if (!names.has(name)) names.set(name, "");
-  }
+export function AddReactionButton({
+  message,
+  action,
+  hoverOnly,
+}: {
+  message: Message;
+  action: Action;
+  hoverOnly?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
   return (
-    <Command shouldFilter={false} label="Search emoji">
-      <CommandInput
-        value={query}
-        onValueChange={setQuery}
-        aria-label="Search emoji"
-        placeholder="Search emoji…"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className={hoverOnly ? actionButton : "rounded-full"}
+          aria-label="Add reaction"
+          disabled={action.pending}
+        >
+          <SmilePlus />
+        </Button>
+      </PopoverTrigger>
+      <ReactionPopover
+        message={message}
+        action={action}
+        onPick={() => setOpen(false)}
+        align={hoverOnly ? "end" : "start"}
       />
-      <CommandList>
-        <CommandEmpty>No matching emoji</CommandEmpty>
-        {[...names].map(([name, emoji]) => (
-          <CommandItem key={name} value={name} onSelect={() => onPick(name)}>
-            {emoji && <span aria-hidden="true">{emoji}</span>}
-            {name}
-          </CommandItem>
-        ))}
-      </CommandList>
-    </Command>
+    </Popover>
+  );
+}
+
+function ReactionPopover({
+  message,
+  action,
+  onPick,
+  align,
+  onCloseAutoFocus,
+}: {
+  message: Message;
+  action: Action;
+  onPick: () => void;
+  align: "start" | "end";
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  return (
+    <PopoverContent
+      align={align}
+      onCloseAutoFocus={onCloseAutoFocus}
+      className="flex max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-1rem)] p-0"
+    >
+      <ReactionPicker
+        onPick={(emoji) => {
+          onPick();
+          void action.run({
+            id: message.id,
+            type: "react",
+            emoji,
+            active: !message.myReactions?.includes(emoji),
+          });
+        }}
+      />
+    </PopoverContent>
   );
 }
 

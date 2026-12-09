@@ -26,6 +26,28 @@ export const hue = (name: string) =>
 export const continues = (prev: Message | undefined, m: Message) =>
   prev !== undefined && prev.user === m.user && m.at - prev.at < 5 * 60_000;
 
+/** Consecutive single-image posts can share a row while keeping their own message controls. */
+export function messageRows(messages: readonly Message[]) {
+  const rows: { posts: Message[]; imageOnly: boolean; grouped: boolean }[] = [];
+  let previous: Message | undefined;
+  for (const message of messages) {
+    const grouped = continues(previous, message);
+    const imageOnly =
+      !message.text.trim() &&
+      !message.attachments?.length &&
+      message.files?.length === 1 &&
+      message.files[0]?.src !== undefined;
+    const row = rows.at(-1);
+    if (imageOnly && row?.imageOnly && grouped && previous?.username === message.username) {
+      row.posts.push(message);
+    } else {
+      rows.push({ posts: [message], imageOnly, grouped });
+    }
+    previous = message;
+  }
+  return rows;
+}
+
 /** Too long to show in full until the user expands it: many characters or many lines. */
 export const isLong = (text: string) => text.length > 512 || text.split("\n").length > 20;
 

@@ -1,3 +1,8 @@
+export type CustomEmojiPreview = {
+  readonly name: string;
+  readonly src?: string;
+};
+
 export type Message = {
   readonly id: string;
   readonly user: string;
@@ -28,22 +33,36 @@ export type Message = {
   readonly replies?: number;
   /** Who replied, set along with `replies`. */
   readonly participants?: readonly { readonly name: string; readonly avatar?: string }[];
-  /** Messages the text links to on the same server, in the order linked. */
+  /** Previews for links to messages on the same server, in the order linked. */
   readonly quotes?: readonly Quote[];
 };
 
 /** A linked message preview, scoped to its server. */
-export type Quote = Pick<Message, "id" | "user" | "username" | "avatar" | "text" | "emojis"> & {
+export type Quote = {
+  readonly id: string;
   readonly origin: string;
-  readonly channel: string;
-};
+} & (
+  | { readonly unavailable: "forbidden" | "not-found" }
+  | (Pick<Message, "user" | "username" | "avatar" | "text" | "emojis"> & {
+      readonly unavailable?: undefined;
+      readonly channel: string;
+    })
+);
+
+export const permalinkPath = String.raw`/[^/\s]+/pl/([a-zA-Z0-9]{26,})`;
+const permalink = new RegExp(`^${permalinkPath}/?$`);
+
+export function parsePermalink(href: string) {
+  const url = URL.parse(href);
+  if (!url) return undefined;
+  const id = permalink.exec(url.pathname)?.[1];
+  return id ? { id, origin: url.origin } : undefined;
+}
 
 /** Finds a preview for the actual link destination, including links with a query or fragment. */
 export function quoteForLink(quotes: readonly Quote[], href: string) {
-  const url = URL.parse(href);
-  if (!url) return undefined;
-  const id = /^\/[^/]+\/pl\/([a-z0-9]{26})\/?$/.exec(url.pathname)?.[1];
-  return quotes.find((quote) => quote.id === id && quote.origin === url.origin);
+  const link = parsePermalink(href);
+  return link && quotes.find((quote) => quote.id === link.id && quote.origin === link.origin);
 }
 
 /** A private question to the agent about one message; never posted to the thread. */
@@ -190,7 +209,7 @@ export type MentionTarget =
       readonly handle: string;
       readonly name: string;
       readonly memberCount: number;
-      readonly members?: readonly Pick<Profile, "name" | "username">[];
+      readonly members?: readonly MentionUser[];
     };
 
 export type Status = "online" | "away" | "dnd" | "offline";
@@ -198,6 +217,8 @@ export type Status = "online" | "away" | "dnd" | "offline";
 export type CustomStatus = {
   /** An emoji name, without colons. */
   readonly emoji: string;
+  /** As a data URI when the emoji is a server image. */
+  readonly emojiSrc?: string;
   readonly text: string;
   /** Epoch milliseconds when it clears; absent when it stays until cleared. */
   readonly until?: number;
