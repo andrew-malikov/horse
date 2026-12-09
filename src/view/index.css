@@ -65,7 +65,7 @@
 }
 
 @theme inline {
-  --font-sans: "Fira Sans", "Helvetica Neue", sans-serif;
+  --font-sans: "Inter Variable", "Helvetica Neue", sans-serif;
   --font-mono: "MonaspiceAr Nerd Font Mono", ui-monospace, monospace;
   --radius-md: calc(var(--radius) - 2px);
   --color-background: var(--background);

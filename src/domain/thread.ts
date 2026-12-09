@@ -5,6 +5,7 @@ export type CustomEmojiPreview = {
 
 export type Message = {
   readonly id: string;
+  readonly channelId?: string;
   readonly user: string;
   /** Who posted it, to look them up by. */
   readonly username: string;
@@ -43,7 +44,7 @@ export type Quote = {
   readonly origin: string;
 } & (
   | { readonly unavailable: "forbidden" | "not-found" }
-  | (Pick<Message, "user" | "username" | "avatar" | "text" | "emojis"> & {
+  | (Pick<Message, "channelId" | "user" | "username" | "avatar" | "text" | "emojis"> & {
       readonly unavailable?: undefined;
       readonly channel: string;
     })
@@ -64,6 +65,44 @@ export function quoteForLink(quotes: readonly Quote[], href: string) {
   const link = parsePermalink(href);
   return link && quotes.find((quote) => quote.id === link.id && quote.origin === link.origin);
 }
+
+const channelLink =
+  /^\/([\w-]+)\/(channels|messages)\/((?:@|%40)?[\w.-]+)(?:\/([a-z\d]{26,}))?\/?$/i;
+const threadLink = /^\/[\w-]+\/threads\/([a-z\d]{26,})\/?$/i;
+type ChatLink = { postId: string } | { team: string; name: string; direct: boolean };
+
+/** Recognizes navigation links to the workspace Horse is connected to. */
+export function parseChatLink(href: string, server: string): ChatLink | undefined {
+  const workspace = URL.parse(server);
+  if (!workspace || !/^https?:$/.test(workspace.protocol)) return undefined;
+  const url = URL.parse(href.replace(/^mattermost:/i, workspace.protocol), workspace.origin);
+  if (
+    !url ||
+    url.origin !== workspace.origin ||
+    url.protocol !== workspace.protocol ||
+    url.username ||
+    url.password
+  )
+    return undefined;
+
+  const match = channelLink.exec(url.pathname);
+  const postId =
+    permalink.exec(url.pathname)?.[1] ?? threadLink.exec(url.pathname)?.[1] ?? match?.[4];
+  if (postId) return { postId };
+  if (match) {
+    const [, team, route, name] = match;
+    return {
+      team: team!,
+      name: name!.replace(/^%40/i, "@"),
+      direct: route?.toLowerCase() === "messages",
+    };
+  }
+}
+
+export type ChatDestination = { id: string; name: string } & (
+  | { kind: "channel" }
+  | { kind: "thread"; messageId: string }
+);
 
 /** A private question to the agent about one message; never posted to the thread. */
 export type Question = {
@@ -116,8 +155,16 @@ export type Thread = Place & {
   readonly unread: boolean;
 };
 
-/** How many unread threads each space holds, settled ones aside; a space with none is left out. */
-export type Counts = Readonly<Record<string, number>>;
+export type SpaceCount = {
+  readonly open: number;
+  readonly settled: number;
+  /** Unread threads in the open list. */
+  readonly unread: number;
+  /** The open count is a lower bound while older Guest threads are still on the server. */
+  readonly openPartial?: boolean;
+};
+
+export type SpaceCounts = Readonly<Partial<Record<string, SpaceCount>>>;
 
 /** A section of the channel list, as the user arranged it on the server. */
 export type Category = {
@@ -142,6 +189,13 @@ export type ThreadPage = {
 export type MessagePage = {
   readonly messages: readonly Message[];
   readonly cursor?: string;
+  readonly thread?: ThreadDetails;
+};
+
+export type ThreadDetails = {
+  readonly replies: number;
+  /** Only threads Horse has filed can be settled. */
+  readonly place?: Place;
 };
 
 /** One question to the agent and its result; pending until answered or failed. */

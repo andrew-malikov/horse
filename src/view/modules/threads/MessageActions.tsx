@@ -105,20 +105,7 @@ export function MessageActions({
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align={joined ? "start" : "end"}
-              aria-orientation="horizontal"
-              className="flex min-w-0 *:size-8 *:justify-center *:p-0 pointer-coarse:*:size-11"
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                event.preventDefault();
-                const items = Array.from(
-                  event.currentTarget.querySelectorAll<HTMLElement>(
-                    '[role="menuitem"]:not([data-disabled])',
-                  ),
-                );
-                const current = items.findIndex((item) => item === event.target);
-                const next = event.key === "ArrowRight" ? current + 1 : current - 1;
-                items[current < 0 && event.key === "ArrowLeft" ? items.length - 1 : next]?.focus();
-              }}
+              className="flex min-w-0 flex-col *:size-8 *:justify-center *:p-0 pointer-coarse:*:size-11"
               onCloseAutoFocus={(event) => {
                 if (deleting || reacting || movingFocus.current) event.preventDefault();
                 movingFocus.current = false;

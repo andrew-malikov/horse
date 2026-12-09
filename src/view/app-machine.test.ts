@@ -4,12 +4,12 @@ import { createActor, fromPromise, waitFor } from "xstate";
 import type { Settings } from "@domain/settings";
 import type {
   Category,
-  Counts,
   Message,
   MessagePage,
   Place,
   Profile,
   Question,
+  SpaceCounts,
   Thread,
   ThreadPage,
 } from "@domain/thread";
@@ -49,7 +49,7 @@ const start = (
   }: {
     threads?: (input: Place & { cursor?: string }) => Promise<ThreadPage>;
     read?: (input: { threadId: string; through: number }) => Promise<Thread>;
-    counts?: () => Promise<Counts>;
+    counts?: () => Promise<SpaceCounts>;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
     posts?: (input: { channelId: string; cursor?: string }) => Promise<MessagePage>;
     channels?: () => Promise<Category[]>;
@@ -282,7 +282,7 @@ describe("appMachine with a live server", () => {
         s.context.messages.chat?.some((m) => m.id === "offline") === true &&
         s.context.messages.root?.length === 3,
     );
-    expect(result.context.channelId).toBe("chat");
+    expect(result.context.page).toMatchObject({ kind: "channel", id: "chat" });
     expect(result.context.messages.chat?.map((m) => m.text)).toEqual([
       "old",
       "fixed",
@@ -323,7 +323,7 @@ describe("appMachine with a live server", () => {
 
     // Assert
     expect(guest(actor.getSnapshot())).toEqual(["c", "a", "b"]);
-    expect(actor.getSnapshot().context.selectedId).toBe("a");
+    expect(actor.getSnapshot().context.page?.id).toBe("a");
   });
 
   it("lists the next page once, without the threads the server pushed meanwhile", async () => {
@@ -368,7 +368,12 @@ describe("appMachine with a live server", () => {
 
     // Assert
     expect(guest(actor.getSnapshot())).toEqual(["b"]);
-    expect(actor.getSnapshot().context.selectedId).toBe("b");
+    expect(actor.getSnapshot().context.page?.id).toBe("b");
+
+    actor.send({ type: "go", direction: "back" });
+    expect(actor.getSnapshot().context.page).toMatchObject({ kind: "thread", id: "a", name: "~c" });
+    expect(guest(actor.getSnapshot())).toEqual(["b"]);
+    actor.stop();
   });
 
   it("drops a page still on the way when the lists switch to settled threads", async () => {
@@ -410,11 +415,11 @@ describe("appMachine with a live server", () => {
         unread -= 1;
         return thread(threadId);
       },
-      counts: async () => ({ guest: unread }),
+      counts: async () => ({ guest: { open: 2, settled: 0, unread } }),
     });
 
     // Act
-    await waitFor(actor, (s) => s.context.counts.guest === 1);
+    await waitFor(actor, (s) => s.context.counts.guest?.unread === 1);
 
     // Assert
     expect(actor.getSnapshot().context.lists.guest?.threads[0]).toMatchObject({

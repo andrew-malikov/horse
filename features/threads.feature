@@ -44,10 +44,37 @@ Feature: Read and reply in threads
     When I open the thread "Thread list on the right"
     Then I see the message "Feels odd at first"
 
+  Scenario: Page history goes back and forward across threads, channels, and message links
+    Given the app is open
+    Then the "Go back" button is disabled
+    And the "Go forward" button is disabled
+    When I follow the message link "Design reply"
+    Then the message "Feels odd at first" has focus
+    When I click "Go back"
+    Then I see the message "Anyone looked at why the nightly build is flaky?"
+    And the "Go back" button is disabled
+    When I click "Go forward"
+    Then the message "Feels odd at first" has focus
+    When I click "Go back"
+    And I follow the message link "Design channel"
+    Then I see the message "Thread list on the right"
+    And the "Go forward" button is disabled
+    When I open the thread "Thread list on the right"
+    And I open the thread "Thread list on the right"
+    Then I see the message "Feels odd at first"
+    When I click "Go back"
+    Then I see the message "Thread list on the right"
+    And I do not see the message "Feels odd at first"
+    When I click "Go forward"
+    Then I see the message "Feels odd at first"
+    And the "Go forward" button is disabled
+
   Scenario: Older threads load on request
     Given the app is open
+    Then the "Guest" space shows "2+" items
     When I show more threads in the "Guest" space
-    And I open the thread "Who's writing the release notes"
+    Then the "Guest" space shows "3" items
+    When I open the thread "Who's writing the release notes"
     Then I see the message "On it, 14 PRs merged so far."
 
   Scenario: Moving a thread files it under its space
@@ -60,7 +87,9 @@ Feature: Read and reply in threads
     And the command bar excludes "Guest"
     When I run the command "Imbox" with the keyboard
     Then the "Guest" space does not list the thread "Thread list on the right"
+    And the "Guest" space shows "1+" items
     And the "Imbox" space lists the thread "Thread list on the right"
+    And the "Imbox" space shows "1" items
 
   Scenario: Dragging a thread onto a space files it there
     Given the app is open
@@ -101,6 +130,7 @@ Feature: Read and reply in threads
     And I open the channel picker for the "Imbox" space
     And I choose "ci-bot" in the channel picker with the keyboard
     Then the "Imbox" space lists "ci-bot"
+    And the "Imbox" space shows "1" items
     When I reload the app
     Then the "Imbox" space lists "ci-bot"
     When I open "ci-bot" from the "Imbox" space
@@ -212,6 +242,7 @@ Feature: Read and reply in threads
     Then I do not see the thread "Thread list on the right"
     When I show the settled threads
     Then I see the thread "Thread list on the right"
+    And the "Guest" space shows "1" items
 
   Scenario: Opening a thread marks it read
     Given the app is open
@@ -223,6 +254,7 @@ Feature: Read and reply in threads
     Given the app is open
     When I collapse the "Guest" space
     Then I do not see the thread "Thread list on the right"
+    And the "Guest" space shows "2+" items
     And the "Guest" space has 2 unread threads
 
   Scenario: Older messages load at the top of the conversation
@@ -241,6 +273,25 @@ Feature: Read and reply in threads
     And "the fix" in "Same race as before" previews "Fixed by awaiting teardown" on hover or focus
     When I copy the message link for "@erin" in "Same race as before"
     Then the clipboard has "https://mock.example.com/team/pl/aaaaaaaaaaaaaaaaaaaaaaaaaa?from=thread"
+
+  Scenario: A workspace channel link opens the channel in Horse
+    Given the app is open
+    When I follow the message link "Design channel"
+    Then I see the message "Thread list on the right"
+    And I do not see the message "Feels odd at first"
+
+  Scenario Outline: A workspace thread or message link jumps to the linked post in Horse
+    Given the app is open with the design thread outside the loaded sidebar lists
+    When I follow the message link "<link>"
+    Then the message "<post>" has focus
+    And the thread header shows "~design" and "4 messages"
+    When I click the thread header button "Settle"
+    Then the thread header has an "Unsettle" button
+
+    Examples:
+      | link          | post                     |
+      | Design thread | Thread list on the right |
+      | Design reply  | Feels odd at first       |
 
   Scenario Outline: An unavailable thread link can be copied
     Given the app is open

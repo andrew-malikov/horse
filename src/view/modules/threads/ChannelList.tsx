@@ -158,7 +158,9 @@ function ChannelCategory({
 
 function ChannelRow({ channel }: { channel: ListedChannel }) {
   const id = useId();
-  const active = AppActor.useSelector((s) => s.context.channelId === channel.id);
+  const active = AppActor.useSelector(
+    ({ context: { page } }) => page?.kind === "channel" && page.id === channel.id,
+  );
   const { send } = AppActor.useActorRef();
   const { name, avatar, mentions, muted } = channel;
   const hasStatus = muted || mentions > 0;

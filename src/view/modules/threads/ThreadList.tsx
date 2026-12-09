@@ -255,16 +255,29 @@ function SpaceList({
   pinned: Channel[] | undefined;
 }) {
   const list = AppActor.useSelector((s) => s.context.lists[space]);
-  const unread = AppActor.useSelector((s) => s.context.counts[space] ?? 0);
+  const count = AppActor.useSelector((s) => s.context.counts[space]);
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsed);
-  const selectedId = AppActor.useSelector((s) => s.context.selectedId);
-  const channelId = AppActor.useSelector((s) => s.context.channelId);
+  const page = AppActor.useSelector((s) => s.context.page);
+  const selectedId = page?.kind === "thread" ? page.id : null;
+  const channelId = page?.kind === "channel" ? page.id : null;
   const hideEmpty = AppActor.useSelector((s) => s.context.settings.hideEmpty);
   const { send } = AppActor.useActorRef();
   const [renaming, setRenaming] = useState(false);
   // A thread is dragged over this space.
   const [over, setOver] = useState(false);
   const open = !collapsed.includes(space);
+  const unread = count?.unread ?? 0;
+  const guestPage =
+    space === guest &&
+    list &&
+    (list.cursor !== undefined || (list.listing === null && list.threads.length > 0))
+      ? list
+      : undefined;
+  const total = settled
+    ? (count?.settled ?? 0)
+    : (guestPage?.threads.length ?? count?.open ?? 0) +
+      (pinned?.length ?? pinnedChannelIds?.length ?? 0);
+  const partial = !settled && (guestPage ? guestPage.cursor !== undefined : count?.openPartial);
   const active =
     list?.threads.some((thread) => thread.id === selectedId) ||
     pinned?.some((channel) => channel.id === channelId);
@@ -317,6 +330,11 @@ function SpaceList({
               )}
             />
             <span className="truncate">{name}</span>
+            <span className="text-muted-foreground shrink-0 text-xs font-normal tabular-nums">
+              {total}
+              {partial && <span aria-hidden="true">+</span>}
+              <span className="sr-only">{partial ? " or more items" : " total"}</span>
+            </span>
             {unread > 0 && (
               <Badge variant="secondary" className="ml-auto">
                 {unread}

@@ -3,7 +3,7 @@ import {
   type Ask,
   type Category,
   type ChannelMute,
-  type Counts,
+  type ChatDestination,
   type Message,
   type MessagePage,
   type Place,
@@ -14,7 +14,9 @@ import {
   guest,
   type Space,
   type SpaceChange,
+  type SpaceCounts,
   type Thread,
+  type ThreadDetails,
   type ThreadPage,
 } from "@domain/thread";
 import { createActorContext } from "@xstate/react";
@@ -31,7 +33,7 @@ import {
 
 type Loaded = {
   asks: Record<string, Ask[]>;
-  counts: Counts;
+  counts: SpaceCounts;
   me: Profile;
   spaces: Space[];
   canSchedule: boolean;
@@ -52,10 +54,19 @@ type Lists = Record<string, List>;
 type Fetch = {
   refresh: boolean;
   arrivals: readonly Message[];
+  threadDetails?: ThreadDetails;
   invalidated?: boolean;
   loadOlder?: boolean;
   retry?: boolean;
 };
+type Page = {
+  kind: "thread" | "channel";
+  id: string;
+  name?: string;
+  link?: ChatDestination;
+};
+type PageHistory = Record<"back" | "forward", readonly Page[]>;
+const emptyPageHistory: PageHistory = { back: [], forward: [] };
 
 const defaults: Settings = {
   theme: "dark",
@@ -88,7 +99,7 @@ const spacesPrefix = "spaces.";
 // Child id per count of unread threads requested.
 const countsId = "counts";
 
-export const appMachine = setup({
+const appSetup = setup({
   types: {
     context: {} as {
       settings: Settings;
@@ -99,19 +110,19 @@ export const appMachine = setup({
       /** The user's spaces, in order. */
       spaces: Space[];
       lists: Lists;
-      counts: Counts;
+      counts: SpaceCounts;
       /** Every channel the user is in; undefined until the list is first shown. */
       channels: Category[] | undefined;
-      /** The open channel; at most one of it and `selectedId` is set. */
-      channelId: string | null;
+      page: Page | null;
+      pageHistory: PageHistory;
       /** Messages of the threads opened so far, keyed by thread id. */
       messages: Record<string, readonly Message[]>;
+      threadDetails: Record<string, ThreadDetails>;
       /** Where each loaded thread's older messages start; undefined once its root post is in. */
       older: Record<string, string | undefined>;
       channelHistory: Record<string, true>;
       fetching: Record<string, Fetch>;
       focused: boolean;
-      selectedId: string | null;
       pending: { reply: Reply; onSent?: () => void } | null;
       canSchedule: boolean;
       error: string | null;
@@ -119,8 +130,10 @@ export const appMachine = setup({
       asks: Record<string, readonly Ask[]>;
     },
     events: {} as
-      | { type: "select"; threadId: string }
-      | { type: "selectChannel"; channelId: string }
+      | { type: "select"; threadId: string; link?: ChatDestination }
+      | { type: "selectChannel"; channelId: string; link?: ChatDestination }
+      | { type: "go"; direction: keyof PageHistory }
+      | { type: "openLink"; href: string }
       | { type: "more"; space: string }
       | { type: "spaces"; change: SpaceChange }
       | { type: "settled" }
@@ -175,13 +188,14 @@ export const appMachine = setup({
       | {
           type: "xstate.done.actor.counts";
           actorId: string;
-          output: Counts;
+          output: SpaceCounts;
         }
       | {
           type: "xstate.done.actor.channels";
           actorId: string;
           output: Category[];
         }
+      | { type: "xstate.done.actor.resolveLink"; actorId: string; output: ChatDestination }
       | { type: `xstate.done.actor.muteChannel.${string}`; actorId: string }
       | { type: `xstate.done.actor.viewChannel.${string}`; actorId: string }
       | {
@@ -204,12 +218,28 @@ export const appMachine = setup({
         error: null,
       };
     }),
+    selectPage: assign(({ context, event }) => {
+      assertEvent(event, ["select", "selectChannel"]);
+      const link = event.link;
+      const page: Page =
+        event.type === "select"
+          ? { kind: "thread", id: event.threadId, link }
+          : { kind: "channel", id: event.channelId, link };
+      page.name = pageName(context, page);
+      return visitPage(context, page);
+    }),
     /** Loads the open thread's messages, then marks only the history on screen read. */
     open: enqueueActions(({ context, enqueue }) => {
-      const threadId = context.selectedId;
-      if (threadId === null) return;
+      const page = context.page;
+      if (page?.kind !== "thread") return;
+      const { id: threadId, link } = page;
       const messages = context.messages[threadId];
-      if (!messages) enqueue.raise({ type: "older", id: threadId });
+      const seekingReply =
+        link?.kind === "thread" &&
+        link.id === threadId &&
+        context.older[threadId] !== undefined &&
+        !messages?.some((message) => message.id === link.messageId);
+      if (!messages || seekingReply) enqueue.raise({ type: "older", id: threadId });
       else if (selectedThread(context)?.unread) enqueue.raise({ type: "readThread", threadId });
     }),
     /** Lists every expanded space not listed yet. */
@@ -232,6 +262,7 @@ export const appMachine = setup({
       enqueue.spawnChild("counts", { id: countsId });
     }),
     stopAccountRequests: enqueueActions(({ enqueue, self }) => {
+      enqueue.stopChild("resolveLink");
       enqueue.stopChild("channels");
       enqueue.stopChild(countsId);
       for (const id of Object.keys(self.getSnapshot().children))
@@ -264,14 +295,19 @@ export const appMachine = setup({
           });
         return;
       }
-      if (refresh && event.retry && !loaded && id !== conversationId(context)) return;
+      if (refresh && event.retry && !loaded && id !== context.page?.id) return;
       if (!refresh && loaded && cursor === undefined) return;
       const channel = !!context.channelHistory[id];
       const oldest = loaded?.find((message) => channel || message.id !== id);
       enqueue.assign({
         fetching: {
           ...context.fetching,
-          [id]: { refresh, arrivals: [], retry: refresh && event.retry },
+          [id]: {
+            refresh,
+            arrivals: [],
+            threadDetails: context.threadDetails[id],
+            retry: refresh && event.retry,
+          },
         },
       });
       enqueue.spawnChild("messages", {
@@ -303,7 +339,7 @@ export const appMachine = setup({
       throw new Error("No backend");
     }),
     spaces: fromPromise<Space[], SpaceChange | undefined>(async () => []),
-    counts: fromPromise<Counts>(async () => ({})),
+    counts: fromPromise<SpaceCounts>(async () => ({})),
     me: fromPromise<Profile>(async () => {
       throw new Error("No backend");
     }),
@@ -317,6 +353,9 @@ export const appMachine = setup({
     channels: fromPromise<Category[]>(async () => []),
     setChannelMuted: fromPromise<void, ChannelMute>(async () => {}),
     viewChannel: fromPromise<void, { channelId: string }>(async () => {}),
+    resolveLink: fromPromise<ChatDestination, string>(async () => {
+      throw new Error("No backend");
+    }),
     messages: fromPromise<MessagePage, ConversationQuery>(async () => ({
       messages: [],
     })),
@@ -329,7 +368,29 @@ export const appMachine = setup({
       throw new Error("No backend");
     }),
   },
-}).createMachine({
+});
+
+const openPage = appSetup.enqueueActions(({ context, enqueue }) => {
+  const page = context.page;
+  if (!page) return;
+  enqueue.stopChild("resolveLink");
+  const { id, link } = page;
+  const messages = context.messages[id];
+  if (page.kind === "channel") {
+    enqueue.assign({ channelHistory: { ...context.channelHistory, [id]: true } });
+    if (messages) enqueue.raise({ type: "viewChannel", channelId: id });
+    else enqueue.raise({ type: "older", id });
+  } else if (
+    link?.kind === "thread" &&
+    messages &&
+    context.older[id] === undefined &&
+    !messages.some((message) => message.id === link.messageId)
+  ) {
+    enqueue.raise({ type: "refreshMessages", id });
+  } else enqueue("open");
+});
+
+export const appMachine = appSetup.createMachine({
   id: "app",
   context: {
     settings: defaults,
@@ -339,13 +400,14 @@ export const appMachine = setup({
     lists: {},
     counts: {},
     channels: undefined,
-    channelId: null,
+    page: null,
+    pageHistory: emptyPageHistory,
     messages: {},
+    threadDetails: {},
     older: {},
     channelHistory: {},
     fetching: {},
     focused: true,
-    selectedId: null,
     pending: null,
     canSchedule: false,
     error: null,
@@ -354,20 +416,46 @@ export const appMachine = setup({
   initial: "booting",
   invoke: { src: "updates" },
   on: {
-    select: {
-      actions: [assign({ selectedId: ({ event }) => event.threadId, channelId: null }), "open"],
-    },
-    selectChannel: {
+    select: { actions: ["selectPage", openPage] },
+    selectChannel: { actions: ["selectPage", openPage] },
+    go: {
       actions: enqueueActions(({ context, event, enqueue }) => {
+        const { direction } = event;
+        const other = direction === "back" ? "forward" : "back";
+        const page = context.pageHistory[direction].at(-1);
+        if (!page) return;
         enqueue.assign({
-          channelId: event.channelId,
-          selectedId: null,
-          channelHistory: { ...context.channelHistory, [event.channelId]: true },
+          page,
+          pageHistory: {
+            ...context.pageHistory,
+            [direction]: context.pageHistory[direction].slice(0, -1),
+            [other]: context.page
+              ? [...context.pageHistory[other], context.page]
+              : context.pageHistory[other],
+          },
+          error: null,
         });
-        if (context.messages[event.channelId])
-          enqueue.raise({ type: "viewChannel", channelId: event.channelId });
-        else enqueue.raise({ type: "older", id: event.channelId });
+        enqueue(openPage);
       }),
+    },
+    openLink: {
+      actions: enqueueActions(({ event, enqueue }) => {
+        enqueue.stopChild("resolveLink");
+        enqueue.assign({ error: null });
+        enqueue.spawnChild("resolveLink", { id: "resolveLink", input: event.href });
+      }),
+    },
+    "xstate.done.actor.resolveLink": {
+      actions: enqueueActions(({ event: { output: link }, enqueue }) => {
+        enqueue.raise(
+          link.kind === "thread"
+            ? { type: "select", threadId: link.id, link }
+            : { type: "selectChannel", channelId: link.id, link },
+        );
+      }),
+    },
+    "xstate.error.actor.resolveLink": {
+      actions: assign({ error: ({ event }) => `Could not open link. ${String(event.error)}` }),
     },
     settled: {
       actions: [assign({ settled: ({ context }) => !context.settled, lists: {} }), "list"],
@@ -392,6 +480,14 @@ export const appMachine = setup({
     },
     "xstate.done.actor.list.*": {
       actions: [
+        enqueueActions(({ context, event, enqueue }) => {
+          if (
+            !context.settled &&
+            context.counts[guest]?.openPartial &&
+            context.lists[guest]?.listing === event.actorId
+          )
+            enqueue("count");
+        }),
         assign(({ context, event }) => {
           const [space, list] = listing(context.lists, event.actorId) ?? [];
           if (!space || !list) return {};
@@ -409,8 +505,10 @@ export const appMachine = setup({
           };
           // With nothing open, open the newest thread of the first space listing any.
           const first = context.spaces.map((s) => lists[s.id]?.threads[0]).find(Boolean);
-          const open = context.selectedId !== null || context.channelId !== null;
-          return { lists, selectedId: open ? context.selectedId : (first?.id ?? null) };
+          return {
+            lists,
+            ...(!context.page && first && visitPage(context, threadPage(first))),
+          };
         }),
         "open",
       ],
@@ -538,11 +636,27 @@ export const appMachine = setup({
           fetching,
           messages: { ...context.messages, [id]: messages },
           older: { ...context.older, [id]: event.output.cursor },
+          // A thread update can arrive while its messages are loading.
+          ...(event.output.thread && fetch.threadDetails === context.threadDetails[id]
+            ? { threadDetails: { ...context.threadDetails, [id]: event.output.thread } }
+            : {}),
         });
         if (fetch.invalidated) enqueue.raise({ type: "refreshMessages", id });
-        else if (!loaded && id === context.channelId)
+        else if (!loaded && id === context.page?.id && context.page.kind === "channel")
           enqueue.raise({ type: "viewChannel", channelId: id });
-        if (id === context.selectedId) enqueue("open");
+        if (id === context.page?.id && context.page.kind === "thread") {
+          const { link } = context.page;
+          if (
+            link?.kind === "thread" &&
+            link.id === id &&
+            !fetch.invalidated &&
+            event.output.cursor === undefined &&
+            !messages.some((message) => message.id === link.messageId)
+          ) {
+            enqueue.assign({ error: "The linked message is unavailable." });
+          }
+          enqueue("open");
+        }
         if (fetch.loadOlder) enqueue.raise({ type: "older", id });
       }),
     },
@@ -611,13 +725,13 @@ export const appMachine = setup({
       actions: [
         assign(({ context, event }) => receive(context, event.threadId, event.message)),
         enqueueActions(({ context, event, enqueue }) => {
-          if (context.selectedId === event.threadId) enqueue("open");
+          if (context.page?.id === event.threadId) enqueue("open");
         }),
       ],
     },
     postsChanged: {
       actions: enqueueActions(({ context, event, enqueue }) => {
-        const open = conversationId(context);
+        const open = context.page?.id;
         const ids =
           event.ids ??
           new Set([open, ...Object.keys(context.messages), ...Object.keys(context.fetching)]);
@@ -631,16 +745,27 @@ export const appMachine = setup({
         for (const thread of event.threads) enqueue.assign((args) => file(args.context, thread));
         if (event.removed.length) {
           const removed = new Set(event.removed);
-          enqueue.assign(({ context }) => ({
-            lists: Object.fromEntries(
-              Object.entries(context.lists).map(([space, list]) => [
-                space,
-                { ...list, threads: list.threads.filter((thread) => !removed.has(thread.id)) },
-              ]),
-            ),
-            selectedId:
-              context.selectedId && removed.has(context.selectedId) ? null : context.selectedId,
-          }));
+          enqueue.assign(({ context }) => {
+            const available = (page: Page) => page.kind !== "thread" || !removed.has(page.id);
+            const page = context.page && available(context.page) ? context.page : null;
+            const keep = (entries: readonly Page[]) =>
+              entries
+                .filter(available)
+                .filter((entry, index, pages) => !samePage(entry, pages[index + 1] ?? page));
+            return {
+              lists: Object.fromEntries(
+                Object.entries(context.lists).map(([space, list]) => [
+                  space,
+                  { ...list, threads: list.threads.filter((thread) => !removed.has(thread.id)) },
+                ]),
+              ),
+              page,
+              pageHistory: {
+                back: keep(context.pageHistory.back),
+                forward: keep(context.pageHistory.forward),
+              },
+            };
+          });
         }
         enqueue("count");
         enqueue.raise({ type: "channelsChanged" });
@@ -665,7 +790,7 @@ export const appMachine = setup({
     },
     ask: {
       guard: ({ context, event }) =>
-        conversationId(context) !== null &&
+        context.page !== null &&
         event.text.trim() !== "" &&
         !isPending(context.asks[event.messageId]),
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -677,7 +802,7 @@ export const appMachine = setup({
         enqueue.spawnChild("ask", {
           id: askPrefix + event.messageId,
           input: {
-            threadId: conversationId(context)!,
+            threadId: context.page!.id,
             messageId: event.messageId,
             text,
           },
@@ -732,12 +857,14 @@ export const appMachine = setup({
               me: ({ event }) => event.output.me,
               canSchedule: ({ event }) => event.output.canSchedule,
               messages: {},
+              threadDetails: {},
               older: {},
               channelHistory: {},
               fetching: {},
               // Another server may have other channels; the list loads them again when shown.
               channels: undefined,
-              channelId: null,
+              page: null,
+              pageHistory: emptyPageHistory,
               asks: ({ event }) => event.output.asks,
               error: null,
             }),
@@ -776,14 +903,14 @@ export const appMachine = setup({
         reply: {
           // Files alone make a post too.
           guard: ({ context, event }) =>
-            conversationId(context) !== null &&
+            context.page !== null &&
             (event.scheduledAt === undefined || context.canSchedule) &&
             (event.text.trim() !== "" || (event.files?.length ?? 0) > 0),
           target: "sending",
           actions: assign({
             pending: ({ context, event }) => ({
               reply: {
-                threadId: event.threadId ?? conversationId(context)!,
+                threadId: event.threadId ?? context.page!.id,
                 text: event.text.trim(),
                 files: event.files,
                 scheduledAt: event.scheduledAt,
@@ -815,12 +942,13 @@ export const appMachine = setup({
             lists: {},
             counts: {},
             channels: undefined,
-            channelId: null,
+            page: null,
+            pageHistory: emptyPageHistory,
             messages: {},
+            threadDetails: {},
             older: {},
             channelHistory: {},
             fetching: {},
-            selectedId: null,
             error: null,
           }),
         },
@@ -871,20 +999,52 @@ const running = (self: AnyActorRef, id: string) =>
   self.getSnapshot().children[id]?.getSnapshot().status === "active";
 
 /** The open thread, from whichever list holds it. */
-export const selectedThread = ({
-  lists,
-  selectedId,
-}: {
-  lists: Lists;
-  selectedId: string | null;
-}) =>
-  Object.values(lists)
+export function selectedThread({ lists, page }: { lists: Lists; page: Page | null }) {
+  if (page?.kind !== "thread") return;
+  return Object.values(lists)
     .flatMap((list) => list.threads)
-    .find((t) => t.id === selectedId);
+    .find((t) => t.id === page.id);
+}
 
-/** The open thread's or direct message channel's id: what a reply or an ask goes to. */
-const conversationId = (context: { selectedId: string | null; channelId: string | null }) =>
-  context.selectedId ?? context.channelId;
+const threadPage = (thread: Thread): Page => ({
+  kind: "thread",
+  id: thread.id,
+  name: `~${thread.channel}`,
+});
+
+export function pageName(
+  { lists, channels }: { lists: Lists; channels: Category[] | undefined },
+  page: Page | null,
+) {
+  if (!page) return;
+  const thread = selectedThread({ lists, page });
+  if (thread) return `~${thread.channel}`;
+  if (page.kind === "channel") {
+    const channel = channels?.flatMap((c) => c.channels).find((c) => c.id === page.id);
+    if (channel) return `${channel.direct ? "@" : "~"}${channel.name}`;
+  }
+  return page.name ?? page.link?.name;
+}
+
+const messageTarget = (page?: Page | null) =>
+  page?.link?.kind === "thread" ? page.link.messageId : undefined;
+
+const samePage = (a: Page | null | undefined, b: Page | null) =>
+  a?.kind === b?.kind && a?.id === b?.id && messageTarget(a) === messageTarget(b);
+
+function visitPage(context: { page: Page | null; pageHistory: PageHistory }, page: Page | null) {
+  if (samePage(context.page, page)) return { page };
+  const back = context.page
+    ? [...context.pageHistory.back, context.page]
+    : context.pageHistory.back;
+  return {
+    page,
+    pageHistory: {
+      back: samePage(back.at(-1), page) ? back.slice(0, -1) : back,
+      forward: [],
+    },
+  };
+}
 
 /** The space whose list the child is loading. */
 const listing = (lists: Lists, actorId: string) =>
@@ -892,10 +1052,17 @@ const listing = (lists: Lists, actorId: string) =>
 
 /** Shows a changed thread in the list it belongs to and takes it out of any other. */
 function file(
-  context: { settled: boolean; lists: Lists; selectedId: string | null },
+  context: {
+    settled: boolean;
+    lists: Lists;
+    page: Page | null;
+    pageHistory: PageHistory;
+    threadDetails: Record<string, ThreadDetails>;
+    fetching: Record<string, Fetch>;
+  },
   thread: Thread,
 ) {
-  let { selectedId } = context;
+  let { page } = context;
   const lists = { ...context.lists };
   for (const [space, list] of Object.entries(lists) as [string, List][]) {
     if (space === thread.space && thread.settled === context.settled) {
@@ -906,10 +1073,22 @@ function file(
     if (index < 0) continue;
     const threads = list.threads.toSpliced(index, 1);
     // Filing the open thread moves on to the next one in its list, like an inbox.
-    if (selectedId === thread.id) selectedId = (threads[index] ?? threads[index - 1])?.id ?? null;
+    if (page?.kind === "thread" && page.id === thread.id) {
+      const next = threads[index] ?? threads[index - 1];
+      page = next ? threadPage(next) : null;
+    }
     lists[space] = { ...list, threads };
   }
-  return { lists, selectedId };
+  const { id, replies, space, settled } = thread;
+  return {
+    lists,
+    ...visitPage(context, page),
+    ...((context.threadDetails[id] ||
+      context.fetching[id] ||
+      (context.page?.kind === "thread" && context.page.id === id)) && {
+      threadDetails: { ...context.threadDetails, [id]: { replies, place: { space, settled } } },
+    }),
+  };
 }
 
 /** Replaces the thread with the same id, or adds it in order of its latest post. */

@@ -1,14 +1,14 @@
-import { Archive, ArchiveRestore } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronLeft, ChevronRight } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import { fromCallback, fromPromise } from "xstate";
 
 import { isConfigured } from "@domain/settings";
-import type { Thread } from "@domain/thread";
+import { parseChatLink, type Place } from "@domain/thread";
 
 import { Alert, AlertDescription } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
 import { SidebarProvider, SidebarTrigger, useSidebar } from "./components/ui/sidebar";
-import { AppActor, appMachine, selectedThread } from "./app-machine";
+import { AppActor, appMachine, pageName, selectedThread } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { CommandPalette } from "./modules/palette/CommandPalette";
 import { ProfileMenu } from "./modules/profile/ProfileMenu";
@@ -49,6 +49,7 @@ export function App({ backend }: { backend: Backend }) {
           channels: fromPromise(() => backend.channels()),
           setChannelMuted: fromPromise(({ input }) => backend.setChannelMuted(input)),
           viewChannel: fromPromise(({ input }) => backend.viewChannel(input)),
+          resolveLink: fromPromise(({ input }) => backend.resolveLink(input)),
           messages: fromPromise(({ input, signal }) => fetchConversation(backend, input, signal)),
           updates: fromCallback(({ sendBack }) => {
             const focus = () => sendBack({ type: "focusChanged", focused: document.hasFocus() });
@@ -77,13 +78,15 @@ export function App({ backend }: { backend: Backend }) {
 }
 
 function Layout() {
+  const actor = AppActor.useActorRef();
   const selected = AppActor.useSelector((s) => selectedThread(s.context));
-  const channelId = AppActor.useSelector((s) => s.context.channelId);
-  // A direct message channel reads as @person, any other as ~channel.
-  const channelName = AppActor.useSelector(({ context: { channels, channelId: id } }) => {
-    const channel = channels?.flatMap((c) => c.channels).find((c) => c.id === id);
-    return channel && `${channel.direct ? "@" : "~"}${channel.name}`;
-  });
+  const page = AppActor.useSelector((s) => s.context.page);
+  const details = AppActor.useSelector(({ context }) =>
+    context.page?.kind === "thread" ? context.threadDetails[context.page.id] : undefined,
+  );
+  const replies = selected?.replies ?? details?.replies;
+  const place = selected ?? details?.place;
+  const name = AppActor.useSelector(({ context }) => pageName(context, context.page));
   const unconfigured = AppActor.useSelector(
     (s) => !s.matches("booting") && !isConfigured(s.context.settings),
   );
@@ -95,35 +98,50 @@ function Layout() {
     <SidebarProvider
       className="relative h-screen"
       style={{ "--sidebar-width": "320px" } as CSSProperties}
+      onClick={(event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.shiftKey
+        )
+          return;
+        if (!(event.target instanceof Element)) return;
+        const href = event.target.closest("a[href]:not([download])")?.getAttribute("href");
+        const state = actor.getSnapshot();
+        if (
+          (!state.matches("ready") && !state.matches("sending")) ||
+          !href ||
+          !parseChatLink(href, state.context.settings.server)
+        )
+          return;
+        event.preventDefault();
+        actor.send({ type: "openLink", href });
+      }}
     >
       <main className="relative flex min-w-0 flex-1 flex-col">
         {/* Titlebar: macOS draws the window buttons over the left padding. */}
         <header className="electrobun-webkit-app-region-drag flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
-          {selected ? (
-            <>
-              ~{selected.channel}
-              <small className="text-muted-foreground ml-2 font-normal">
-                {selected.replies + 1} messages
-              </small>
-              {!unconfigured && (
-                <div className="electrobun-webkit-app-region-no-drag ml-2 flex">
-                  <SettleButton thread={selected} />
-                </div>
-              )}
-            </>
-          ) : channelId && channelName ? (
-            channelName
-          ) : (
-            "Horse"
+          <span className="truncate">{name ?? "Horse"}</span>
+          {replies !== undefined && (
+            <small className="text-muted-foreground ml-2 shrink-0 font-normal">
+              {replies + 1} messages
+            </small>
+          )}
+          {!unconfigured && (
+            <div className="electrobun-webkit-app-region-no-drag ml-2 flex">
+              <PageHistoryButtons />
+              {page && place && <SettleButton threadId={page.id} place={place} />}
+            </div>
           )}
           <TitlebarActions />
         </header>
         {unconfigured ? (
           <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
-        ) : selected ? (
-          <Conversation id={selected.id} name={`~${selected.channel}`} />
-        ) : channelId && channelName ? (
-          <Conversation id={channelId} name={channelName} />
+        ) : page && name ? (
+          <Conversation id={page.id} name={name} link={page.link ?? null} />
         ) : (
           <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
         )}
@@ -146,6 +164,39 @@ function Layout() {
   );
 }
 
+function PageHistoryButtons() {
+  const { send } = AppActor.useActorRef();
+  const canGoBack = AppActor.useSelector((s) => s.context.pageHistory.back.length > 0);
+  const canGoForward = AppActor.useSelector((s) => s.context.pageHistory.forward.length > 0);
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Go back"
+        title="Go back"
+        disabled={!canGoBack}
+        onClick={() => send({ type: "go", direction: "back" })}
+      >
+        <ChevronLeft />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Go forward"
+        title="Go forward"
+        disabled={!canGoForward}
+        onClick={() => send({ type: "go", direction: "forward" })}
+      >
+        <ChevronRight />
+      </Button>
+    </>
+  );
+}
+
 function TitlebarActions() {
   // With the sidebar closed, its trigger sits in this titlebar's corner.
   const { open } = useSidebar();
@@ -158,22 +209,22 @@ function TitlebarActions() {
   );
 }
 
-function SettleButton({ thread }: { thread: Thread }) {
+function SettleButton({ threadId, place }: { threadId: string; place: Place }) {
   const { send } = AppActor.useActorRef();
   return (
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label={thread.settled ? "Unsettle" : "Settle"}
+      aria-label={place.settled ? "Unsettle" : "Settle"}
       onClick={() =>
         send({
           type: "place",
-          threadId: thread.id,
-          place: { space: thread.space, settled: !thread.settled },
+          threadId,
+          place: { space: place.space, settled: !place.settled },
         })
       }
     >
-      {thread.settled ? <ArchiveRestore /> : <Archive />}
+      {place.settled ? <ArchiveRestore /> : <Archive />}
     </Button>
   );
 }

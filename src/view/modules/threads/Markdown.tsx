@@ -3,6 +3,8 @@ import { standardEmoji } from "@shared/emoji";
 import { ConversationServices } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/tooltip";
+import { cn } from "@view/lib/tw";
+import type { Root as HtmlRoot, RootContent } from "hast";
 import { Check, Copy, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import type { Root } from "mdast";
 import { findAndReplace } from "mdast-util-find-and-replace";
@@ -10,6 +12,7 @@ import {
   createContext,
   type ComponentProps,
   type ElementType,
+  type ReactNode,
   useContext,
   useEffect,
   useMemo,
@@ -100,7 +103,10 @@ function Mention({ handle }: { handle: string }) {
 
 // Custom emoji arrive as data URIs, which the default transform blanks out.
 const urlTransform: UrlTransform = (url, key) =>
-  key === "src" && url.startsWith("data:image/") ? url : defaultUrlTransform(url);
+  (key === "src" && url.startsWith("data:image/")) ||
+  (key === "href" && /^mattermost:\/\//i.test(url))
+    ? url
+    : defaultUrlTransform(url);
 
 // Drops react-markdown's `node` prop so it doesn't land on the DOM element.
 const styled =
@@ -111,9 +117,9 @@ const styled =
 
 const code = styled("code", "bg-muted rounded px-1 font-mono text-[0.9em]");
 
-const QuoteLinks = createContext<{ quotes: readonly Quote[]; source: string } | undefined>(
-  undefined,
-);
+const QuoteLinks = createContext<
+  { quotes: readonly Quote[]; source: string; channelId?: string } | undefined
+>(undefined);
 
 function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   const links = useContext(QuoteLinks);
@@ -133,7 +139,7 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
     }
   }
 
-  // The app listens for new windows and opens them in the system browser.
+  // Workspace links are handled by the app. Other links open in the system browser.
   const link = (
     <a
       className="text-primary underline underline-offset-2"
@@ -146,12 +152,28 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   const quote = quoteForLink(links.quotes, href);
   if (!quote) return link;
 
-  const start = node?.position?.start.offset;
+  const { start, end } = node?.position ?? {};
+  const standalone =
+    start?.offset !== undefined &&
+    end?.offset !== undefined &&
+    !links.source.slice(start.offset - start.column + 1, start.offset).trim() &&
+    /^[^\S\r\n]*(?:\r|\n|$)/.test(links.source.slice(end.offset));
   const hasLabel =
-    start !== undefined &&
-    links.source[start] === "[" &&
+    start?.offset !== undefined &&
+    links.source[start.offset] === "[" &&
     node?.children.some((child) => child.type !== "text" || child.value.trim());
-  if (quote.unavailable || !hasLabel) return <QuoteLink key={href} href={href} initial={quote} />;
+  if (standalone || quote.unavailable || !hasLabel) {
+    return (
+      <QuoteLink
+        key={href}
+        href={href}
+        initial={quote}
+        standalone={standalone}
+        channelId={links.channelId}
+        label={hasLabel && children !== href ? children : undefined}
+      />
+    );
+  }
 
   return (
     <Tooltip>
@@ -171,10 +193,24 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   );
 }
 
-function QuoteLink({ href, initial }: { href: string; initial: Quote }) {
+function QuoteLink({
+  href,
+  initial,
+  standalone,
+  channelId,
+  label,
+}: {
+  href: string;
+  initial: Quote;
+  standalone: boolean;
+  channelId?: string;
+  label?: ReactNode;
+}) {
   const retryQuote = useContext(ConversationServices)?.retryQuote;
   const [retried, setRetried] = useState<{ before: Quote; after: Quote }>();
   const quote = retried?.before === initial ? retried.after : initial;
+  const card = standalone && !quote.unavailable;
+  const hideChannel = card && channelId !== undefined && quote.channelId === channelId;
   const [retrying, setRetrying] = useState(false);
   const [feedback, setFeedback] = useState<
     "Copied" | "Copy failed" | "Thread still unavailable" | "Preview updated"
@@ -213,7 +249,10 @@ function QuoteLink({ href, initial }: { href: string; initial: Quote }) {
     <span
       role="group"
       aria-label="Linked message"
-      className="bg-card inline-flex h-[1lh] max-w-[min(100%,24rem)] rounded-md border align-top"
+      className={cn(
+        "bg-card inline-flex rounded-md border align-top",
+        card ? "relative my-0.5 w-full max-w-96" : "h-[1lh] max-w-[min(100%,24rem)]",
+      )}
     >
       <Button
         asChild={!quote.unavailable}
@@ -222,7 +261,12 @@ function QuoteLink({ href, initial }: { href: string; initial: Quote }) {
         title={quote.unavailable ? "Retry message preview" : undefined}
         onClick={quote.unavailable ? retry : undefined}
         variant="ghost"
-        className="h-full min-w-0 shrink justify-start gap-1.5 rounded-e-none px-1.5 py-0 text-left text-[0.875em] leading-tight font-normal has-[>svg]:px-1.5"
+        className={cn(
+          "min-w-0 shrink justify-start text-left leading-tight font-normal",
+          card
+            ? "grid h-auto min-h-16 flex-1 grid-cols-1 content-center gap-y-0.5 px-2.5 py-2"
+            : "h-full gap-1.5 rounded-e-none px-1.5 py-0 text-[0.875em] has-[>svg]:px-1.5",
+        )}
       >
         {quote.unavailable ? (
           <>
@@ -243,12 +287,45 @@ function QuoteLink({ href, initial }: { href: string; initial: Quote }) {
             href={href}
             target="_blank"
             rel="noreferrer"
-            title={`${quote.user} · ${quote.channel}`}
+            title={hideChannel ? quote.user : `${quote.user} · ${quote.channel}`}
           >
-            <Avatar name={quote.user} src={quote.avatar} className="size-4 shrink-0 text-[9px]" />
-            <span className="max-w-[40%] shrink-0 truncate font-semibold">@{quote.username}</span>
-            <span className="min-w-0 truncate">
-              <MarkdownPreview text={quote.text.trim() || "Open message"} emojis={quote.emojis} />
+            <span
+              className={
+                card
+                  ? "mb-1 flex min-h-6 min-w-0 items-center gap-1.5 pe-8 pointer-coarse:min-h-9 pointer-coarse:pe-11"
+                  : "contents"
+              }
+            >
+              <Avatar
+                name={quote.user}
+                src={quote.avatar}
+                className={card ? "size-5 shrink-0 text-[10px]" : "size-4 shrink-0 text-[9px]"}
+              />
+              <span
+                className={cn(
+                  "min-w-0 truncate font-semibold",
+                  card ? !hideChannel && "max-w-3/5 shrink-0" : "max-w-2/5 shrink-0",
+                )}
+              >
+                {card ? quote.user : `@${quote.username}`}
+              </span>
+              {card && !hideChannel && (
+                <span className="text-muted-foreground truncate">{quote.channel}</span>
+              )}
+            </span>
+            {card && label && <span className="max-h-[1lh] truncate font-medium">{label}</span>}
+            <span
+              className={
+                card
+                  ? "min-w-0 leading-snug whitespace-pre-line [overflow-wrap:anywhere]"
+                  : "min-w-0 truncate"
+              }
+            >
+              <MarkdownPreview
+                text={quote.text.trim() || "Open message"}
+                emojis={quote.emojis}
+                excerpt={card}
+              />
             </span>
           </a>
         )}
@@ -259,7 +336,11 @@ function QuoteLink({ href, initial }: { href: string; initial: Quote }) {
         size="icon-xs"
         aria-label="Copy message link"
         title={!feedback || feedback === "Preview updated" ? "Copy message link" : feedback}
-        className="h-full rounded-s-none border-s"
+        className={
+          card
+            ? "absolute end-1 top-0.5 size-8 pointer-coarse:size-11"
+            : "h-full rounded-s-none border-s"
+        }
         onClick={copy}
       >
         {feedback === "Thread still unavailable" ? (
@@ -308,17 +389,19 @@ export function Markdown({
   text,
   emojis,
   quotes,
+  channelId,
 }: {
   text: string;
   emojis?: Emojis;
   quotes?: readonly Quote[];
+  channelId?: string;
 }) {
   const quoteLinks = useMemo(
-    () => (quotes?.length ? { quotes, source: text } : undefined),
-    [quotes, text],
+    () => (quotes?.length ? { quotes, source: text, channelId } : undefined),
+    [quotes, text, channelId],
   );
   return (
-    <div className="flex flex-col gap-2 [overflow-wrap:anywhere]">
+    <div className="flex flex-col gap-2 text-sm [overflow-wrap:anywhere]">
       <QuoteLinks value={quoteLinks}>
         <ReactMarkdown
           remarkPlugins={[...plugins, mentions, emojiShortcodes(emojis)]}
@@ -332,20 +415,127 @@ export function Markdown({
   );
 }
 
-// Everything else, links and blocks included, unwraps to its text so a preview stays one line.
+// Single-line previews only keep inline formatting inside their enclosing control.
 const inline = ["strong", "em", "del", "code"];
 
-/** A post's text as one line of inline formatting, for places like a list row that is itself a button. */
-export function MarkdownPreview({ text, emojis }: { text: string; emojis?: Emojis }) {
+const excerptHeading = styled("strong", "font-semibold");
+// The card is an inline link in a paragraph, so its table uses phrasing elements with table roles.
+const excerptComponents: Components = {
+  code,
+  h1: excerptHeading,
+  h2: excerptHeading,
+  h3: excerptHeading,
+  h4: excerptHeading,
+  h5: excerptHeading,
+  h6: excerptHeading,
+  table: ({ node: _node, ...props }) => (
+    <span className="block max-w-full overflow-x-auto py-1">
+      <span
+        role="table"
+        className="table max-w-full border-collapse text-[0.875em] whitespace-normal"
+        {...props}
+      />
+    </span>
+  ),
+  thead: styled("span", "table-header-group", { role: "rowgroup" }),
+  tbody: styled("span", "table-row-group", { role: "rowgroup" }),
+  tr: styled("span", "table-row", { role: "row" }),
+  th: styled("span", "table-cell border px-1.5 py-0.5 text-center font-semibold", {
+    role: "columnheader",
+  }),
+  td: styled("span", "table-cell border px-1.5 py-0.5 text-center tabular-nums", { role: "cell" }),
+};
+const tableLayout = new Set(["table", "thead", "tbody", "tr"]);
+const graphemes = new Intl.Segmenter();
+
+/** Clip the rendered text so Markdown formatting and emoji survive the cutoff. */
+const clipExcerpt = () => (tree: HtmlRoot) => {
+  let remaining = 128;
+  let truncated = false;
+
+  const keep = (node: RootContent, index: number, siblings: RootContent[]): boolean => {
+    if (truncated) return false;
+    if (node.type === "element") {
+      if (node.properties.dataEmoji === true) {
+        if (remaining > 0) {
+          remaining--;
+          return true;
+        }
+        truncated = true;
+        return false;
+      }
+      if (tableLayout.has(node.tagName)) {
+        // Markdown inserts newlines between cells and rows for HTML serialization.
+        node.children = node.children.filter((child) => child.type !== "text");
+      }
+      node.children = node.children.filter(keep);
+      if (node.tagName === "tr" && truncated) return false;
+      if (node.tagName === "td" || node.tagName === "th") return true;
+      return node.children.length > 0;
+    }
+    if (node.type !== "text" && node.type !== "raw") return false;
+    if (
+      node.type === "text" &&
+      node.value === "\n" &&
+      [siblings[index - 1], siblings[index + 1]].some(
+        (neighbor) => neighbor?.type === "element" && neighbor.tagName === "table",
+      )
+    )
+      return false;
+    for (const { index: offset } of graphemes.segment(node.value)) {
+      if (remaining === 0) {
+        node.value = node.value.slice(0, offset);
+        truncated = true;
+        break;
+      }
+      remaining--;
+    }
+    return node.value.length > 0;
+  };
+
+  const children = tree.children.filter((node) => node.type !== "doctype").filter(keep);
+  tree.children = truncated
+    ? [
+        {
+          type: "element",
+          tagName: "span",
+          properties: {
+            dataQuoteTruncated: true,
+            className: [
+              "block",
+              "[mask-image:linear-gradient(to_bottom,black_calc(100%_-_0.8em),transparent)]",
+            ],
+          },
+          children,
+        },
+      ]
+    : children;
+};
+
+/** A compact rendering of a post for a list row or standalone link card. */
+export function MarkdownPreview({
+  text,
+  emojis,
+  excerpt = false,
+}: {
+  text: string;
+  emojis?: Emojis;
+  excerpt?: boolean;
+}) {
   return (
     <ReactMarkdown
       remarkPlugins={[...plugins, emojiShortcodes(emojis)]}
+      rehypePlugins={excerpt ? [clipExcerpt] : undefined}
       urlTransform={urlTransform}
       allowElement={(element) =>
-        inline.includes(element.tagName) || element.properties.dataEmoji === true
+        inline.includes(element.tagName) ||
+        element.properties.dataEmoji === true ||
+        (excerpt &&
+          (element.properties.dataQuoteTruncated === true ||
+            Object.hasOwn(excerptComponents, element.tagName)))
       }
       unwrapDisallowed
-      components={{ code }}
+      components={excerpt ? excerptComponents : { code }}
     >
       {text}
     </ReactMarkdown>

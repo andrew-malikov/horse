@@ -1,4 +1,4 @@
-import type { Ask, Message } from "@domain/thread";
+import type { Ask, ChatDestination, Message } from "@domain/thread";
 import { Bot, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -44,7 +44,15 @@ import { QuickLook } from "./QuickLook";
 import { whenVisible } from "./whenVisible";
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
-export function Conversation({ id, name }: { id: string; name: string }) {
+export function Conversation({
+  id,
+  name,
+  link,
+}: {
+  id: string;
+  name: string;
+  link: ChatDestination | null;
+}) {
   // Undefined while they load.
   const messages = AppActor.useSelector((s) => s.context.messages[id]);
   // Older messages are on the server.
@@ -53,13 +61,36 @@ export function Conversation({ id, name }: { id: string; name: string }) {
   // Agent boxes the user opened or closed by hand; conversations themselves live in the machine.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [pane, setPane] = useState<HTMLElement | null>(null);
-  const [thread, setThread] = useState<{ conversationId: string; rootId: string } | null>(null);
+  const [thread, setThread] = useState<{
+    conversationId: string;
+    rootId: string;
+    link: ChatDestination | null;
+  } | null>(null);
   const { edit, onEdit, scroller } = useMessageEdit(id, messages);
   const openRoot =
-    thread?.conversationId === id && messages?.some((m) => m.id === thread.rootId)
+    thread?.conversationId === id &&
+    thread.link === link &&
+    messages?.some((m) => m.id === thread.rootId)
       ? thread.rootId
       : undefined;
   if (thread && !openRoot) setThread(null);
+  const jumped = useRef<ChatDestination | null>(null);
+  const target =
+    link?.kind === "thread" && messages?.find((message) => message.id === link.messageId);
+  useLayoutEffect(() => {
+    if (!target) {
+      jumped.current = null;
+      return;
+    }
+    if (jumped.current === link) return;
+    const message = scroller.current?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(target.id)}"]`,
+    );
+    if (!message) return;
+    jumped.current = link;
+    message.scrollIntoView({ block: "center", inline: "nearest" });
+    message.focus({ preventScroll: true });
+  }, [link, target, scroller]);
 
   return (
     <section
@@ -85,7 +116,8 @@ export function Conversation({ id, name }: { id: string; name: string }) {
               ? {
                   pane,
                   open: openRoot === m.id,
-                  onOpen: (open) => setThread(open ? { conversationId: id, rootId: m.id } : null),
+                  onOpen: (open) =>
+                    setThread(open ? { conversationId: id, rootId: m.id, link } : null),
                 }
               : undefined
           }
@@ -299,6 +331,9 @@ function MessageItem({
 }) {
   // Only this message's agent conversation, so asks elsewhere don't re-render it.
   const conversation = AppActor.useSelector((s) => s.context.asks[m.id]) ?? [];
+  const linked = AppActor.useSelector(
+    ({ context: { page } }) => page?.link?.kind === "thread" && page.link.messageId === m.id,
+  );
   const { send } = AppActor.useActorRef();
   const pending = isPending(conversation);
   const asked = conversation.length > 0;
@@ -326,6 +361,7 @@ function MessageItem({
   return (
     <li
       data-message-id={m.id}
+      tabIndex={linked ? -1 : undefined}
       className={cn(
         "relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2.5",
         inImageRow && "w-max max-w-full shrink-0",
@@ -350,7 +386,7 @@ function MessageItem({
               <QuickLook handle={m.username}>
                 <button
                   type="button"
-                  className="text-foreground mr-1.5 text-sm font-bold hover:underline"
+                  className="text-foreground mr-1.5 text-sm font-semibold hover:underline"
                 >
                   {m.user}
                 </button>
@@ -385,7 +421,7 @@ function MessageItem({
                   "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
               )}
             >
-              <Markdown text={m.text} emojis={m.emojis} quotes={m.quotes} />
+              <Markdown text={m.text} emojis={m.emojis} quotes={m.quotes} channelId={m.channelId} />
             </div>
             {long && (
               <Button
@@ -401,7 +437,7 @@ function MessageItem({
             {m.attachments?.map((text, i) => (
               // oxlint-disable-next-line no-array-index-key -- a post's attachments never reorder
               <div key={i} className="bg-card mt-2 rounded-lg border p-3 shadow-xs">
-                <Markdown text={text} emojis={m.emojis} quotes={m.quotes} />
+                <Markdown text={text} emojis={m.emojis} quotes={m.quotes} channelId={m.channelId} />
               </div>
             ))}
             {m.files && m.files.length > 0 && (

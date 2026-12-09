@@ -1,7 +1,6 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
-  Counts,
   CustomEmojiPreview,
   DraftRequest,
   FileDownload,
@@ -19,10 +18,12 @@ import type {
   Question,
   Space,
   SpaceChange,
+  SpaceCounts,
   Thread,
   ThreadPage,
   Category,
   ChannelMute,
+  ChatDestination,
 } from "@domain/thread";
 
 export type HorseRPC = {
@@ -51,7 +52,7 @@ export type HorseRPC = {
       /** Applies the change, if any; answers with every space in order. */
       spaces: { params: SpaceChange | undefined; response: Space[] };
       /** Unread threads per space, across every thread stored. */
-      counts: { params: void; response: Counts };
+      counts: { params: void; response: SpaceCounts };
       /** Every channel the user is in, by category, all at once. */
       channels: { params: void; response: Category[] };
       setChannelMuted: { params: ChannelMute; response: void };
@@ -63,6 +64,7 @@ export type HorseRPC = {
         params: { threadId: string; cursor?: string };
         response: MessagePage;
       };
+      resolveLink: { params: string; response: ChatDestination };
       retryQuote: { params: string; response: Quote };
       /** The user's saved agent conversations, keyed by message id. */
       asks: { params: void; response: Record<string, Ask[]> };

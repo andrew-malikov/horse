@@ -17,6 +17,17 @@ const open = async (page: Page, backend: Omit<Backend, "subscribe">) => {
 
 Given("the app is open", ({ page }) => open(page, mockBackend()));
 
+Given("the app is open with the design thread outside the loaded sidebar lists", ({ page }) => {
+  const backend = mockBackend();
+  return open(page, {
+    ...backend,
+    threads: async (query) => {
+      const result = await backend.threads(query);
+      return { ...result, threads: result.threads.filter((thread) => thread.channel !== "design") };
+    },
+  });
+});
+
 Given("an unavailable thread becomes available on the second retry", ({ page }) => {
   const backend = mockBackend();
   let failed = false;
@@ -196,11 +207,48 @@ When("I mention {string} in a reply", async ({ page }, name: string) => {
 });
 
 Then("I see the message {string}", async ({ page }, text: string) => {
-  await expect(page.getByRole("listitem").filter({ hasText: text })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("listitem").filter({ hasText: text }),
+  ).toBeVisible();
+});
+
+When("I follow the message link {string}", async ({ page }, name: string) => {
+  await page.getByRole("main").getByRole("link", { name }).click();
+});
+
+Then("the message {string} has focus", async ({ page }, text: string) => {
+  await expect(
+    page.getByRole("main").getByRole("listitem").filter({ hasText: text }),
+  ).toBeFocused();
+});
+
+Then(
+  "the thread header shows {string} and {string}",
+  async ({ page }, name: string, count: string) => {
+    const header = page.locator("main > header");
+    await expect(header.getByText(name, { exact: true })).toBeVisible();
+    await expect(header.getByText(count, { exact: true })).toBeVisible();
+  },
+);
+
+When("I click the thread header button {string}", async ({ page }, name: string) => {
+  await page.locator("main > header").getByRole("button", { name, exact: true }).click();
+});
+
+Then("the thread header has an {string} button", async ({ page }, name: string) => {
+  await expect(
+    page.locator("main > header").getByRole("button", { name, exact: true }),
+  ).toBeVisible();
+});
+
+Then("the {string} button is disabled", async ({ page }, name: string) => {
+  await expect(page.getByRole("button", { name, exact: true })).toBeDisabled();
 });
 
 Then("I do not see the message {string}", async ({ page }, text: string) => {
-  await expect(page.getByRole("listitem").filter({ hasText: text })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("listitem").filter({ hasText: text })).toHaveCount(
+    0,
+  );
 });
 
 Then("the replies show the message {string}", async ({ page }, text: string) => {
@@ -353,7 +401,7 @@ Then("the joined reply {string} shows its message menu button", async ({ page },
 When("I open the agent panel from the message menu on {string}", async ({ page }, text: string) => {
   await messageMenu(page, text).press("Enter");
   await expect(page.getByRole("menuitem", { name: "Add reaction" })).toBeFocused();
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "Ask the agent" })).toBeFocused();
   await page.keyboard.press("Enter");
 });
@@ -964,6 +1012,14 @@ When("I show more threads in the {string} space", async ({ page }, name: string)
 
 When("I collapse the {string} space", async ({ page }, name: string) => {
   await space(page, name).getByRole("button", { expanded: true }).click();
+});
+
+Then("the {string} space shows {string} items", async ({ page }, name: string, count: string) => {
+  const label = count.endsWith("+") ? " or more items" : " total";
+  const header = space(page, name).getByRole("button", {
+    name: `${name} ${count.replace(/\+$/, "")}${label}`,
+  });
+  await expect(header).toContainText(`${count}${label}`);
 });
 
 Then(

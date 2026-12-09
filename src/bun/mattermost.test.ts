@@ -4,13 +4,22 @@ import type { Thread } from "@domain/thread";
 import { connectMattermost } from "./mattermost";
 import { openStore } from "./store";
 
-it("reports unavailable previews for the full permalink IDs", async () => {
+it("reports unavailable previews and resolves links on the connected server", async () => {
   const forbidden = "a".repeat(26);
   const missing = "b".repeat(26);
   const longer = "c".repeat(27);
   const requested: string[] = [];
   let available = false;
   const user = { id: "me", username: "me" };
+  const reply = {
+    id: longer,
+    root_id: "root",
+    channel_id: "chat",
+    user_id: user.id,
+    type: "",
+    message: "Available now",
+    create_at: 10,
+  };
   const json = (data: unknown, status = 200) =>
     Response.json(data, { status, headers: { "Content-Type": "application/json" } });
   const server = Bun.serve({
@@ -28,7 +37,8 @@ it("reports unavailable previews for the full permalink IDs", async () => {
         case "/api/v4/users/me/image":
           return new Response("", { headers: { "Content-Type": "image/png" } });
         case "/api/v4/channels/chat":
-          return json({ name: "chat", type: "O" });
+        case "/api/v4/teams/name/team/channels/name/chat":
+          return json({ id: "chat", name: "chat", type: "O" });
         case "/api/v4/channels/chat/posts":
           return json({
             order: ["root"],
@@ -45,9 +55,13 @@ it("reports unavailable previews for the full permalink IDs", async () => {
         case `/api/v4/posts/${forbidden}`:
           return json({ status_code: 403 }, 403);
         case `/api/v4/posts/${longer}`:
-          return available
-            ? json({ id: longer, channel_id: "chat", user_id: user.id, message: "Available now" })
-            : new Response("<h1>Not found</h1>", { status: 404 });
+          return available ? json(reply) : new Response("<h1>Not found</h1>", { status: 404 });
+        case "/api/v4/posts/root/thread":
+          return json({
+            order: [longer],
+            posts: { root: { reply_count: 8 }, [longer]: reply },
+            has_next: true,
+          });
         default:
           return json({ status_code: 404 }, 404);
       }
@@ -70,6 +84,7 @@ it("reports unavailable previews for the full permalink IDs", async () => {
     close = client.close;
     const { messages } = await client.posts("chat");
     expect(requested.sort()).toEqual([forbidden, missing, longer]);
+    expect(messages[0]?.channelId).toBe("chat");
     expect(messages[0]?.quotes).toEqual([
       { id: forbidden, origin, unavailable: "forbidden" },
       { id: missing, origin, unavailable: "not-found" },
@@ -82,11 +97,30 @@ it("reports unavailable previews for the full permalink IDs", async () => {
     expect(await client.retryQuote(href)).toMatchObject({
       id: longer,
       origin,
+      channelId: "chat",
       text: "Available now",
     });
     await expect(
       client.retryQuote(href.replace(origin, "https://other.example.com")),
     ).rejects.toThrow("Expected a link to a message on this server");
+    expect(await client.resolveLink(`${origin}/team/channels/chat`)).toEqual({
+      kind: "channel",
+      id: "chat",
+      name: "~chat",
+    });
+    expect(await client.resolveLink(href)).toEqual({
+      kind: "thread",
+      id: "root",
+      name: "~chat",
+      messageId: longer,
+    });
+    const page = await client.messages("root");
+    expect(page.messages.map(({ id }) => id)).toEqual([longer]);
+    expect(page.thread?.replies).toBe(8);
+    expect(page.thread?.place).toBeUndefined();
+    await expect(
+      client.resolveLink(href.replace(origin, "https://other.example.com")),
+    ).rejects.toThrow("Expected a link to this Mattermost server");
   } finally {
     close?.();
     void server.stop(true);
@@ -191,7 +225,7 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     current = { ...raw, last_viewed_at: 20, unread_mentions: 0 };
     await until(() => changes.at(-1)?.unread === false);
     expect(invalidations).toBe(2);
-    expect(store.counts(serverUrl)).toEqual({});
+    expect(store.counts(serverUrl).guest).toEqual({ open: 1, settled: 0, unread: 0 });
     expect(store.threadMentions(serverUrl)).toEqual({});
 
     drop();
@@ -199,7 +233,7 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     await until(() => changes.at(-1)?.replies === 2);
     expect(invalidations).toBe(3);
     expect(resumes).toEqual(["", "s1", "s2"]);
-    expect(store.counts(serverUrl)).toEqual({ guest: 1 });
+    expect(store.counts(serverUrl).guest).toEqual({ open: 1, settled: 0, unread: 1 });
     expect(store.threadMentions(serverUrl)).toEqual({ chat: 1 });
 
     const beforeRead = channelReads;

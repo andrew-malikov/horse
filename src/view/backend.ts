@@ -3,7 +3,6 @@ import { createContext, useContext } from "react";
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   Ask,
-  Counts,
   CustomEmojiPreview,
   DraftRequest,
   FileDownload,
@@ -21,10 +20,12 @@ import type {
   Question,
   Space,
   SpaceChange,
+  SpaceCounts,
   Thread,
   ThreadPage,
   Category,
   ChannelMute,
+  ChatDestination,
 } from "@domain/thread";
 
 /** What the view needs from the host; Electrobun in the app, Playwright in tests. */
@@ -40,12 +41,13 @@ export type Backend = {
   readonly clearCustomStatus: () => Promise<Profile>;
   readonly logout: () => Promise<void>;
   readonly spaces: (change?: SpaceChange) => Promise<Space[]>;
-  readonly counts: () => Promise<Counts>;
+  readonly counts: () => Promise<SpaceCounts>;
   readonly channels: () => Promise<Category[]>;
   readonly setChannelMuted: (params: ChannelMute) => Promise<void>;
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
+  readonly resolveLink: (href: string) => Promise<ChatDestination>;
   readonly retryQuote: (href: string) => Promise<Quote>;
   readonly asks: () => Promise<Record<string, Ask[]>>;
   readonly canSchedule: () => Promise<boolean>;
@@ -97,21 +99,24 @@ export async function fetchConversation(
   signal: AbortSignal,
 ): Promise<MessagePage> {
   const messages: Message[] = [];
+  let thread: MessagePage["thread"];
   for (;;) {
     signal.throwIfAborted();
     // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
     const page = await (channel
       ? backend.posts({ channelId: id, cursor })
       : backend.messages({ threadId: id, cursor }));
+    if (page.cursor !== undefined && page.cursor === cursor)
+      throw new Error("Mattermost returned the same page twice.");
     messages.push(...page.messages);
+    thread = page.thread ?? thread;
     if (
       through === undefined ||
       page.cursor === undefined ||
       page.messages.some((message) => message.id !== id && message.at < through)
     ) {
-      return { messages, cursor: page.cursor };
+      return { messages, cursor: page.cursor, thread };
     }
-    if (page.cursor === cursor) throw new Error("Mattermost returned the same page twice.");
     cursor = page.cursor;
   }
 }

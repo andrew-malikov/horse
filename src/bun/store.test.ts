@@ -106,7 +106,7 @@ it("keeps a filed thread where it was put, unsettling it when a new message arri
   expect(replied).toMatchObject({ space: "imbox", settled: false });
 });
 
-it("counts unread threads per space, leaving out settled ones and ones read elsewhere", () => {
+it("counts open, settled, and unread threads per space for the current server", () => {
   // Arrange
   const store = tempStore();
   const thread = (id: string, viewedAt: number) => ({
@@ -117,6 +117,7 @@ it("counts unread threads per space, leaving out settled ones and ones read else
   for (const id of ["opened", "settled", "filed", "elsewhere"])
     store.saveThread("s", thread(id, 1));
   store.saveThread("s", thread("seen", 2));
+  store.saveThread("other-server", thread("other", 1));
   store.place("settled", { space: "guest", settled: true });
   store.place("filed", { space: "imbox", settled: false });
 
@@ -126,7 +127,10 @@ it("counts unread threads per space, leaving out settled ones and ones read else
 
   // Assert
   expect(opened).toMatchObject({ unread: false });
-  expect(store.counts("s")).toEqual({ imbox: 1 });
+  expect(store.counts("s")).toEqual({
+    guest: { open: 3, settled: 1, unread: 0 },
+    imbox: { open: 1, settled: 0, unread: 1 },
+  });
 });
 
 it("counts unread reply mentions per channel, including filed threads", () => {

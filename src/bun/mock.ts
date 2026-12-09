@@ -3,7 +3,7 @@ import {
   type Category,
   type Channel,
   type ChannelMute,
-  type Counts,
+  type ChatDestination,
   type DraftRequest,
   type FileDownload,
   type MentionTarget,
@@ -17,11 +17,13 @@ import {
   type Question,
   type Space,
   type SpaceChange,
+  type SpaceCounts,
   type Thread,
   type ThreadPage,
   type Upload,
   defaultSpaces,
   guest,
+  parseChatLink,
   quoteForLink,
 } from "@domain/thread";
 
@@ -89,6 +91,9 @@ export function mockBackend(
     token: "mock",
   },
 ) {
+  const designThreadId = "e".repeat(26);
+  const designReplyId = "f".repeat(26);
+  const designReply = "Feels odd at first, but the reading area gets the prime spot.";
   // All unread, so opening one leaves the other two counted.
   const threads: Mocked[] = [
     {
@@ -96,7 +101,24 @@ export function mockBackend(
       channel: "town-square",
       unread: true,
       messages: [
-        message("alice", 50, "Anyone looked at why the nightly build is flaky?", { id: "t1" }),
+        message("alice", 50, "Anyone looked at why the nightly build is flaky?", {
+          id: "t1",
+          channelId: "town-square",
+          attachments: [
+            `[Design channel](/team/channels/design) · [Design thread](/team/threads/${designThreadId})\n\n[Design reply](https://mock.example.com/team/pl/${designReplyId})`,
+          ],
+          quotes: [
+            {
+              id: designReplyId,
+              origin: "https://mock.example.com",
+              channelId: "design",
+              user: "Dave",
+              username: "dave",
+              text: designReply,
+              channel: "design",
+            },
+          ],
+        }),
         message("bob", 42, "Looks like the integration tests race on the db fixture."),
         message("ci-bot", 41.5, "", {
           bot: true,
@@ -158,15 +180,15 @@ export function mockBackend(
       ],
     },
     {
-      id: "t2",
+      id: designThreadId,
       channel: "design",
       unread: true,
       replyMentions: 1,
       messages: [
         message("carol", 1500, "Thread list on the right, messages on the left. Thoughts?", {
-          id: "t2",
+          id: designThreadId,
         }),
-        message("dave", 1440, "Feels odd at first, but the reading area gets the prime spot."),
+        message("dave", 1440, designReply, { id: designReplyId }),
         message(
           "carol",
           1430,
@@ -317,11 +339,16 @@ export function mockBackend(
         ),
       }));
     },
-    counts: async (): Promise<Counts> => {
-      const counts: Record<string, number> = {};
+    counts: async (): Promise<SpaceCounts> => {
+      const counts: Record<string, { open: number; settled: number; unread: number }> = {};
       for (const t of threads) {
         const { space, settled } = placeOf(t.id);
-        if (t.unread && !settled) counts[space] = (counts[space] ?? 0) + 1;
+        const count = (counts[space] ??= { open: 0, settled: 0, unread: 0 });
+        if (settled) count.settled++;
+        else {
+          count.open++;
+          if (t.unread) count.unread++;
+        }
       }
       return counts;
     },
@@ -356,6 +383,7 @@ export function mockBackend(
       return {
         messages: thread.messages.slice(start, end),
         cursor: start > 0 ? String(start) : undefined,
+        thread: { replies: thread.messages.length - 1, place: placeOf(threadId) },
       };
     },
     channels: async (): Promise<Category[]> => [
@@ -427,6 +455,30 @@ export function mockBackend(
           messages[index] = { ...post, reactions, myReactions: mine, emojis };
         }
       }
+    },
+    resolveLink: async (href: string): Promise<ChatDestination> => {
+      const link = parseChatLink(href, settings.server);
+      if (!link) throw new Error("Expected a link to this Mattermost server.");
+      if ("postId" in link) {
+        const thread = threads.find((t) => t.messages.some((m) => m.id === link.postId));
+        if (!thread) throw new Error("The linked message is unavailable.");
+        return {
+          kind: "thread",
+          id: thread.id,
+          name: `~${thread.channel}`,
+          messageId: link.postId,
+        };
+      }
+      if (link.direct) {
+        const person = people.find(
+          ({ channel }) => channel.id === link.name || `@${channel.name}` === link.name,
+        );
+        if (person)
+          return { kind: "channel", id: person.channel.id, name: `@${person.channel.name}` };
+      } else if (threads.some(({ channel }) => channel === link.name)) {
+        return { kind: "channel", id: link.name, name: `~${link.name}` };
+      }
+      throw new Error("The linked channel is unavailable.");
     },
     retryQuote: async (href: string) => {
       for (const thread of threads) {

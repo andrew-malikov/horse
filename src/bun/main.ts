@@ -129,6 +129,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       viewChannel: async ({ channelId }) => (await mattermost()).viewChannel(channelId),
       posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
+      resolveLink: async (href) => (await mattermost()).resolveLink(href),
       retryQuote: async (href) => (await mattermost()).retryQuote(href),
       asks: store.asks,
       canSchedule: async () => (await mattermost()).canSchedule(),
@@ -155,7 +156,7 @@ new BrowserWindow({
   trafficLightOffset: { x: 4, y: 4 },
 });
 
-// Links in posts open in the system browser, never inside the app's webview.
+// The view handles workspace navigation. Other links open in the system browser.
 electrobunEventEmitter.on(
   "new-window-open",
   ({ data: { detail } }: ElectrobunEvent<{ detail: string | { url: string } }, unknown>) => {

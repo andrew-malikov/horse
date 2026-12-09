@@ -28,6 +28,7 @@ declare global {
     horseViewChannel: Host["viewChannel"];
     horsePosts: Host["posts"];
     horseMessages: Host["messages"];
+    horseResolveLink: Host["resolveLink"];
     horseRetryQuote: Host["retryQuote"];
     horseAsks: Host["asks"];
     horseCanSchedule: Host["canSchedule"];
@@ -62,6 +63,7 @@ createRoot(document.getElementById("root")!).render(
       viewChannel: (p) => window.horseViewChannel(p),
       posts: (p) => window.horsePosts(p),
       messages: (p) => window.horseMessages(p),
+      resolveLink: (href) => window.horseResolveLink(href),
       retryQuote: (href) => window.horseRetryQuote(href),
       asks: () => window.horseAsks(),
       canSchedule: () => window.horseCanSchedule(),

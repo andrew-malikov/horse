@@ -34,6 +34,51 @@ it("renders both Mattermost names for the lion emoji", () => {
   expect(html).toBe("🦁 🦁");
 });
 
+it.each([false, true])("fades a card excerpt only past 128 characters (%s)", (overflow) => {
+  const line = `${"a".repeat(125)}👩🏽‍💻`;
+  const html = renderToStaticMarkup(
+    createElement(MarkdownPreview, {
+      text: `A\n**${line}${overflow ? "Z" : ""}**`,
+      excerpt: true,
+    }),
+  );
+  expect(html).toContain(`A\n<strong>${line}</strong>`);
+  expect(html.includes("data-quote-truncated")).toBe(overflow);
+  expect(html).not.toContain("Z");
+});
+
+it("keeps a pipeline report aligned and fades before a partial results row", () => {
+  const title = "✅ wms-csharp-web-icargo-inbound: pipeline 2026-12-09 15:20:09 rsharafutdinovi";
+  const html = renderToStaticMarkup(
+    createElement(MarkdownPreview, {
+      text: [
+        `### ${title}`,
+        "",
+        "| ✅ Passed | ❌ Failed | ⚠️ Broken | ➖ Skipped |",
+        "| :---: | :---: | :---: | :---: |",
+        "| 493 | 0 | 0 | 0 |",
+        `| 4 | 1 | 2 | ${"9".repeat(20)} |`,
+      ].join("\n"),
+      excerpt: true,
+    }),
+  );
+  expect(html).toContain(`${title}</strong>`);
+  expect(html).toContain('role="table"');
+  expect([...html.matchAll(/role="columnheader"[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])).toEqual([
+    "✅ Passed",
+    "❌ Failed",
+    "⚠️ Broken",
+    "➖ Skipped",
+  ]);
+  expect([...html.matchAll(/role="cell"[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])).toEqual([
+    "493",
+    "0",
+    "0",
+    "0",
+  ]);
+  expect(html).toContain("data-quote-truncated");
+});
+
 it("turns @usernames into mentions, but not email addresses, @here or a sentence's dot", () => {
   const html = renderToStaticMarkup(
     createElement(Markdown, {
@@ -93,3 +138,48 @@ it("only previews the linked destination on the server where the post was found"
   expect(html).toContain(">other server</a>");
   expect(html).toContain(">missing</a>");
 });
+
+it.each([
+  { channelId: "other-dev-channel", channelLabels: 2 },
+  { channelId: "dev-channel", channelLabels: 0 },
+  { channelId: undefined, channelLabels: 2 },
+])(
+  "shows full previews with $channelLabels channel labels for $channelId",
+  ({ channelId, channelLabels }) => {
+    const id = "abcdefghijklmnopqrstuvwxyz";
+    const url = `https://chat.test/team/pl/${id}`;
+    const missing = "aaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const html = renderToStaticMarkup(
+      createElement(Markdown, {
+        channelId,
+        text: [
+          "See this thread",
+          `  ${url}  `,
+          `or ${url}`,
+          `${url} for context`,
+          `[Reproduction steps](${url})`,
+          `https://chat.test/team/pl/${missing}`,
+        ].join("\r\n"),
+        quotes: [
+          {
+            id,
+            origin: "https://chat.test",
+            channel: "dev",
+            channelId: "dev-channel",
+            user: "Alice",
+            username: "alice",
+            text: "Fixed **in production**.",
+          },
+          { id: missing, origin: "https://chat.test", unavailable: "not-found" },
+        ],
+      }),
+    );
+    expect(html.match(/>Alice<\/span>/g)).toHaveLength(2);
+    expect(html.match(/>@alice<\/span>/g)).toHaveLength(2);
+    expect(html.match(/>dev<\/span>/g) ?? []).toHaveLength(channelLabels);
+    expect(html.match(/Fixed <strong>in production<\/strong>\./g)).toHaveLength(4);
+    expect(html).toContain(">Reproduction steps</span>");
+    expect(html).toContain(">thread unavailable</span>");
+    expect(html.match(/aria-label="Copy message link"/g)).toHaveLength(5);
+  },
+);

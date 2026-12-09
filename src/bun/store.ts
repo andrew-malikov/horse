@@ -4,7 +4,6 @@ import { secrets } from "bun";
 import type { Connection, Preferences, Settings, Theme } from "@domain/settings";
 import {
   type Ask,
-  type Counts,
   type DraftRequest,
   defaultSpaces,
   guest,
@@ -13,6 +12,7 @@ import {
   type SavedDraft,
   type Space,
   type SpaceChange,
+  type SpaceCounts,
   type Upload,
 } from "@domain/thread";
 
@@ -282,18 +282,21 @@ export function openStore(path: string) {
         )
         .all(server, JSON.stringify(unreadIds))
         .map(filed),
-    counts: (server: string): Counts =>
+    counts: (server: string): SpaceCounts =>
       Object.fromEntries(
         db
-          .query<{ space: string; n: number }, [string]>(
-            `select space, count(*) as n from threads
-             where server = ? and settled = 0 and ${isUnread} group by space`,
+          .query<{ space: string; open: number; settled: number; unread: number }, [string]>(
+            `select space,
+                    count(case when settled = 0 then 1 end) as open,
+                    count(case when settled = 1 then 1 end) as settled,
+                    count(case when settled = 0 and ${isUnread} then 1 end) as unread
+             from threads where server = ? group by space`,
           )
           .all(server)
-          .map(({ space, n }) => [space, n]),
+          .map(({ space, ...count }) => [space, count]),
       ),
     /** Unread mentions in replies, which Mattermost tracks separately from channel root posts. */
-    threadMentions: (server: string): Counts =>
+    threadMentions: (server: string): Readonly<Record<string, number>> =>
       Object.fromEntries(
         db
           .query<{ channel: string; n: number }, [string]>(

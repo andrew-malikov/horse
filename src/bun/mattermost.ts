@@ -6,11 +6,12 @@ import type { UserThreadWithPost } from "@mattermost/types/threads";
 import type { UserProfile, UserStatus } from "@mattermost/types/users";
 
 import { type Connection, defaultUserAgent } from "@domain/settings";
-import { parsePermalink } from "@domain/thread";
+import { guest, parseChatLink, parsePermalink } from "@domain/thread";
 import type {
   Category,
   Channel,
   ChannelMute,
+  ChatDestination,
   MentionTarget,
   MentionUser,
   Message,
@@ -155,6 +156,7 @@ export async function connectMattermost(
     return {
       id,
       origin: url,
+      channelId: quoted.channel_id,
       user: fullName(author),
       username: author.username,
       avatar: await avatar(quoted.user_id),
@@ -227,6 +229,7 @@ export async function connectMattermost(
     postLocations.set(post.id, [post.channel_id, post.root_id || post.id]);
     return {
       id: post.id,
+      channelId: post.channel_id,
       user: await username(post.user_id),
       username: (await userById(post.user_id)).username,
       avatar: await avatar(post.user_id),
@@ -492,6 +495,7 @@ export async function connectMattermost(
         if (!known || post.type.startsWith("system_")) return;
         if (!post.root_id) shownRoots.add(post.id);
         else if (shownRoots.has(post.root_id)) onPostsChanged([post.channel_id]);
+        if (post.root_id && !store.thread(post.root_id, url)) onPostsChanged([post.root_id]);
         const delivery = Symbol();
         delivering.set(post.id, delivery);
         try {
@@ -547,6 +551,43 @@ export async function connectMattermost(
   socket.initialize(`${url.replace(/^http/, "ws")}/api/v4/websocket`, token);
 
   return {
+    resolveLink: async (href: string): Promise<ChatDestination> => {
+      const link = parseChatLink(href, url);
+      if (!link) throw new Error("Expected a link to this Mattermost server.");
+      if ("postId" in link) {
+        const post = await client.getPost(link.postId);
+        if (post.type.startsWith("system_")) throw new Error("The linked message is unavailable.");
+        const { channel: name } = await channelOf(post.channel_id);
+        return {
+          kind: "thread",
+          id: post.root_id || post.id,
+          name: `~${name}`,
+          messageId: post.id,
+        };
+      }
+
+      let found: ServerChannel | undefined;
+      if (link.direct) {
+        const user = link.name.startsWith("@")
+          ? await client.getUserByUsername(link.name.slice(1))
+          : undefined;
+        found = (await myChannels()).find((candidate) =>
+          user
+            ? candidate.type === "D" && otherUser(candidate.name) === user.id
+            : (candidate.type === "D" || candidate.type === "G") &&
+              (candidate.id === link.name || candidate.name === link.name),
+        );
+      } else {
+        found = await client.getChannelByNameAndTeamName(link.team, link.name);
+      }
+      if (!found) throw new Error("The linked channel is unavailable.");
+      const destination = await toChannel(found);
+      return {
+        kind: "channel",
+        id: destination.id,
+        name: `${destination.direct ? "@" : "~"}${destination.name}`,
+      };
+    },
     retryQuote: async (href: string) => {
       const link = parsePermalink(href);
       if (link?.origin !== url) throw new Error("Expected a link to a message on this server.");
@@ -614,7 +655,14 @@ export async function connectMattermost(
       await client.unsetCustomStatus();
       return profile();
     },
-    counts: () => store.counts(url),
+    counts: () => {
+      const counts = store.counts(url);
+      if (teamIds.every((id) => store.horizon(id)?.before === null)) return counts;
+      return {
+        ...counts,
+        [guest]: { ...(counts[guest] ?? { open: 0, settled: 0, unread: 0 }), openPartial: true },
+      };
+    },
     spaces: (change?: SpaceChange) => store.spaces(change, JSON.stringify([url, me.id])),
     /** Files the thread at the place. */
     place: async ({ threadId, ...place }: Place & { threadId: string }) => {
@@ -723,10 +771,16 @@ export async function connectMattermost(
       }
       const page = order.map((id) => posts[id]!).sort((a, b) => a.create_at - b.create_at);
       const oldest = order.findLast((id) => id !== threadId);
+      const messages = await Promise.all(
+        page.filter((post) => !post.type.startsWith("system_")).map(toMessage),
+      );
+      const filed = root && store.thread(threadId, url);
       return {
-        messages: await Promise.all(
-          page.filter((post) => !post.type.startsWith("system_")).map(toMessage),
-        ),
+        messages,
+        thread: root && {
+          replies: root.reply_count,
+          place: filed && { space: filed.space, settled: filed.settled },
+        },
         cursor:
           has_next && oldest
             ? JSON.stringify({ id: oldest, at: posts[oldest]!.create_at })

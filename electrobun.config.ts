@@ -11,6 +11,7 @@ export default {
     copy: {
       "dist/index.html": "views/mainview/index.html",
       "dist/assets": "views/mainview/assets",
+      "src/view/fonts/inter-OFL.txt": "views/mainview/inter-OFL.txt",
     },
     mac: {
       codesign: Boolean(process.env.ELECTROBUN_DEVELOPER_ID),
