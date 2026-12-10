@@ -289,10 +289,11 @@ export function DownloadButton({ file, iconOnly }: { file: FileDownload; iconOnl
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<{ message: string; error?: boolean }>();
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="flex max-w-full flex-wrap items-center gap-1">
       <Button
         variant={iconOnly ? "ghost" : "outline"}
         size={iconOnly ? "icon-xs" : "xs"}
+        className="max-w-full"
         aria-label={`Download ${file.name}`}
         title={`Download ${file.name}`}
         disabled={pending}
@@ -313,10 +314,13 @@ export function DownloadButton({ file, iconOnly }: { file: FileDownload; iconOnl
         }}
       >
         <Download />
-        {!iconOnly && file.name}
+        {!iconOnly && <span className="truncate">{file.name}</span>}
       </Button>
       {result && (
-        <span role={result.error ? "alert" : "status"} className="text-muted-foreground text-xs">
+        <span
+          role={result.error ? "alert" : "status"}
+          className="text-muted-foreground text-xs wrap-anywhere"
+        >
           {result.message}
         </span>
       )}

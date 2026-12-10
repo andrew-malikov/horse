@@ -4,6 +4,95 @@ import type { Thread } from "@domain/thread";
 import { connectMattermost } from "./mattermost";
 import { openStore } from "./store";
 
+it("keeps the server's saved-post order and continues past a short page", async () => {
+  const user = { id: "me", username: "me" };
+  const old = {
+    id: "old",
+    create_at: 10,
+    channel_id: "chat",
+    user_id: user.id,
+    type: "",
+    message: "Old",
+  };
+  const reply = { ...old, id: "reply", root_id: "root", create_at: 20, message: "Saved reply" };
+  let hasFlags = true;
+  const json = (data: unknown, status = 200) =>
+    Response.json(data, { status, headers: { "Content-Type": "application/json" } });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const { pathname, searchParams } = new URL(request.url);
+      switch (pathname) {
+        case "/api/v4/users/me":
+          return json(user);
+        case "/api/v4/users/me/teams":
+          return json([]);
+        case "/api/v4/channels/chat":
+          return json({ id: "chat", name: "chat", type: "O" });
+        case "/api/v4/users/me/preferences":
+          return json(
+            hasFlags ? Array.from({ length: 31 }, () => ({ category: "flagged_post" })) : null,
+          );
+        case "/api/v4/posts/reply":
+          return json(reply);
+        case "/api/v4/users/me/posts/flagged":
+          expect(searchParams.get("per_page")).toBe("30");
+          switch (searchParams.get("page")) {
+            case "0":
+              return json(
+                hasFlags
+                  ? { order: ["reply", "old"], posts: { old, reply } }
+                  : { order: [], posts: {} },
+              );
+            case "30":
+              return json({ order: [], posts: {} });
+          }
+      }
+      return json({ status_code: 404 }, 404);
+    },
+  });
+  const noop = () => {};
+  let close: (() => void) | undefined;
+  try {
+    const client = await connectMattermost(
+      {
+        server: server.url.origin,
+        token: "local-fixture",
+        session: "",
+        antibot: "",
+        userAgent: "",
+      },
+      openStore(":memory:"),
+      noop,
+      noop,
+      noop,
+      noop,
+      noop,
+      noop,
+    );
+    close = client.close;
+    const page = await client.savedMessages(0);
+    expect(page.messages.map(({ id }) => id)).toEqual(["reply", "old"]);
+    expect(page.messages[0]).toMatchObject({ channel: "chat", text: "Saved reply" });
+    expect(page.nextOffset).toBe(30);
+    expect(await client.savedMessages(page.nextOffset!)).toEqual({
+      messages: [],
+      nextOffset: undefined,
+    });
+    expect(await client.openSearchResult({ kind: "message", id: "reply" })).toMatchObject({
+      kind: "thread",
+      id: "root",
+      messageId: "reply",
+    });
+    hasFlags = false;
+    expect(await client.savedMessages(0)).toEqual({ messages: [], nextOffset: undefined });
+  } finally {
+    close?.();
+    void server.stop(true);
+  }
+});
+
 it("reports unavailable previews and resolves links on the connected server", async () => {
   const forbidden = "a".repeat(26);
   const missing = "b".repeat(26);

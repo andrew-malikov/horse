@@ -1,5 +1,13 @@
 Feature: Read and reply in threads
 
+  Scenario: An older saved reply opens at the original message
+    Given the app is open
+    When I show the "Saved" list
+    And I load more saved messages
+    Then the saved messages show "Anyone looked at why the nightly build is flaky?" before "Feels odd at first"
+    When I open the saved message "Feels odd at first"
+    Then the message "Feels odd at first" has focus
+
   Scenario: The sidebar switches to the channel list
     Given the app is open
     When I show the "Channels" list
@@ -410,6 +418,12 @@ Feature: Read and reply in threads
     Given the app is open
     When I download "nightly.log"
     Then I see "nightly.log" was saved to Downloads
+
+  Scenario: A long attachment name fits in the channel pane
+    Given a channel post has a long attachment name
+    When I show the "Channels" list
+    And I open the channel "design"
+    Then I can download the attachment without scrolling the channel sideways
 
   Scenario: Opening an image shows it full size
     Given the app is open

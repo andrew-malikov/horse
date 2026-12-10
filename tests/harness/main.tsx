@@ -27,6 +27,7 @@ declare global {
     horseSetChannelMuted: Host["setChannelMuted"];
     horseViewChannel: Host["viewChannel"];
     horsePosts: Host["posts"];
+    horseSavedMessages: Host["savedMessages"];
     horseMessages: Host["messages"];
     horseResolveLink: Host["resolveLink"];
     horseSearch: Host["search"];
@@ -65,6 +66,7 @@ createRoot(document.getElementById("root")!).render(
       setChannelMuted: (p) => window.horseSetChannelMuted(p),
       viewChannel: (p) => window.horseViewChannel(p),
       posts: (p) => window.horsePosts(p),
+      savedMessages: (offset) => window.horseSavedMessages(offset),
       messages: (p) => window.horseMessages(p),
       resolveLink: (href) => window.horseResolveLink(href),
       search: (query) => window.horseSearch(query),

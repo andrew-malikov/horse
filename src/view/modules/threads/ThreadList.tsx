@@ -12,6 +12,7 @@ import { type DragEvent, useEffect, useRef, useState } from "react";
 
 import { type Channel, guest, type Space } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
+import type { Backend } from "@view/backend";
 import { Badge } from "@view/components/ui/badge";
 import { Button } from "@view/components/ui/button";
 import {
@@ -39,6 +40,7 @@ import { ChannelList } from "./ChannelList";
 import { ChannelPinPicker, PinnedChannel } from "./ChannelPins";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
+import { SavedList } from "./SavedList";
 
 const item =
   "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground rounded px-2 py-0.5";
@@ -54,8 +56,9 @@ const headerClass = "sticky top-0 z-10 flex items-center gap-1 bg-inherit";
 const toggleClass =
   "text-sidebar-foreground flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2.5 text-sm font-semibold";
 
-export function Sidebar() {
-  const [list, setList] = useState<"spaces" | "channels">("spaces");
+export function Sidebar({ savedMessages }: Pick<Backend, "savedMessages">) {
+  const [list, setList] = useState<"spaces" | "channels" | "saved">("spaces");
+  const connected = AppActor.useSelector((s) => s.matches("ready") || s.matches("sending"));
   // The new space's name field shows on top of the list while true.
   const [creating, setCreating] = useState(false);
   return (
@@ -75,6 +78,9 @@ export function Sidebar() {
           </ToggleGroup.Item>
           <ToggleGroup.Item value="channels" className={item}>
             Channels
+          </ToggleGroup.Item>
+          <ToggleGroup.Item value="saved" className={item}>
+            Saved
           </ToggleGroup.Item>
         </ToggleGroup.Root>
       </SidebarHeader>
@@ -96,11 +102,11 @@ export function Sidebar() {
         </div>
       )}
       <SidebarContent>
-        {list === "spaces" ? (
+        {list === "spaces" && (
           <ThreadList creating={creating} onCreated={() => setCreating(false)} />
-        ) : (
-          <ChannelList />
         )}
+        {list === "channels" && <ChannelList />}
+        {list === "saved" && connected && <SavedList savedMessages={savedMessages} />}
       </SidebarContent>
     </SidebarRoot>
   );

@@ -75,14 +75,22 @@ export function App({ backend }: { backend: Backend }) {
     >
       <LookUpMention.Provider value={backend.mention}>
         <ConversationServices.Provider value={backend}>
-          <Layout search={backend.search} searchValues={backend.searchValues} />
+          <Layout
+            search={backend.search}
+            searchValues={backend.searchValues}
+            savedMessages={backend.savedMessages}
+          />
         </ConversationServices.Provider>
       </LookUpMention.Provider>
     </AppActor.Provider>
   );
 }
 
-function Layout({ search, searchValues }: Pick<Backend, "search" | "searchValues">) {
+function Layout({
+  search,
+  searchValues,
+  savedMessages,
+}: Pick<Backend, "search" | "searchValues" | "savedMessages">) {
   const actor = AppActor.useActorRef();
   const selected = AppActor.useSelector((s) => selectedThread(s.context));
   const page = AppActor.useSelector((s) => s.context.page);
@@ -169,7 +177,7 @@ function Layout({ search, searchValues }: Pick<Backend, "search" | "searchValues
       </main>
       {!unconfigured && (
         <>
-          <Sidebar />
+          <Sidebar savedMessages={savedMessages} />
           {/* Pinned to the window corner so it stays put whether the sidebar is open or not. */}
           <SidebarTrigger className="absolute top-1.5 right-2 z-20" />
         </>

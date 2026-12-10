@@ -46,6 +46,7 @@ createRoot(document.getElementById("root")!).render(
       setChannelMuted: (params) => rpc.request.setChannelMuted(params),
       viewChannel: (params) => rpc.request.viewChannel(params),
       posts: (params) => rpc.request.posts(params),
+      savedMessages: (offset) => rpc.request.savedMessages({ offset }),
       messages: (params) => rpc.request.messages(params),
       resolveLink: (href) => rpc.request.resolveLink(href),
       search: (query) => rpc.request.search(query),

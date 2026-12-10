@@ -196,6 +196,16 @@ export type MessagePage = {
   readonly thread?: ThreadDetails;
 };
 
+export type SavedMessage = Pick<Message, "id" | "user" | "at" | "text" | "emojis"> & {
+  readonly channel?: string;
+};
+
+/** Saved messages in Mattermost's order, newest by posting time. */
+export type SavedMessagePage = {
+  readonly messages: readonly SavedMessage[];
+  readonly nextOffset?: number;
+};
+
 export type ThreadDetails = {
   readonly replies: number;
   /** The root can arrive alongside the page before it is part of the visible message list. */

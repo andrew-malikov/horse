@@ -21,6 +21,7 @@ import type {
   Profile,
   Quote,
   Reply,
+  SavedMessagePage,
   SavedDraft,
   Status,
   Question,
@@ -52,6 +53,7 @@ export type Backend = {
   readonly setChannelMuted: (params: ChannelMute) => Promise<void>;
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
+  readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;
   readonly search: (query: string) => Promise<SearchResponse>;

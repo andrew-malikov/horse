@@ -19,6 +19,7 @@ import type {
   Profile,
   Quote,
   Reply,
+  SavedMessagePage,
   SavedDraft,
   Status,
   Question,
@@ -65,6 +66,7 @@ export type HorseRPC = {
       viewChannel: { params: { channelId: string }; response: void };
       /** A channel's newest top-level posts, or the ones before `cursor`; their replies load by `messages`. */
       posts: { params: { channelId: string; cursor?: string }; response: MessagePage };
+      savedMessages: { params: { offset: number }; response: SavedMessagePage };
       /** The thread's newest messages, or the ones before `cursor`. */
       messages: {
         params: { threadId: string; cursor?: string };

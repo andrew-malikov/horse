@@ -19,6 +19,7 @@ import {
   type Place,
   type PostAction,
   type Profile,
+  type SavedMessagePage,
   type SavedDraft,
   type Status,
   type Question,
@@ -289,6 +290,15 @@ export function mockBackend(
   };
 
   return {
+    savedMessages: async (offset: number): Promise<SavedMessagePage> => {
+      const id = offset === 0 ? "t1" : designReplyId;
+      const thread = threads.find(({ messages }) => messages.some((post) => post.id === id))!;
+      const saved = thread.messages.find((post) => post.id === id)!;
+      return {
+        messages: [{ ...saved, channel: thread.channel }],
+        nextOffset: offset === 0 ? 30 : undefined,
+      };
+    },
     settings: async () => settings,
     setPreferences: async (preferences: Partial<Preferences>) => {
       settings = { ...settings, ...preferences };

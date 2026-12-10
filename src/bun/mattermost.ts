@@ -23,6 +23,7 @@ import type {
   Profile,
   Quote,
   Reply,
+  SavedMessagePage,
   SpaceChange,
   Status,
   Thread,
@@ -609,6 +610,42 @@ export async function connectMattermost(
       searchMattermost(client, query, { joinedChannels, person: toMentionUser, teamNames }),
     searchValues: (query: SearchValueQuery) =>
       suggestSearchValues(client, query, { joinedChannels, teamNames }),
+    savedMessages: async (offset: number): Promise<SavedMessagePage> => {
+      // The flagged-post endpoint uses its page parameter as a row offset.
+      const { order, posts } = await client.getFlaggedPosts(me.id, "", "", offset, pageSize);
+      const next = offset + pageSize;
+      // Permissions can shrink a page after the query. The flag count bounds the remaining offsets.
+      const more =
+        order.length === pageSize ||
+        ((await client.getUserPreferences(me.id)) ?? []).filter(
+          ({ category }) => category === "flagged_post",
+        ).length > next;
+      const messages = await Promise.all(
+        order
+          .map((id) => posts[id])
+          .filter((post) => post !== undefined)
+          .filter((post) => !post.delete_at && !post.type.startsWith("system_"))
+          .map(async (post) => {
+            const [user, source, images] = await Promise.all([
+              username(post.user_id).catch(() => "Unknown author"),
+              channelOf(post.channel_id).catch(() => undefined),
+              emojis(post),
+            ]);
+            return {
+              id: post.id,
+              user,
+              at: post.create_at,
+              text:
+                postText(post).trim() ||
+                post.metadata?.files?.map(({ name }) => name).join(", ") ||
+                (post.file_ids?.length ? "Attachment" : "Message"),
+              emojis: images,
+              channel: source?.channel,
+            };
+          }),
+      );
+      return { messages, nextOffset: more ? next : undefined };
+    },
     openSearchResult: async ({ kind, id }: SearchTarget): Promise<ChatDestination> => {
       if (kind === "person") {
         const found = await client.createDirectChannel([me.id, id]);

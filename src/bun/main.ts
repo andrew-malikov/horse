@@ -128,6 +128,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       setChannelMuted: async (params) => (await mattermost()).setChannelMuted(params),
       viewChannel: async ({ channelId }) => (await mattermost()).viewChannel(channelId),
       posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
+      savedMessages: async ({ offset }) => (await mattermost()).savedMessages(offset),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
       resolveLink: async (href) => (await mattermost()).resolveLink(href),
       search: async (query) => (await mattermost()).search(query),

@@ -896,6 +896,39 @@ Then("I see {string} was saved to Downloads", async ({ page }, name) => {
   await expect(page.getByText(`Saved to Downloads as ${name}.`)).toBeVisible();
 });
 
+const longFilename = `report_${"abcdef0123456789".repeat(11)}.txt`;
+
+Given("a channel post has a long attachment name", async ({ page }) => {
+  const backend = mockBackend();
+  await page.setViewportSize({ width: 980, height: 900 });
+  await open(page, {
+    ...backend,
+    posts: async (params) => {
+      const result = await backend.posts(params);
+      const [post, ...rest] = result.messages;
+      if (!post || params.channelId !== "design") return result;
+      return {
+        ...result,
+        messages: [{ ...post, files: [{ id: "long-file", name: longFilename }] }, ...rest],
+      };
+    },
+  });
+});
+
+Then("I can download the attachment without scrolling the channel sideways", async ({ page }) => {
+  const button = page.getByRole("button", { name: `Download ${longFilename}`, exact: true });
+  await expect(button).toBeVisible();
+  const overflow = () =>
+    button.evaluate((element) => {
+      const scroller = element.closest("ol")!.parentElement!;
+      return scroller.scrollWidth - scroller.clientWidth;
+    });
+  expect(await overflow()).toBe(0);
+  await button.click();
+  await expect(page.getByText(`Saved to Downloads as ${longFilename}.`)).toBeVisible();
+  expect(await overflow()).toBe(0);
+});
+
 When(
   "I ask the agent {string} about the message {string}",
   async ({ page }, question: string, text: string) => {
@@ -949,6 +982,23 @@ Then("the agent conversation shows {string}", async ({ page }, question: string)
 When("I show the {string} list", async ({ page }, name: string) => {
   await page.getByRole("radio", { name }).click();
 });
+
+const savedList = (page: Page) => page.getByRole("navigation", { name: "Saved messages" });
+
+When("I load more saved messages", ({ page }) =>
+  savedList(page).getByRole("button", { name: "More saved messages" }).click(),
+);
+
+Then(
+  "the saved messages show {string} before {string}",
+  async ({ page }, first: string, second: string) => {
+    await expect(savedList(page).getByRole("listitem")).toContainText([first, second]);
+  },
+);
+
+When("I open the saved message {string}", ({ page }, name: string) =>
+  savedList(page).getByRole("button", { name }).click(),
+);
 
 const channelList = (page: Page) => page.getByRole("navigation", { name: "Channels" });
 const channelRow = (page: Page, name: string) =>
