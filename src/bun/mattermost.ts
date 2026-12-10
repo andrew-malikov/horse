@@ -5,6 +5,7 @@ import type { Reaction } from "@mattermost/types/reactions";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 import type { UserProfile, UserStatus } from "@mattermost/types/users";
 
+import { parseMeetingLink } from "@domain/meeting";
 import type { SearchTarget, SearchValueQuery } from "@domain/search";
 import { type Connection, defaultUserAgent } from "@domain/settings";
 import { guest, parseChatLink, parsePermalink } from "@domain/thread";
@@ -239,6 +240,14 @@ export async function connectMattermost(
 
   const toMessage = async (post: Post): Promise<Message> => {
     postLocations.set(post.id, [post.channel_id, post.root_id || post.id]);
+    const type = post.props?.type || post.type;
+    const meeting =
+      type === "meeting" || type === "custom_jitsi" || type === "custom_meetzone_call"
+        ? (parseMeetingLink(post.props?.meeting_link) ?? parseMeetingLink(post.props?.meeting_url))
+        : undefined;
+    const title = [post.props?.meeting_topic, post.props?.default_meeting_topic]
+      .find((value): value is string => typeof value === "string" && value.trim() !== "")
+      ?.trim();
     return {
       id: post.id,
       channelId: post.channel_id,
@@ -247,9 +256,10 @@ export async function connectMattermost(
       avatar: await avatar(post.user_id),
       at: post.create_at,
       text: post.message,
+      meeting: meeting && { ...meeting, title },
       edited: post.edit_at > 0,
       bot: post.props?.from_bot === "true" || post.props?.from_webhook === "true",
-      attachments: attachmentTexts(post),
+      attachments: meeting && type === "custom_meetzone_call" ? [] : attachmentTexts(post),
       emojis: await emojis(post),
       files: await files(post),
       reactions: await reactions(post),
@@ -825,6 +835,7 @@ export async function connectMattermost(
         messages,
         thread: root && {
           replies: root.reply_count,
+          rootText: postText(root),
           place: filed && { space: filed.space, settled: filed.settled },
         },
         cursor:

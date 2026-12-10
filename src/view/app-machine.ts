@@ -1092,14 +1092,17 @@ function file(
     }
     lists[space] = { ...list, threads };
   }
-  const { id, replies, space, settled } = thread;
+  const { id, replies, space, settled, text } = thread;
   return {
     lists,
     ...visitPage(context, page),
     ...((context.threadDetails[id] ||
       context.fetching[id] ||
       (context.page?.kind === "thread" && context.page.id === id)) && {
-      threadDetails: { ...context.threadDetails, [id]: { replies, place: { space, settled } } },
+      threadDetails: {
+        ...context.threadDetails,
+        [id]: { replies, rootText: text, place: { space, settled } },
+      },
     }),
   };
 }

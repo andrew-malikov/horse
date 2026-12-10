@@ -1,10 +1,20 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { mockBackend } from "@bun/mock";
 import type { Backend } from "@view/backend";
 
 const { Given, When, Then } = createBdd();
+
+async function expectPaneWidth(row: Locator) {
+  const [left, right] = await row.evaluate((element) => {
+    const pane = element.closest("section")!.getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return [bounds.left - pane.left, pane.right - bounds.right];
+  });
+  expect(left).toBeCloseTo(0);
+  expect(right).toBeCloseTo(0);
+}
 
 const open = async (page: Page, backend: Omit<Backend, "subscribe">) => {
   await Promise.all(
@@ -16,6 +26,183 @@ const open = async (page: Page, backend: Omit<Backend, "subscribe">) => {
 };
 
 Given("the app is open", ({ page }) => open(page, mockBackend()));
+
+const meetingId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const meetingUrl = `https://chatzone.o3t.ru/meet/${meetingId}`;
+const pastedMeetingUrl =
+  "https://chatzone.o3t.ru/meet/ffffffff-aaaa-4bbb-8ccc-dddddddddddd?from=chat";
+const pendingMeetings = (page: Page) => page.getByRole("list", { name: "Pending meetings" });
+const meetingRow = (page: Page, title: string) =>
+  pendingMeetings(page).getByRole("listitem").filter({ hasText: title });
+
+Given("the conversation has a MeetZone post and a pasted meeting link", async ({ page }) => {
+  const backend = mockBackend();
+  await page
+    .context()
+    .route("https://chatzone.o3t.ru/**", (route) => route.fulfill({ body: "Meeting fixture" }));
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.addInitScript(() => {
+    const media = navigator.mediaDevices;
+    Object.defineProperty(media, "getUserMedia", {
+      value: async () => {
+        const stream = document.createElement("canvas").captureStream(1);
+        const track = stream.getVideoTracks()[0]!;
+        const stop = track.stop.bind(track);
+        track.stop = () => {
+          stop();
+          document.documentElement.dataset.previewTrack = track.readyState;
+        };
+        document.documentElement.dataset.previewTrack = track.readyState;
+        return stream;
+      },
+    });
+  });
+  await open(page, {
+    ...backend,
+    messages: async (params) => {
+      const result = await backend.messages(params);
+      const message = result.messages[0];
+      if (!message) return result;
+      return {
+        ...result,
+        messages: [
+          ...result.messages,
+          { ...message, id: "pasted-meeting", text: `[Pasted meeting](${pastedMeetingUrl})` },
+          {
+            ...message,
+            id: "meeting-post",
+            text: "",
+            meeting: { href: meetingUrl, id: meetingId, title: "Release planning" },
+          },
+        ],
+      };
+    },
+  });
+});
+
+When("I copy the pasted meeting link", async ({ page }) => {
+  const message = page.locator('[data-message-id="pasted-meeting"]');
+  await expect(message.getByRole("link", { name: "Pasted meeting" })).toHaveAttribute(
+    "href",
+    pastedMeetingUrl,
+  );
+  await message.getByRole("button", { name: "Copy meeting link" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(pastedMeetingUrl);
+});
+
+When("I prepare to join {string}", async ({ page }, title: string) => {
+  const link = page.getByRole("link", { name: title, exact: true });
+  const pages = page.context().pages();
+  await link.click();
+  const meeting = meetingRow(page, title);
+  const setup = meeting.getByRole("region", { name: "Prepare to join" });
+  await expect(setup.getByText("Camera is off")).toBeVisible();
+  await expect(meeting.getByRole("button", { name: "Connect" })).toBeDisabled();
+  expect(page.context().pages()).toEqual(pages);
+});
+
+When("I dismiss the pending meeting {string}", async ({ page }, title: string) => {
+  const row = meetingRow(page, title);
+  await row.getByRole("button", { name: "Dismiss meeting" }).click();
+  await expect(row).toBeHidden();
+});
+
+Then("the meeting {string} shows {string} and {string}", async ({ page }, title, channel, root) => {
+  await expect(meetingRow(page, title)).toContainText(`${channel} · ${root}`);
+});
+
+When("I open the meeting {string} in the browser", async ({ page }, title: string) => {
+  const row = meetingRow(page, title);
+  const popupPromise = page.waitForEvent("popup");
+  await row.getByRole("link", { name: "Open in browser" }).click();
+  const popup = await popupPromise;
+  await expect(popup).toHaveURL(meetingUrl);
+  await expect(popup.getByText("Meeting fixture")).toBeVisible();
+  await popup.close();
+  await expect(row.getByRole("button", { name: "Connect" })).toBeDisabled();
+});
+
+Then("I can scroll horizontally between pending meetings", async ({ page }) => {
+  const row = pendingMeetings(page);
+  const cards = row.getByRole("listitem");
+  await expect(cards.getByRole("group", { name: "Video preview" })).toHaveCount(2);
+  await expect(cards.getByRole("group", { name: "Meeting devices" })).toHaveCount(2);
+  await expectPaneWidth(row);
+  const [bounds, first, second] = await Promise.all([
+    row.boundingBox(),
+    cards.first().boundingBox(),
+    cards.last().boundingBox(),
+  ]);
+  if (!bounds || !first || !second) throw new Error("Expected a row with two pending meetings");
+  expect(first.x - bounds.x).toBeCloseTo(20);
+  expect(second.y).toBe(first.y);
+  expect(second.x).toBeGreaterThan(first.x);
+  const scrollLeft = () => row.evaluate((element) => element.scrollLeft);
+  await row.press("ArrowRight");
+  await expect.poll(scrollLeft).toBeGreaterThan(0);
+  await row.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  const last = await cards.last().boundingBox();
+  if (!last) throw new Error("Expected the last pending meeting");
+  expect(bounds.x + bounds.width - last.x - last.width).toBeCloseTo(20);
+  await page.getByRole("link", { name: "Release planning", exact: true }).click();
+  await expect.poll(scrollLeft).toBe(0);
+});
+
+Then("opening {string} keeps the meeting cards the same size", async ({ page }, title: string) => {
+  await page.setViewportSize({ width: 980, height: 900 });
+  const cards = pendingMeetings(page).getByRole("listitem");
+  await expect(cards).toHaveCount(1);
+  const before = await cards.first().boundingBox();
+  await page.getByRole("link", { name: title, exact: true }).click();
+  await expect(cards).toHaveCount(2);
+  const after = await cards.first().boundingBox();
+  if (!before || !after) throw new Error("Expected pending meeting cards before and after opening");
+  expect(after.width).toBeCloseTo(before.width);
+  expect(after.height).toBeCloseTo(before.height);
+});
+
+Then("I can preview and dismiss a meeting without connecting", async ({ page }) => {
+  const rows = pendingMeetings(page).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  const meeting = rows.filter({ hasText: "Release planning" });
+  const other = rows.filter({ hasText: "Pasted meeting" });
+  const details = meeting.getByRole("region", { name: "Prepare to join" });
+  const preview = details.getByRole("group", { name: "Video preview" });
+  const connect = preview.getByRole("button", { name: "Connect" });
+  await expect(meeting.getByText(/^Prepare to join ·/)).toBeVisible();
+  await expect(meeting.getByRole("button", { name: "Meeting details" })).toHaveCount(0);
+  const devices = details.getByRole("group", { name: "Meeting devices" });
+  const [previewBounds, deviceBounds] = await Promise.all([
+    preview.boundingBox(),
+    devices.boundingBox(),
+  ]);
+  if (!previewBounds || !deviceBounds) throw new Error("Expected the preview and device group");
+  expect(previewBounds.width / previewBounds.height).toBeCloseTo(16 / 9, 2);
+  expect(deviceBounds.x).toBeCloseTo(previewBounds.x, 0);
+  expect(deviceBounds.width).toBeCloseTo(previewBounds.width, 0);
+  expect(deviceBounds.y).toBeGreaterThanOrEqual(previewBounds.y + previewBounds.height);
+  await Promise.all(
+    ["Microphone", "Speaker", "Camera"].map((device) =>
+      expect(devices.getByRole("combobox", { name: `${device} device` })).toBeVisible(),
+    ),
+  );
+  await expect(connect).toBeDisabled();
+  await meeting.getByRole("button", { name: "Copy meeting link" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(meetingUrl);
+  await expect(page.locator("html")).not.toHaveAttribute("data-preview-track", /.+/);
+  await details.getByRole("button", { name: "Camera", exact: true }).click();
+  await expect(details.getByLabel("Camera preview")).toBeVisible();
+  await expect(other.getByText("Camera is off")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-preview-track", "live");
+  await meeting.getByRole("button", { name: "Dismiss meeting" }).click();
+  await expect(meeting).toBeHidden();
+  await expect(page.locator("html")).toHaveAttribute("data-preview-track", "ended");
+  await expect(other.getByText("Camera is off")).toBeVisible();
+});
 
 const searchInput = (page: Page) => page.getByRole("combobox", { name: "Search Mattermost" });
 const commandInput = (page: Page) => page.getByPlaceholder("Type a command…");
@@ -665,12 +852,19 @@ When("I add a mention of {string} to the edit", async ({ page }, name: string) =
   await box.press("End");
   await box.pressSequentially(" @" + name.slice(0, 2));
   const mentions = page.getByRole("listbox", { name: "Mention" });
+  const meetingList = pendingMeetings(page);
   await expect(mentions.getByRole("option", { name })).toBeVisible();
   await expect
     .poll(async () => {
       const menu = await mentions.boundingBox();
       const preview = await jumpToOriginal(page).boundingBox();
-      return !!menu && !!preview && menu.y + menu.height <= preview.y;
+      const meetings = (await meetingList.isVisible()) ? await meetingList.boundingBox() : null;
+      return (
+        !!menu &&
+        !!preview &&
+        preview.y + preview.height <= menu.y &&
+        (!meetings || meetings.y + meetings.height < preview.y)
+      );
     })
     .toBe(true);
   await box.press("Enter");
@@ -888,6 +1082,7 @@ Then(
     const secondImage = row.getByRole("img", { name: second });
     await expect(firstImage).toBeVisible();
     await expect(secondImage).toBeVisible();
+    await expectPaneWidth(row);
     const [before, after] = await Promise.all([
       firstImage.boundingBox(),
       secondImage.boundingBox(),

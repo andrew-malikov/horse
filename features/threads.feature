@@ -44,6 +44,32 @@ Feature: Read and reply in threads
     When I open the thread "Thread list on the right"
     Then I see the message "Feels odd at first"
 
+  Scenario: Meeting links show a pre-join panel without connecting
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I copy the pasted meeting link
+    And I prepare to join "Release planning"
+    Then the meeting "Release planning" shows "~town-square" and "Anyone looked at why the nightly build is flaky?"
+    When I open the meeting "Release planning" in the browser
+    Then opening "Pasted meeting" keeps the meeting cards the same size
+    When I dismiss the pending meeting "Pasted meeting"
+    And I prepare to join "Pasted meeting"
+    And I prepare to join "Release planning"
+    When I reply "Meeting notes"
+    And I start editing the message "Meeting notes"
+    And I add a mention of "Alice Liddell" to the edit
+    Then I can scroll horizontally between pending meetings
+    And I can preview and dismiss a meeting without connecting
+    When I open the thread "Thread list on the right"
+    Then the meeting "Pasted meeting" shows "~town-square" and "Anyone looked at why the nightly build is flaky?"
+
+  Scenario: A meeting link in a reply names the original post in its pending card
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    And I prepare to join "Release planning"
+    Then the meeting "Release planning" shows "@alice" and "Can you look at my deploy script?"
+
   Scenario: Page history goes back and forward across threads, channels, and message links
     Given the app is open
     Then the "Go back" button is disabled

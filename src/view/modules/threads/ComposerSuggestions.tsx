@@ -10,14 +10,8 @@ export function ComposerSuggestions({
 }) {
   if (!anchor) return null;
   return createPortal(
-    // Clip the slide at the composer's top edge so it never crosses the text input.
-    <div
-      data-slot="composer-suggestions"
-      className="absolute -inset-x-px bottom-full z-10 mb-px overflow-hidden rounded-t-2xl"
-    >
-      <div className="bg-card text-card-foreground rounded-t-2xl border border-b-0 motion-safe:transition-[translate,opacity] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:translate-y-3 motion-safe:starting:opacity-0">
-        {children}
-      </div>
+    <div className="bg-muted/40 text-card-foreground max-h-[30dvh] overflow-y-auto border-b">
+      {children}
     </div>,
     anchor,
   );

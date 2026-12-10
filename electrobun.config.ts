@@ -17,6 +17,10 @@ export default {
       codesign: Boolean(process.env.ELECTROBUN_DEVELOPER_ID),
       bundleCEF: true,
       defaultRenderer: "cef",
+      entitlements: {
+        "com.apple.security.device.camera": "Preview your camera before joining a meeting.",
+        "com.apple.security.device.microphone": "Check your microphone before joining a meeting.",
+      },
       // Rendered from assets/icon.svg with rsvg-convert.
       icons: "assets/icon.iconset",
     },

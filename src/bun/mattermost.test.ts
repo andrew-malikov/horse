@@ -11,6 +11,7 @@ it("reports unavailable previews and resolves links on the connected server", as
   const requested: string[] = [];
   let available = false;
   const user = { id: "me", username: "me" };
+  const meeting = "https://chatzone.o3t.ru/meet/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
   const reply = {
     id: longer,
     root_id: "root",
@@ -41,7 +42,7 @@ it("reports unavailable previews and resolves links on the connected server", as
           return json({ id: "chat", name: "chat", type: "O" });
         case "/api/v4/channels/chat/posts":
           return json({
-            order: ["root"],
+            order: ["root", "meeting"],
             posts: {
               root: {
                 id: "root",
@@ -49,6 +50,14 @@ it("reports unavailable previews and resolves links on the connected server", as
                 user_id: user.id,
                 type: "",
                 message: `See ${url.origin}/team/pl/${forbidden}, ${url.origin}/team/pl/${missing} or ${url.origin}/team/pl/${longer}`,
+              },
+              meeting: {
+                id: "meeting",
+                channel_id: "chat",
+                user_id: user.id,
+                type: "meeting",
+                message: "",
+                props: { meeting_url: meeting, meeting_topic: " Release planning " },
               },
             },
           });
@@ -59,7 +68,7 @@ it("reports unavailable previews and resolves links on the connected server", as
         case "/api/v4/posts/root/thread":
           return json({
             order: [longer],
-            posts: { root: { reply_count: 8 }, [longer]: reply },
+            posts: { root: { reply_count: 8, message: "The original post" }, [longer]: reply },
             has_next: true,
           });
         default:
@@ -84,8 +93,14 @@ it("reports unavailable previews and resolves links on the connected server", as
     close = client.close;
     const { messages } = await client.posts("chat");
     expect(requested.sort()).toEqual([forbidden, missing, longer]);
-    expect(messages[0]?.channelId).toBe("chat");
-    expect(messages[0]?.quotes).toEqual([
+    expect(messages.find(({ id }) => id === "meeting")?.meeting).toEqual({
+      href: meeting,
+      id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      title: "Release planning",
+    });
+    const root = messages.find(({ id }) => id === "root");
+    expect(root?.channelId).toBe("chat");
+    expect(root?.quotes).toEqual([
       { id: forbidden, origin, unavailable: "forbidden" },
       { id: missing, origin, unavailable: "not-found" },
       { id: longer, origin, unavailable: "not-found" },
@@ -117,6 +132,7 @@ it("reports unavailable previews and resolves links on the connected server", as
     const page = await client.messages("root");
     expect(page.messages.map(({ id }) => id)).toEqual([longer]);
     expect(page.thread?.replies).toBe(8);
+    expect(page.thread?.rootText).toBe("The original post");
     expect(page.thread?.place).toBeUndefined();
     await expect(
       client.resolveLink(href.replace(origin, "https://other.example.com")),

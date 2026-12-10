@@ -16,6 +16,7 @@ import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
+import { MeetingProvider } from "./modules/threads/Meeting";
 import { Sidebar } from "./modules/threads/ThreadList";
 import { LookUpMention } from "./modules/threads/QuickLook";
 
@@ -144,10 +145,21 @@ function Layout({ search, searchValues }: Pick<Backend, "search" | "searchValues
         </header>
         {unconfigured ? (
           <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
-        ) : page && name ? (
-          <Conversation id={page.id} name={name} link={page.link ?? null} />
         ) : (
-          <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
+          <MeetingProvider>
+            {page && name ? (
+              <Conversation
+                id={page.id}
+                name={name}
+                link={page.link ?? null}
+                rootText={
+                  page.kind === "thread" ? (details?.rootText ?? selected?.text ?? null) : undefined
+                }
+              />
+            ) : (
+              <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
+            )}
+          </MeetingProvider>
         )}
         {error && (
           <Alert variant="destructive" className="absolute top-10 right-2 left-2 z-50 w-auto">

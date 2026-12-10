@@ -39,6 +39,7 @@ import { Avatar } from "./Avatar";
 import { Composer, EditComposer, type MessageEdit } from "./Composer";
 import { formatTime, isLong, messageRows } from "./format";
 import { Markdown, MarkdownPreview } from "./Markdown";
+import { MeetingLink, MeetingSource, PendingMeetings } from "./Meeting";
 import { AddReactionButton, DownloadButton, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
 import { whenVisible } from "./whenVisible";
@@ -48,13 +49,19 @@ export function Conversation({
   id,
   name,
   link,
+  rootText,
 }: {
   id: string;
   name: string;
   link: ChatDestination | null;
+  rootText?: string | null;
 }) {
   // Undefined while they load.
   const messages = AppActor.useSelector((s) => s.context.messages[id]);
+  const root =
+    rootText === undefined
+      ? undefined
+      : (messages?.find((message) => message.id === id) ?? { text: rootText ?? "" });
   // Older messages are on the server.
   const older = AppActor.useSelector((s) => s.context.older[id] !== undefined);
   const { send } = AppActor.useActorRef();
@@ -107,6 +114,8 @@ export function Conversation({
       >
         <MessageList
           messages={messages}
+          channel={name}
+          root={root}
           className="px-5 py-4"
           expanded={expanded}
           onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
@@ -139,7 +148,7 @@ export function Conversation({
         aria-hidden={!!openRoot}
         ref={padComposer}
       >
-        <ReplyComposer key={id} id={id} edit={edit} />
+        <ReplyComposer key={id} id={id} edit={edit} showMeetings={!openRoot} />
       </div>
       {openRoot && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 bg-black/30" />
@@ -187,10 +196,12 @@ function useMessageEdit(
 function ReplyComposer({
   id,
   inThread = false,
+  showMeetings = true,
   edit,
 }: {
   id: string;
   inThread?: boolean;
+  showMeetings?: boolean;
   edit?: MessageEdit;
 }) {
   const { users } = useConversationServices();
@@ -211,6 +222,7 @@ function ReplyComposer({
   }, [edit]);
   return (
     <>
+      {showMeetings && <PendingMeetings />}
       <div ref={reply} className={edit ? "hidden" : "contents"}>
         <Composer
           id={id}
@@ -252,9 +264,17 @@ const padComposer = (element: HTMLElement | null) => {
 };
 
 type ReplyControls = { pane: HTMLElement; open: boolean; onOpen: (open: boolean) => void };
+type RootPreview = Pick<Message, "text" | "emojis" | "attachments">;
+
+function rootPreview(root: RootPreview) {
+  const text = root.text.trim() || root.attachments?.find((attachment) => attachment.trim());
+  return text ? <MarkdownPreview text={text} emojis={root.emojis} /> : undefined;
+}
 
 function MessageList({
   messages,
+  channel,
+  root,
   label,
   className,
   expanded,
@@ -263,6 +283,8 @@ function MessageList({
   replies,
 }: {
   messages: readonly Message[] | undefined;
+  channel?: string;
+  root?: RootPreview;
   label?: string;
   className?: string;
   expanded: Record<string, boolean>;
@@ -275,19 +297,28 @@ function MessageList({
       {messageRows(messages ?? []).map(({ posts, imageOnly, grouped }) => {
         const inImageRow = posts.length > 1;
         const spacing = grouped ? "mt-0.5" : "mt-3.5 first:mt-0";
-        const items = posts.map((m, index) => (
-          <MessageItem
-            key={m.id}
-            message={m}
-            grouped={grouped || index > 0}
-            inImageRow={inImageRow}
-            className={imageOnly ? undefined : spacing}
-            expanded={expanded[m.id]}
-            onExpand={(value) => onExpand(m.id, value)}
-            onEdit={() => onEdit(m)}
-            replies={replies?.(m)}
-          />
-        ));
+        const items = posts.map((m, index) => {
+          const item = (
+            <MessageItem
+              key={m.id}
+              message={m}
+              grouped={grouped || index > 0}
+              inImageRow={inImageRow}
+              className={imageOnly ? undefined : spacing}
+              expanded={expanded[m.id]}
+              onExpand={(value) => onExpand(m.id, value)}
+              onEdit={() => onEdit(m)}
+              replies={replies?.(m)}
+            />
+          );
+          return channel ? (
+            <MeetingSource key={m.id} channel={channel} preview={rootPreview(root ?? m)}>
+              {item}
+            </MeetingSource>
+          ) : (
+            item
+          );
+        });
         if (!imageOnly) return items[0];
         return (
           <li key={posts[0]!.id} className={spacing}>
@@ -295,8 +326,8 @@ function MessageList({
               aria-label={inImageRow ? "Image previews" : undefined}
               tabIndex={inImageRow ? 0 : undefined}
               className={cn(
-                inImageRow && "flex items-start gap-2 overflow-x-auto pb-1",
-                inImageRow && grouped && "ml-10.5",
+                inImageRow && "-mx-5 flex items-start gap-2 overflow-x-auto pe-5 pb-1",
+                inImageRow && (grouped ? "ps-15.5" : "ps-5"),
               )}
             >
               {items}
@@ -423,6 +454,11 @@ function MessageItem({
             >
               <Markdown text={m.text} emojis={m.emojis} quotes={m.quotes} channelId={m.channelId} />
             </div>
+            {m.meeting && (
+              <div className="mt-1">
+                <MeetingLink meeting={m.meeting} />
+              </div>
+            )}
             {long && (
               <Button
                 variant="secondary"
@@ -447,7 +483,9 @@ function MessageItem({
                 tabIndex={scrollFiles ? 0 : undefined}
                 className={cn(
                   "mt-2 flex items-start gap-2",
-                  scrollFiles ? "overflow-x-auto pb-1 *:shrink-0" : "flex-wrap",
+                  scrollFiles
+                    ? "-ms-15.5 -me-5 overflow-x-auto ps-15.5 pe-5 pb-1 *:shrink-0"
+                    : "flex-wrap",
                 )}
               >
                 {m.files.map((file) =>

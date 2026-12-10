@@ -1,3 +1,5 @@
+import type { Meeting } from "./meeting";
+
 export type CustomEmojiPreview = {
   readonly name: string;
   readonly src?: string;
@@ -14,6 +16,8 @@ export type Message = {
   /** Epoch milliseconds. */
   readonly at: number;
   readonly text: string;
+  /** MeetZone room carried in a meeting post's metadata. */
+  readonly meeting?: Meeting;
   readonly edited?: boolean;
   /** Posted by a bot or an integration rather than a person. */
   readonly bot?: boolean;
@@ -194,6 +198,8 @@ export type MessagePage = {
 
 export type ThreadDetails = {
   readonly replies: number;
+  /** The root can arrive alongside the page before it is part of the visible message list. */
+  readonly rootText?: string;
   /** Only threads Horse has filed can be settled. */
   readonly place?: Place;
 };

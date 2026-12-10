@@ -104,7 +104,7 @@ export function MessageActions({
               </PopoverAnchor>
             </DropdownMenuTrigger>
             <DropdownMenuContent
-              align={joined ? "start" : "end"}
+              align="center"
               className="flex min-w-0 flex-col *:size-8 *:justify-center *:p-0 pointer-coarse:*:size-11"
               onCloseAutoFocus={(event) => {
                 if (deleting || reacting || movingFocus.current) event.preventDefault();

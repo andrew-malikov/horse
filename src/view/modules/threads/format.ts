@@ -34,6 +34,7 @@ export function messageRows(messages: readonly Message[]) {
     const grouped = continues(previous, message);
     const imageOnly =
       !message.text.trim() &&
+      !message.meeting &&
       !message.attachments?.length &&
       message.files?.length === 1 &&
       message.files[0]?.src !== undefined;

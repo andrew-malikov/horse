@@ -260,8 +260,7 @@ function MessageInput({
   const isValidEdit = (text: string) =>
     text !== original && (text.trim() !== "" || !!edit?.message.files?.length);
   const picker = useRef<HTMLInputElement>(null);
-  // Suggestions open above the whole box, so they never cover what is typed.
-  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [suggestionSlot, setSuggestionSlot] = useState<HTMLDivElement | null>(null);
   const attachFiles = async (picked: File[]) => {
     if (!reply || disabled || picked.length === 0) return;
     reply.updateDraft((current) => ({
@@ -322,7 +321,6 @@ function MessageInput({
       }}
     >
       <div
-        ref={setBox}
         data-slot={edit ? "edit-composer" : undefined}
         onKeyDown={
           edit &&
@@ -333,7 +331,7 @@ function MessageInput({
             }
           })
         }
-        className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs has-[>[data-slot=composer-suggestions]]:rounded-t-none"
+        className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs"
       >
         {edit && (
           <div className="bg-muted/40 hover:bg-muted focus-within:bg-muted flex items-center gap-1 rounded-t-[inherit] border-b px-2">
@@ -368,6 +366,7 @@ function MessageInput({
             </Button>
           </div>
         )}
+        <div ref={setSuggestionSlot} />
         {reply && files.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {files.map((file, i) => (
@@ -435,7 +434,7 @@ function MessageInput({
           />
         </div>
         <ComposerTools
-          box={box}
+          box={suggestionSlot}
           disabled={disabled}
           attachments={
             reply && (
@@ -505,7 +504,7 @@ function MessageInput({
         )}
       </div>
       <HistoryPlugin />
-      <Mentions users={users} box={box} />
+      <Mentions users={users} box={suggestionSlot} />
       <SendOnEnter onSend={submit} />
       <Editable editable={!disabled} />
       {reply && <RememberDraft revision={draft.revision} updateDraft={reply.updateDraft} />}
@@ -693,7 +692,7 @@ function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null })
   );
 }
 
-/** The suggestions under a typeahead trigger, as a listbox above the message box. */
+/** The suggestions under a typeahead trigger, before the message input. */
 function suggestions<T extends MenuOption>(
   label: string,
   anchor: HTMLElement | null,

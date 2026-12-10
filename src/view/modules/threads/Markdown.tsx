@@ -1,3 +1,4 @@
+import { parseMeetingLink } from "@domain/meeting";
 import { quoteForLink, type CustomStatus, type Quote } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { ConversationServices } from "@view/backend";
@@ -28,6 +29,7 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { Avatar } from "./Avatar";
 import { CodeBlock } from "./CodeBlock";
+import { MeetingLink } from "./Meeting";
 import { QuickLook } from "./QuickLook";
 
 // Mattermost, unlike CommonMark, turns a single newline into a line break.
@@ -124,6 +126,12 @@ const QuoteLinks = createContext<
 function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   const links = useContext(QuoteLinks);
   const { href, children } = props;
+  const meeting = parseMeetingLink(href);
+  if (meeting) {
+    const label = children === href ? undefined : children;
+    const title = typeof label === "string" ? label.trim() || undefined : undefined;
+    return <MeetingLink meeting={{ ...meeting, title }} label={label} />;
+  }
 
   // Directory links can arrive with the same handle in the label and the profile URL.
   const handle = typeof children === "string" ? mentionLabel.exec(children)?.[1] : undefined;

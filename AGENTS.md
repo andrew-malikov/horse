@@ -16,6 +16,8 @@ Think of these instructions less as "hard rules", more as "good defaults". The d
 
 Do not add [Change Detector Tests](https://testing.googleblog.com/2015/01/testing-on-toilet-change-detector-tests.html). If you come across one, instead of updating it as part of a change, delete it. Check with the author if it should be replaced, do not assume it should be.
 
+Ask the user which channel to use before manually testing call features on a live server. Start direct calls only in a channel they explicitly approve for testing. Use read-only inspection or local fixtures to research call behavior.
+
 ## Tooling
 
 Format and lint with `vp` (`bun run fmt`, `bun run lint`), not prettier or eslint directly. `bun run check` runs everything. `vp` isn't on PATH; run it through bun (`bunx vp ...` or a `bun run` script).
