@@ -1,5 +1,12 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import {
+  searchQuery,
+  type SearchResponse,
+  type SearchResult,
+  type SearchTarget,
+  type SearchValueQuery,
+} from "@domain/search";
+import {
   type Category,
   type Channel,
   type ChannelMute,
@@ -240,6 +247,16 @@ export function mockBackend(
       message("alice", 18, "deploy-fix"),
     ],
   };
+  const searchThreads = () => [
+    ...threads,
+    ...people.flatMap(({ channel, posts }) =>
+      posts.map((post) => ({
+        id: post.id,
+        channel: channel.id,
+        messages: replies[post.id] ?? [post],
+      })),
+    ),
+  ];
 
   let spaces: Space[] = [...defaultSpaces];
   const pins = new Map<string, string>();
@@ -377,7 +394,11 @@ export function mockBackend(
     }): Promise<MessagePage> => {
       if (replies[threadId]) return { messages: replies[threadId] };
       const thread = threads.find((t) => t.id === threadId);
-      if (!thread) throw new Error(`No thread ${threadId}`);
+      if (!thread) {
+        const post = people.flatMap(({ posts }) => posts).find(({ id }) => id === threadId);
+        if (post) return { messages: [post], thread: { replies: 0 } };
+        throw new Error(`No thread ${threadId}`);
+      }
       const end = Number(cursor ?? thread.messages.length);
       const start = Math.max(0, end - 3);
       return {
@@ -479,6 +500,74 @@ export function mockBackend(
         return { kind: "channel", id: link.name, name: `~${link.name}` };
       }
       throw new Error("The linked channel is unavailable.");
+    },
+    search: async (query: string): Promise<SearchResponse> => {
+      const raw = query.trim().toLowerCase();
+      const { messagesOnly, terms, scope, directoryTerm } = searchQuery(raw);
+      const term = scope ? directoryTerm.replace(/^[@~]/, "") : raw;
+      const matches = (text: string) => text.toLowerCase().includes(term);
+      const inChannel = /(?:^|\s)in:\s*([^\s]+)/.exec(term)?.[1];
+      const results: SearchResult[] = [];
+      if (!term) return { results, incomplete: false };
+      for (const thread of scope ? [] : searchThreads()) {
+        if (inChannel && thread.channel !== inChannel) continue;
+        for (const post of thread.messages) {
+          const label = [post.text, ...(post.attachments ?? [])].filter(Boolean).join("\n\n");
+          if (!terms.every((word) => label.toLowerCase().includes(word))) continue;
+          const author = team.find((user) => user.username === post.username);
+          results.push({
+            kind: "message",
+            id: post.id,
+            label,
+            at: post.at,
+            author: author?.name ?? post.user,
+            avatar: author?.avatar,
+            channel: thread.channel,
+          });
+        }
+      }
+      if ((!messagesOnly || scope) && scope !== ":user") {
+        for (const name of new Set(threads.map(({ channel }) => channel))) {
+          if (matches(name)) results.push({ kind: "channel", id: name, label: name });
+        }
+      }
+      if ((!messagesOnly || scope) && scope !== ":channel") {
+        for (const user of team) {
+          if (matches(`${user.name} @${user.username}`)) {
+            results.push({
+              kind: "person",
+              id: user.username,
+              label: user.name,
+              detail: `@${user.username}`,
+              avatar: user.avatar,
+            });
+          }
+        }
+      }
+      return { results, incomplete: false };
+    },
+    searchValues: async ({ kind, term }: SearchValueQuery) => {
+      const needle = term.toLowerCase().replace(/^[@~]/, "");
+      if (kind === "person") {
+        return team
+          .filter(({ name, username }) => `${name} ${username}`.toLowerCase().includes(needle))
+          .map(({ name, username }) => ({ value: username, label: name, detail: `@${username}` }));
+      }
+      return [...new Set(threads.map(({ channel }) => channel))]
+        .filter((name) => name.includes(needle))
+        .map((name) => ({ value: name, label: name }));
+    },
+    openSearchResult: async ({ kind, id }: SearchTarget): Promise<ChatDestination> => {
+      if (kind === "person") {
+        const channel = { id: `dm-${id}`, name: id, lastAt: 0 };
+        if (!people.some((person) => person.channel.id === channel.id))
+          people.push({ channel, posts: [] });
+        return { kind: "channel", id: channel.id, name: `@${channel.name}` };
+      }
+      if (kind === "channel") return { kind, id, name: `~${id}` };
+      const thread = searchThreads().find((t) => t.messages.some((post) => post.id === id));
+      if (!thread) throw new Error("The message is unavailable.");
+      return { kind: "thread", id: thread.id, name: `~${thread.channel}`, messageId: id };
     },
     retryQuote: async (href: string) => {
       for (const thread of threads) {

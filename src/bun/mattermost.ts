@@ -5,6 +5,7 @@ import type { Reaction } from "@mattermost/types/reactions";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 import type { UserProfile, UserStatus } from "@mattermost/types/users";
 
+import type { SearchTarget, SearchValueQuery } from "@domain/search";
 import { type Connection, defaultUserAgent } from "@domain/settings";
 import { guest, parseChatLink, parsePermalink } from "@domain/thread";
 import type {
@@ -32,6 +33,7 @@ import { categorize } from "./categories";
 import { GatewaySessionError, gatewaySession } from "./cookie";
 import { attachmentTexts, permalinks, postText } from "./attachments";
 import { customEmojis } from "./emoji";
+import { searchMattermost, suggestSearchValues } from "./search";
 import { customStatus } from "./status";
 import { fetchImage } from "./image";
 import { log } from "./log";
@@ -211,6 +213,16 @@ export async function connectMattermost(
   const myChannels = async () => {
     const lists = await Promise.all(teams.map((team) => client.getMyChannels(team.id)));
     return [...new Map(lists.flat().map((c) => [c.id, c])).values()];
+  };
+  let searchMembership: { expires: number; channels: Promise<ServerChannel[]> } | undefined;
+  const joinedChannels = () => {
+    if (searchMembership && Date.now() < searchMembership.expires) return searchMembership.channels;
+    const request = client.getAllTeamsChannels();
+    searchMembership = { expires: Date.now() + 30_000, channels: request };
+    request.catch(() => {
+      if (searchMembership?.channels === request) searchMembership = undefined;
+    });
+    return request;
   };
   const toChannel = async (c: ServerChannel): Promise<Channel> => {
     const shown = await describe(c);
@@ -427,6 +439,7 @@ export async function connectMattermost(
   let reconnecting = false;
   const connected = () => {
     reconnecting = false;
+    searchMembership = undefined;
     onPostsChanged();
     channelsChanged();
     queueSync(true);
@@ -536,6 +549,17 @@ export async function connectMattermost(
         if (filed) await publishThread(JSON.parse(filed.data), filed);
         else queueSync();
       } else if (
+        event === "user_added" ||
+        event === "user_removed" ||
+        event === "channel_created" ||
+        event === "channel_deleted" ||
+        event === "channel_updated" ||
+        event === "channel_restored" ||
+        event === "direct_added" ||
+        event === "group_added"
+      ) {
+        searchMembership = undefined;
+      } else if (
         event === "channel_member_updated" ||
         event === "channel_viewed" ||
         event === "multiple_channels_viewed" ||
@@ -550,21 +574,48 @@ export async function connectMattermost(
   });
   socket.initialize(`${url.replace(/^http/, "ws")}/api/v4/websocket`, token);
 
+  const postDestination = async (id: string): Promise<ChatDestination> => {
+    const post = await client.getPost(id);
+    if (post.type.startsWith("system_")) throw new Error("The linked message is unavailable.");
+    const { channel: name } = await channelOf(post.channel_id);
+    return {
+      kind: "thread",
+      id: post.root_id || post.id,
+      name: `~${name}`,
+      messageId: post.id,
+    };
+  };
+  const channelDestination = async (found: ServerChannel): Promise<ChatDestination> => {
+    const destination = await toChannel(found);
+    return {
+      kind: "channel",
+      id: destination.id,
+      name: `${destination.direct ? "@" : "~"}${destination.name}`,
+    };
+  };
+  const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
+    search: (query: string) =>
+      searchMattermost(client, query, { joinedChannels, person: toMentionUser, teamNames }),
+    searchValues: (query: SearchValueQuery) =>
+      suggestSearchValues(client, query, { joinedChannels, teamNames }),
+    openSearchResult: async ({ kind, id }: SearchTarget): Promise<ChatDestination> => {
+      if (kind === "person") {
+        const found = await client.createDirectChannel([me.id, id]);
+        searchMembership = undefined;
+        channelsChanged();
+        return channelDestination(found);
+      }
+      if (kind === "channel") {
+        await client.getMyChannelMember(id);
+        return channelDestination(await channel(id));
+      }
+      return postDestination(id);
+    },
     resolveLink: async (href: string): Promise<ChatDestination> => {
       const link = parseChatLink(href, url);
       if (!link) throw new Error("Expected a link to this Mattermost server.");
-      if ("postId" in link) {
-        const post = await client.getPost(link.postId);
-        if (post.type.startsWith("system_")) throw new Error("The linked message is unavailable.");
-        const { channel: name } = await channelOf(post.channel_id);
-        return {
-          kind: "thread",
-          id: post.root_id || post.id,
-          name: `~${name}`,
-          messageId: post.id,
-        };
-      }
+      if ("postId" in link) return postDestination(link.postId);
 
       let found: ServerChannel | undefined;
       if (link.direct) {
@@ -581,12 +632,7 @@ export async function connectMattermost(
         found = await client.getChannelByNameAndTeamName(link.team, link.name);
       }
       if (!found) throw new Error("The linked channel is unavailable.");
-      const destination = await toChannel(found);
-      return {
-        kind: "channel",
-        id: destination.id,
-        name: `${destination.direct ? "@" : "~"}${destination.name}`,
-      };
+      return channelDestination(found);
     },
     retryQuote: async (href: string) => {
       const link = parsePermalink(href);

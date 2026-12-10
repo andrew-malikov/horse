@@ -448,6 +448,41 @@ const excerptComponents: Components = {
 const tableLayout = new Set(["table", "thead", "tbody", "tr"]);
 const graphemes = new Intl.Segmenter();
 
+function previewText(node: RootContent): string {
+  if (node.type === "text") return node.value;
+  if (node.type !== "element") return "";
+  if (node.tagName === "br") return " ";
+  if (node.tagName === "img") return String(node.properties.alt || "");
+  return node.children.map(previewText).join("");
+}
+
+/** Clip around the first visible match after parsing the Markdown. */
+const searchExcerpt = (terms: readonly string[]) => () => (tree: HtmlRoot) => {
+  const text = tree.children.map(previewText).join(" ").replace(/\s+/g, " ").trim();
+  const source = terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const pattern = source ? new RegExp(`(${source})`, "giu") : undefined;
+  const limit = 220;
+  const match = pattern?.exec(text)?.index ?? 0;
+  const offset = match > 85 ? match - 35 : 0;
+  const boundary = text.indexOf(" ", offset);
+  const start = offset && boundary >= offset && boundary < match ? boundary + 1 : offset;
+  const excerpt = text.slice(start, start + limit).trimEnd() || "Attachment";
+  const snippet = `${start ? "…" : ""}${excerpt}${start + limit < text.length ? "…" : ""}`;
+  tree.children = (pattern ? snippet.split(pattern) : [snippet]).map(
+    (value, index): RootContent => {
+      const child = { type: "text", value } as const;
+      return index % 2 === 0
+        ? child
+        : {
+            type: "element",
+            tagName: "mark",
+            properties: { className: ["rounded-sm", "bg-primary/20", "text-inherit"] },
+            children: [child],
+          };
+    },
+  );
+};
+
 /** Clip the rendered text so Markdown formatting and emoji survive the cutoff. */
 const clipExcerpt = () => (tree: HtmlRoot) => {
   let remaining = 128;
@@ -517,19 +552,24 @@ export function MarkdownPreview({
   text,
   emojis,
   excerpt = false,
+  searchTerms,
 }: {
   text: string;
   emojis?: Emojis;
   excerpt?: boolean;
+  searchTerms?: readonly string[];
 }) {
   return (
     <ReactMarkdown
       remarkPlugins={[...plugins, emojiShortcodes(emojis)]}
-      rehypePlugins={excerpt ? [clipExcerpt] : undefined}
+      rehypePlugins={
+        searchTerms ? [searchExcerpt(searchTerms)] : excerpt ? [clipExcerpt] : undefined
+      }
       urlTransform={urlTransform}
       allowElement={(element) =>
         inline.includes(element.tagName) ||
         element.properties.dataEmoji === true ||
+        (searchTerms !== undefined && element.tagName === "mark") ||
         (excerpt &&
           (element.properties.dataQuoteTruncated === true ||
             Object.hasOwn(excerptComponents, element.tagName)))

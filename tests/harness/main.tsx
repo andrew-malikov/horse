@@ -29,6 +29,9 @@ declare global {
     horsePosts: Host["posts"];
     horseMessages: Host["messages"];
     horseResolveLink: Host["resolveLink"];
+    horseSearch: Host["search"];
+    horseSearchValues: Host["searchValues"];
+    horseOpenSearchResult: Host["openSearchResult"];
     horseRetryQuote: Host["retryQuote"];
     horseAsks: Host["asks"];
     horseCanSchedule: Host["canSchedule"];
@@ -64,6 +67,9 @@ createRoot(document.getElementById("root")!).render(
       posts: (p) => window.horsePosts(p),
       messages: (p) => window.horseMessages(p),
       resolveLink: (href) => window.horseResolveLink(href),
+      search: (query) => window.horseSearch(query),
+      searchValues: (query) => window.horseSearchValues(query),
+      openSearchResult: (result) => window.horseOpenSearchResult(result),
       retryQuote: (href) => window.horseRetryQuote(href),
       asks: () => window.horseAsks(),
       canSchedule: () => window.horseCanSchedule(),

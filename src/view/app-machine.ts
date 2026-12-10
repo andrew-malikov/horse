@@ -1,4 +1,5 @@
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
+import type { SearchTarget } from "@domain/search";
 import {
   type Ask,
   type Category,
@@ -132,8 +133,9 @@ const appSetup = setup({
     events: {} as
       | { type: "select"; threadId: string; link?: ChatDestination }
       | { type: "selectChannel"; channelId: string; link?: ChatDestination }
-      | { type: "go"; direction: keyof PageHistory }
+      | { type: "go"; direction: keyof PageHistory; steps?: number }
       | { type: "openLink"; href: string }
+      | { type: "openSearchResult"; result: SearchTarget }
       | { type: "more"; space: string }
       | { type: "spaces"; change: SpaceChange }
       | { type: "settled" }
@@ -195,7 +197,7 @@ const appSetup = setup({
           actorId: string;
           output: Category[];
         }
-      | { type: "xstate.done.actor.resolveLink"; actorId: string; output: ChatDestination }
+      | { type: "xstate.done.actor.resolveDestination"; actorId: string; output: ChatDestination }
       | { type: `xstate.done.actor.muteChannel.${string}`; actorId: string }
       | { type: `xstate.done.actor.viewChannel.${string}`; actorId: string }
       | {
@@ -262,7 +264,7 @@ const appSetup = setup({
       enqueue.spawnChild("counts", { id: countsId });
     }),
     stopAccountRequests: enqueueActions(({ enqueue, self }) => {
-      enqueue.stopChild("resolveLink");
+      enqueue.stopChild("resolveDestination");
       enqueue.stopChild("channels");
       enqueue.stopChild(countsId);
       for (const id of Object.keys(self.getSnapshot().children))
@@ -353,7 +355,7 @@ const appSetup = setup({
     channels: fromPromise<Category[]>(async () => []),
     setChannelMuted: fromPromise<void, ChannelMute>(async () => {}),
     viewChannel: fromPromise<void, { channelId: string }>(async () => {}),
-    resolveLink: fromPromise<ChatDestination, string>(async () => {
+    resolveDestination: fromPromise<ChatDestination, string | SearchTarget>(async () => {
       throw new Error("No backend");
     }),
     messages: fromPromise<MessagePage, ConversationQuery>(async () => ({
@@ -373,7 +375,7 @@ const appSetup = setup({
 const openPage = appSetup.enqueueActions(({ context, enqueue }) => {
   const page = context.page;
   if (!page) return;
-  enqueue.stopChild("resolveLink");
+  enqueue.stopChild("resolveDestination");
   const { id, link } = page;
   const messages = context.messages[id];
   if (page.kind === "channel") {
@@ -388,6 +390,16 @@ const openPage = appSetup.enqueueActions(({ context, enqueue }) => {
   ) {
     enqueue.raise({ type: "refreshMessages", id });
   } else enqueue("open");
+});
+
+const resolveDestination = appSetup.enqueueActions(({ event, enqueue }) => {
+  assertEvent(event, ["openLink", "openSearchResult"]);
+  enqueue.stopChild("resolveDestination");
+  enqueue.assign({ error: null });
+  enqueue.spawnChild("resolveDestination", {
+    id: "resolveDestination",
+    input: event.type === "openLink" ? event.href : event.result,
+  });
 });
 
 export const appMachine = appSetup.createMachine({
@@ -422,30 +434,29 @@ export const appMachine = appSetup.createMachine({
       actions: enqueueActions(({ context, event, enqueue }) => {
         const { direction } = event;
         const other = direction === "back" ? "forward" : "back";
-        const page = context.pageHistory[direction].at(-1);
+        const history = context.pageHistory[direction];
+        const index = history.length - (event.steps ?? 1);
+        const page = history[index];
         if (!page) return;
         enqueue.assign({
           page,
           pageHistory: {
             ...context.pageHistory,
-            [direction]: context.pageHistory[direction].slice(0, -1),
-            [other]: context.page
-              ? [...context.pageHistory[other], context.page]
-              : context.pageHistory[other],
+            [direction]: history.slice(0, index),
+            [other]: [
+              ...context.pageHistory[other],
+              ...(context.page ? [context.page] : []),
+              ...history.slice(index + 1).reverse(),
+            ],
           },
           error: null,
         });
         enqueue(openPage);
       }),
     },
-    openLink: {
-      actions: enqueueActions(({ event, enqueue }) => {
-        enqueue.stopChild("resolveLink");
-        enqueue.assign({ error: null });
-        enqueue.spawnChild("resolveLink", { id: "resolveLink", input: event.href });
-      }),
-    },
-    "xstate.done.actor.resolveLink": {
+    openLink: { actions: resolveDestination },
+    openSearchResult: { actions: resolveDestination },
+    "xstate.done.actor.resolveDestination": {
       actions: enqueueActions(({ event: { output: link }, enqueue }) => {
         enqueue.raise(
           link.kind === "thread"
@@ -454,8 +465,10 @@ export const appMachine = appSetup.createMachine({
         );
       }),
     },
-    "xstate.error.actor.resolveLink": {
-      actions: assign({ error: ({ event }) => `Could not open link. ${String(event.error)}` }),
+    "xstate.error.actor.resolveDestination": {
+      actions: assign({
+        error: ({ event }) => `Could not open conversation. ${String(event.error)}`,
+      }),
     },
     settled: {
       actions: [assign({ settled: ({ context }) => !context.settled, lists: {} }), "list"],

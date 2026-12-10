@@ -2,6 +2,12 @@ import { createContext, useContext } from "react";
 
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
+  SearchResponse,
+  SearchSuggestion,
+  SearchTarget,
+  SearchValueQuery,
+} from "@domain/search";
+import type {
   Ask,
   CustomEmojiPreview,
   DraftRequest,
@@ -48,6 +54,9 @@ export type Backend = {
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;
+  readonly search: (query: string) => Promise<SearchResponse>;
+  readonly searchValues: (query: SearchValueQuery) => Promise<SearchSuggestion[]>;
+  readonly openSearchResult: (result: SearchTarget) => Promise<ChatDestination>;
   readonly retryQuote: (href: string) => Promise<Quote>;
   readonly asks: () => Promise<Record<string, Ask[]>>;
   readonly canSchedule: () => Promise<boolean>;

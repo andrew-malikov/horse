@@ -4,12 +4,15 @@ import {
   FolderInput,
   GitPullRequest,
   Rocket,
+  Search,
   Settings,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { doublePress } from "@shared/double-press";
 import { AppActor, selectedThread } from "@view/app-machine";
+import type { Backend } from "@view/backend";
+import { Button } from "@view/components/ui/button";
 import {
   CommandDialog,
   CommandEmpty,
@@ -17,15 +20,27 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandShortcut,
 } from "@view/components/ui/command";
+import { GlobalSearch } from "./GlobalSearch";
+import { PaletteHistory } from "./PaletteHistory";
 
 /** Opens on a double Shift press. */
-export function CommandPalette({ onSettings }: { onSettings: () => void }) {
-  const [page, setPage] = useState<"commands" | { threadId: string } | null>(null);
+export function CommandPalette({
+  search,
+  searchValues,
+  onSettings,
+}: Pick<Backend, "search" | "searchValues"> & { onSettings: () => void }) {
+  const [page, setPage] = useState<"commands" | "search" | { threadId: string } | null>(null);
+  const [command, setCommand] = useState("");
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const canSearch = AppActor.useSelector(
+    (s) => s.context.me !== null && (s.matches("ready") || s.matches("sending")),
+  );
   const { send } = AppActor.useActorRef();
-  const moving = page !== null && page !== "commands";
+  const moving = page !== null && typeof page === "object";
+  const searching = page === "search" && canSearch;
   const movingThread = moving && thread?.id === page.threadId ? thread : undefined;
   const source = spaces.find((space) => space.id === movingThread?.space);
   const destinations = thread ? spaces.filter((space) => space.id !== thread.space) : [];
@@ -41,23 +56,84 @@ export function CommandPalette({ onSettings }: { onSettings: () => void }) {
     return () => removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const run = (action?: () => void) => () => {
+  const close = () => {
     setPage(null);
+    setCommand("");
+  };
+  const run = (action?: () => void) => () => {
+    close();
     action?.();
   };
+  const openSettings = run(onSettings);
+  const settleLabel = thread?.settled ? "Unsettle" : "Settle";
+  const settle =
+    thread &&
+    run(() =>
+      send({
+        type: "place",
+        threadId: thread.id,
+        place: { space: thread.space, settled: !thread.settled },
+      }),
+    );
+  const move =
+    thread && destinations.length > 0 ? () => setPage({ threadId: thread.id }) : undefined;
+  const shortcutPrefix = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+";
+  const shiftedPrefix = shortcutPrefix === "⌘" ? "⌘⇧" : "Ctrl+Shift+";
 
   return (
     <CommandDialog
       open={page !== null}
       onOpenChange={(open) => {
-        if (!open) setPage(null);
+        if (!open) close();
       }}
-      title={moving ? "Move thread" : undefined}
-      description={moving ? "Choose a destination space." : undefined}
+      title={searching ? "Search Mattermost" : moving ? "Move thread" : undefined}
+      description={
+        searching
+          ? "Search messages, channels, and people. Type a colon for filters. Escape returns to commands."
+          : moving
+            ? "Choose a destination space."
+            : undefined
+      }
+      shouldFilter={!searching}
+      onCommandKeyDown={
+        page === "commands"
+          ? (event) => {
+              if (
+                event.defaultPrevented ||
+                event.repeat ||
+                event.altKey ||
+                event.nativeEvent.isComposing ||
+                (!event.metaKey && !event.ctrlKey)
+              )
+                return;
+              const key = event.key.toLowerCase();
+              const actions = event.shiftKey ? { s: settle, m: move } : { ",": openSettings };
+              const action = Object.entries(actions).find(([shortcut]) => shortcut === key)?.[1];
+              if (!action) return;
+              event.preventDefault();
+              action();
+            }
+          : undefined
+      }
+      onEscapeKeyDown={(event) => {
+        if (!searching) return;
+        event.preventDefault();
+        setPage("commands");
+      }}
     >
-      <CommandInput placeholder={moving ? "Search destinations…" : "Type a command…"} autoFocus />
-      {moving ? (
+      {searching ? (
+        <GlobalSearch
+          initialQuery={command}
+          search={search}
+          searchValues={searchValues}
+          onSelect={(result) => {
+            close();
+            send({ type: "openSearchResult", result });
+          }}
+        />
+      ) : moving ? (
         <>
+          <CommandInput placeholder="Search destinations…" autoFocus />
           {source && <p className="px-4 pt-3 text-xs text-muted-foreground">From {source.name}</p>}
           <CommandList>
             <CommandEmpty>
@@ -86,48 +162,93 @@ export function CommandPalette({ onSettings }: { onSettings: () => void }) {
           </CommandList>
         </>
       ) : (
-        <CommandList>
-          <CommandEmpty>No results.</CommandEmpty>
-          {thread && (
-            <CommandGroup heading="Thread">
-              <CommandItem
-                onSelect={run(() =>
-                  send({
-                    type: "place",
-                    threadId: thread.id,
-                    place: { space: thread.space, settled: !thread.settled },
-                  }),
-                )}
-              >
-                {thread.settled ? <ArchiveRestore /> : <Archive />}
-                {thread.settled ? "Unsettle" : "Settle"}
-              </CommandItem>
-              {destinations.length > 0 && (
-                <CommandItem onSelect={() => setPage({ threadId: thread.id })}>
-                  <FolderInput />
-                  Move
+        <>
+          <CommandInput
+            placeholder="Type a command…"
+            value={command}
+            onValueChange={setCommand}
+            onKeyDown={(event) => {
+              if (
+                canSearch &&
+                command.trim() &&
+                event.key === "Tab" &&
+                !event.shiftKey &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                setPage("search");
+              }
+            }}
+            autoFocus
+          />
+          <CommandList className="max-h-[min(55vh,24rem)]">
+            <CommandEmpty>No results.</CommandEmpty>
+            {page === "commands" && !command.trim() && <PaletteHistory onOpen={close} />}
+            {thread && (
+              <CommandGroup heading="Thread">
+                <CommandItem
+                  value={settleLabel}
+                  aria-keyshortcuts="Meta+Shift+S Control+Shift+S"
+                  onSelect={settle}
+                >
+                  {thread.settled ? <ArchiveRestore /> : <Archive />}
+                  {settleLabel}
+                  <CommandShortcut aria-hidden>{shiftedPrefix}S</CommandShortcut>
                 </CommandItem>
-              )}
+                {move && (
+                  <CommandItem
+                    value="Move"
+                    aria-keyshortcuts="Meta+Shift+M Control+Shift+M"
+                    onSelect={move}
+                  >
+                    <FolderInput />
+                    Move
+                    <CommandShortcut aria-hidden>{shiftedPrefix}M</CommandShortcut>
+                  </CommandItem>
+                )}
+              </CommandGroup>
+            )}
+            {/* shortcut: workflows are placeholders that only close the palette; wire them to the agent harness. */}
+            <CommandGroup heading="Workflows">
+              <CommandItem onSelect={run()}>
+                <Rocket />
+                Deploy
+              </CommandItem>
+              <CommandItem onSelect={run()}>
+                <GitPullRequest />
+                Send MR to review
+              </CommandItem>
             </CommandGroup>
+            <CommandGroup heading="Horse">
+              <CommandItem
+                value="Settings"
+                aria-keyshortcuts="Meta+, Control+,"
+                onSelect={openSettings}
+              >
+                <Settings />
+                Settings
+                <CommandShortcut aria-hidden>{shortcutPrefix},</CommandShortcut>
+              </CommandItem>
+            </CommandGroup>
+          </CommandList>
+          {canSearch && (
+            <div className="border-t p-1">
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => setPage("search")}
+              >
+                <Search />
+                Search Mattermost
+                {command.trim() && <CommandShortcut aria-hidden>Tab</CommandShortcut>}
+              </Button>
+            </div>
           )}
-          {/* shortcut: workflows are placeholders that only close the palette; wire them to the agent harness. */}
-          <CommandGroup heading="Workflows">
-            <CommandItem onSelect={run()}>
-              <Rocket />
-              Deploy
-            </CommandItem>
-            <CommandItem onSelect={run()}>
-              <GitPullRequest />
-              Send MR to review
-            </CommandItem>
-          </CommandGroup>
-          <CommandGroup heading="Horse">
-            <CommandItem onSelect={run(onSettings)}>
-              <Settings />
-              Settings
-            </CommandItem>
-          </CommandGroup>
-        </CommandList>
+        </>
       )}
     </CommandDialog>
   );

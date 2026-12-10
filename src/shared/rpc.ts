@@ -1,5 +1,11 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
+  SearchResponse,
+  SearchSuggestion,
+  SearchTarget,
+  SearchValueQuery,
+} from "@domain/search";
+import type {
   Ask,
   CustomEmojiPreview,
   DraftRequest,
@@ -65,6 +71,9 @@ export type HorseRPC = {
         response: MessagePage;
       };
       resolveLink: { params: string; response: ChatDestination };
+      search: { params: string; response: SearchResponse };
+      searchValues: { params: SearchValueQuery; response: SearchSuggestion[] };
+      openSearchResult: { params: SearchTarget; response: ChatDestination };
       retryQuote: { params: string; response: Quote };
       /** The user's saved agent conversations, keyed by message id. */
       asks: { params: void; response: Record<string, Ask[]> };

@@ -31,6 +31,9 @@ function CommandDialog({
   className,
   showCloseButton = true,
   onCloseAutoFocus,
+  onEscapeKeyDown,
+  onCommandKeyDown,
+  shouldFilter,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
   title?: string;
@@ -38,6 +41,9 @@ function CommandDialog({
   className?: string;
   showCloseButton?: boolean;
   onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>["onCloseAutoFocus"];
+  onEscapeKeyDown?: React.ComponentProps<typeof DialogContent>["onEscapeKeyDown"];
+  onCommandKeyDown?: React.ComponentProps<typeof CommandPrimitive>["onKeyDown"];
+  shouldFilter?: React.ComponentProps<typeof CommandPrimitive>["shouldFilter"];
 }) {
   return (
     <Dialog {...props}>
@@ -45,6 +51,7 @@ function CommandDialog({
         className={cn("overflow-hidden p-0", className)}
         showCloseButton={showCloseButton}
         onCloseAutoFocus={onCloseAutoFocus}
+        onEscapeKeyDown={onEscapeKeyDown}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{title}</DialogTitle>
@@ -53,6 +60,8 @@ function CommandDialog({
         <Command
           key={title}
           label={title}
+          onKeyDown={onCommandKeyDown}
+          shouldFilter={shouldFilter}
           className="**:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5"
         >
           {children}
@@ -64,6 +73,7 @@ function CommandDialog({
 
 function CommandInput({
   className,
+  onKeyDown,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
@@ -75,6 +85,21 @@ function CommandInput({
           "flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
+        onKeyDown={(event) => {
+          if (
+            event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing &&
+            event.key.toLowerCase() === "a"
+          ) {
+            event.preventDefault();
+            event.currentTarget.select();
+            return;
+          }
+          onKeyDown?.(event);
+        }}
         {...props}
       />
     </div>
@@ -143,11 +168,14 @@ function CommandItem({ className, ...props }: React.ComponentProps<typeof Comman
   );
 }
 
-function CommandShortcut({ className, ...props }: React.ComponentProps<"span">) {
+function CommandShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
   return (
-    <span
+    <kbd
       data-slot="command-shortcut"
-      className={cn("ml-auto text-xs tracking-widest text-muted-foreground", className)}
+      className={cn(
+        "ml-auto shrink-0 rounded bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground",
+        className,
+      )}
       {...props}
     />
   );

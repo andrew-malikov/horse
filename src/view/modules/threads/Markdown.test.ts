@@ -34,6 +34,17 @@ it("renders both Mattermost names for the lion emoji", () => {
   expect(html).toBe("🦁 🦁");
 });
 
+it("shows the visible match from a long Markdown message without exposing link markup", () => {
+  const html = renderToStaticMarkup(
+    createElement(MarkdownPreview, {
+      text: `${"Earlier line. ".repeat(25)}\nRead the [**release plan**](https://example.test/plan).`,
+      searchTerms: ["release plan"],
+    }),
+  );
+  expect(html).toMatch(/….*Read the <mark[^>]*>release plan<\/mark>\./);
+  expect(html).not.toContain("example.test");
+});
+
 it.each([false, true])("fades a card excerpt only past 128 characters (%s)", (overflow) => {
   const line = `${"a".repeat(125)}👩🏽‍💻`;
   const html = renderToStaticMarkup(

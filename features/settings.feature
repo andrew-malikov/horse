@@ -1,5 +1,12 @@
 Feature: Settings from the command palette
 
+  Scenario: An action shows its keyboard shortcut in the command bar
+    Given the app is open
+    When I press Shift twice
+    Then the "Settings" command shows a shortcut containing ","
+    When I press "Control+," in the command bar
+    Then I see the settings "Appearance"
+
   Scenario: Double Shift opens settings through the palette
     Given the app is open
     When I press Shift twice

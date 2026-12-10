@@ -49,7 +49,11 @@ export function App({ backend }: { backend: Backend }) {
           channels: fromPromise(() => backend.channels()),
           setChannelMuted: fromPromise(({ input }) => backend.setChannelMuted(input)),
           viewChannel: fromPromise(({ input }) => backend.viewChannel(input)),
-          resolveLink: fromPromise(({ input }) => backend.resolveLink(input)),
+          resolveDestination: fromPromise(({ input }) =>
+            typeof input === "string"
+              ? backend.resolveLink(input)
+              : backend.openSearchResult(input),
+          ),
           messages: fromPromise(({ input, signal }) => fetchConversation(backend, input, signal)),
           updates: fromCallback(({ sendBack }) => {
             const focus = () => sendBack({ type: "focusChanged", focused: document.hasFocus() });
@@ -70,14 +74,14 @@ export function App({ backend }: { backend: Backend }) {
     >
       <LookUpMention.Provider value={backend.mention}>
         <ConversationServices.Provider value={backend}>
-          <Layout />
+          <Layout search={backend.search} searchValues={backend.searchValues} />
         </ConversationServices.Provider>
       </LookUpMention.Provider>
     </AppActor.Provider>
   );
 }
 
-function Layout() {
+function Layout({ search, searchValues }: Pick<Backend, "search" | "searchValues">) {
   const actor = AppActor.useActorRef();
   const selected = AppActor.useSelector((s) => selectedThread(s.context));
   const page = AppActor.useSelector((s) => s.context.page);
@@ -158,7 +162,11 @@ function Layout() {
           <SidebarTrigger className="absolute top-1.5 right-2 z-20" />
         </>
       )}
-      <CommandPalette onSettings={() => setSettingsSection("appearance")} />
+      <CommandPalette
+        search={search}
+        searchValues={searchValues}
+        onSettings={() => setSettingsSection("appearance")}
+      />
       <SettingsDialog section={settingsSection} onSection={setSettingsSection} />
     </SidebarProvider>
   );
