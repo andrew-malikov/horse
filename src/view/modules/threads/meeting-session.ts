@@ -15,7 +15,7 @@ export type ConnectionStats = {
   downloadKbps?: number;
   uploadKbps?: number;
 };
-type CurrentMeeting = {
+export type MeetingSession = {
   meeting: PendingMeeting;
   options: MeetingOptions;
   attempt: number;
@@ -39,90 +39,102 @@ function legacyMeetingUrl(src: string | undefined) {
   return url.href;
 }
 
-export function useMeetingSession(meetingRoom: Backend["meetingRoom"]) {
-  const [current, setCurrent] = useState<CurrentMeeting>();
+export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
+  const [sessions, setSessions] = useState<ReadonlyMap<string, MeetingSession>>(() => new Map());
+  // Iframe events and room requests can finish before React publishes the next render.
+  const latest = useRef(sessions);
   const nextAttempt = useRef(0);
   const actor = AppActor.useActorRef();
   const { send } = actor;
   const myName = AppActor.useSelector((s) => s.context.me?.name);
-  const changingAccount = AppActor.useSelector(
-    (s) => s.matches("connecting") || s.matches("loggingOut"),
-  );
-  const currentId = current?.meeting.id;
+  const store = useCallback((id: string, session?: MeetingSession) => {
+    const next = new Map(latest.current);
+    if (session) next.set(id, session);
+    else next.delete(id);
+    latest.current = next;
+    setSessions(next);
+  }, []);
+
   const leave = useCallback(
     (id: string) => {
-      setCurrent((call) => (call?.meeting.id === id ? undefined : call));
+      if (!latest.current.has(id)) return;
+      store(id);
       send({ type: "closeMeeting", id });
     },
-    [send],
+    [send, store],
   );
 
   useEffect(() => {
-    if (!currentId) return;
     const subscription = actor.subscribe((snapshot) => {
       if (snapshot.matches("connecting") || snapshot.matches("loggingOut")) {
-        subscription.unsubscribe();
-        leave(currentId);
+        for (const id of latest.current.keys()) leave(id);
       }
     });
     return () => subscription.unsubscribe();
-  }, [actor, currentId, leave]);
+  }, [actor, leave]);
 
-  const update = (attempt: number, change: (call: CurrentMeeting) => CurrentMeeting) =>
-    setCurrent((call) => (call?.attempt === attempt ? change(call) : call));
+  const update = (
+    id: string,
+    attempt: number,
+    change: (call: MeetingSession) => MeetingSession,
+  ) => {
+    const call = latest.current.get(id);
+    if (call?.attempt !== attempt) return;
+    const next = change(call);
+    if (next !== call) store(id, next);
+  };
 
-  const fail = (attempt: number, error: string) =>
-    update(attempt, (call) => ({ ...call, phase: "failed", frameUrl: undefined, error }));
+  const fail = (id: string, attempt: number, error: string) =>
+    update(id, attempt, (call) => ({ ...call, phase: "failed", frameUrl: undefined, error }));
 
   const connect = (meeting: PendingMeeting, options: MeetingOptions) => {
-    if (changingAccount || (current && (current.phase !== "failed" || currentId !== meeting.id)))
-      return false;
+    const { id } = meeting;
+    const account = actor.getSnapshot();
+    if (account.matches("connecting") || account.matches("loggingOut")) return false;
+    const current = latest.current.get(id);
+    if (current && current.phase !== "failed") return false;
     const attempt = ++nextAttempt.current;
-    setCurrent({ meeting, options, attempt, phase: "connecting", participants: new Map() });
+    store(id, { meeting, options, attempt, phase: "connecting", participants: new Map() });
     void meetingRoom(meeting.href).then(
       (roomUrl) =>
-        update(attempt, (call) => ({
+        update(id, attempt, (call) => ({
           ...call,
           frameUrl: meetingFrameUrl(roomUrl, attempt, options, myName),
         })),
       (error: unknown) =>
-        fail(attempt, error instanceof Error ? error.message : "Could not connect to the meeting."),
+        fail(
+          id,
+          attempt,
+          error instanceof Error ? error.message : "Could not connect to the meeting.",
+        ),
     );
     return true;
   };
 
-  const receive = (attempt: number, event: MeetingEvent) => {
-    if (!current || current.attempt !== attempt) return;
+  const receive = (id: string, attempt: number, event: MeetingEvent) => {
+    const current = latest.current.get(id);
+    if (current?.attempt !== attempt || current.phase === "failed") return;
     switch (event.name) {
       case "video-conference-left":
       case "video-ready-to-close":
         if (current.phase === "joined") {
-          leave(current.meeting.id);
+          leave(id);
         } else {
-          update(attempt, (call) =>
-            call.phase === "failed"
-              ? call
-              : {
-                  ...call,
-                  phase: "failed",
-                  frameUrl: undefined,
-                  error: "MeetZone closed the meeting before you joined.",
-                },
-          );
+          fail(id, attempt, "MeetZone closed the meeting before you joined.");
         }
         break;
       case "load-timeout": {
         const url = legacyMeetingUrl(current.frameUrl);
         if (url) {
           const legacyAttempt = ++nextAttempt.current;
-          update(attempt, (call) => ({
+          update(id, attempt, (call) => ({
             ...call,
             attempt: legacyAttempt,
             frameUrl: meetingFrameUrl(url, legacyAttempt, call.options, myName),
             connectionStats: undefined,
           }));
         } else {
-          fail(attempt, "MeetZone took too long to respond.");
+          fail(id, attempt, "MeetZone took too long to respond.");
         }
         break;
       }
@@ -132,6 +144,7 @@ export function useMeetingSession(meetingRoom: Backend["meetingRoom"]) {
           (event.error?.isFatal === true && current.phase !== "joined")
         )
           fail(
+            id,
             attempt,
             event.error.type === "CONNECTION"
               ? "Horse could not connect to MeetZone’s signaling server."
@@ -139,12 +152,12 @@ export function useMeetingSession(meetingRoom: Backend["meetingRoom"]) {
           );
         break;
       case "ready":
-        update(attempt, (call) =>
+        update(id, attempt, (call) =>
           call.phase === "connecting" ? { ...call, phase: "waiting" } : call,
         );
         break;
       case "video-conference-joined":
-        update(attempt, (call) => ({ ...call, phase: "joined" }));
+        update(id, attempt, (call) => ({ ...call, phase: "joined" }));
         break;
       case "connection-stats": {
         const connectionStats = {
@@ -154,20 +167,20 @@ export function useMeetingSession(meetingRoom: Backend["meetingRoom"]) {
           downloadKbps: metric(event.downloadKbps),
           uploadKbps: metric(event.uploadKbps),
         };
-        update(attempt, (call) => ({ ...call, connectionStats }));
+        update(id, attempt, (call) => ({ ...call, connectionStats }));
         break;
       }
       case "participant-joined":
       case "participant-left":
       case "display-name-change": {
-        const { id, name, displayName, displayname } = event;
-        if (typeof id !== "string") return;
-        update(attempt, (call) => {
+        const { id: participantId, name, displayName, displayname } = event;
+        if (typeof participantId !== "string") return;
+        update(id, attempt, (call) => {
           const participants = new Map(call.participants);
           const label = displayName ?? displayname;
-          if (name === "participant-left") participants.delete(id);
-          else if (name === "participant-joined" || participants.has(id))
-            participants.set(id, (typeof label === "string" && label) || "Guest");
+          if (name === "participant-left") participants.delete(participantId);
+          else if (name === "participant-joined" || participants.has(participantId))
+            participants.set(participantId, (typeof label === "string" && label) || "Guest");
           return { ...call, participants };
         });
         break;
@@ -175,10 +188,10 @@ export function useMeetingSession(meetingRoom: Backend["meetingRoom"]) {
     }
   };
 
-  return { current, connect, leave, receive };
+  return { sessions, connect, leave, receive };
 }
 
-export const meetingStatus = (phase: CurrentMeeting["phase"]) =>
+export const meetingStatus = (phase: MeetingSession["phase"]) =>
   ({
     connecting: "Connecting…",
     waiting: "Waiting to join…",

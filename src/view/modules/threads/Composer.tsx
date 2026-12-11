@@ -45,7 +45,7 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "./Avatar";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { ComposerTools, ScheduleButton } from "./ComposerTools";
-import { MeetingSuggestion } from "./Meeting";
+import { MeetingSuggestions } from "./Meeting";
 import { usePostAction } from "./MessageActions";
 
 type FindUsers = (term: string) => Promise<MentionUser[]>;
@@ -340,7 +340,7 @@ function MessageInput({
         }
         className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs"
       >
-        {showMeeting && <MeetingSuggestion />}
+        {showMeeting && <MeetingSuggestions />}
         {edit && (
           <div className="bg-muted/40 hover:bg-muted focus-within:bg-muted flex items-center gap-1 rounded-t-[inherit] border-b px-2">
             <Button

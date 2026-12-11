@@ -5,13 +5,7 @@ import { Button } from "@view/components/ui/button";
 import { useMeetingDevices, usePreviewInput } from "./meeting-media";
 import type { MeetingOptions } from "./MeetingFrame";
 
-export function MeetingSetup({
-  onConnect,
-  disabled,
-}: {
-  onConnect: (options: MeetingOptions) => void;
-  disabled: boolean;
-}) {
+export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOptions) => void }) {
   const camera = usePreviewInput("video");
   const microphone = usePreviewInput("audio");
   const devices = useMeetingDevices(camera.stream, microphone.stream);
@@ -92,8 +86,7 @@ export function MeetingSetup({
           </Button>
           <Button
             type="button"
-            disabled={disabled || camera.waiting || microphone.waiting}
-            title={disabled ? "Leave the current meeting before connecting to another" : undefined}
+            disabled={camera.waiting || microphone.waiting}
             className="h-11"
             onClick={() =>
               onConnect({

@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
+import { runInNewContext } from "node:vm";
 
-import { connectChatZoneMeetingModule } from "./chatzone-meet";
+import { chatZoneMeetingPage, connectChatZoneMeetingModule } from "./chatzone-meet";
 
 const vendor = `
 const settings = {websocket:void 0,bosh:void 0,meetingRoomClientUrl:void 0};
@@ -19,6 +20,65 @@ class MeetzoneSdk {
   handleParticipantConnectionStatsLocal(stats) { this.stats = stats; }
 }
 const link = \`\${origin.value}/meet/\${id.value}\`;`;
+
+it("keeps each room's media settings separate on the same origin", async () => {
+  const origin = "https://chatzone.o3t.ru";
+  const html = chatZoneMeetingPage(
+    "<head></head>",
+    new URL("https://st.ozone.ru/meet.js"),
+    origin,
+    "view",
+  );
+  const boot = html.match(/<script>([\s\S]*?)<\/script>/)![1];
+  const shared = new Map<string, string>();
+  const setting = (name: string) => `chatzone-meet/settings/${name}`;
+  const room = (muted: boolean, deviceId: string) => {
+    const hash = new URLSearchParams({
+      "config.startWithAudioMuted": String(muted),
+      "config.startWithVideoMuted": String(muted),
+      "devices.audioInput": '"Microphone"',
+    });
+    return runInNewContext(
+      `
+        class Storage {
+          getItem(key) { return shared.get(key) ?? null; }
+          setItem(key, value) { shared.set(key, String(value)); }
+          removeItem(key) { shared.delete(key); }
+        }
+        const localStorage = new Storage();
+        const window = { localStorage, fetch };
+        ${boot}
+        ({ localStorage, selectDevices: window.horseChatzoneMeet.selectDevices });
+      `,
+      {
+        shared,
+        fetch,
+        URLSearchParams,
+        location: new URL(`http://127.0.0.1:1234/meet/room#${hash}`),
+        navigator: {
+          mediaDevices: {
+            enumerateDevices: async () => [{ kind: "audioinput", label: "Microphone", deviceId }],
+          },
+        },
+      },
+    ) as { localStorage: Storage; selectDevices: () => Promise<void> };
+  };
+
+  const first = room(false, "first-mic");
+  const second = room(true, "second-mic");
+  for (const name of ["micEnabled", "cameraEnabled"]) {
+    expect(first.localStorage.getItem(setting(name))).toBe("true");
+    expect(second.localStorage.getItem(setting(name))).toBe("false");
+  }
+  await Promise.all([first.selectDevices(), second.selectDevices()]);
+  expect(first.localStorage.getItem(setting("selectedAudioInputDeviceId"))).toBe('"first-mic"');
+  expect(second.localStorage.getItem(setting("selectedAudioInputDeviceId"))).toBe('"second-mic"');
+  first.localStorage.removeItem(setting("micEnabled"));
+  expect(first.localStorage.getItem(setting("micEnabled"))).toBeNull();
+  expect(second.localStorage.getItem(setting("micEnabled"))).toBe("false");
+  first.localStorage.setItem(setting("theme"), "dark");
+  expect(second.localStorage.getItem(setting("theme"))).toBe("dark");
+});
 
 it("applies setup options and reports the new client's call lifecycle", async () => {
   const source = connectChatZoneMeetingModule(vendor, new URL("https://st.ozone.ru/test.js"));

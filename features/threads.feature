@@ -105,8 +105,24 @@ Feature: Read and reply in threads
     Then the meeting has ended in Horse
     And the reply draft contains "Notes to keep"
 
-  Scenario: A refused meeting connection shows the error without opening the room
+  Scenario: Two meetings stay connected while switching between them
     Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I open the full meeting "Release planning"
+    And I mark the full meeting as open
+    And I click the thread header button "Minimize meeting"
+    And I prepare to join "Pasted meeting"
+    And I connect to "Pasted meeting"
+    Then I am in both "Release planning" and "Pasted meeting"
+    When I open the full meeting "Pasted meeting"
+    And I hang up in the meeting
+    Then only "Release planning" is still connected
+    When I open the full meeting "Release planning"
+    Then the full meeting still has its previous state
+
+  Scenario: A refused meeting connection shows the error without opening the room
+    Given MeetZone refuses the pasted meeting once
     When I prepare to join "Pasted meeting"
     And I connect to "Pasted meeting"
     And I expand the meeting suggestion

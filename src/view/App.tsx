@@ -16,7 +16,7 @@ import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
-import { MeetingHeaderControls, MeetingProvider, MeetingSurface } from "./modules/threads/Meeting";
+import { MeetingHeaderControls, MeetingProvider, MeetingSurfaces } from "./modules/threads/Meeting";
 import { Sidebar } from "./modules/threads/ThreadList";
 import { LookUpMention } from "./modules/threads/QuickLook";
 
@@ -160,7 +160,7 @@ function Layout({
             {!unconfigured && (
               <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
                 <PageHistoryButtons />
-                {meetingPage && <MeetingHeaderControls />}
+                {meetingPage && <MeetingHeaderControls id={page.id} />}
                 {!meetingPage && page && place && <SettleButton threadId={page.id} place={place} />}
               </div>
             )}
@@ -186,7 +186,7 @@ function Layout({
                   <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
                 )}
               </div>
-              <MeetingSurface visible={meetingPage} />
+              <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
             </>
           )}
         </MeetingProvider>

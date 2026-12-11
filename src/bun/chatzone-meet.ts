@@ -78,6 +78,33 @@ export function chatZoneMeetingPage(html: string, entry: URL, origin: string, ke
     const view = ${JSON.stringify(key)};
     const chatBase = location.origin + ${JSON.stringify(meetingChatPrefix + key)};
     ${meetingEventBridge}
+    const deviceOptions = [
+      ["audioInput", "audioinput", "selectedAudioInputDeviceId"],
+      ["audioOutput", "audiooutput", "selectedAudioOutputDeviceId"],
+      ["videoInput", "videoinput", "selectedVideoDeviceId"],
+    ];
+    const settingsPrefix = "chatzone-meet/settings/";
+    const mediaSettings = new Map([
+      [settingsPrefix + "micEnabled", JSON.stringify(option("config.startWithAudioMuted") === false)],
+      [settingsPrefix + "cameraEnabled", JSON.stringify(option("config.startWithVideoMuted") === false)],
+      ...deviceOptions.map(([, , setting]) => [settingsPrefix + setting, null]),
+    ]);
+    // The embedded client reads media settings from localStorage. Keep those keys
+    // in this iframe so joining a second room does not change the first room's inputs.
+    const storage = window.localStorage;
+    const { getItem, setItem, removeItem } = Storage.prototype;
+    Storage.prototype.getItem = function(key) {
+      if (this === storage && mediaSettings.has(key)) return mediaSettings.get(key);
+      return getItem.call(this, key);
+    };
+    Storage.prototype.setItem = function(key, value) {
+      if (this === storage && mediaSettings.has(key)) mediaSettings.set(key, String(value));
+      else setItem.call(this, key, value);
+    };
+    Storage.prototype.removeItem = function(key) {
+      if (this === storage && mediaSettings.has(key)) mediaSettings.set(key, null);
+      else removeItem.call(this, key);
+    };
     window.horseChatzoneMeet = {
       notify,
       shareOrigin: upstream,
@@ -86,19 +113,13 @@ export function chatZoneMeetingPage(html: string, entry: URL, origin: string, ke
       chatSocketBase: chatBase.replace(/^http/, "ws"),
       async selectDevices() {
         const devices = await navigator.mediaDevices?.enumerateDevices().catch(() => []);
-        for (const [optionKey, kind, setting] of [
-          ["audioInput", "audioinput", "selectedAudioInputDeviceId"],
-          ["audioOutput", "audiooutput", "selectedAudioOutputDeviceId"],
-          ["videoInput", "videoinput", "selectedVideoDeviceId"],
-        ]) {
+        for (const [optionKey, kind, setting] of deviceOptions) {
           const label = option("devices." + optionKey);
           const selected = devices?.find(device => device.kind === kind && device.label === label);
-          localStorage.setItem("chatzone-meet/settings/" + setting, JSON.stringify(selected?.deviceId ?? null));
+          mediaSettings.set(settingsPrefix + setting, JSON.stringify(selected?.deviceId ?? null));
         }
       },
     };
-    localStorage.setItem("chatzone-meet/settings/micEnabled", JSON.stringify(option("config.startWithAudioMuted") === false));
-    localStorage.setItem("chatzone-meet/settings/cameraEnabled", JSON.stringify(option("config.startWithVideoMuted") === false));
 
     const originalFetch = window.fetch;
     window.fetch = function(input, init) {

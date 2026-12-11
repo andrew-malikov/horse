@@ -43,12 +43,16 @@ Given("the conversation has a MeetZone post and a pasted meeting link", ({ page 
 
 Given("MeetZone closes the room before joining", ({ page }) => openMeetings(page, "closed"));
 Given("MeetZone signaling fails before joining", ({ page }) => openMeetings(page, "signaling"));
+Given("MeetZone refuses the pasted meeting once", ({ page }) => openMeetings(page, "refused"));
 Given("the newer Chatzone Meet client does not load", async ({ page }) => {
   await page.clock.install();
   await openMeetings(page, "unavailable");
 });
 
-async function openMeetings(page: Page, failure?: "closed" | "signaling" | "unavailable") {
+async function openMeetings(
+  page: Page,
+  failure?: "closed" | "signaling" | "unavailable" | "refused",
+) {
   const backend = mockBackend();
   let pastedAttempts = 0;
   await page
@@ -75,7 +79,7 @@ async function openMeetings(page: Page, failure?: "closed" | "signaling" | "unav
             if (response.method !== '__ready__' || response.scope !== scope) return;
             clearInterval(ready);
             notify('ready');
-            const failure = ${JSON.stringify(legacy ? undefined : failure)};
+            const failure = ${JSON.stringify(!legacy && (failure === "closed" || failure === "signaling") ? failure : undefined)};
             if (failure) {
               if (failure === 'signaling')
                 notify('error-occurred', {error: {type: 'CONNECTION', isFatal: true}});
@@ -111,7 +115,7 @@ async function openMeetings(page: Page, failure?: "closed" | "signaling" | "unav
   await open(page, {
     ...backend,
     meetingRoom: async (href) => {
-      if (href === pastedMeetingUrl && ++pastedAttempts === 1)
+      if (failure === "refused" && href === pastedMeetingUrl && ++pastedAttempts === 1)
         throw new Error("This meeting is unavailable.");
       return backend.meetingRoom(href);
     },
@@ -167,12 +171,14 @@ When("I copy the pasted meeting link", async ({ page }) => {
 When("I prepare to join {string}", async ({ page }, title: string) => {
   const link = page.getByRole("link", { name: title, exact: true });
   const pages = page.context().pages();
+  const frames = page.locator('iframe[title="Meeting video"]');
+  const frameCount = await frames.count();
   await link.click();
   const meeting = meetingRow(page, title);
   const setup = meeting.getByRole("region", { name: "Prepare to join" });
   await expect(setup.getByText("Camera is off")).toBeVisible();
   await expect(meeting.getByRole("button", { name: "Connect" })).toBeEnabled();
-  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(0);
+  await expect(frames).toHaveCount(frameCount);
   expect(page.context().pages()).toEqual(pages);
 });
 
@@ -330,6 +336,34 @@ When("I open the full meeting", async ({ page }) => {
   await expect(page.locator("main > header").getByRole("status")).toHaveText("In meeting");
 });
 
+When("I open the full meeting {string}", async ({ page }, title: string) => {
+  await currentMeeting(page)
+    .filter({ hasText: title })
+    .getByRole("button", { name: "Open meeting" })
+    .click();
+  await expect(meetingPage(page)).toBeVisible();
+  await expect(page.locator("main > header")).toContainText(title);
+  await expect(page.locator("main > header").getByRole("status")).toHaveText("In meeting");
+});
+
+Then("I am in both {string} and {string}", async ({ page }, first: string, second: string) => {
+  await Promise.all(
+    [first, second].map((title) =>
+      expect(currentMeeting(page).filter({ hasText: title }).getByRole("status")).toHaveText(
+        "In meeting · 2 participants",
+      ),
+    ),
+  );
+  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(2);
+});
+
+Then("only {string} is still connected", async ({ page }, title: string) => {
+  await expect(currentMeeting(page)).toHaveCount(1);
+  await expect(currentMeeting(page)).toContainText(title);
+  await expect(currentMeeting(page).getByRole("status")).toHaveText("In meeting · 2 participants");
+  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(1);
+});
+
 When("I mark the full meeting as open", async ({ page }) => {
   await meetingPage(page)
     .frameLocator("iframe")
@@ -340,12 +374,20 @@ When("I mark the full meeting as open", async ({ page }) => {
 Then("forward restores the same full meeting", async ({ page }) => {
   await page.getByRole("button", { name: "Go forward" }).click();
   await expect(meetingPage(page)).toBeVisible();
+  await expectPreviousMeetingState(page);
+});
+
+Then("the full meeting still has its previous state", ({ page }) =>
+  expectPreviousMeetingState(page),
+);
+
+async function expectPreviousMeetingState(page: Page) {
   await expect(
     meetingPage(page)
       .frameLocator("iframe")
       .getByRole("textbox", { name: "Meeting fixture state" }),
   ).toHaveValue("Same running call");
-});
+}
 
 When("I hang up in the meeting", async ({ page }) => {
   await meetingPage(page)

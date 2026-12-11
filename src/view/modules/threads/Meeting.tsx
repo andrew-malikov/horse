@@ -1,7 +1,6 @@
 import {
   ArrowUpRight,
   Check,
-  ChevronDown,
   ChevronRight,
   Copy,
   Maximize2,
@@ -33,9 +32,10 @@ import { MeetingFrame } from "./MeetingFrame";
 import {
   meetingStatus,
   type ConnectionStats,
+  type MeetingSession,
   type MeetingSourceInfo,
   type PendingMeeting,
-  useMeetingSession,
+  useMeetingSessions,
 } from "./meeting-session";
 import { MeetingSetup } from "./MeetingSetup";
 
@@ -51,8 +51,8 @@ export function MeetingSource({
   return <MeetingOrigin value={source}>{children}</MeetingOrigin>;
 }
 
-type MeetingSelection = ReturnType<typeof useMeetingSession> & {
-  meetings: readonly PendingMeeting[];
+type MeetingSelection = ReturnType<typeof useMeetingSessions> & {
+  pending: readonly PendingMeeting[];
   prepare: (meeting: Meeting, source?: MeetingSourceInfo) => void;
   dismiss: (id: string) => void;
 };
@@ -62,24 +62,24 @@ export function MeetingProvider({
   children,
   meetingRoom,
 }: Pick<Backend, "meetingRoom"> & { children: ReactNode }) {
-  const [meetings, setMeetings] = useState<PendingMeeting[]>([]);
-  const session = useMeetingSession(meetingRoom);
+  const [pending, setPending] = useState<PendingMeeting[]>([]);
+  const session = useMeetingSessions(meetingRoom);
   const { send } = AppActor.useActorRef();
-  const dismiss = (id: string) =>
-    setMeetings((pending) => pending.filter((item) => item.id !== id));
+  const dismiss = (id: string) => setPending((items) => items.filter((item) => item.id !== id));
   const selection: MeetingSelection = {
     ...session,
-    meetings,
+    pending,
     prepare: (meeting, source) => {
-      if (session.current?.meeting.id === meeting.id) {
-        send({ type: "openMeeting", id: meeting.id, name: meetingName(session.current.meeting) });
+      const running = session.sessions.get(meeting.id);
+      if (running) {
+        send({ type: "openMeeting", id: meeting.id, name: meetingName(running.meeting) });
         return;
       }
-      setMeetings((pending) => {
-        const previous = pending.find(({ id }) => id === meeting.id);
+      setPending((items) => {
+        const previous = items.find(({ id }) => id === meeting.id);
         return [
           { ...meeting, title: meeting.title ?? previous?.title, source },
-          ...pending.filter(({ id }) => id !== meeting.id),
+          ...items.filter(({ id }) => id !== meeting.id),
         ];
       });
     },
@@ -93,16 +93,29 @@ export function MeetingProvider({
   return <MeetingSelection value={selection}>{children}</MeetingSelection>;
 }
 
-export function MeetingSuggestion() {
+export function MeetingSuggestions() {
   const selection = useContext(MeetingSelection);
+  if (!selection?.sessions.size) return null;
+  return (
+    <div className="max-h-[25vh] overflow-y-auto rounded-t-[inherit]">
+      {Array.from(selection.sessions, ([id, session]) => (
+        <MeetingSuggestion key={id} session={session} />
+      ))}
+    </div>
+  );
+}
+
+function MeetingSuggestion({ session }: { session: MeetingSession }) {
   const { send } = AppActor.useActorRef();
   const [expanded, setExpanded] = useState(false);
-  if (!selection?.current) return null;
-  const { meeting, phase, participants, error } = selection.current;
+  const { meeting, phase, participants, error } = session;
   const name = meetingName(meeting);
   const hasDetails = phase === "joined" || phase === "failed";
   return (
-    <section aria-label="Current meeting" className="bg-muted/40 rounded-t-[inherit] border-b">
+    <section
+      aria-label="Current meeting"
+      className="bg-muted/40 border-b first:rounded-t-[inherit]"
+    >
       <div className="hover:bg-muted has-focus-visible:bg-muted flex items-center gap-1 rounded-t-[inherit] px-2">
         <Button
           type="button"
@@ -130,12 +143,6 @@ export function MeetingSuggestion() {
                 ` · ${participants.size + 1} ${participants.size ? "participants" : "participant"}`}
             </span>
           </span>
-          {hasDetails && (
-            <ChevronDown
-              aria-hidden="true"
-              className={cn("text-muted-foreground", expanded && "rotate-180")}
-            />
-          )}
         </Button>
         <Button
           type="button"
@@ -152,7 +159,7 @@ export function MeetingSuggestion() {
           <Maximize2 aria-hidden="true" />
         </Button>
         <OpenMeetingInBrowser href={meeting.href} />
-        <LeaveMeeting />
+        <LeaveMeeting id={meeting.id} />
       </div>
       {hasDetails && expanded && (
         <div className="max-h-36 space-y-2 overflow-y-auto px-4 pt-2 pb-3 text-xs">
@@ -170,18 +177,19 @@ export function MeetingSuggestion() {
             </ul>
           )}
           {error && <p role="alert">{error}</p>}
-          <RetryMeeting />
+          <RetryMeeting id={meeting.id} />
         </div>
       )}
     </section>
   );
 }
 
-export function MeetingHeaderControls() {
+export function MeetingHeaderControls({ id }: { id: string }) {
   const selection = useContext(MeetingSelection);
   const { send } = AppActor.useActorRef();
-  if (!selection?.current) return null;
-  const { phase, connectionStats } = selection.current;
+  const session = selection?.sessions.get(id);
+  if (!session) return null;
+  const { phase, connectionStats } = session;
   return (
     <>
       <Button
@@ -194,7 +202,7 @@ export function MeetingHeaderControls() {
       >
         <Minimize2 aria-hidden="true" />
       </Button>
-      <LeaveMeeting compact />
+      <LeaveMeeting id={id} compact />
       <span role="status" className="text-muted-foreground ms-2 text-xs font-normal">
         {meetingStatus(phase)}
       </span>
@@ -246,10 +254,17 @@ function MeetingConnectionInfo({ stats }: { stats?: ConnectionStats }) {
   );
 }
 
-export function MeetingSurface({ visible }: { visible: boolean }) {
+export function MeetingSurfaces({ visibleId }: { visibleId?: string }) {
   const selection = useContext(MeetingSelection);
-  if (!selection?.current) return null;
-  const { attempt, frameUrl, error, meeting } = selection.current;
+  return Array.from(selection?.sessions ?? [], ([id, session]) => (
+    <MeetingSurface key={id} visible={id === visibleId} session={session} />
+  ));
+}
+
+function MeetingSurface({ visible, session }: { visible: boolean; session: MeetingSession }) {
+  const selection = useContext(MeetingSelection);
+  if (!selection) return null;
+  const { attempt, frameUrl, error, meeting } = session;
   return (
     <section
       aria-label="Meeting"
@@ -265,7 +280,7 @@ export function MeetingSurface({ visible }: { visible: boolean }) {
             key={attempt}
             src={frameUrl}
             attempt={attempt}
-            onEvent={(event) => selection.receive(attempt, event)}
+            onEvent={(event) => selection.receive(meeting.id, attempt, event)}
           />
         </div>
       ) : (
@@ -273,7 +288,7 @@ export function MeetingSurface({ visible }: { visible: boolean }) {
           <p role={error ? "alert" : "status"}>{error ?? "Connecting to MeetZone…"}</p>
           {error && (
             <div className="flex flex-wrap gap-2">
-              <RetryMeeting />
+              <RetryMeeting id={meeting.id} />
               <Button asChild variant="outline" size="sm">
                 <a href={meeting.href} target="_blank" rel="noreferrer">
                   Open in browser <ArrowUpRight aria-hidden="true" />
@@ -287,10 +302,9 @@ export function MeetingSurface({ visible }: { visible: boolean }) {
   );
 }
 
-function LeaveMeeting({ compact = false }: { compact?: boolean }) {
+function LeaveMeeting({ id, compact = false }: { id: string; compact?: boolean }) {
   const selection = useContext(MeetingSelection);
-  if (!selection?.current) return null;
-  const { id } = selection.current.meeting;
+  if (!selection) return null;
   return (
     <Button
       type="button"
@@ -306,10 +320,11 @@ function LeaveMeeting({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function RetryMeeting() {
+function RetryMeeting({ id }: { id: string }) {
   const selection = useContext(MeetingSelection);
-  if (selection?.current?.phase !== "failed") return null;
-  const { meeting, options } = selection.current;
+  const session = selection?.sessions.get(id);
+  if (!selection || session?.phase !== "failed") return null;
+  const { meeting, options } = session;
   return (
     <Button
       type="button"
@@ -369,7 +384,7 @@ export function MeetingLink({ meeting, label }: { meeting: Meeting; label?: Reac
 export function PendingMeetings() {
   const selection = useContext(MeetingSelection);
   const row = useRef<HTMLUListElement>(null);
-  const firstMeeting = selection?.meetings[0];
+  const firstMeeting = selection?.pending[0];
   useLayoutEffect(() => {
     if (firstMeeting && row.current) row.current.scrollLeft = 0;
   }, [firstMeeting]);
@@ -379,10 +394,10 @@ export function PendingMeetings() {
     <ul
       ref={row}
       aria-label="Pending meetings"
-      tabIndex={selection.meetings.length > 1 ? 0 : undefined}
+      tabIndex={selection.pending.length > 1 ? 0 : undefined}
       className="mb-2 flex max-h-[50dvh] items-start gap-2 overflow-auto px-5"
     >
-      {selection.meetings.map(({ id, href, title, source }) => (
+      {selection.pending.map(({ id, href, title, source }) => (
         <li
           key={id}
           className="bg-card flex min-w-0 shrink-0 basis-[min(100%,32rem)] flex-col gap-2 rounded-2xl border p-2 shadow-xs"
@@ -416,7 +431,6 @@ export function PendingMeetings() {
             </Button>
           </div>
           <MeetingSetup
-            disabled={!!selection.current}
             onConnect={(options) => selection.connect({ id, href, title, source }, options)}
           />
         </li>
