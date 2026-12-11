@@ -400,9 +400,9 @@ export function PendingMeetings() {
       {selection.pending.map(({ id, href, title, source }) => (
         <li
           key={id}
-          className="bg-card flex min-w-0 shrink-0 basis-[min(100%,32rem)] flex-col gap-2 rounded-2xl border p-2 shadow-xs"
+          className="bg-card flex min-w-0 shrink-0 basis-[min(100%,32rem)] flex-col overflow-hidden rounded-2xl border shadow-xs"
         >
-          <div className="flex min-w-0 items-center">
+          <div className="flex min-w-0 items-center p-2">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-sm">
               <Video aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
               <div className="min-w-0 flex-1">

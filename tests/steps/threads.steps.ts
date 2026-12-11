@@ -263,7 +263,7 @@ Then("I can preview and dismiss a meeting without connecting", async ({ page }) 
   expect(previewBounds.width / previewBounds.height).toBeCloseTo(16 / 9, 2);
   expect(deviceBounds.x).toBeCloseTo(previewBounds.x, 0);
   expect(deviceBounds.width).toBeCloseTo(previewBounds.width, 0);
-  expect(deviceBounds.y).toBeGreaterThanOrEqual(previewBounds.y + previewBounds.height);
+  expect(deviceBounds.y).toBeCloseTo(previewBounds.y + previewBounds.height, 0);
   await Promise.all(
     ["Microphone", "Speaker", "Camera"].map((device) =>
       expect(devices.getByRole("combobox", { name: `${device} device` })).toBeVisible(),
@@ -273,8 +273,11 @@ Then("I can preview and dismiss a meeting without connecting", async ({ page }) 
   await meeting.getByRole("button", { name: "Copy meeting link" }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(meetingUrl);
   await expect(page.locator("html")).not.toHaveAttribute("data-preview-track", /.+/);
-  await details.getByRole("button", { name: "Camera", exact: true }).click();
+  const camera = devices.getByRole("button", { name: "Camera", pressed: false });
+  await expect(devices.getByRole("button", { name: "Microphone", pressed: false })).toBeVisible();
+  await camera.click();
   await expect(details.getByLabel("Camera preview")).toBeVisible();
+  await expect(devices.getByRole("button", { name: "Camera", pressed: true })).toBeVisible();
   await expect(other.getByText("Camera is off")).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-preview-track", "live");
   await meeting.getByRole("button", { name: "Dismiss meeting" }).click();

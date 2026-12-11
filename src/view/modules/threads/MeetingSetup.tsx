@@ -18,7 +18,7 @@ export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOption
       <div
         role="group"
         aria-label="Video preview"
-        className="bg-muted relative flex aspect-video items-center justify-center overflow-hidden rounded-md border"
+        className="bg-muted relative flex aspect-video items-center justify-center overflow-hidden"
       >
         {camera.stream ? (
           <video
@@ -45,78 +45,40 @@ export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOption
                 : "Camera is off"}
           </div>
         )}
-        <div className="absolute inset-x-2 bottom-2 flex justify-center gap-2">
-          <Button
-            type="button"
-            variant={microphone.stream ? "outline" : "secondary"}
-            size="icon"
-            className="size-11 rounded-full shadow-xs"
-            aria-label="Microphone"
-            aria-pressed={!!microphone.stream}
-            title={
-              microphone.waiting
-                ? "Cancel microphone setup"
-                : microphone.stream
-                  ? "Turn microphone off"
-                  : "Turn microphone on"
-            }
-            disabled={!microphone.available}
-            onClick={microphone.toggle}
-          >
-            {microphone.stream ? <Mic /> : <MicOff />}
-          </Button>
-          <Button
-            type="button"
-            variant={camera.stream ? "outline" : "secondary"}
-            size="icon"
-            className="size-11 rounded-full shadow-xs"
-            aria-label="Camera"
-            aria-pressed={!!camera.stream}
-            title={
-              camera.waiting
-                ? "Cancel camera setup"
-                : camera.stream
-                  ? "Turn camera off"
-                  : "Turn camera on"
-            }
-            disabled={!camera.available}
-            onClick={camera.toggle}
-          >
-            {camera.stream ? <Video /> : <VideoOff />}
-          </Button>
-          <Button
-            type="button"
-            disabled={camera.waiting || microphone.waiting}
-            className="h-11"
-            onClick={() =>
-              onConnect({
-                audioMuted: !microphone.stream,
-                videoMuted: !camera.stream,
-                devices: {
-                  audioInput: labelOf("audioinput", microphone.deviceId),
-                  audioOutput: labelOf("audiooutput", speaker),
-                  videoInput: labelOf("videoinput", camera.deviceId),
-                },
-              })
-            }
-          >
-            Connect <ArrowRight aria-hidden="true" />
-          </Button>
-        </div>
+        <Button
+          type="button"
+          disabled={camera.waiting || microphone.waiting}
+          className="absolute bottom-2 left-1/2 h-11 -translate-x-1/2 shadow-xs @min-[16rem]:bottom-4 @min-[24rem]:bottom-6"
+          onClick={() =>
+            onConnect({
+              audioMuted: !microphone.stream,
+              videoMuted: !camera.stream,
+              devices: {
+                audioInput: labelOf("audioinput", microphone.deviceId),
+                audioOutput: labelOf("audiooutput", speaker),
+                videoInput: labelOf("videoinput", camera.deviceId),
+              },
+            })
+          }
+        >
+          Connect <ArrowRight aria-hidden="true" />
+        </Button>
       </div>
       <div
         role="group"
         aria-label="Meeting devices"
-        className="bg-muted/60 mt-2 grid divide-y overflow-hidden rounded-md border @min-[24rem]:grid-cols-3 @min-[24rem]:divide-x @min-[24rem]:divide-y-0"
+        className="bg-muted/60 grid divide-y border-t @min-[24rem]:grid-cols-3 @min-[24rem]:divide-x @min-[24rem]:divide-y-0"
       >
-        <DeviceSelect
-          label="Microphone"
-          kind="audioinput"
-          icon={Mic}
-          devices={devices}
-          value={microphone.deviceId}
-          onChange={microphone.select}
-        />
+        <div role="group" aria-label="Microphone controls" className="flex min-w-0">
+          <DeviceToggle label="Microphone" input={microphone} icon={Mic} offIcon={MicOff} />
+          <DeviceSelect
+            label="Microphone"
+            kind="audioinput"
+            devices={devices}
+            value={microphone.deviceId}
+            onChange={microphone.select}
+          />
+        </div>
         <DeviceSelect
           label="Speaker"
           kind="audiooutput"
@@ -125,21 +87,53 @@ export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOption
           value={speaker}
           onChange={setSpeaker}
         />
-        <DeviceSelect
-          label="Camera"
-          kind="videoinput"
-          icon={Video}
-          devices={devices}
-          value={camera.deviceId}
-          onChange={camera.select}
-        />
+        <div role="group" aria-label="Camera controls" className="flex min-w-0">
+          <DeviceToggle label="Camera" input={camera} icon={Video} offIcon={VideoOff} />
+          <DeviceSelect
+            label="Camera"
+            kind="videoinput"
+            devices={devices}
+            value={camera.deviceId}
+            onChange={camera.select}
+          />
+        </div>
       </div>
       {microphone.failed && (
-        <p role="status" className="text-muted-foreground mt-2 text-xs">
+        <p role="status" className="text-muted-foreground border-t px-3 py-2 text-xs">
           Microphone unavailable
         </p>
       )}
     </section>
+  );
+}
+
+function DeviceToggle({
+  label,
+  input,
+  icon: Icon,
+  offIcon: OffIcon,
+}: {
+  label: string;
+  input: ReturnType<typeof usePreviewInput>;
+  icon: typeof Mic;
+  offIcon: typeof Mic;
+}) {
+  const active = Boolean(input.stream);
+  const name = label.toLowerCase();
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground h-10 rounded-none border-e focus-visible:ring-inset"
+      aria-label={label}
+      aria-pressed={active}
+      title={input.waiting ? `Cancel ${name} setup` : `Turn ${name} ${active ? "off" : "on"}`}
+      disabled={!input.available}
+      onClick={input.toggle}
+    >
+      {active ? <Icon aria-hidden="true" /> : <OffIcon aria-hidden="true" />}
+    </Button>
   );
 }
 
@@ -153,7 +147,7 @@ function DeviceSelect({
 }: {
   label: string;
   kind: MediaDeviceKind;
-  icon: typeof Mic;
+  icon?: typeof Mic;
   devices: readonly MediaDeviceInfo[];
   value: string;
   onChange: (id: string) => void;
@@ -162,14 +156,16 @@ function DeviceSelect({
     (device) => device.kind === kind && device.deviceId && device.deviceId !== "default",
   );
   return (
-    <label className="text-muted-foreground relative block h-10 min-w-0">
-      <Icon
-        aria-hidden="true"
-        className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2"
-      />
+    <label className="text-muted-foreground relative block h-10 min-w-0 flex-1">
+      {Icon && (
+        <Icon
+          aria-hidden="true"
+          className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2"
+        />
+      )}
       <span className="sr-only">{label} device</span>
       <select
-        className="text-foreground focus-visible:ring-ring size-full appearance-none truncate bg-transparent ps-8 pe-7 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset"
+        className={`text-foreground hover:bg-accent/50 focus-visible:ring-ring size-full appearance-none truncate bg-transparent pe-6 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset ${Icon ? "ps-8" : "ps-2"}`}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
       >
