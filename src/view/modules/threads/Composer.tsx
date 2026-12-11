@@ -45,6 +45,7 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "./Avatar";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { ComposerTools, ScheduleButton } from "./ComposerTools";
+import { MeetingSuggestion } from "./Meeting";
 import { usePostAction } from "./MessageActions";
 
 type FindUsers = (term: string) => Promise<MentionUser[]>;
@@ -55,6 +56,7 @@ type ComposerProps = {
   disabled: boolean;
   canSchedule: boolean;
   users: FindUsers;
+  showMeeting?: boolean;
   onSend: (
     text: string,
     files: Upload[],
@@ -184,6 +186,7 @@ export function Composer({ id, ...props }: ComposerProps) {
       placeholder={props.placeholder}
       disabled={props.disabled}
       users={props.users}
+      showMeeting={props.showMeeting}
       reply={{
         draft: current,
         updateDraft,
@@ -206,10 +209,12 @@ export function EditComposer({
   edit,
   disabled,
   users,
+  showMeeting,
 }: {
   edit: MessageEdit;
   disabled: boolean;
   users: FindUsers;
+  showMeeting?: boolean;
 }) {
   const { pending, error, run } = usePostAction();
   return (
@@ -218,6 +223,7 @@ export function EditComposer({
       placeholder="Edit message…"
       disabled={disabled || pending}
       users={users}
+      showMeeting={showMeeting}
       edit={{
         ...edit,
         pending,
@@ -248,9 +254,10 @@ function MessageInput({
   placeholder,
   disabled,
   users,
+  showMeeting,
   reply,
   edit,
-}: Pick<ComposerProps, "label" | "placeholder" | "disabled" | "users"> &
+}: Pick<ComposerProps, "label" | "placeholder" | "disabled" | "users" | "showMeeting"> &
   ({ reply: ReplyInput; edit?: undefined } | { edit: EditInput; reply?: undefined })) {
   const draft = reply?.draft ?? emptyDraft;
   const { files, fileError, scheduledAt } = draft;
@@ -333,6 +340,7 @@ function MessageInput({
         }
         className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs"
       >
+        {showMeeting && <MeetingSuggestion />}
         {edit && (
           <div className="bg-muted/40 hover:bg-muted focus-within:bg-muted flex items-center gap-1 rounded-t-[inherit] border-b px-2">
             <Button

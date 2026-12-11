@@ -130,6 +130,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
       savedMessages: async ({ offset }) => (await mattermost()).savedMessages(offset),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
+      meetingRoom: async (href) => (await mattermost()).meetingRoom(href),
       resolveLink: async (href) => (await mattermost()).resolveLink(href),
       search: async (query) => (await mattermost()).search(query),
       searchValues: async (query) => (await mattermost()).searchValues(query),

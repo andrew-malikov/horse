@@ -77,6 +77,62 @@ Feature: Read and reply in threads
     And I click "2 replies"
     And I prepare to join "Release planning"
     Then the meeting "Release planning" shows "@alice" and "Can you look at my deploy script?"
+    When I connect to "Release planning"
+    And I open the full meeting
+    And I click the thread header button "Minimize meeting"
+    Then the composer shows the collapsed meeting
+    And the thread sheet shows the original message "Can you look at my deploy script?"
+    When I open the full meeting
+    And I click the thread header button "Leave meeting"
+    Then the meeting has ended in Horse
+
+  Scenario: A running meeting moves between the composer and page history
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I draft the reply "Notes to keep"
+    And I prepare to join "Release planning"
+    And I connect with my camera on to "Release planning"
+    Then the composer shows the collapsed meeting
+    When I expand the meeting suggestion
+    Then the meeting suggestion lists "Alice Liddell"
+    When I open the full meeting
+    Then I can see the meeting connection info
+    When I mark the full meeting as open
+    And I click the thread header button "Go back"
+    Then the composer shows the collapsed meeting
+    And the reply draft contains "Notes to keep"
+    And forward restores the same full meeting
+    When I hang up in the meeting
+    Then the meeting has ended in Horse
+    And the reply draft contains "Notes to keep"
+
+  Scenario: A refused meeting connection shows the error without opening the room
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Pasted meeting"
+    And I connect to "Pasted meeting"
+    And I expand the meeting suggestion
+    Then the meeting suggests retrying "This meeting is unavailable."
+    When I click "Retry connection"
+    Then the meeting suggestion lists "Alice Liddell"
+
+  Scenario Outline: A meeting that closes before joining stays in the composer
+    Given <failure>
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    Then the composer shows a meeting connection failure
+    When I expand the meeting suggestion
+    Then the meeting suggests retrying "<message>"
+
+    Examples:
+      | failure                                   | message                                              |
+      | MeetZone closes the room before joining    | MeetZone closed the meeting before you joined.       |
+      | MeetZone signaling fails before joining   | Horse could not connect to MeetZone’s signaling server. |
+
+  Scenario: A meeting falls back when the newer client stalls
+    Given the newer Chatzone Meet client does not load
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And the newer meeting client times out
+    Then the composer shows the collapsed meeting
 
   Scenario: Page history goes back and forward across threads, channels, and message links
     Given the app is open

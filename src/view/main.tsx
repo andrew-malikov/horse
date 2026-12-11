@@ -49,6 +49,7 @@ createRoot(document.getElementById("root")!).render(
       savedMessages: (offset) => rpc.request.savedMessages({ offset }),
       messages: (params) => rpc.request.messages(params),
       resolveLink: (href) => rpc.request.resolveLink(href),
+      meetingRoom: (href) => rpc.request.meetingRoom(href),
       search: (query) => rpc.request.search(query),
       searchValues: (query) => rpc.request.searchValues(query),
       openSearchResult: (result) => rpc.request.openSearchResult(result),

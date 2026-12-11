@@ -60,12 +60,19 @@ type Fetch = {
   loadOlder?: boolean;
   retry?: boolean;
 };
-type Page = {
-  kind: "thread" | "channel";
-  id: string;
-  name?: string;
-  link?: ChatDestination;
-};
+type Page =
+  | {
+      kind: "thread" | "channel";
+      id: string;
+      name?: string;
+      link?: ChatDestination;
+    }
+  | {
+      kind: "meeting";
+      id: string;
+      name: string;
+      link?: never;
+    };
 type PageHistory = Record<"back" | "forward", readonly Page[]>;
 const emptyPageHistory: PageHistory = { back: [], forward: [] };
 
@@ -133,6 +140,8 @@ const appSetup = setup({
     events: {} as
       | { type: "select"; threadId: string; link?: ChatDestination }
       | { type: "selectChannel"; channelId: string; link?: ChatDestination }
+      | { type: "openMeeting"; id: string; name: string }
+      | { type: "closeMeeting"; id: string }
       | { type: "go"; direction: keyof PageHistory; steps?: number }
       | { type: "openLink"; href: string }
       | { type: "openSearchResult"; result: SearchTarget }
@@ -376,6 +385,7 @@ const openPage = appSetup.enqueueActions(({ context, enqueue }) => {
   const page = context.page;
   if (!page) return;
   enqueue.stopChild("resolveDestination");
+  if (page.kind === "meeting") return;
   const { id, link } = page;
   const messages = context.messages[id];
   if (page.kind === "channel") {
@@ -430,6 +440,27 @@ export const appMachine = appSetup.createMachine({
   on: {
     select: { actions: ["selectPage", openPage] },
     selectChannel: { actions: ["selectPage", openPage] },
+    openMeeting: {
+      actions: [
+        assign(({ context, event }) =>
+          visitPage(context, { kind: "meeting", id: event.id, name: event.name }),
+        ),
+        openPage,
+      ],
+    },
+    closeMeeting: {
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        const keep = (page: Page) => page.kind !== "meeting" || page.id !== event.id;
+        const back = context.pageHistory.back.filter(keep);
+        const forward = context.pageHistory.forward.filter(keep);
+        const closingPage = context.page && !keep(context.page);
+        enqueue.assign({
+          page: closingPage ? (back.pop() ?? null) : context.page,
+          pageHistory: { back, forward },
+        });
+        if (closingPage) enqueue(openPage);
+      }),
+    },
     go: {
       actions: enqueueActions(({ context, event, enqueue }) => {
         const { direction } = event;
@@ -804,6 +835,7 @@ export const appMachine = appSetup.createMachine({
     ask: {
       guard: ({ context, event }) =>
         context.page !== null &&
+        context.page.kind !== "meeting" &&
         event.text.trim() !== "" &&
         !isPending(context.asks[event.messageId]),
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -917,6 +949,7 @@ export const appMachine = appSetup.createMachine({
           // Files alone make a post too.
           guard: ({ context, event }) =>
             context.page !== null &&
+            context.page.kind !== "meeting" &&
             (event.scheduledAt === undefined || context.canSchedule) &&
             (event.text.trim() !== "" || (event.files?.length ?? 0) > 0),
           target: "sending",

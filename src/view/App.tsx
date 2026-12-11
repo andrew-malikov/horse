@@ -16,7 +16,7 @@ import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
-import { MeetingProvider } from "./modules/threads/Meeting";
+import { MeetingHeaderControls, MeetingProvider, MeetingSurface } from "./modules/threads/Meeting";
 import { Sidebar } from "./modules/threads/ThreadList";
 import { LookUpMention } from "./modules/threads/QuickLook";
 
@@ -79,6 +79,7 @@ export function App({ backend }: { backend: Backend }) {
             search={backend.search}
             searchValues={backend.searchValues}
             savedMessages={backend.savedMessages}
+            meetingRoom={backend.meetingRoom}
           />
         </ConversationServices.Provider>
       </LookUpMention.Provider>
@@ -90,16 +91,28 @@ function Layout({
   search,
   searchValues,
   savedMessages,
-}: Pick<Backend, "search" | "searchValues" | "savedMessages">) {
+  meetingRoom,
+}: Pick<Backend, "search" | "searchValues" | "savedMessages" | "meetingRoom">) {
   const actor = AppActor.useActorRef();
-  const selected = AppActor.useSelector((s) => selectedThread(s.context));
   const page = AppActor.useSelector((s) => s.context.page);
+  const meetingPage = page?.kind === "meeting";
+  const conversation = AppActor.useSelector(({ context }) =>
+    context.page?.kind === "meeting"
+      ? context.pageHistory.back.findLast((entry) => entry.kind !== "meeting")
+      : context.page,
+  );
+  const conversationName = AppActor.useSelector(({ context }) =>
+    pageName(context, conversation ?? null),
+  );
+  const selected = AppActor.useSelector(({ context }) =>
+    selectedThread({ lists: context.lists, page: conversation ?? null }),
+  );
   const details = AppActor.useSelector(({ context }) =>
-    context.page?.kind === "thread" ? context.threadDetails[context.page.id] : undefined,
+    conversation?.kind === "thread" ? context.threadDetails[conversation.id] : undefined,
   );
   const replies = selected?.replies ?? details?.replies;
   const place = selected ?? details?.place;
-  const name = AppActor.useSelector(({ context }) => pageName(context, context.page));
+  const name = meetingPage ? page.name : conversationName;
   const unconfigured = AppActor.useSelector(
     (s) => !s.matches("booting") && !isConfigured(s.context.settings),
   );
@@ -135,40 +148,48 @@ function Layout({
       }}
     >
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {/* Titlebar: macOS draws the window buttons over the left padding. */}
-        <header className="electrobun-webkit-app-region-drag flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
-          <span className="truncate">{name ?? "Horse"}</span>
-          {replies !== undefined && (
-            <small className="text-muted-foreground ml-2 shrink-0 font-normal">
-              {replies + 1} messages
-            </small>
-          )}
-          {!unconfigured && (
-            <div className="electrobun-webkit-app-region-no-drag ml-2 flex">
-              <PageHistoryButtons />
-              {page && place && <SettleButton threadId={page.id} place={place} />}
-            </div>
-          )}
-          <TitlebarActions />
-        </header>
-        {unconfigured ? (
-          <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
-        ) : (
-          <MeetingProvider>
-            {page && name ? (
-              <Conversation
-                id={page.id}
-                name={name}
-                link={page.link ?? null}
-                rootText={
-                  page.kind === "thread" ? (details?.rootText ?? selected?.text ?? null) : undefined
-                }
-              />
-            ) : (
-              <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
+        <MeetingProvider key={String(unconfigured)} meetingRoom={meetingRoom}>
+          {/* Titlebar: macOS draws the window buttons over the left padding. */}
+          <header className="electrobun-webkit-app-region-drag flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
+            <span className="truncate">{name ?? "Horse"}</span>
+            {!meetingPage && replies !== undefined && (
+              <small className="text-muted-foreground ml-2 shrink-0 font-normal">
+                {replies + 1} messages
+              </small>
             )}
-          </MeetingProvider>
-        )}
+            {!unconfigured && (
+              <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
+                <PageHistoryButtons />
+                {meetingPage && <MeetingHeaderControls />}
+                {!meetingPage && page && place && <SettleButton threadId={page.id} place={place} />}
+              </div>
+            )}
+            <TitlebarActions />
+          </header>
+          {unconfigured ? (
+            <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
+          ) : (
+            <>
+              <div className={meetingPage ? "hidden" : "contents"}>
+                {conversation && conversationName ? (
+                  <Conversation
+                    id={conversation.id}
+                    name={conversationName}
+                    link={conversation.link ?? null}
+                    rootText={
+                      conversation.kind === "thread"
+                        ? (details?.rootText ?? selected?.text ?? null)
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
+                )}
+              </div>
+              <MeetingSurface visible={meetingPage} />
+            </>
+          )}
+        </MeetingProvider>
         {error && (
           <Alert variant="destructive" className="absolute top-10 right-2 left-2 z-50 w-auto">
             <AlertDescription>{error}</AlertDescription>

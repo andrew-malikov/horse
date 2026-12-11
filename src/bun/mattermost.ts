@@ -39,6 +39,7 @@ import { searchMattermost, suggestSearchValues } from "./search";
 import { customStatus } from "./status";
 import { fetchImage } from "./image";
 import { log } from "./log";
+import { createMeetingRooms } from "./meeting-room";
 import type { Filed, openStore, Stored } from "./store";
 
 const pageSize = 30;
@@ -92,6 +93,20 @@ export async function connectMattermost(
     plainFetch,
   );
   routed = { origin: url, fetch: session.fetch };
+  const meetings = createMeetingRooms(url, {
+    request: (target, options) => {
+      const headers = new Headers(options.headers);
+      headers.set("Authorization", `Bearer ${token}`);
+      return session.fetch(target, { ...options, headers });
+    },
+    connect: (target) => {
+      const headers = new Headers(session.headers());
+      const gatewayCookies = headers.get("Cookie");
+      headers.set("Cookie", [gatewayCookies, `MMAUTHTOKEN=${token}`].filter(Boolean).join("; "));
+      headers.set("Origin", url);
+      return new WebSocket(target, { headers } satisfies Bun.WebSocketOptions as never);
+    },
+  });
 
   const me = await client.getMe();
   const teams = await client.getMyTeams();
@@ -606,6 +621,22 @@ export async function connectMattermost(
   };
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
+    meetingRoom: async (href: string) => {
+      const meeting = parseMeetingLink(href);
+      if (!meeting || !parseMeetingLink(`${url}/meet/${meeting.id}`))
+        throw new Error("Sign in to ChatZone in Horse to connect to this meeting.");
+      const response = await session.fetch(`${url}/api/v4/meetzone/auth/${meeting.id}`, {
+        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok)
+        throw new Error(`ChatZone refused the meeting request (HTTP ${response.status}).`);
+      const data = (await response.json().catch(() => null)) as { token?: unknown } | null;
+      if (typeof data?.token !== "string" || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(data.token))
+        throw new Error("ChatZone did not return a meeting token.");
+      if (closed) throw new Error("The ChatZone session has changed. Rejoin the meeting.");
+      return meetings.open(href, data.token);
+    },
     search: (query: string) =>
       searchMattermost(client, query, { joinedChannels, person: toMentionUser, teamNames }),
     searchValues: (query: SearchValueQuery) =>
@@ -997,6 +1028,7 @@ export async function connectMattermost(
     },
     close: () => {
       closed = true;
+      meetings.close();
       clearTimeout(channelRefresh);
       clearTimeout(unreadRefresh);
       socket.close();

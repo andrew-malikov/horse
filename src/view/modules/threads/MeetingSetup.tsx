@@ -3,12 +3,21 @@ import { useState } from "react";
 
 import { Button } from "@view/components/ui/button";
 import { useMeetingDevices, usePreviewInput } from "./meeting-media";
+import type { MeetingOptions } from "./MeetingFrame";
 
-export function MeetingSetup() {
+export function MeetingSetup({
+  onConnect,
+  disabled,
+}: {
+  onConnect: (options: MeetingOptions) => void;
+  disabled: boolean;
+}) {
   const camera = usePreviewInput("video");
   const microphone = usePreviewInput("audio");
   const devices = useMeetingDevices(camera.stream, microphone.stream);
   const [speaker, setSpeaker] = useState("");
+  const labelOf = (kind: MediaDeviceKind, id: string) =>
+    devices.find((device) => device.kind === kind && device.deviceId === id)?.label;
 
   return (
     <section aria-label="Prepare to join" className="@container">
@@ -81,7 +90,23 @@ export function MeetingSetup() {
           >
             {camera.stream ? <Video /> : <VideoOff />}
           </Button>
-          <Button type="button" disabled className="h-11">
+          <Button
+            type="button"
+            disabled={disabled || camera.waiting || microphone.waiting}
+            title={disabled ? "Leave the current meeting before connecting to another" : undefined}
+            className="h-11"
+            onClick={() =>
+              onConnect({
+                audioMuted: !microphone.stream,
+                videoMuted: !camera.stream,
+                devices: {
+                  audioInput: labelOf("audioinput", microphone.deviceId),
+                  audioOutput: labelOf("audiooutput", speaker),
+                  videoInput: labelOf("videoinput", camera.deviceId),
+                },
+              })
+            }
+          >
             Connect <ArrowRight aria-hidden="true" />
           </Button>
         </div>

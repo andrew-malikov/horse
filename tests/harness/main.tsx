@@ -30,6 +30,7 @@ declare global {
     horseSavedMessages: Host["savedMessages"];
     horseMessages: Host["messages"];
     horseResolveLink: Host["resolveLink"];
+    horseMeetingRoom: Host["meetingRoom"];
     horseSearch: Host["search"];
     horseSearchValues: Host["searchValues"];
     horseOpenSearchResult: Host["openSearchResult"];
@@ -69,6 +70,7 @@ createRoot(document.getElementById("root")!).render(
       savedMessages: (offset) => window.horseSavedMessages(offset),
       messages: (p) => window.horseMessages(p),
       resolveLink: (href) => window.horseResolveLink(href),
+      meetingRoom: (href) => window.horseMeetingRoom(href),
       search: (query) => window.horseSearch(query),
       searchValues: (query) => window.horseSearchValues(query),
       openSearchResult: (result) => window.horseOpenSearchResult(result),

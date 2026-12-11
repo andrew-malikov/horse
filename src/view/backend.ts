@@ -56,6 +56,7 @@ export type Backend = {
   readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;
+  readonly meetingRoom: (href: string) => Promise<string>;
   readonly search: (query: string) => Promise<SearchResponse>;
   readonly searchValues: (query: SearchValueQuery) => Promise<SearchSuggestion[]>;
   readonly openSearchResult: (result: SearchTarget) => Promise<ChatDestination>;

@@ -34,12 +34,63 @@ const pastedMeetingUrl =
 const pendingMeetings = (page: Page) => page.getByRole("list", { name: "Pending meetings" });
 const meetingRow = (page: Page, title: string) =>
   pendingMeetings(page).getByRole("listitem").filter({ hasText: title });
+const currentMeeting = (page: Page) => page.getByRole("region", { name: "Current meeting" });
+const meetingPage = (page: Page) => page.getByRole("region", { name: "Meeting", exact: true });
 
-Given("the conversation has a MeetZone post and a pasted meeting link", async ({ page }) => {
+Given("the conversation has a MeetZone post and a pasted meeting link", ({ page }) =>
+  openMeetings(page),
+);
+
+Given("MeetZone closes the room before joining", ({ page }) => openMeetings(page, "closed"));
+Given("MeetZone signaling fails before joining", ({ page }) => openMeetings(page, "signaling"));
+Given("the newer Chatzone Meet client does not load", async ({ page }) => {
+  await page.clock.install();
+  await openMeetings(page, "unavailable");
+});
+
+async function openMeetings(page: Page, failure?: "closed" | "signaling" | "unavailable") {
   const backend = mockBackend();
+  let pastedAttempts = 0;
   await page
     .context()
     .route("https://chatzone.o3t.ru/**", (route) => route.fulfill({ body: "Meeting fixture" }));
+  await page.context().route("https://meetzone.o3.ru/**", (route) => {
+    const legacy = new URL(route.request().url()).pathname.startsWith("/meetzone/");
+    if (failure === "unavailable" && !legacy)
+      return route.fulfill({ body: "New meeting unavailable" });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `
+        <button id="hangup">Hang up in Jitsi</button>
+        <input aria-label="Meeting fixture state">
+        <script>
+          const scope = 'jitsi_meet_external_api_' +
+            new URLSearchParams(location.hash.slice(1)).get('jitsi_meet_external_api_id');
+          const send = (method, params) =>
+            parent.postMessage(JSON.stringify({postis: true, scope, method, params}), '*');
+          const notify = (name, data) => send('message', {type: 'event', data: {name, ...data}});
+          const ready = setInterval(() => send('__ready__', 'fixture handshake'), 20);
+          window.addEventListener('message', ({data}) => {
+            const response = JSON.parse(data);
+            if (response.method !== '__ready__' || response.scope !== scope) return;
+            clearInterval(ready);
+            notify('ready');
+            const failure = ${JSON.stringify(legacy ? undefined : failure)};
+            if (failure) {
+              if (failure === 'signaling')
+                notify('error-occurred', {error: {type: 'CONNECTION', isFatal: true}});
+              notify('video-conference-left');
+              notify('video-ready-to-close');
+            } else {
+              notify('video-conference-joined');
+              notify('participant-joined', {id: 'alice', displayName: 'Alice Liddell'});
+              notify('connection-stats', {quality: 95, latencyMs: 24, packetLossPercent: 0});
+            }
+          }, {once: true});
+          document.querySelector('#hangup').onclick = () => notify('video-conference-left');
+        </script>`,
+    });
+  });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.addInitScript(() => {
     const media = navigator.mediaDevices;
@@ -59,6 +110,11 @@ Given("the conversation has a MeetZone post and a pasted meeting link", async ({
   });
   await open(page, {
     ...backend,
+    meetingRoom: async (href) => {
+      if (href === pastedMeetingUrl && ++pastedAttempts === 1)
+        throw new Error("This meeting is unavailable.");
+      return backend.meetingRoom(href);
+    },
     messages: async (params) => {
       const result = await backend.messages(params);
       const message = result.messages[0];
@@ -78,6 +134,22 @@ Given("the conversation has a MeetZone post and a pasted meeting link", async ({
       };
     },
   });
+}
+
+Then("I can see the meeting connection info", async ({ page }) => {
+  const button = page.getByRole("button", { name: "Connection info" });
+  const status = page.locator("main > header").getByRole("status");
+  await expect(button).toBeVisible();
+  const buttonBounds = (await button.boundingBox())!;
+  const statusBounds = (await status.boundingBox())!;
+  expect(buttonBounds.x - (statusBounds.x + statusBounds.width)).toBeGreaterThan(0);
+  await button.click();
+  const info = page.getByRole("dialog", { name: "Connection info" });
+  await expect(info.getByText("95%")).toBeVisible();
+  await expect(info.getByText("24 ms")).toBeVisible();
+  await expect(info.getByText("0%", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(info).toBeHidden();
 });
 
 When("I copy the pasted meeting link", async ({ page }) => {
@@ -99,7 +171,8 @@ When("I prepare to join {string}", async ({ page }, title: string) => {
   const meeting = meetingRow(page, title);
   const setup = meeting.getByRole("region", { name: "Prepare to join" });
   await expect(setup.getByText("Camera is off")).toBeVisible();
-  await expect(meeting.getByRole("button", { name: "Connect" })).toBeDisabled();
+  await expect(meeting.getByRole("button", { name: "Connect" })).toBeEnabled();
+  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(0);
   expect(page.context().pages()).toEqual(pages);
 });
 
@@ -121,7 +194,7 @@ When("I open the meeting {string} in the browser", async ({ page }, title: strin
   await expect(popup).toHaveURL(meetingUrl);
   await expect(popup.getByText("Meeting fixture")).toBeVisible();
   await popup.close();
-  await expect(row.getByRole("button", { name: "Connect" })).toBeDisabled();
+  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(0);
 });
 
 Then("I can scroll horizontally between pending meetings", async ({ page }) => {
@@ -190,7 +263,7 @@ Then("I can preview and dismiss a meeting without connecting", async ({ page }) 
       expect(devices.getByRole("combobox", { name: `${device} device` })).toBeVisible(),
     ),
   );
-  await expect(connect).toBeDisabled();
+  await expect(connect).toBeEnabled();
   await meeting.getByRole("button", { name: "Copy meeting link" }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(meetingUrl);
   await expect(page.locator("html")).not.toHaveAttribute("data-preview-track", /.+/);
@@ -202,6 +275,103 @@ Then("I can preview and dismiss a meeting without connecting", async ({ page }) 
   await expect(meeting).toBeHidden();
   await expect(page.locator("html")).toHaveAttribute("data-preview-track", "ended");
   await expect(other.getByText("Camera is off")).toBeVisible();
+});
+
+When("I connect to {string}", async ({ page }, title: string) => {
+  await meetingRow(page, title).getByRole("button", { name: "Connect" }).click();
+});
+
+When("the newer meeting client times out", async ({ page }) => {
+  await expect(page.locator('iframe[title="Meeting video"]')).toHaveAttribute("src", /\/meet\//);
+  await page.clock.fastForward(26_000);
+  await expect(page.locator('iframe[title="Meeting video"]')).toHaveAttribute(
+    "src",
+    /\/meetzone\//,
+  );
+});
+
+When("I connect with my camera on to {string}", async ({ page }, title: string) => {
+  const row = meetingRow(page, title);
+  await row.getByRole("button", { name: "Camera", exact: true }).click();
+  await expect(row.getByLabel("Camera preview")).toBeVisible();
+  const join = page.waitForRequest((request) =>
+    request.url().startsWith("https://meetzone.o3.ru/"),
+  );
+  await row.getByRole("button", { name: "Connect" }).click();
+  const url = new URL((await join).url());
+  expect(url.pathname).toBe(`/meet/${meetingId}`);
+  expect(url.searchParams.get("jwt")).toBe("meeting.room.fixture");
+  await expect(page.locator("html")).toHaveAttribute("data-preview-track", "ended");
+  const frame = page.locator('iframe[title="Meeting video"]');
+  await expect(frame).toHaveAttribute("src", /config\.startWithVideoMuted=false/);
+  await expect(frame).toHaveAttribute("src", /config\.startWithAudioMuted=true/);
+});
+
+Then("the composer shows the collapsed meeting", async ({ page }) => {
+  const suggestion = currentMeeting(page);
+  await expect(suggestion.getByRole("status")).toHaveText("In meeting · 2 participants");
+  await expect(suggestion.getByRole("list", { name: "Participants" })).toHaveCount(0);
+  await expect(meetingPage(page)).toBeHidden();
+});
+
+When("I expand the meeting suggestion", async ({ page }) => {
+  await currentMeeting(page).getByRole("button", { expanded: false }).click();
+});
+
+Then("the meeting suggestion lists {string}", async ({ page }, participant: string) => {
+  await expect(currentMeeting(page).getByRole("list", { name: "Participants" })).toContainText(
+    participant,
+  );
+});
+
+When("I open the full meeting", async ({ page }) => {
+  await currentMeeting(page).getByRole("button", { name: "Open meeting" }).click();
+  await expect(meetingPage(page)).toBeVisible();
+  await expect(page.locator("main > header").getByRole("status")).toHaveText("In meeting");
+});
+
+When("I mark the full meeting as open", async ({ page }) => {
+  await meetingPage(page)
+    .frameLocator("iframe")
+    .getByRole("textbox", { name: "Meeting fixture state" })
+    .fill("Same running call");
+});
+
+Then("forward restores the same full meeting", async ({ page }) => {
+  await page.getByRole("button", { name: "Go forward" }).click();
+  await expect(meetingPage(page)).toBeVisible();
+  await expect(
+    meetingPage(page)
+      .frameLocator("iframe")
+      .getByRole("textbox", { name: "Meeting fixture state" }),
+  ).toHaveValue("Same running call");
+});
+
+When("I hang up in the meeting", async ({ page }) => {
+  await meetingPage(page)
+    .frameLocator("iframe")
+    .getByRole("button", { name: "Hang up in Jitsi" })
+    .click();
+});
+
+Then("the meeting has ended in Horse", async ({ page }) => {
+  await expect(currentMeeting(page)).toBeHidden();
+  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Go forward" })).toBeDisabled();
+});
+
+Then("the meeting suggests retrying {string}", async ({ page }, message: string) => {
+  await expect(currentMeeting(page).getByRole("alert")).toHaveText(message);
+  await expect(
+    currentMeeting(page).getByRole("button", { name: "Retry connection" }),
+  ).toBeVisible();
+  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(0);
+});
+
+Then("the composer shows a meeting connection failure", async ({ page }) => {
+  await expect(currentMeeting(page).getByRole("status")).toHaveText("Connection failed", {
+    timeout: 3000,
+  });
 });
 
 const searchInput = (page: Page) => page.getByRole("combobox", { name: "Search Mattermost" });

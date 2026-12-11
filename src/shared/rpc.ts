@@ -73,6 +73,7 @@ export type HorseRPC = {
         response: MessagePage;
       };
       resolveLink: { params: string; response: ChatDestination };
+      meetingRoom: { params: string; response: string };
       search: { params: string; response: SearchResponse };
       searchValues: { params: SearchValueQuery; response: SearchSuggestion[] };
       openSearchResult: { params: SearchTarget; response: ChatDestination };

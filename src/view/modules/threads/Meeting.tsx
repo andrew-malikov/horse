@@ -1,4 +1,16 @@
-import { ArrowUpRight, Check, ChevronRight, Copy, Video, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Maximize2,
+  Minimize2,
+  PhoneOff,
+  Signal,
+  Video,
+  X,
+} from "lucide-react";
 import {
   createContext,
   useContext,
@@ -11,43 +23,319 @@ import {
 } from "react";
 
 import type { Meeting } from "@domain/meeting";
+import { AppActor } from "@view/app-machine";
+import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
+import { cn } from "@view/lib/tw";
 
+import { MeetingFrame } from "./MeetingFrame";
+import {
+  meetingStatus,
+  type ConnectionStats,
+  type MeetingSourceInfo,
+  type PendingMeeting,
+  useMeetingSession,
+} from "./meeting-session";
 import { MeetingSetup } from "./MeetingSetup";
 
-type Source = { channel: string; preview?: ReactNode };
-const MeetingOrigin = createContext<Source | undefined>(undefined);
-type PendingMeeting = Meeting & { source?: Source };
+const MeetingOrigin = createContext<MeetingSourceInfo | undefined>(undefined);
+const meetingName = (meeting: Meeting) => meeting.title || "Chatzone Meet";
 
-export function MeetingSource({ channel, preview, children }: Source & { children: ReactNode }) {
+export function MeetingSource({
+  channel,
+  preview,
+  children,
+}: MeetingSourceInfo & { children: ReactNode }) {
   const source = useMemo(() => ({ channel, preview }), [channel, preview]);
   return <MeetingOrigin value={source}>{children}</MeetingOrigin>;
 }
 
-const MeetingSelection = createContext<{
+type MeetingSelection = ReturnType<typeof useMeetingSession> & {
   meetings: readonly PendingMeeting[];
-  prepare: (meeting: Meeting, source?: Source) => void;
+  prepare: (meeting: Meeting, source?: MeetingSourceInfo) => void;
   dismiss: (id: string) => void;
-} | null>(null);
+};
+const MeetingSelection = createContext<MeetingSelection | null>(null);
 
-export function MeetingProvider({ children }: { children: ReactNode }) {
+export function MeetingProvider({
+  children,
+  meetingRoom,
+}: Pick<Backend, "meetingRoom"> & { children: ReactNode }) {
   const [meetings, setMeetings] = useState<PendingMeeting[]>([]);
-  const selection = useMemo(
-    () => ({
-      meetings,
-      prepare: (meeting: Meeting, source?: Source) =>
-        setMeetings((current) => {
-          const previous = current.find(({ id }) => id === meeting.id);
-          return [
-            { ...meeting, title: meeting.title ?? previous?.title, source },
-            ...current.filter(({ id }) => id !== meeting.id),
-          ];
-        }),
-      dismiss: (id: string) => setMeetings((current) => current.filter((item) => item.id !== id)),
-    }),
-    [meetings],
-  );
+  const session = useMeetingSession(meetingRoom);
+  const { send } = AppActor.useActorRef();
+  const dismiss = (id: string) =>
+    setMeetings((pending) => pending.filter((item) => item.id !== id));
+  const selection: MeetingSelection = {
+    ...session,
+    meetings,
+    prepare: (meeting, source) => {
+      if (session.current?.meeting.id === meeting.id) {
+        send({ type: "openMeeting", id: meeting.id, name: meetingName(session.current.meeting) });
+        return;
+      }
+      setMeetings((pending) => {
+        const previous = pending.find(({ id }) => id === meeting.id);
+        return [
+          { ...meeting, title: meeting.title ?? previous?.title, source },
+          ...pending.filter(({ id }) => id !== meeting.id),
+        ];
+      });
+    },
+    dismiss,
+    connect: (meeting, options) => {
+      if (!session.connect(meeting, options)) return false;
+      dismiss(meeting.id);
+      return true;
+    },
+  };
   return <MeetingSelection value={selection}>{children}</MeetingSelection>;
+}
+
+export function MeetingSuggestion() {
+  const selection = useContext(MeetingSelection);
+  const { send } = AppActor.useActorRef();
+  const [expanded, setExpanded] = useState(false);
+  if (!selection?.current) return null;
+  const { meeting, phase, participants, error } = selection.current;
+  const name = meetingName(meeting);
+  const hasDetails = phase === "joined" || phase === "failed";
+  return (
+    <section aria-label="Current meeting" className="bg-muted/40 rounded-t-[inherit] border-b">
+      <div className="hover:bg-muted has-focus-visible:bg-muted flex items-center gap-1 rounded-t-[inherit] px-2">
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-auto min-h-14 min-w-0 flex-1 justify-start gap-2.5 px-2 py-2.5 text-left hover:bg-transparent focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-transparent"
+          disabled={!hasDetails}
+          aria-expanded={hasDetails ? expanded : undefined}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <Video aria-hidden="true" className="text-muted-foreground" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-xs">
+              <span className="font-semibold">{name}</span>
+              {meeting.source && (
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {meeting.source.channel}
+                  {meeting.source.preview && <> · {meeting.source.preview}</>}
+                </span>
+              )}
+            </span>
+            <span role="status" className="text-muted-foreground truncate text-xs">
+              {meetingStatus(phase)}
+              {phase === "joined" &&
+                ` · ${participants.size + 1} ${participants.size ? "participants" : "participant"}`}
+            </span>
+          </span>
+          {hasDetails && (
+            <ChevronDown
+              aria-hidden="true"
+              className={cn("text-muted-foreground", expanded && "rotate-180")}
+            />
+          )}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground size-11"
+          aria-label="Open meeting"
+          title="Open meeting"
+          onClick={() => {
+            setExpanded(false);
+            send({ type: "openMeeting", id: meeting.id, name });
+          }}
+        >
+          <Maximize2 aria-hidden="true" />
+        </Button>
+        <OpenMeetingInBrowser href={meeting.href} />
+        <LeaveMeeting />
+      </div>
+      {hasDetails && expanded && (
+        <div className="max-h-36 space-y-2 overflow-y-auto px-4 pt-2 pb-3 text-xs">
+          {phase === "joined" && (
+            <ul aria-label="Participants" className="flex flex-wrap gap-1.5">
+              <li className="bg-background rounded-md border px-2 py-1">You</li>
+              {Array.from(participants, ([id, participant]) => (
+                <li
+                  key={id}
+                  className="bg-background max-w-full truncate rounded-md border px-2 py-1"
+                >
+                  {participant}
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <RetryMeeting />
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function MeetingHeaderControls() {
+  const selection = useContext(MeetingSelection);
+  const { send } = AppActor.useActorRef();
+  if (!selection?.current) return null;
+  const { phase, connectionStats } = selection.current;
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Minimize meeting"
+        title="Minimize meeting"
+        onClick={() => send({ type: "go", direction: "back" })}
+      >
+        <Minimize2 aria-hidden="true" />
+      </Button>
+      <LeaveMeeting compact />
+      <span role="status" className="text-muted-foreground ms-2 text-xs font-normal">
+        {meetingStatus(phase)}
+      </span>
+      {phase === "joined" && <MeetingConnectionInfo stats={connectionStats} />}
+    </>
+  );
+}
+
+function MeetingConnectionInfo({ stats }: { stats?: ConnectionStats }) {
+  const metrics = [
+    { label: "Quality", value: stats?.quality, unit: "%" },
+    { label: "Round-trip time", value: stats?.latencyMs, unit: " ms" },
+    { label: "Packet loss", value: stats?.packetLossPercent, unit: "%" },
+    { label: "Download", value: stats?.downloadKbps, unit: " kbps" },
+    { label: "Upload", value: stats?.uploadKbps, unit: " kbps" },
+  ];
+  const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Connection info"
+          className="ms-2"
+        >
+          <Signal aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-label="Connection info" align="start" className="w-60 p-3 text-xs">
+        <h2 className="font-semibold">Connection info</h2>
+        {metrics.some(({ value }) => value !== undefined) ? (
+          <dl className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 tabular-nums">
+            {metrics.map(({ label, value, unit }) =>
+              value === undefined ? null : (
+                <div key={label} className="contents">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="text-right">{number.format(value) + unit}</dd>
+                </div>
+              ),
+            )}
+          </dl>
+        ) : (
+          <p className="text-muted-foreground mt-2">Waiting for connection measurements…</p>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function MeetingSurface({ visible }: { visible: boolean }) {
+  const selection = useContext(MeetingSelection);
+  if (!selection?.current) return null;
+  const { attempt, frameUrl, error, meeting } = selection.current;
+  return (
+    <section
+      aria-label="Meeting"
+      inert={!visible}
+      className={cn(
+        "bg-background relative flex min-h-0 flex-1 flex-col border-t",
+        !visible && "pointer-events-none invisible absolute inset-0",
+      )}
+    >
+      {frameUrl ? (
+        <div className="min-h-0 flex-1">
+          <MeetingFrame
+            key={attempt}
+            src={frameUrl}
+            attempt={attempt}
+            onEvent={(event) => selection.receive(attempt, event)}
+          />
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-sm">
+          <p role={error ? "alert" : "status"}>{error ?? "Connecting to MeetZone…"}</p>
+          {error && (
+            <div className="flex flex-wrap gap-2">
+              <RetryMeeting />
+              <Button asChild variant="outline" size="sm">
+                <a href={meeting.href} target="_blank" rel="noreferrer">
+                  Open in browser <ArrowUpRight aria-hidden="true" />
+                </a>
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function LeaveMeeting({ compact = false }: { compact?: boolean }) {
+  const selection = useContext(MeetingSelection);
+  if (!selection?.current) return null;
+  const { id } = selection.current.meeting;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size={compact ? "icon-sm" : "icon"}
+      className={cn("text-destructive", !compact && "size-11")}
+      aria-label="Leave meeting"
+      title="Leave meeting"
+      onClick={() => selection.leave(id)}
+    >
+      <PhoneOff aria-hidden="true" />
+    </Button>
+  );
+}
+
+function RetryMeeting() {
+  const selection = useContext(MeetingSelection);
+  if (selection?.current?.phase !== "failed") return null;
+  const { meeting, options } = selection.current;
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      onClick={() => selection.connect(meeting, options)}
+    >
+      Retry connection
+    </Button>
+  );
+}
+
+function OpenMeetingInBrowser({ href }: Pick<Meeting, "href">) {
+  return (
+    <Button asChild variant="ghost" size="icon" className="text-muted-foreground size-11">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        aria-label="Open in browser"
+        title="Open in browser"
+      >
+        <ArrowUpRight aria-hidden="true" />
+      </a>
+    </Button>
+  );
 }
 
 export function MeetingLink({ meeting, label }: { meeting: Meeting; label?: ReactNode }) {
@@ -113,17 +401,7 @@ export function PendingMeetings() {
                 )}
               </div>
             </div>
-            <Button asChild variant="ghost" size="icon" className="text-muted-foreground size-11">
-              <a
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="Open in browser"
-                title="Open in browser"
-              >
-                <ArrowUpRight aria-hidden="true" />
-              </a>
-            </Button>
+            <OpenMeetingInBrowser href={href} />
             <CopyMeetingLink href={href} className="text-muted-foreground size-11" />
             <Button
               type="button"
@@ -137,7 +415,10 @@ export function PendingMeetings() {
               <X aria-hidden="true" />
             </Button>
           </div>
-          <MeetingSetup />
+          <MeetingSetup
+            disabled={!!selection.current}
+            onConnect={(options) => selection.connect({ id, href, title, source }, options)}
+          />
         </li>
       ))}
     </ul>

@@ -1,4 +1,5 @@
 import type { Connection, Preferences, Settings } from "@domain/settings";
+import { parseMeetingLink } from "@domain/meeting";
 import {
   searchQuery,
   type SearchResponse,
@@ -486,6 +487,11 @@ export function mockBackend(
           messages[index] = { ...post, reactions, myReactions: mine, emojis };
         }
       }
+    },
+    meetingRoom: async (href: string) => {
+      const meeting = parseMeetingLink(href);
+      if (!meeting) throw new Error("Invalid MeetZone link.");
+      return `https://meetzone.o3.ru/meet/${meeting.id}?jwt=meeting.room.fixture`;
     },
     resolveLink: async (href: string): Promise<ChatDestination> => {
       const link = parseChatLink(href, settings.server);

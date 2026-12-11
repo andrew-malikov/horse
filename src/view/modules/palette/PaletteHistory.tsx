@@ -1,4 +1,4 @@
-import { Hash, MessageSquare } from "lucide-react";
+import { Hash, MessageSquare, Video } from "lucide-react";
 
 import { AppActor, pageName, selectedThread } from "@view/app-machine";
 import { CommandGroup, CommandItem } from "@view/components/ui/command";
@@ -25,14 +25,15 @@ export function PaletteHistory({ onOpen }: { onOpen: () => void }) {
       className="border-b pb-2 [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:gap-2 [&_[cmdk-group-items]]:overflow-x-auto [&_[cmdk-group-items]]:p-1"
     >
       {entries.map(({ page, direction, steps }) => {
-        const messages = context.messages[page.id];
+        const messages = page.kind === "meeting" ? undefined : context.messages[page.id];
         const target = page.link?.kind === "thread" ? page.link.messageId : page.id;
         const post =
           page.kind === "channel" ? messages?.at(-1) : messages?.find(({ id }) => id === target);
         const thread = selectedThread({ lists: context.lists, page });
         const preview = post?.text || post?.attachments?.[0] || thread?.text;
         const name = pageName(context, page) ?? (page.kind === "thread" ? "Thread" : "Channel");
-        const Icon = page.kind === "thread" ? MessageSquare : Hash;
+        const Icon =
+          page.kind === "meeting" ? Video : page.kind === "thread" ? MessageSquare : Hash;
         const value = `history:${direction}:${steps}`;
         return (
           <CommandItem

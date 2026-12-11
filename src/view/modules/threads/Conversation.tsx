@@ -229,6 +229,7 @@ function ReplyComposer({
           label={label}
           placeholder={`${label}… @ to mention`}
           disabled={!ready}
+          showMeeting={showMeetings && !edit}
           canSchedule={canSchedule}
           users={findUsers}
           onSend={(text, files, scheduledAt, onSent) => {
@@ -247,7 +248,13 @@ function ReplyComposer({
         />
       </div>
       {edit && (
-        <EditComposer key={edit.message.id} edit={edit} disabled={!ready} users={findUsers} />
+        <EditComposer
+          key={edit.message.id}
+          edit={edit}
+          disabled={!ready}
+          users={findUsers}
+          showMeeting={showMeetings}
+        />
       )}
     </>
   );
