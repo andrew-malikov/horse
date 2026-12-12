@@ -282,7 +282,11 @@ function Layout({ backend }: { backend: Backend }) {
           searchValues={searchValues}
           onSettings={() => setSettingsSection("appearance")}
         />
-        <SettingsDialog section={settingsSection} onSection={setSettingsSection} />
+        <SettingsDialog
+          signIn={backend.signIn}
+          section={settingsSection}
+          onSection={setSettingsSection}
+        />
       </SavedPostsProvider>
     </SidebarProvider>
   );

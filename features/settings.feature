@@ -47,3 +47,10 @@ Feature: Settings from the command palette
     And I turn on debug logging
     And I reopen the settings
     Then debug logging is on
+
+  Scenario: Signing in through the server without a token
+    Given Mattermost is not set up
+    When I click "Open Settings"
+    And I sign in through "https://chat.example.com"
+    And I reopen the settings
+    Then the Mattermost server is "https://chat.example.com"

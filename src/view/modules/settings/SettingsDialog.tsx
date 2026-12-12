@@ -1,8 +1,9 @@
 import { Bug, Palette, Server, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { defaultUserAgent, type Theme } from "@domain/settings";
 import { AppActor } from "@view/app-machine";
+import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@view/components/ui/dialog";
 import { Input } from "@view/components/ui/input";
@@ -24,14 +25,20 @@ const sections = [
 export type SettingsSection = (typeof sections)[number]["id"];
 
 export function SettingsDialog({
+  signIn,
   section: sectionId,
   onSection,
 }: {
+  signIn: Backend["signIn"];
   /** The open section, or `null` when closed. */
   section: SettingsSection | null;
   onSection: (section: SettingsSection | null) => void;
 }) {
+  const [manual, setManual] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [loginError, setLoginError] = useState("");
   const settings = AppActor.useSelector((s) => s.context.settings);
+  const username = AppActor.useSelector((s) => s.matches("ready") && s.context.me?.username);
   const connecting = AppActor.useSelector((s) => s.matches("connecting"));
   const error = AppActor.useSelector((s) => s.context.error);
   const { send } = AppActor.useActorRef();
@@ -115,10 +122,23 @@ export function SettingsDialog({
                 </Card>
               ) : (
                 <form
-                  onSubmit={(event) => {
+                  onSubmit={async (event) => {
                     event.preventDefault();
                     const form = new FormData(event.currentTarget);
                     const field = (name: string) => String(form.get(name)).trim();
+                    setLoginError("");
+                    if (!manual) {
+                      setSigningIn(true);
+                      try {
+                        const connection = await signIn(field("server"));
+                        if (connection) send({ type: "connect", connection });
+                      } catch (cause) {
+                        setLoginError(String(cause));
+                      } finally {
+                        setSigningIn(false);
+                      }
+                      return;
+                    }
                     send({
                       type: "connect",
                       connection: {
@@ -135,7 +155,11 @@ export function SettingsDialog({
                     <Row
                       id="server"
                       title="Server"
-                      description="The address you open Mattermost at."
+                      description={
+                        username && settings.token && !error
+                          ? `Signed in as @${username} on ${settings.server}`
+                          : "The address you open Mattermost at."
+                      }
                     >
                       <Input
                         id="server"
@@ -143,69 +167,83 @@ export function SettingsDialog({
                         type="url"
                         required
                         placeholder="https://chat.example.com"
-                        defaultValue={settings.server}
+                        disabled={signingIn || connecting}
+                        defaultValue={settings.server || "https://chatzone.o3t.ru"}
                         className="w-72"
                       />
                     </Row>
-                    <Row
-                      id="token"
-                      title="Token"
-                      description="The MMAUTHTOKEN cookie of a signed-in browser session. Kept in the system keychain, as are the cookies below."
-                    >
-                      <Input
-                        id="token"
-                        name="token"
-                        type="password"
-                        required
-                        defaultValue={settings.token}
-                        className="w-72"
-                      />
-                    </Row>
-                    <Row
-                      id="session"
-                      title="Gateway session"
-                      description="The __Secure-ETC cookie, if a gateway guards the server."
-                    >
-                      <Input
-                        id="session"
-                        name="session"
-                        type="password"
-                        defaultValue={settings.session}
-                        className="w-72"
-                      />
-                    </Row>
-                    <Row
-                      id="antibot"
-                      title="Antibot pass"
-                      description="The abt_data cookie, if a gateway guards the server."
-                    >
-                      <Input
-                        id="antibot"
-                        name="antibot"
-                        type="password"
-                        defaultValue={settings.antibot}
-                        className="w-72"
-                      />
-                    </Row>
-                    <Row
-                      id="userAgent"
-                      title="User-Agent"
-                      description="Must match the browser the cookies came from. Leave empty for Chrome."
-                    >
-                      <Input
-                        id="userAgent"
-                        name="userAgent"
-                        placeholder={defaultUserAgent}
-                        defaultValue={settings.userAgent}
-                        className="w-72"
-                      />
-                    </Row>
+                    {manual ? (
+                      <>
+                        {/* Keep saved credentials out of a form that can target another server. */}
+                        <Row
+                          id="token"
+                          title="Token"
+                          description="The MMAUTHTOKEN cookie of a signed-in browser session. Kept in the system keychain, as are the cookies below."
+                        >
+                          <Input
+                            id="token"
+                            name="token"
+                            type="password"
+                            required
+                            className="w-72"
+                          />
+                        </Row>
+                        <Row
+                          id="session"
+                          title="Gateway session"
+                          description="The __Secure-ETC cookie, if a gateway guards the server."
+                        >
+                          <Input id="session" name="session" type="password" className="w-72" />
+                        </Row>
+                        <Row
+                          id="antibot"
+                          title="Antibot pass"
+                          description="The abt_data cookie, if a gateway guards the server."
+                        >
+                          <Input id="antibot" name="antibot" type="password" className="w-72" />
+                        </Row>
+                        <Row
+                          id="userAgent"
+                          title="User-Agent"
+                          description="Must match the browser the cookies came from. Leave empty for Chrome."
+                        >
+                          <Input
+                            id="userAgent"
+                            name="userAgent"
+                            placeholder={defaultUserAgent}
+                            className="w-72"
+                          />
+                        </Row>
+                      </>
+                    ) : (
+                      <div className="p-4 text-sm text-muted-foreground">
+                        Choose OpenID Connect (OIDC) or another sign-in method in the server window.
+                        Horse saves your session in the system keychain.
+                      </div>
+                    )}
                     <div className="flex items-center gap-4 p-4">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={signingIn || connecting}
+                        onClick={() => {
+                          setManual(!manual);
+                          setLoginError("");
+                        }}
+                      >
+                        {manual ? "Use server sign-in" : "Use a token"}
+                      </Button>
                       <p role="status" className="text-destructive flex-1 text-xs">
-                        {!connecting && error}
+                        {!connecting && !signingIn && (loginError || error)}
                       </p>
-                      <Button type="submit" disabled={connecting}>
-                        {connecting ? "Connecting…" : "Connect"}
+                      <Button type="submit" disabled={connecting || signingIn}>
+                        {signingIn
+                          ? "Waiting for sign-in…"
+                          : connecting
+                            ? "Connecting…"
+                            : manual
+                              ? "Connect"
+                              : "Sign in"}
                       </Button>
                     </div>
                   </Card>

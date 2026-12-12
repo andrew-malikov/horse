@@ -14,6 +14,7 @@ declare global {
   interface Window {
     horseSettings: Host["settings"];
     horseSetPreferences: Host["setPreferences"];
+    horseSignIn: Host["signIn"];
     horseConnect: Host["connect"];
     horseThreads: Host["threads"];
     horsePlace: Host["place"];
@@ -62,6 +63,7 @@ const app = (
     backend={{
       settings: () => window.horseSettings(),
       setPreferences: (preferences) => window.horseSetPreferences(preferences),
+      signIn: (server) => window.horseSignIn(server),
       connect: (connection) => window.horseConnect(connection),
       threads: (p) => window.horseThreads(p),
       place: (p) => window.horsePlace(p),

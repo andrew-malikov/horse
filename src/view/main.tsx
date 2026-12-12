@@ -59,6 +59,7 @@ const app = (
     backend={{
       settings: () => rpc.request.settings(),
       setPreferences: (preferences) => rpc.request.setPreferences(preferences),
+      signIn: (server) => rpc.request.signIn(server),
       connect: (connection) => rpc.request.connect(connection),
       threads: (params) => rpc.request.threads(params),
       place: (params) => rpc.request.place(params),

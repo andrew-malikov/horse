@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { gatewaySession } from "./cookie";
+import { browserConnection, gatewaySession, loginOrigin } from "./cookie";
 
 const cookies = { antibot: "", userAgent: "Chrome" };
 
@@ -126,4 +126,32 @@ it("retries a reset read once and never repeats a write", async () => {
   expect(await (await session.fetch(url)).text()).toBe("ok");
   await expect(session.fetch(url, { method: "POST" })).rejects.toBe(reset);
   expect(calls).toBe(3);
+});
+
+it("waits for Mattermost and ignores cookies from the identity provider and unrelated domains", () => {
+  const server = loginOrigin("https://chat.example.com/login?redirect_to=/team");
+  const browserCookies = [
+    { domain: "id.example.com", name: "MMAUTHTOKEN", value: "idp" },
+    { domain: ".ample.com", name: "MMAUTHTOKEN", value: "wrong" },
+    { domain: ".example.com", name: "__Secure-ETC", value: "gateway" },
+    { domain: "chat.example.com", name: "abt_data", value: "pass" },
+  ];
+  expect(browserConnection(server, "WebKit", browserCookies)).toBeNull();
+  expect(
+    browserConnection(server, "WebKit", [
+      ...browserCookies,
+      { domain: "chat.example.com", name: "MMAUTHTOKEN", value: "mattermost" },
+    ]),
+  ).toEqual({
+    server: "https://chat.example.com",
+    userAgent: "WebKit",
+    session: "gateway",
+    antibot: "pass",
+    token: "mattermost",
+  });
+});
+
+it("rejects insecure and credential-bearing sign-in URLs", () => {
+  expect(() => loginOrigin("http://chat.example.com")).toThrow(/HTTPS/);
+  expect(() => loginOrigin("https://user@chat.example.com")).toThrow(/HTTPS/);
 });

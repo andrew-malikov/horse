@@ -14,8 +14,9 @@ import { doublePress } from "@shared/double-press";
 import type { HorseRPC } from "@shared/rpc";
 import { saveDownload } from "./download";
 import { log, openLog, setDebug } from "./log";
-import { connectMattermost } from "./mattermost";
+import { connectMattermost, verifyBrowserLogin } from "./mattermost";
 import { meetingPip } from "./meeting-pip";
+import { signIn } from "./sign-in";
 import { openStore } from "./store";
 
 const channel = await Updater.localInfo.channel();
@@ -102,6 +103,10 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       setPreferences: (preferences) => {
         store.setPreferences(preferences);
         if (preferences.debug !== undefined) setDebug(preferences.debug);
+      },
+      signIn: async (server) => {
+        const login = await signIn(server);
+        return login && verifyBrowserLogin(login);
       },
       connect: async (next) => {
         await replaceConnection(next);

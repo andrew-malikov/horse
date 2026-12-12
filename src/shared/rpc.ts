@@ -48,6 +48,7 @@ export type HorseRPC = {
     requests: {
       settings: { params: void; response: Settings };
       setPreferences: { params: Partial<Preferences>; response: void };
+      signIn: { params: string; response: Connection | null };
       /** Saves the connection and reconnects; rejects when the server refuses it. */
       connect: { params: Connection; response: void };
       /** The threads filed at the place, newest first, or the ones after `cursor`. */

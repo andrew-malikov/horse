@@ -361,6 +361,13 @@ export function mockBackend(
     setPreferences: async (preferences: Partial<Preferences>) => {
       settings = { ...settings, ...preferences };
     },
+    signIn: async (server: string) => ({
+      server,
+      token: "signed-in",
+      session: "",
+      antibot: "",
+      userAgent: "",
+    }),
     connect: async (connection: Connection) => {
       settings = { ...settings, ...connection };
     },

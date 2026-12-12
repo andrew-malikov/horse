@@ -44,7 +44,6 @@ import {
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
-import { Avatar } from "./Avatar";
 import { ChannelList } from "./ChannelList";
 import { ChannelPinPicker, PinnedChannel } from "./ChannelPins";
 import { formatAge } from "./format";
@@ -524,13 +523,8 @@ function SpaceList({
                   >
                     <div className="text-muted-foreground flex items-center gap-2 text-xs">
                       {selection && <Mark className="size-4 shrink-0" />}
-                      <Avatar
-                        name={thread.channel}
-                        src={thread.avatar}
-                        className="size-[18px] text-[10px]"
-                      />
-                      <span className="text-sidebar-foreground/80">{thread.channel}</span>
-                      <span className="ml-auto">{formatAge(thread.lastAt)}</span>
+                      <span className="text-sidebar-foreground/80 truncate">{thread.channel}</span>
+                      <span className="ml-auto shrink-0">{formatAge(thread.lastAt)}</span>
                       {thread.unread && (
                         <span
                           role="img"

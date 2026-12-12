@@ -52,6 +52,7 @@ When(
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "Mattermost" }).click();
     await dialog.getByLabel("Server").fill(server);
+    await dialog.getByRole("button", { name: "Use a token" }).click();
     await dialog.getByLabel("Token").fill(token);
     await dialog.getByRole("button", { name: "Connect" }).click();
     await expect(dialog.getByRole("button", { name: "Connect" })).toBeEnabled();
@@ -89,4 +90,11 @@ Then("debug logging is on", async ({ page }) => {
 
 Then("the settings say {string}", async ({ page }, text: string) => {
   await expect(page.getByRole("dialog").getByRole("status")).toContainText(text);
+});
+
+When("I sign in through {string}", async ({ page }, server: string) => {
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Server").fill(server);
+  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(dialog.getByText(/Signed in as @/)).toContainText(server);
 });

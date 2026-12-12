@@ -17,8 +17,7 @@ export function ConnectPrompt({ onSettings }: { onSettings: () => void }) {
           Connect to Mattermost
         </h1>
         <p className="text-muted-foreground text-sm text-balance">
-          Horse reads your threads from a Mattermost server. Add its address and your session token
-          to get started.
+          Enter your server address in Settings, then sign in with your organization’s account.
         </p>
       </div>
       <Button onClick={onSettings}>

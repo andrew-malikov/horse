@@ -49,6 +49,7 @@ import type {
 export type Backend = {
   readonly settings: () => Promise<Settings>;
   readonly setPreferences: (preferences: Partial<Preferences>) => Promise<void>;
+  readonly signIn: (server: string) => Promise<Connection | null>;
   readonly connect: (connection: Connection) => Promise<void>;
   readonly threads: (params: Place & { cursor?: string }) => Promise<ThreadPage>;
   readonly place: (params: Place & { threadId: string }) => Promise<Thread>;

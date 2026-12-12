@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 
 import type { Thread } from "@domain/thread";
-import { connectMattermost } from "./mattermost";
+import { connectMattermost, verifyBrowserLogin } from "./mattermost";
 import { openStore } from "./store";
 
 it("keeps the server's saved-post order and continues past a short page", async () => {
@@ -549,5 +549,37 @@ it("resolves a duty group's main team even when nobody is on duty", async () => 
   } finally {
     client.close();
     void server.stop(true);
+  }
+});
+
+it("only accepts a browser login verified by Mattermost and retains the refreshed gateway session", async () => {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      if (request.headers.get("Authorization") !== "Bearer valid")
+        return new Response("<html>Sign in</html>");
+      if (request.headers.get("Cookie") === "__Secure-ETC=old")
+        return new Response(null, {
+          status: 307,
+          headers: { "Set-Cookie": "__Secure-ETC=fresh; Secure" },
+        });
+      return Response.json({ id: "me" });
+    },
+  });
+  const login = {
+    server: server.url.origin,
+    token: "valid",
+    session: "old",
+    antibot: "",
+    userAgent: "WebKit",
+  };
+  try {
+    expect(await verifyBrowserLogin(login)).toEqual({ ...login, session: "fresh" });
+    await expect(verifyBrowserLogin({ ...login, token: "invalid" })).rejects.toThrow(
+      "could not verify",
+    );
+  } finally {
+    server.stop(true);
   }
 });

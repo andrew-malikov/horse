@@ -74,6 +74,26 @@ globalThis.fetch = Object.assign(
   plainFetch,
 );
 
+// Verify the new browser session independently of the account currently routed through Client4.
+export async function verifyBrowserLogin(connection: Connection): Promise<Connection> {
+  let session = connection.session;
+  const gateway = gatewaySession(
+    connection,
+    (fresh) => {
+      session = fresh;
+    },
+    plainFetch,
+  );
+  const response = await gateway.fetch(connection.server + "/api/v4/users/me", {
+    headers: { Authorization: `Bearer ${connection.token}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const user = response.ok ? await response.json().catch(() => null) : null;
+  if (!user || typeof user.id !== "string" || !user.id)
+    throw new Error("Mattermost could not verify this session. Please sign in again.");
+  return { ...connection, session };
+}
+
 /**
  * Lists the threads the user follows from the store, which it fills from the server and keeps
  * current over the websocket.

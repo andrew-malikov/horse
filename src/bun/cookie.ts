@@ -7,9 +7,7 @@ export class GatewaySessionError extends Error {
     host: string,
     readonly status: number,
   ) {
-    super(
-      `${host} refused the session (HTTP ${status}). Copy fresh __Secure-ETC and abt_data cookies, and that browser's User-Agent, into Settings.`,
-    );
+    super(`${host} refused the session (HTTP ${status}). Sign in again in Mattermost settings.`);
   }
 }
 
@@ -93,4 +91,28 @@ export function gatewaySession(
       return response;
     },
   };
+}
+
+export function loginOrigin(address: string) {
+  const url = new URL(address);
+  if (url.protocol !== "https:" || url.username || url.password)
+    throw new Error("Enter an HTTPS server address without credentials.");
+  return url.origin;
+}
+
+export function browserConnection(
+  server: string,
+  userAgent: string,
+  cookies: readonly { name: string; value: string; domain?: string; path?: string }[],
+): Connection | null {
+  const host = new URL(server).hostname;
+  const cookie = (name: string) =>
+    cookies.find((c) => {
+      if (c.name !== name || !c.domain || (c.path && c.path !== "/")) return false;
+      return c.domain === host || (c.domain.startsWith(".") && ("." + host).endsWith(c.domain));
+    })?.value ?? "";
+  const token = cookie("MMAUTHTOKEN");
+  return token
+    ? { server, userAgent, token, session: cookie("__Secure-ETC"), antibot: cookie("abt_data") }
+    : null;
 }
