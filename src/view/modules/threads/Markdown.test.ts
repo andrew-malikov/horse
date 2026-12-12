@@ -93,11 +93,11 @@ it("keeps a pipeline report aligned and fades before a partial results row", () 
 it("turns @usernames into mentions, but not email addresses, @here or a sentence's dot", () => {
   const html = renderToStaticMarkup(
     createElement(Markdown, {
-      text: "cc @carol.d. and @bob, mail bob@x.test or @here, `@code`",
+      text: "cc @carol.d. and @bob, mail bob@x.test or @here, `@on_call`, `use @decorator`, [`@link`](https://example.org)",
     }),
   );
   const mentioned = [...html.matchAll(/<button[^>]*>(@[^<]*)<\/button>/g)].map((m) => m[1]);
-  expect(mentioned).toEqual(["@carol.d", "@bob"]);
+  expect(mentioned).toEqual(["@carol.d", "@bob", "@on_call"]);
 });
 
 it("opens the same profile card for plain and profile-linked mentions", () => {

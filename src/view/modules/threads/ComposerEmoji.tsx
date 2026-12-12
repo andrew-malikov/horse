@@ -227,7 +227,7 @@ function EmojiBrowser({
         aria-activedescendant={options.length ? `${listId}-${selectedIndex}` : undefined}
         placeholder="Search emoji…"
         value={search}
-        className="rounded-none border-0 border-b shadow-none focus-visible:ring-inset"
+        className="rounded-none border-0 border-b shadow-none focus-visible:ring-0 dark:bg-transparent"
         onBlur={close}
         onChange={(event) => {
           setSearch(event.currentTarget.value);

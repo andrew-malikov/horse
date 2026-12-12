@@ -1,3 +1,4 @@
+import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
 import type {
   CalendarEvent,
   CalendarRange,
@@ -99,6 +100,7 @@ export type HorseRPC = {
       canSchedule: { params: void; response: boolean };
       /** Returns the posted message, or null when Mattermost accepted it for later. */
       reply: { params: Reply; response: Message | null };
+      submitDialog: { params: DialogAnswer; response: DialogResult };
       postAction: { params: PostAction; response: void };
       reactionEmojis: { params: string; response: CustomEmojiPreview[] };
       download: { params: FileDownload; response: string };
@@ -112,7 +114,7 @@ export type HorseRPC = {
       /** Current details for a person or group by @handle. */
       mention: { params: { handle: string }; response: MentionTarget };
     };
-    messages: { meetingPip: boolean };
+    messages: { meetingPip: boolean; resume: undefined };
   };
   webview: {
     requests: {};
@@ -120,6 +122,7 @@ export type HorseRPC = {
       /** A thread changed or appeared on the server. */
       thread: Thread;
       /** A post arrived in a thread. */
+      botDialog: BotDialog;
       message: { threadId: string; message: Message };
       postsChanged: string[] | undefined;
       synced: { threads: Thread[]; removed: string[] };

@@ -85,3 +85,45 @@ it("fails with a message and keeps the pasted cookie when the gateway refuses th
   expect(sessions).toEqual([]);
   expect(session.headers().Cookie).toBe("__Secure-ETC=pasted");
 });
+
+it("replays parallel stale requests with one accepted cookie", async () => {
+  const saved: string[] = [];
+  const session = gatewaySession(
+    { ...cookies, session: "old" },
+    (v) => saved.push(v),
+    async (url, init) => {
+      const cookie = new Headers(init?.headers).get("Cookie");
+      if (cookie === "__Secure-ETC=old")
+        return new Response(null, {
+          status: 307,
+          headers: { "Set-Cookie": "__Secure-ETC=" + new URL(url).pathname.slice(1) },
+        });
+      return new Response(cookie);
+    },
+  );
+  const responses = await Promise.all(
+    ["a", "b", "c"].map((id) => session.fetch("https://chat.example.com/" + id)),
+  );
+  expect(saved).toHaveLength(1);
+  expect(await Promise.all(responses.map((r) => r.text()))).toEqual(
+    Array(3).fill("__Secure-ETC=" + saved[0]),
+  );
+});
+
+it("retries a reset read once and never repeats a write", async () => {
+  const reset = Object.assign(new TypeError("socket closed"), { code: "ECONNRESET" });
+  let calls = 0;
+  const session = gatewaySession(
+    { ...cookies, session: "" },
+    () => {},
+    async () => {
+      calls++;
+      if (calls !== 2) throw reset;
+      return new Response("ok");
+    },
+  );
+  const url = "https://chat.example.com/posts";
+  expect(await (await session.fetch(url)).text()).toBe("ok");
+  await expect(session.fetch(url, { method: "POST" })).rejects.toBe(reset);
+  expect(calls).toBe(3);
+});

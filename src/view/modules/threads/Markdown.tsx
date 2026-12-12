@@ -7,7 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/too
 import { cn } from "@view/lib/tw";
 import type { Root as HtmlRoot, RootContent } from "hast";
 import { Check, Copy, LoaderCircle, TriangleAlert, X } from "lucide-react";
-import type { Root } from "mdast";
+import type { Parents, Root } from "mdast";
 import { findAndReplace } from "mdast-util-find-and-replace";
 import {
   createContext,
@@ -68,8 +68,21 @@ const mentionToken = /@([\w-]+(?:\.[\w-]+)*)/;
 const inlineMention = new RegExp(String.raw`(?<![\w@])${mentionToken.source}`, "g");
 const mentionLabel = new RegExp(`^${mentionToken.source}$`);
 
+// DutyHelper uses code spans to display handles without notifying the group.
+function markCodeHandles(parent: Parents) {
+  for (const node of parent.children) {
+    if (node.type === "link" || node.type === "linkReference") continue;
+    if ("children" in node) markCodeHandles(node);
+    if (node.type !== "inlineCode") continue;
+    const handle = mentionLabel.exec(node.value)?.[1];
+    if (handle && !everyone.has(handle))
+      node.data = { hName: "span", hProperties: { dataMention: handle } };
+  }
+}
+
 /** Marks each `@handle` as a mention, leaving a trailing period as text. */
-const mentions = () => (tree: Root) =>
+const mentions = () => (tree: Root) => {
+  markCodeHandles(tree);
   findAndReplace(
     tree,
     [
@@ -85,6 +98,7 @@ const mentions = () => (tree: Root) =>
     // Email addresses and links keep their text.
     { ignore: ["link", "linkReference"] },
   );
+};
 
 /** A mention opens a quick look; any other span stays a span. */
 const span = ({ node: _node, ...props }: ExtraProps & ComponentProps<"span">) => {
@@ -120,7 +134,8 @@ const styled =
 const code = styled("code", "bg-muted rounded px-1 font-mono text-[0.9em]");
 
 const QuoteLinks = createContext<
-  { quotes: readonly Quote[]; source: string; channelId?: string } | undefined
+  | { quotes: readonly Quote[]; source: string; channelId?: string; compactQuotes?: boolean }
+  | undefined
 >(undefined);
 
 function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
@@ -162,6 +177,7 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
 
   const { start, end } = node?.position ?? {};
   const standalone =
+    !links.compactQuotes &&
     start?.offset !== undefined &&
     end?.offset !== undefined &&
     !links.source.slice(start.offset - start.column + 1, start.offset).trim() &&
@@ -398,15 +414,17 @@ export function Markdown({
   emojis,
   quotes,
   channelId,
+  compactQuotes,
 }: {
   text: string;
   emojis?: Emojis;
   quotes?: readonly Quote[];
+  compactQuotes?: boolean;
   channelId?: string;
 }) {
   const quoteLinks = useMemo(
-    () => (quotes?.length ? { quotes, source: text, channelId } : undefined),
-    [quotes, text, channelId],
+    () => (quotes?.length ? { quotes, source: text, channelId, compactQuotes } : undefined),
+    [quotes, text, channelId, compactQuotes],
   );
   return (
     <div className="flex flex-col gap-2 text-sm [overflow-wrap:anywhere]">

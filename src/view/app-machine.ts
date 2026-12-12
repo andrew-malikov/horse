@@ -115,6 +115,7 @@ const appSetup = setup({
       settings: Settings;
       /** The connected user; null until loaded. */
       me: Profile | null;
+      retriedLoad: boolean;
       /** Whether the lists show the settled threads rather than the ones still to deal with. */
       settled: boolean;
       /** The user's spaces, in order. */
@@ -230,6 +231,7 @@ const appSetup = setup({
       assertEvent(event, "connect");
       return {
         settings: { ...context.settings, ...event.connection },
+        retriedLoad: false,
         canSchedule: false,
         error: null,
       };
@@ -434,6 +436,7 @@ export const appMachine = appSetup.createMachine({
   context: {
     settings: defaults,
     me: null,
+    retriedLoad: false,
     settled: false,
     spaces: [],
     lists: {},
@@ -702,7 +705,9 @@ export const appMachine = appSetup.createMachine({
         if (!fetch) return;
         const loaded = context.messages[id];
         const messages = merge(
-          fetch.refresh ? fetch.arrivals : (loaded ?? fetch.arrivals),
+          fetch.refresh
+            ? [...(loaded?.filter((m) => m.ephemeral) ?? []), ...fetch.arrivals]
+            : (loaded ?? fetch.arrivals),
           event.output.messages,
         );
         enqueue.assign({
@@ -801,6 +806,12 @@ export const appMachine = appSetup.createMachine({
           if (context.page?.id === event.threadId) enqueue("open");
         }),
       ],
+    },
+    resume: {
+      actions: enqueueActions(({ context: { page, me }, enqueue }) => {
+        if (me && (page?.kind === "channel" || page?.kind === "thread"))
+          enqueue.raise({ type: "refreshMessages", id: page.id });
+      }),
     },
     postsChanged: {
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -952,9 +963,24 @@ export const appMachine = appSetup.createMachine({
           ],
         },
         onError: {
-          target: "ready",
+          target: "offline",
           actions: assign({ error: ({ event }) => String(event.error) }),
         },
+      },
+    },
+    offline: {
+      // One delayed attempt covers a brief outage while the app stays focused.
+      after: {
+        10_000: {
+          guard: ({ context }) => !context.retriedLoad,
+          target: "loading",
+          actions: assign({ retriedLoad: true }),
+        },
+      },
+      on: {
+        resume: { target: "loading", actions: assign({ retriedLoad: false }) },
+        connect: { target: "connecting", actions: "rememberConnection" },
+        logout: "loggingOut",
       },
     },
     connecting: {

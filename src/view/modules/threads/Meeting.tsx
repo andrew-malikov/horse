@@ -1,8 +1,6 @@
 import {
   ArrowUpRight,
-  Check,
   ChevronRight,
-  Copy,
   Maximize2,
   MessageSquare,
   Mic,
@@ -13,6 +11,7 @@ import {
   VolumeX,
   Minimize2,
   PhoneOff,
+  PictureInPicture2,
   Pin,
   Signal,
   Video,
@@ -33,6 +32,7 @@ import {
 import type { Meeting } from "@domain/meeting";
 import { AppActor } from "@view/app-machine";
 import { type Backend, useConversationServices } from "@view/backend";
+import { CopyButton } from "./CopyButton";
 import { Button } from "@view/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { cn } from "@view/lib/tw";
@@ -61,6 +61,8 @@ export function MeetingSource({
 }
 
 type MeetingSelection = ReturnType<typeof useMeetingSessions> & {
+  pipEnabled: boolean;
+  setPipEnabled: (enabled: boolean) => void;
   pending: readonly PendingMeeting[];
   prepare: (meeting: Meeting, source?: MeetingSourceInfo) => void;
   dismiss: (id: string) => void;
@@ -72,11 +74,14 @@ export function MeetingProvider({
   meetingRoom,
 }: Pick<Backend, "meetingRoom"> & { children: ReactNode }) {
   const [pending, setPending] = useState<PendingMeeting[]>([]);
+  const [pipEnabled, setPipEnabled] = useState(true);
   const session = useMeetingSessions(meetingRoom);
   const { send } = AppActor.useActorRef();
   const dismiss = (id: string) => setPending((items) => items.filter((item) => item.id !== id));
   const selection: MeetingSelection = {
     ...session,
+    pipEnabled,
+    setPipEnabled,
     pending,
     prepare: (meeting, source) => {
       const running = session.sessions.get(meeting.id);
@@ -100,6 +105,26 @@ export function MeetingProvider({
     },
   };
   return <MeetingSelection value={selection}>{children}</MeetingSelection>;
+}
+
+export function MeetingPipToggle() {
+  const selection = useContext(MeetingSelection);
+  if (!selection?.sessions.size) return null;
+  const { pipEnabled, setPipEnabled } = selection;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className="rounded-full aria-pressed:bg-muted aria-[pressed=false]:text-muted-foreground"
+      aria-label="Picture-in-picture"
+      aria-pressed={pipEnabled}
+      title={pipEnabled ? "Disable picture-in-picture" : "Enable picture-in-picture"}
+      onClick={() => setPipEnabled(!pipEnabled)}
+    >
+      <PictureInPicture2 />
+    </Button>
+  );
 }
 
 export function MeetingSuggestions() {
@@ -236,12 +261,8 @@ function MeetingSuggestion({
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate text-xs">
               <span className="font-semibold">{name}</span>
-              {meeting.source && (
-                <span className="text-muted-foreground">
-                  {" · "}
-                  {meeting.source.channel}
-                  {meeting.source.preview && <> · {meeting.source.preview}</>}
-                </span>
+              {meeting.source?.preview && (
+                <span className="text-muted-foreground"> · {meeting.source.preview}</span>
               )}
             </span>
             <span className="flex max-w-full items-center gap-1.5 text-xs">
@@ -443,7 +464,7 @@ export function MeetingSurfaces({ visibleId }: { visibleId?: string }) {
   }, [visibleId, visiblePhase, pin]);
   const { meetingPip } = useConversationServices();
   const pinned = selection?.pinnedId ? selection.sessions.get(selection.pinnedId) : undefined;
-  const active = pinned?.phase === "joined";
+  const active = selection?.pipEnabled === true && pinned?.phase === "joined";
   const [floating, setFloating] = useState(false);
   useEffect(() => {
     if (!active) return;
@@ -593,7 +614,7 @@ export function MeetingLink({ meeting, label }: { meeting: Meeting; label?: Reac
           <ChevronRight aria-hidden="true" className="text-muted-foreground size-3.5" />
         </a>
       </Button>
-      <CopyMeetingLink href={href} className="rounded-s-none border-s" />
+      <CopyButton label="Copy meeting link" value={href} className="rounded-s-none border-s" />
     </span>
   );
 }
@@ -689,7 +710,7 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
             previewActions={
               <div className="bg-background/85 absolute bottom-2 left-2 flex rounded-lg backdrop-blur-sm">
                 <OpenMeetingInBrowser href={href} className="size-8 text-foreground" />
-                <CopyMeetingLink href={href} className="size-8" />
+                <CopyButton label="Copy meeting link" value={href} className="size-8" />
               </div>
             }
             onConnect={(options) => selection.connect({ id, href, title, source }, options)}
@@ -697,40 +718,5 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
         </li>
       ))}
     </ul>
-  );
-}
-
-function CopyMeetingLink({ href, className }: { href: string; className?: string }) {
-  const [feedback, setFeedback] = useState<"Copied" | "Copy failed">();
-  useEffect(() => {
-    if (!feedback) return;
-    const timeout = setTimeout(() => setFeedback(undefined), 1500);
-    return () => clearTimeout(timeout);
-  }, [feedback]);
-
-  return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={className}
-        aria-label="Copy meeting link"
-        title={feedback ?? "Copy meeting link"}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(href);
-            setFeedback("Copied");
-          } catch {
-            setFeedback("Copy failed");
-          }
-        }}
-      >
-        {feedback === "Copied" ? <Check /> : feedback === "Copy failed" ? <X /> : <Copy />}
-      </Button>
-      <span role="status" className="sr-only">
-        {feedback}
-      </span>
-    </>
   );
 }

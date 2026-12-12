@@ -34,7 +34,7 @@ const matchingChannels = (channels: readonly ServerChannel[], term: string) => {
 
 export async function suggestSearchValues(
   client: Client4,
-  { kind, term }: SearchValueQuery,
+  { kind, term, byId }: SearchValueQuery,
   { joinedChannels, teamNames }: Pick<SearchSources, "joinedChannels" | "teamNames">,
 ): Promise<SearchSuggestion[]> {
   if (kind === "person") {
@@ -42,8 +42,8 @@ export async function suggestSearchValues(
     const users = name
       ? await client.searchUsers(name, { limit: groupLimit })
       : await client.getProfiles(0, groupLimit, { active: true });
-    return users.slice(0, groupLimit).map(({ first_name, last_name, username }) => ({
-      value: username,
+    return users.slice(0, groupLimit).map(({ id, first_name, last_name, username }) => ({
+      value: byId ? id : username,
       label: [first_name, last_name].filter(Boolean).join(" ") || username,
       detail: `@${username}`,
     }));
@@ -54,6 +54,7 @@ export async function suggestSearchValues(
     .slice(0, groupLimit)
     .map((channel) => ({
       value:
+        !byId &&
         channel.type !== "G" &&
         !joined.some(
           (other) => !other.delete_at && other.id !== channel.id && other.name === channel.name,

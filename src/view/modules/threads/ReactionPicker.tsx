@@ -35,7 +35,7 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
           className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4"
         />
         <Input
-          className="h-10 rounded-b-none border-0 pl-9 shadow-none focus-visible:ring-inset dark:bg-transparent"
+          className="h-10 rounded-b-none border-0 pl-9 shadow-none focus-visible:ring-0 focus-visible:bg-muted dark:focus-visible:bg-muted dark:bg-transparent"
           role="combobox"
           aria-label="Search emoji"
           aria-autocomplete="list"

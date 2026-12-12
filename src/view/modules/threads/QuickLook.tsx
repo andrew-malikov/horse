@@ -1,10 +1,10 @@
 import type { MentionTarget, Status } from "@domain/thread";
-import { Users } from "lucide-react";
+import { ChevronRight, TreePalm } from "lucide-react";
 import { type ReactNode, createContext, useContext, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 
-import { Avatar, StatusAvatar } from "./Avatar";
+import { CopyButton } from "./CopyButton";
 import { formatLocalTime, formatUntil } from "./format";
 import { CustomStatusEmoji } from "./Markdown";
 
@@ -19,6 +19,16 @@ const statusName: Record<Status, string> = {
   dnd: "Do Not Disturb",
   offline: "Offline",
 };
+
+function Handle({ name }: { name: string }) {
+  const handle = "@" + name;
+  return (
+    <div className="text-muted-foreground flex items-center justify-between gap-2">
+      <span className="truncate">{handle}</span>
+      <CopyButton size="icon-xs" label="Copy handle" value={handle} />
+    </div>
+  );
+}
 
 /** Opens a quick look from its child, the trigger. Fetches fresh details on each open. */
 export function QuickLook({ handle, children }: { handle: string; children: ReactNode }) {
@@ -37,65 +47,31 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
       <PopoverContent
         aria-label={`@${handle}`}
         align="start"
-        className="max-w-[calc(100vw-1rem)] rounded-xl p-0 text-sm"
+        className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl p-0 text-sm"
       >
         {details === undefined ? (
           <p className="text-muted-foreground animate-pulse p-4">Loading…</p>
         ) : details === null ? (
           <p className="text-muted-foreground p-4">Couldn't load @{handle}.</p>
         ) : "handle" in details ? (
-          <article className="overflow-hidden rounded-[inherit]">
-            <header className="bg-muted/35 flex items-center gap-3 border-b p-4">
-              <div className="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-lg">
-                <Users aria-hidden="true" className="size-5" />
-              </div>
-              <div className="min-w-0 wrap-anywhere">
-                <p className="text-base leading-tight font-semibold">{details.name}</p>
-                <p className="text-muted-foreground mt-0.5 text-xs">@{details.handle}</p>
-              </div>
-            </header>
-            <div className="px-4 py-3">
-              <p className="text-muted-foreground text-xs font-medium tabular-nums">
-                {details.memberCount} {details.memberCount === 1 ? "member" : "members"}
-              </p>
-              {details.members === undefined ? (
-                <p className="text-muted-foreground mt-2 text-xs">Member list unavailable.</p>
-              ) : (
-                details.members.length > 0 && (
-                  <ul
-                    aria-label="Group members"
-                    className="mt-1 max-h-56 divide-y overflow-y-auto overscroll-contain"
-                  >
-                    {details.members.map(({ name, username, avatar }) => (
-                      <li key={username} className="flex items-center gap-3 py-2">
-                        <Avatar name={name} src={avatar} className="size-8 rounded-md text-xs" />
-                        <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )
-              )}
-            </div>
-          </article>
+          <GroupCard group={details} />
         ) : (
           <div className="flex flex-col gap-3 p-4">
-            <div className="flex items-center gap-3">
-              <StatusAvatar
-                user={details}
-                className="size-20 rounded-xl text-2xl"
-                dot="size-4 ring-popover ring-4"
-              />
-              <div className="min-w-0">
-                <p className="truncate text-base font-semibold">{details.name}</p>
-                <p className="text-muted-foreground truncate">@{details.username}</p>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  {statusName[details.status]}
-                  {details.status === "dnd" &&
-                    details.dndUntil &&
-                    ` until ${formatUntil(details.dndUntil)}`}
-                </p>
-              </div>
+            <div className="min-w-0">
+              <p className="truncate text-base font-semibold">{details.name}</p>
+              <Handle name={details.username} />
+              <p className="text-muted-foreground mt-1 text-xs">
+                {statusName[details.status]}
+                {details.status === "dnd" &&
+                  details.dndUntil &&
+                  ` until ${formatUntil(details.dndUntil)}`}
+              </p>
             </div>
+            {details.onVacation && (
+              <div className="bg-muted/50 flex w-fit items-center gap-1.5 rounded-md px-2 py-1 text-xs">
+                <TreePalm className="size-4" aria-hidden /> On vacation
+              </div>
+            )}
             {(details.position || details.customStatus || details.email || time) && (
               <dl className="bg-muted/50 flex flex-col gap-2.5 rounded-lg p-3">
                 {details.position && (
@@ -122,16 +98,17 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
                 {details.email && (
                   <div>
                     <dt className="text-muted-foreground text-xs">Email</dt>
-                    <dd className="truncate">
+                    <dd className="flex items-center justify-between gap-2">
                       {/* The app opens new windows, mailto ones too, outside it. */}
                       <a
                         href={`mailto:${details.email}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-primary underline-offset-2 hover:underline"
+                        className="text-primary truncate underline-offset-2 hover:underline"
                       >
                         {details.email}
                       </a>
+                      <CopyButton size="icon-xs" label="Copy email" value={details.email} />
                     </dd>
                   </div>
                 )}
@@ -154,5 +131,83 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function GroupCard({ group }: { group: Extract<MentionTarget, { handle: string }> }) {
+  const { mainGroup, members, memberCount, managedBy, managementUrl } = group;
+  return (
+    <article className="flex flex-col gap-3 p-4 wrap-anywhere">
+      <header>
+        <p className="text-base font-semibold">{group.name}</p>
+        <Handle name={group.handle} />
+      </header>
+      {group.description && <p className="whitespace-pre-wrap">{group.description}</p>}
+      {mainGroup && (
+        <QuickLook handle={mainGroup.handle}>
+          <button
+            type="button"
+            className="bg-muted/50 hover:bg-muted flex items-center justify-between gap-2 rounded-lg p-3 text-left"
+          >
+            <span>
+              <span className="text-muted-foreground block text-xs">Main group</span>
+              {mainGroup.name && <span className="block font-medium">{mainGroup.name}</span>}@
+              {mainGroup.handle}
+            </span>
+            <ChevronRight aria-hidden className="size-4 shrink-0" />
+          </button>
+        </QuickLook>
+      )}
+      {!!group.hierarchy?.length && <p>{group.hierarchy.join(" / ")}</p>}
+      {!!group.owners?.length && (
+        <p>Owned by {group.owners.map((name) => "@" + name).join(", ")}</p>
+      )}
+      <section className="border-t pt-3">
+        <p className="text-muted-foreground text-xs font-medium tabular-nums">
+          {members && members.length < memberCount && `${members.length} of `}
+          {memberCount} {memberCount === 1 ? "member" : "members"}
+        </p>
+        {members === undefined ? (
+          <p className="text-muted-foreground mt-2 text-xs">Member list unavailable.</p>
+        ) : (
+          members.length > 0 && (
+            <ul
+              aria-label="Group members"
+              className="mt-1 max-h-56 overflow-y-auto overscroll-contain"
+            >
+              {members.map(({ name, username }) => (
+                <li key={username}>
+                  <QuickLook handle={username}>
+                    <button
+                      className="hover:bg-muted block w-full rounded py-1 text-left"
+                      type="button"
+                    >
+                      {name} <span className="text-muted-foreground text-xs">@{username}</span>
+                    </button>
+                  </QuickLook>
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+      </section>
+      {(managedBy || managementUrl) && (
+        <p className="text-muted-foreground border-t pt-3 text-xs">
+          {managedBy && "Managed by "}
+          {managementUrl ? (
+            <a
+              className="text-primary truncate underline-offset-2 hover:underline"
+              target="_blank"
+              rel="noreferrer"
+              href={managementUrl}
+            >
+              {managedBy || "Manage group"} ↗
+            </a>
+          ) : (
+            managedBy
+          )}
+        </p>
+      )}
+    </article>
   );
 }

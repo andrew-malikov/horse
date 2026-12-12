@@ -4,7 +4,7 @@ import type { Post } from "@mattermost/types/posts";
 import type { CustomEmojiPreview } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 
-import { postText } from "./attachments";
+import { postAttachments, postText } from "./attachments";
 import { cached } from "./cached";
 import { fetchImage } from "./image";
 import { log } from "./log";
@@ -41,6 +41,9 @@ export function customEmojis(client: Client4) {
     const embedded = post.metadata?.emojis ?? [];
     const names = new Set([
       ...(post.metadata?.emojis ? [] : emojiNames(postText(post))),
+      ...postAttachments(post).flatMap(
+        ({ actions }) => actions?.flatMap(({ name }) => emojiNames(name)) ?? [],
+      ),
       ...(post.metadata?.reactions ?? []).map(({ emoji_name }) => emoji_name),
     ]);
     for (const emoji of embedded) names.delete(emoji.name);

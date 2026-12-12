@@ -323,7 +323,7 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
   };
   let close: (() => void) | undefined;
   try {
-    ({ close } = await connectMattermost(
+    const client = await connectMattermost(
       { server: serverUrl, token: "local-fixture", session: "", antibot: "", userAgent: "" },
       store,
       () => {},
@@ -332,7 +332,8 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
       ({ threads }) => changes.push(...threads),
       () => channelReads++,
       () => {},
-    ));
+    );
+    close = client.close;
     await until(() => invalidations === 1 && changes.length === 1);
     expect(store.threadMentions(serverUrl)).toEqual({ chat: 1 });
 
@@ -351,6 +352,12 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     expect(store.counts(serverUrl).guest).toEqual({ open: 1, settled: 0, unread: 1 });
     expect(store.threadMentions(serverUrl)).toEqual({ chat: 1 });
 
+    // Another device received a reply during sleep, but the socket stayed open.
+    current = { ...raw, last_reply_at: 40, reply_count: 3 };
+    client.resume();
+    await until(() => changes.at(-1)?.replies === 3);
+    expect(connection).toBe(3);
+
     const beforeRead = channelReads;
     readElsewhere();
     await until(() => !store.unreadThread(raw.id, serverUrl) && channelReads > beforeRead);
@@ -360,3 +367,187 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     void server.stop(true);
   }
 }, 16_000);
+
+it("routes a private bot menu and its dialog back through the originating DM", async () => {
+  const message = Promise.withResolvers<import("@domain/thread").Message>();
+  const opened = Promise.withResolvers<import("@domain/bot").BotDialog>();
+  const post = {
+    id: "private",
+    channel_id: "dm",
+    user_id: "bot",
+    type: "system_ephemeral",
+    message: "Choose",
+    create_at: 100,
+    props: {
+      attachments: [
+        {
+          actions: [
+            {
+              id: "group",
+              type: "select",
+              name: "Group",
+              cookie: "signed",
+              options: [{ text: "Support", value: "g1" }],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  let openDialog = () => {};
+  let selection: unknown, answer: unknown;
+  const json = (data: unknown) =>
+    Response.json(data, { headers: { "Content-Type": "application/json" } });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request, listener) {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/websocket") && listener.upgrade(request)) return;
+      if (path.endsWith("/users/me")) return json({ id: "me", username: "me" });
+      if (path.endsWith("/teams")) return json([{ id: "team" }]);
+      if (path.endsWith("/threads")) return json({ threads: [] });
+      if (path.endsWith("/users/bot")) return json({ id: "bot", username: "helper" });
+      if (path.endsWith("/channels/dm")) return json({ id: "dm", team_id: "", type: "D" });
+      if (path.endsWith("/posts/private/actions/group")) {
+        selection = await request.json();
+        openDialog();
+        return json({ trigger_id: "trigger" });
+      }
+      if (path.endsWith("/actions/dialogs/submit")) {
+        answer = await request.json();
+        return json({ errors: { name: "Already exists" } });
+      }
+      return json({});
+    },
+    websocket: {
+      open(ws) {
+        ws.send(JSON.stringify({ event: "hello", seq: 0, data: { connection_id: "session" } }));
+        ws.send(
+          JSON.stringify({
+            event: "ephemeral_message",
+            seq: 1,
+            data: { post: JSON.stringify(post) },
+          }),
+        );
+        openDialog = () =>
+          ws.send(
+            JSON.stringify({
+              event: "open_dialog",
+              seq: 2,
+              data: {
+                post_id: "private",
+                dialog: JSON.stringify({
+                  trigger_id: "trigger",
+                  url: "callback",
+                  dialog: { title: "Search", callback_id: "find", state: "state" },
+                }),
+              },
+            }),
+          );
+      },
+      message() {},
+    },
+  });
+  const noop = () => {};
+  const client = await connectMattermost(
+    { server: server.url.origin, token: "fixture", session: "", antibot: "", userAgent: "" },
+    openStore(":memory:"),
+    noop,
+    (_, m) => message.resolve(m),
+    noop,
+    noop,
+    noop,
+    noop,
+    opened.resolve,
+  );
+  try {
+    const m = await message.promise;
+    expect(m.ephemeral).toBe(true);
+    const menu = m.attachments![0]!.actions![0]!;
+    await client.postAction({
+      type: "button",
+      id: m.id,
+      actionId: menu.id,
+      cookie: menu.cookie,
+      selectedOption: menu.options![0]!.value,
+    });
+    expect(selection).toEqual({ cookie: "signed", selected_option: "g1" });
+    const result = await client.submitDialog({
+      request: await opened.promise,
+      submission: { name: "Support" },
+      cancelled: false,
+    });
+    expect(answer).toMatchObject({
+      channel_id: "dm",
+      team_id: "team",
+      post_id: "private",
+      callback_id: "find",
+      state: "state",
+      url: "callback",
+      submission: { name: "Support" },
+    });
+    expect(result.errors?.name).toBe("Already exists");
+  } finally {
+    client.close();
+    void server.stop(true);
+  }
+});
+
+it("resolves a duty group's main team even when nobody is on duty", async () => {
+  const json = (data: unknown, init?: ResponseInit) =>
+    Response.json(data, { ...init, headers: { "Content-Type": "application/json" } });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { pathname, searchParams } = new URL(request.url);
+      if (pathname === "/api/v4/users/me") return json({ id: "me" });
+      if (pathname === "/api/v4/users/me/teams") return json([]);
+      if (pathname === "/api/v4/groups" && searchParams.get("q") === "day_duty") {
+        return json([
+          {
+            id: "duty",
+            name: "day_duty",
+            display_name: "Shipping",
+            description: "Weekdays",
+            member_count: 0,
+            managed_by: "opszone",
+            props: { team_group: "shipping", link: "https://ops.example/team" },
+          },
+        ]);
+      }
+      if (pathname === "/api/v5/groups/names") {
+        const { names } = (await request.json()) as { names: string[] };
+        if (names[0] === "shipping")
+          return json({ groups: [{ name: "shipping", display_name: "Shipping team" }] });
+      }
+      if (searchParams.get("in_group") === "duty") return json([]);
+      return json({ status_code: 404 }, { status: 404 });
+    },
+  });
+  const noop = () => {};
+  const client = await connectMattermost(
+    { server: server.url.origin, token: "fixture", session: "", antibot: "", userAgent: "" },
+    openStore(":memory:"),
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+  );
+  try {
+    expect(await client.mention("day_duty")).toMatchObject({
+      description: "Weekdays",
+      mainGroup: { handle: "shipping", name: "Shipping team" },
+      managedBy: "Opszone",
+      managementUrl: "https://ops.example/team",
+      members: [],
+      memberCount: 0,
+    });
+  } finally {
+    client.close();
+    void server.stop(true);
+  }
+});

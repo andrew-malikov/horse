@@ -37,15 +37,33 @@ export function gatewaySession(
       .map(([k, v]) => `${k}=${v}`);
     return { "User-Agent": userAgent, ...(cookies.length > 0 && { Cookie: cookies.join("; ") }) };
   };
-  const request = (value: string, input: string, init?: RequestInit) => {
+  const request = async (value: string, input: string, init?: RequestInit) => {
     const merged = new Headers(init?.headers);
     for (const [k, v] of Object.entries(headers(value))) merged.set(k, v);
-    return send(input, { ...init, headers: merged, redirect: "manual" });
+    const options = { ...init, headers: merged, redirect: "manual" as const };
+    if (!["GET", "HEAD"].includes((init?.method ?? "GET").toUpperCase()))
+      return send(input, options);
+    try {
+      const response = await send(input, options);
+      if (![502, 503, 504].includes(response.status) || response.headers.has("Retry-After"))
+        return response;
+      await response.body?.cancel();
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      if (!["ECONNRESET", "ETIMEDOUT", "EPIPE", "ECONNREFUSED", "EAI_AGAIN"].includes(String(code)))
+        throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    init?.signal?.throwIfAborted();
+    return send(input, options);
   };
+  let rotation: Promise<Response> | undefined;
   return {
     headers: () => headers(),
     fetch: async (input: string, init?: RequestInit) => {
-      let response = await request(session, input, init);
+      if (rotation) await rotation;
+      const sent = session;
+      let response = await request(sent, input, init);
       const fresh =
         response.status === 307 &&
         response.headers
@@ -53,11 +71,22 @@ export function gatewaySession(
           .map((header) => header.match(/^__Secure-ETC=([^;]*)/)?.[1])
           .find(Boolean);
       if (fresh) {
-        response = await request(fresh, input, init);
-        // A cookie the gateway then refuses must not replace the one the user pasted.
-        if (!refused(response)) {
-          session = fresh;
-          onSession(fresh);
+        // Only the first stale request validates a replacement. Late redirects use the winner.
+        if (rotation || sent !== session) {
+          if (rotation) await rotation;
+          response = await request(session, input, init);
+        } else {
+          rotation = request(fresh, input, init).then((result) => {
+            if (refused(result)) throw new GatewaySessionError(new URL(input).host, result.status);
+            session = fresh;
+            onSession(fresh);
+            return result;
+          });
+          try {
+            response = await rotation;
+          } finally {
+            rotation = undefined;
+          }
         }
       }
       if (refused(response)) throw new GatewaySessionError(new URL(input).host, response.status);

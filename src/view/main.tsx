@@ -21,6 +21,7 @@ const rpc = Electroview.defineRPC<HorseRPC>({
     messages: {
       pipVisible: (visible) => pipVisible?.(visible),
       thread: (thread) => notify({ type: "thread", thread }),
+      botDialog: (request) => notify({ type: "botDialog", request }),
       message: ({ threadId, message }) => notify({ type: "message", threadId, message }),
       postsChanged: (ids) => notify({ type: "postsChanged", ids }),
       synced: (update) => notify({ type: "synced", ...update }),
@@ -32,7 +33,26 @@ const rpc = Electroview.defineRPC<HorseRPC>({
 });
 
 if (isPip) document.body.classList.add("bg-transparent");
-else new Electroview({ rpc });
+else {
+  new Electroview({ rpc });
+  let lastCheck = Date.now();
+  let lastResume = 0;
+  const resume = () => {
+    const now = Date.now();
+    if (now - lastResume < 2000) return;
+    lastResume = now;
+    rpc.send.resume(undefined);
+    notify({ type: "resume" });
+  };
+  window.addEventListener("focus", resume);
+  window.addEventListener("online", resume);
+  // Sleep can leave the window focused. Check the clock locally without polling the server.
+  setInterval(() => {
+    const now = Date.now();
+    if (now - lastCheck > 30_000) resume();
+    lastCheck = now;
+  }, 10_000);
+}
 
 const app = (
   <App
@@ -79,6 +99,7 @@ const app = (
       asks: () => rpc.request.asks(),
       canSchedule: () => rpc.request.canSchedule(),
       reply: (params) => rpc.request.reply(params),
+      submitDialog: (answer) => rpc.request.submitDialog(answer),
       postAction: (params) => rpc.request.postAction(params),
       reactionEmojis: (term) => rpc.request.reactionEmojis(term),
       download: (params) => rpc.request.download(params),

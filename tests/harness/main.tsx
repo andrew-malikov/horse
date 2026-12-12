@@ -46,6 +46,7 @@ declare global {
     horseAsks: Host["asks"];
     horseCanSchedule: Host["canSchedule"];
     horseReply: Host["reply"];
+    horseSubmitDialog: Host["submitDialog"];
     horsePostAction: Host["postAction"];
     horseReactionEmojis: Host["reactionEmojis"];
     horseDownload: Host["download"];
@@ -98,6 +99,7 @@ const app = (
       asks: () => window.horseAsks(),
       canSchedule: () => window.horseCanSchedule(),
       reply: (p) => window.horseReply(p),
+      submitDialog: (answer) => window.horseSubmitDialog(answer),
       postAction: async (p) => {
         await window.horsePostAction(p);
         window.dispatchEvent(new CustomEvent("horse:update", { detail: { type: "postsChanged" } }));

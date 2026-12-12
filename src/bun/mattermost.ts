@@ -1,3 +1,4 @@
+import type { Group } from "@mattermost/types/groups";
 import { Client4, ClientError, WebSocketClient } from "@mattermost/client";
 import type { ServerChannel } from "@mattermost/types/channels";
 import type { Post } from "@mattermost/types/posts";
@@ -31,6 +32,8 @@ import type {
   ThreadPage,
 } from "@domain/thread";
 
+import type { BotDialog, DialogAnswer } from "@domain/bot";
+import { botDialogs } from "./bot-dialogs";
 import { calendar } from "./calendar";
 import { cached } from "./cached";
 import { categorize } from "./categories";
@@ -84,6 +87,7 @@ export async function connectMattermost(
   onSynced: (update: { threads: Thread[]; removed: string[] }) => void,
   onChannelsChanged: () => void,
   onSession: (session: string) => void,
+  onDialog?: (request: BotDialog) => void,
 ) {
   const url = new URL(server).origin;
   const client = new Client4();
@@ -110,6 +114,45 @@ export async function connectMattermost(
       return new WebSocket(target, { headers } satisfies Bun.WebSocketOptions as never);
     },
   });
+
+  type DirectoryGroup = Group & {
+    managed_by?: string;
+    props?: {
+      team_group?: string;
+      team_owners?: string[];
+      hierarchy?: string[];
+      managed_by_display_name?: string;
+      link?: string;
+    };
+  };
+  const chatZone = ["chatzone.o3t.ru", "chatzone.o3.ru", "chatzone.o3team.ru"].includes(
+    new URL(url).hostname,
+  );
+  async function onVacation(id: string) {
+    const response = await authenticatedRequest(url + "/api/v5/users/extended", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: [id] }),
+    });
+    if (!response.ok) return;
+    const { users } = (await response.json()) as {
+      users?: { id: string; extendedInformation?: { statusTags?: string[] } }[];
+    };
+    return users
+      ?.find((user) => user.id === id)
+      ?.extendedInformation?.statusTags?.includes("VACATION_TAG");
+  }
+
+  async function directoryGroup(name: string): Promise<DirectoryGroup | undefined> {
+    const response = await authenticatedRequest(url + "/api/v5/groups/names", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ names: [name] }),
+    });
+    if (!response.ok) return;
+    const data = (await response.json()) as { groups?: DirectoryGroup[] };
+    return data.groups?.find((group) => group.name.toLowerCase() === name.toLowerCase());
+  }
 
   const me = await client.getMe();
   const teams = await client.getMyTeams();
@@ -206,8 +249,12 @@ export async function connectMattermost(
   const toProfile = async (
     user: UserProfile,
     { status, dnd_end_time }: UserStatus,
+    includeAvatar = true,
   ): Promise<Profile> => {
-    const [avatarSrc, shown] = await Promise.all([avatar(user.id), statusOf(user)]);
+    const [avatarSrc, shown] = await Promise.all([
+      includeAvatar ? avatar(user.id) : undefined,
+      statusOf(user),
+    ]);
     return {
       id: user.id,
       name: fullName(user),
@@ -336,6 +383,9 @@ export async function connectMattermost(
     }
   };
   let closed = false;
+  const dialogs = botDialogs((request) => {
+    if (!closed) onDialog?.(request);
+  });
   let lastSync: number | undefined;
   let changedDuringSync: Set<string> | undefined;
   const current = (id: string, filed: Filed) => {
@@ -470,12 +520,16 @@ export async function connectMattermost(
     }, 150);
   };
   let reconnecting = false;
-  const connected = () => {
-    reconnecting = false;
+  const resume = () => {
+    if (closed) return;
     searchMembership = undefined;
-    onPostsChanged();
     channelsChanged();
     queueSync(true);
+  };
+  const connected = () => {
+    reconnecting = false;
+    onPostsChanged();
+    resume();
   };
   // Registering this listener also enables connection id tracking and sequence resets in the SDK.
   socket.addMissedMessageListener(connected);
@@ -529,6 +583,12 @@ export async function connectMattermost(
         connectionId = data.connection_id ?? "";
         // Also cover the gap between the initial REST reads and the first socket connection.
         if (first || reconnecting) connected();
+      } else if (event === "open_dialog") {
+        dialogs.received(data);
+      } else if (event === "ephemeral_message") {
+        const post: Post = JSON.parse(data.post!);
+        const shown = await toMessage(post);
+        if (!closed) onMessage(post.root_id || post.channel_id, { ...shown, ephemeral: true });
       } else if (event === "posted") {
         const post: Post = JSON.parse(data.post!);
         if (
@@ -632,6 +692,7 @@ export async function connectMattermost(
       .map(({ name }) => name);
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
+    resume,
     ...calendar((path, options) => authenticatedRequest(url + path, options), me.email),
     meetingRoom: async (href: string) => {
       const meeting = parseMeetingLink(href);
@@ -950,11 +1011,34 @@ export async function connectMattermost(
       };
     },
     canSchedule: async () => (await client.getClientConfig()).ScheduledPosts === "true",
+    submitDialog: async ({ request, submission, cancelled }: DialogAnswer) => {
+      const { channelId, dialog, post_id } = request;
+      const team_id = (await channel(channelId)).team_id || teamIds[0] || "";
+      return client.submitInteractiveDialog({
+        channel_id: channelId,
+        team_id,
+        user_id: me.id,
+        url: request.url,
+        callback_id: dialog.callback_id ?? "",
+        state: dialog.state ?? "",
+        submission,
+        cancelled,
+        ...(post_id && { post_id }),
+      });
+    },
     postAction: async (action: PostAction) => {
       switch (action.type) {
-        case "button":
-          await client.doPostActionWithCookie(action.id, action.actionId, action.cookie ?? "");
+        case "button": {
+          const channelId = postLocations.get(action.id)?.[0];
+          const result = await client.doPostActionWithCookie(
+            action.id,
+            action.actionId,
+            action.cookie ?? "",
+            action.selectedOption,
+          );
+          if (result?.trigger_id && channelId) dialogs.triggered(result.trigger_id, channelId);
           break;
+        }
         case "edit": {
           const post = await client.patchPost({ id: action.id, message: action.text });
           await postChanged(post, false).catch((error) =>
@@ -1043,27 +1127,48 @@ export async function connectMattermost(
         if (error instanceof ClientError && error.status_code === 404) return null;
         throw error;
       });
-      if (user) return toProfile(user, await client.getStatus(user.id));
+      if (user) {
+        const [status, vacation] = await Promise.all([
+          client.getStatus(user.id),
+          chatZone && !user.is_bot ? onVacation(user.id).catch(() => undefined) : undefined,
+        ]);
+        return { ...(await toProfile(user, status, false)), onVacation: vacation };
+      }
 
-      // Search is also available on servers without the groups-by-name endpoint.
-      const groups = await client.searchGroups({
-        q: name,
-        filter_allow_reference: true,
-        include_member_count: true,
-      });
-      const group = groups.find((candidate) => candidate.name.toLowerCase() === name);
+      let group = chatZone ? await directoryGroup(name).catch(() => undefined) : undefined;
+      if (!group) {
+        const groups = await client.searchGroups({
+          q: name,
+          filter_allow_reference: true,
+          include_member_count: true,
+        });
+        group = groups.find((candidate) => candidate.name.toLowerCase() === name);
+      }
       if (!group) throw new Error(`Mention not found: @${handle}`);
 
-      // shortcut: quick look previews 10 members; paginate if it needs to show the whole group.
-      const members = await client.getProfilesInGroup(group.id, 0, 10).catch((error) => {
-        log.error("mattermost", "group members", { error });
-        return undefined;
-      });
+      const { props, managed_by } = group;
+      const main = props?.team_group;
+      const [team, members] = await Promise.all([
+        main ? directoryGroup(main).catch(() => undefined) : undefined,
+        client.getProfilesInGroup(group.id, 0, 100).catch((error) => {
+          log.error("mattermost", "group members", { error });
+          return undefined;
+        }),
+      ]);
+      const link = props?.link && URL.parse(props.link);
       return {
         handle: group.name,
         name: group.display_name || group.name,
-        memberCount: group.member_count,
-        members: members && (await Promise.all(members.map(toMentionUser))),
+        description: group.description,
+        mainGroup: main ? { handle: main, name: team?.display_name } : undefined,
+        managedBy:
+          props?.managed_by_display_name ||
+          (managed_by && managed_by.charAt(0).toUpperCase() + managed_by.slice(1)),
+        managementUrl: link && link.protocol === "https:" ? link.href : undefined,
+        owners: props?.team_owners,
+        hierarchy: props?.hierarchy,
+        memberCount: group.member_count ?? members?.length ?? 0,
+        members: members?.map((member) => ({ username: member.username, name: fullName(member) })),
       };
     },
     close: () => {

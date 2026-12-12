@@ -46,10 +46,12 @@ const start = (
     channels = async () => [],
     read = async ({ threadId }) => thread(threadId),
     counts = async () => ({}),
+    beforeLoad = () => {},
   }: {
     threads?: (input: Place & { cursor?: string }) => Promise<ThreadPage>;
     read?: (input: { threadId: string; through: number }) => Promise<Thread>;
     counts?: () => Promise<SpaceCounts>;
+    beforeLoad?: () => void;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
     posts?: (input: { channelId: string; cursor?: string }) => Promise<MessagePage>;
     channels?: () => Promise<Category[]>;
@@ -71,17 +73,20 @@ const start = (
           antibot: "",
           userAgent: "",
         })),
-        load: fromPromise(async () => ({
-          asks: {},
-          counts: {},
-          canSchedule: false as boolean,
-          spaces: [...defaultSpaces],
-          me: {
-            name: "Me",
-            username: "me",
-            status: "online",
-          } as Profile,
-        })),
+        load: fromPromise(async () => {
+          beforeLoad();
+          return {
+            asks: {},
+            counts: {},
+            canSchedule: false as boolean,
+            spaces: [...defaultSpaces],
+            me: {
+              name: "Me",
+              username: "me",
+              status: "online",
+            } as Profile,
+          };
+        }),
         threads: fromPromise(({ input }) => threads(input)),
         messages: fromPromise(({ input, signal }) =>
           fetchConversation({ posts, messages }, input, signal),
@@ -99,6 +104,38 @@ const start = (
 const noReply = async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" });
 
 describe("appMachine", () => {
+  it("loads the account on resume after startup failed without a Settings reconnect", async () => {
+    let offline = true;
+    const actor = start(noReply, undefined, {
+      beforeLoad: () => {
+        if (offline) throw new Error("Network unavailable");
+      },
+    });
+    await waitFor(actor, (s) => s.context.error !== null);
+    offline = false;
+    actor.send({ type: "resume" });
+    await waitFor(actor, (s) => s.context.messages.a !== undefined);
+    expect(actor.getSnapshot().context.error).toBeNull();
+    actor.stop();
+  });
+
+  it("refreshes only the open conversation when the app resumes", async () => {
+    let resumed = false;
+    const actor = start(noReply, undefined, {
+      messages: async ({ threadId }) => ({
+        messages: resumed ? [{ ...(await noReply()), text: threadId }] : [],
+      }),
+    });
+    await waitFor(actor, (s) => s.context.messages.a !== undefined);
+    actor.send({ type: "select", threadId: "b" });
+    await waitFor(actor, (s) => s.context.messages.b !== undefined);
+    resumed = true;
+    actor.send({ type: "resume" });
+    await waitFor(actor, (s) => s.context.messages.b?.[0]?.text === "b");
+    expect(actor.getSnapshot().context.messages.a).toEqual([]);
+    actor.stop();
+  });
+
   it("adds a reply to the thread it was sent from after the user switches threads", async () => {
     // Arrange
     let resolve!: (m: Message) => void;

@@ -35,7 +35,7 @@ const searchScope = (token: string) => {
   return Object.hasOwn(searchScopes, lower) ? (lower as SearchScope) : undefined;
 };
 
-export type SearchValueQuery = { kind: "channel" | "person"; term: string };
+export type SearchValueQuery = { kind: "channel" | "person"; term: string; byId?: boolean };
 export type SearchSuggestion = { value: string; label: string; detail?: string };
 
 const filters = [...Object.keys(searchFilters), "channel"].join("|");

@@ -11,6 +11,7 @@ import { SidebarProvider, SidebarTrigger, useSidebar } from "./components/ui/sid
 import { AppActor, appMachine, pageName, selectedThread } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { accountKey, lastPage, remember } from "./preferences";
+import { BotPrompt, useBotForm } from "./modules/threads/BotDialogs";
 import { TodayMeetings } from "./modules/calendar/TodayMeetings";
 import { Calendar } from "./modules/calendar/Calendar";
 import { CommandPalette } from "./modules/palette/CommandPalette";
@@ -132,6 +133,7 @@ function Layout({ backend }: { backend: Backend }) {
       ? context.messages[page.id]?.find((message) => message.channelId)?.channelId
       : undefined,
   );
+  const bot = useBotForm(backend, account, page?.kind === "channel" ? page.id : channelId);
   const replies = selected?.replies ?? details?.replies;
   const place = selected ?? details?.place;
   const name = meetingPage || calendarPage ? page.name : conversationName;
@@ -176,6 +178,7 @@ function Layout({ backend }: { backend: Backend }) {
         actor.send({ type: "openLink", href });
       }}
     >
+      {bot.modal}
       <SavedPostsProvider backend={backend} account={account}>
         <main className="relative flex min-w-0 flex-1 flex-col">
           <MeetingProvider key={String(unconfigured)} meetingRoom={meetingRoom}>
@@ -240,16 +243,18 @@ function Layout({ backend }: { backend: Backend }) {
                 )}
                 <div className={meetingPage || calendarPage ? "hidden" : "contents"}>
                   {conversation && conversationName ? (
-                    <Conversation
-                      id={conversation.id}
-                      name={conversationName}
-                      link={conversation.link ?? null}
-                      rootText={
-                        conversation.kind === "thread"
-                          ? (details?.rootText ?? selected?.text ?? null)
-                          : undefined
-                      }
-                    />
+                    <BotPrompt value={bot.prompt}>
+                      <Conversation
+                        id={conversation.id}
+                        name={conversationName}
+                        link={conversation.link ?? null}
+                        rootText={
+                          conversation.kind === "thread"
+                            ? (details?.rootText ?? selected?.text ?? null)
+                            : undefined
+                        }
+                      />
+                    </BotPrompt>
                   ) : (
                     <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
                   )}

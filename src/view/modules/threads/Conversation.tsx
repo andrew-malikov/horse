@@ -1,4 +1,5 @@
 import type { Ask, ChatDestination, CustomStatus, Message } from "@domain/thread";
+import { standardEmoji } from "@shared/emoji";
 import { Bot, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
 import {
   Fragment,
@@ -6,6 +7,7 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -41,6 +43,8 @@ import { Composer, EditComposer, type MessageEdit } from "./Composer";
 import { formatTime, isLong, messageRows } from "./format";
 import { CustomStatusEmoji, Markdown, MarkdownPreview } from "./Markdown";
 import { MeetingLink, MeetingSource, PendingMeetings } from "./Meeting";
+import { BotPrompt } from "./BotDialogs";
+import { BotMenu } from "./BotMenu";
 import { AddReactionButton, DownloadButton, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
 import { useHistoryScroller } from "./useHistoryScroller";
@@ -140,7 +144,7 @@ export function Conversation({
         aria-hidden={!!openRoot}
         ref={padComposer}
       >
-        <ReplyComposer key={id} id={id} edit={edit} showMeetings={!openRoot} />
+        <ReplyComposer key={id} id={id} edit={edit} active={!openRoot} />
       </div>
       {openRoot && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 bg-black/30" />
@@ -188,14 +192,17 @@ function useMessageEdit(
 function ReplyComposer({
   id,
   inThread = false,
-  showMeetings = true,
+  active = true,
   edit,
 }: {
   id: string;
   inThread?: boolean;
-  showMeetings?: boolean;
+  active?: boolean;
   edit?: MessageEdit;
 }) {
+  const prompt = useContext(BotPrompt);
+  const activePrompt = active && prompt;
+  const replyHidden = !!edit || !!activePrompt;
   const { users } = useConversationServices();
   const findUsers = useCallback((term: string) => users(term, id), [users, id]);
   const ready = AppActor.useSelector((s) => s.matches("ready"));
@@ -204,25 +211,26 @@ function ReplyComposer({
   const actor = AppActor.useActorRef();
   const label = inThread ? "Reply in thread" : "Reply";
   const reply = useRef<HTMLDivElement>(null);
-  const wasEditing = useRef(false);
+  const wasHidden = useRef(false);
   useLayoutEffect(() => {
-    if (wasEditing.current && !edit) {
+    if (wasHidden.current && !replyHidden) {
       reply.current
         ?.querySelector<HTMLElement>('[contenteditable="true"]')
         ?.focus({ preventScroll: true });
     }
-    wasEditing.current = !!edit;
-  }, [edit]);
+    wasHidden.current = replyHidden;
+  }, [replyHidden]);
   return (
     <>
-      {showMeetings && !calendarOpen && <PendingMeetings />}
-      <div ref={reply} className={edit ? "hidden" : "contents"}>
+      {activePrompt}
+      {active && !activePrompt && !calendarOpen && <PendingMeetings />}
+      <div ref={reply} className={replyHidden ? "hidden" : "contents"}>
         <Composer
           id={id}
           label={label}
           placeholder={`${label}… @ to mention`}
           disabled={!ready}
-          showMeeting={showMeetings && !edit}
+          showMeeting={active && !replyHidden}
           canSchedule={canSchedule}
           users={findUsers}
           onSend={(text, files, scheduledAt, onSent) => {
@@ -241,13 +249,15 @@ function ReplyComposer({
         />
       </div>
       {edit && (
-        <EditComposer
-          key={edit.message.id}
-          edit={edit}
-          disabled={!ready}
-          users={findUsers}
-          showMeeting={showMeetings}
-        />
+        <div className={activePrompt ? "hidden" : "contents"}>
+          <EditComposer
+            key={edit.message.id}
+            edit={edit}
+            disabled={!ready}
+            users={findUsers}
+            showMeeting={active && !activePrompt}
+          />
+        </div>
       )}
     </>
   );
@@ -433,11 +443,21 @@ function MessageItem({
   const agentTrigger = useRef<HTMLButtonElement>(null);
   const action = usePostAction();
   const scrollFiles = (m.files?.filter((file) => file.src !== undefined).length ?? 0) > 1;
+  const count = AppActor.useSelector(({ context }) =>
+    replies
+      ? Math.max(
+          m.replies ?? 0,
+          context.messages[m.id]?.filter((post) => post.id !== m.id).length ?? 0,
+        )
+      : 0,
+  );
+  const canStartThread = !!replies && !count;
   const joinedActions = grouped && (
     <MessageActions
       message={m}
       action={action}
       onEdit={onEdit}
+      canStartThread={canStartThread}
       joined={{
         trigger: agentTrigger,
         agentOpen: open,
@@ -447,7 +467,7 @@ function MessageItem({
     />
   );
 
-  return (
+  const item = (
     <li
       data-message-id={m.id}
       tabIndex={linked ? -1 : undefined}
@@ -489,8 +509,14 @@ function MessageItem({
               <span>
                 {formatTime(m.at)}
                 {m.edited && " (edited)"}
+                {m.ephemeral && " · Only visible to you"}
               </span>
-              <MessageActions message={m} action={action} onEdit={onEdit} />
+              <MessageActions
+                canStartThread={canStartThread}
+                message={m}
+                action={action}
+                onEdit={onEdit}
+              />
               <AgentToggle
                 trigger={agentTrigger}
                 user={m.user}
@@ -529,44 +555,7 @@ function MessageItem({
                 {full ? "Show less" : "Show more"}
               </Button>
             )}
-            {m.attachments?.map(({ text, buttons }, i) => (
-              // oxlint-disable-next-line no-array-index-key -- a post's attachments never reorder
-              <div key={i} className="bg-card mt-2 rounded-lg border p-3 shadow-xs">
-                {text && (
-                  <Markdown
-                    text={text}
-                    emojis={m.emojis}
-                    quotes={m.quotes}
-                    channelId={m.channelId}
-                  />
-                )}
-                {!!buttons?.length && (
-                  <div className={cn("flex flex-wrap gap-2", text && "mt-2")}>
-                    {buttons.map(({ id, name, style, tooltip, disabled, cookie }) => (
-                      <Button
-                        key={id}
-                        size="sm"
-                        variant={
-                          style === "danger"
-                            ? "destructive"
-                            : style === "primary"
-                              ? "default"
-                              : "outline"
-                        }
-                        className="h-auto max-w-full whitespace-normal wrap-anywhere"
-                        title={tooltip}
-                        disabled={disabled || action.pending}
-                        onClick={() =>
-                          action.run({ type: "button", id: m.id, actionId: id, cookie })
-                        }
-                      >
-                        {name}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
+            <MessageAttachments message={m} action={action} />
             {m.files && m.files.length > 0 && (
               <div
                 role={scrollFiles ? "group" : undefined}
@@ -610,12 +599,40 @@ function MessageItem({
           )}
         </div>
       </div>
-      {replies && (
-        <Replies root={m} {...replies}>
+      {replies && (count > 0 || Object.keys(m.reactions ?? {}).length > 0) && (
+        <div className="col-start-2 mt-1.5 flex items-center gap-2">
+          {count > 0 && (
+            <SheetTrigger asChild>
+              <Button variant="secondary" size="xs" className="rounded-full">
+                {m.participants?.length ? (
+                  <span aria-hidden="true" className="flex -space-x-1.5">
+                    {m.participants.slice(0, 3).map((p) => (
+                      <Avatar
+                        key={p.name}
+                        name={p.name}
+                        src={p.avatar}
+                        className="ring-secondary size-4 rounded-full text-[8px] ring-2"
+                      />
+                    ))}
+                  </span>
+                ) : (
+                  <MessageSquare aria-hidden="true" />
+                )}
+                {`${count} ${count === 1 ? "reply" : "replies"}`}
+              </Button>
+            </SheetTrigger>
+          )}
           <Reactions message={m} action={action} />
-        </Replies>
+        </div>
       )}
     </li>
+  );
+  return replies ? (
+    <Replies root={m} count={count} {...replies}>
+      {item}
+    </Replies>
+  ) : (
+    item
   );
 }
 
@@ -673,12 +690,14 @@ function ImagePreview({ id, name, src }: { id: string; name: string; src: string
 /** The reply button opens a sheet and loads the thread on demand. */
 function Replies({
   root,
+  count,
   pane,
   open,
   onOpen,
   children,
 }: {
   root: Message;
+  count: number;
   pane: HTMLElement;
   open: boolean;
   onOpen: (open: boolean) => void;
@@ -707,130 +726,108 @@ function Replies({
   // Agent boxes the user opened or closed by hand, as in the conversation.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const replies = thread?.filter((m) => m.id !== root.id) ?? [];
-  const count = Math.max(root.replies ?? 0, replies.length);
   return (
-    <div className="col-start-2 mt-1.5 flex items-center gap-2">
-      <Sheet
-        modal={false}
-        open={open}
-        onOpenChange={(next) => {
-          if (next && !thread && !fetching) send({ type: "older", id: root.id });
-          onOpen(next);
-        }}
-      >
-        <SheetTrigger asChild>
-          <Button variant="secondary" size="xs" className="rounded-full">
-            {root.participants?.length ? (
-              <span aria-hidden="true" className="flex -space-x-1.5">
-                {root.participants.slice(0, 3).map((p) => (
-                  <Avatar
-                    key={p.name}
-                    name={p.name}
-                    src={p.avatar}
-                    className="ring-secondary size-4 rounded-full text-[8px] ring-2"
-                  />
-                ))}
-              </span>
-            ) : (
-              <MessageSquare aria-hidden="true" />
-            )}
-            {count ? `${count} ${count === 1 ? "reply" : "replies"}` : "Reply in thread"}
-          </Button>
-        </SheetTrigger>
-        {open && (
-          <SheetContent
-            container={pane}
-            side="bottom"
-            showCloseButton={false}
-            aria-describedby={undefined}
-            onEscapeKeyDown={(event) => {
-              if (
-                event.target instanceof Element &&
-                event.target.closest('[data-slot="edit-composer"]')
-              ) {
-                event.preventDefault();
-              }
-            }}
-            onFocusOutside={(event) => event.preventDefault()}
-            onPointerDownOutside={(event) => {
-              if (!pane.contains(event.target as Node)) event.preventDefault();
-            }}
-            className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007] data-[state=open]:duration-200 motion-reduce:animate-none"
+    <Sheet
+      modal={false}
+      open={open}
+      onOpenChange={(next) => {
+        if (next && !thread && !fetching) send({ type: "older", id: root.id });
+        onOpen(next);
+      }}
+    >
+      {children}
+      {open && (
+        <SheetContent
+          container={pane}
+          side="bottom"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest('[data-slot="edit-composer"], [data-slot="bot-prompt"]')
+            ) {
+              event.preventDefault();
+            }
+          }}
+          onFocusOutside={(event) => event.preventDefault()}
+          onPointerDownOutside={(event) => {
+            if (!pane.contains(event.target as Node)) event.preventDefault();
+          }}
+          className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007] data-[state=open]:duration-200 motion-reduce:animate-none"
+        >
+          <SheetHeader className="flex-row items-center justify-between px-5 py-2">
+            <SheetTitle>Thread</SheetTitle>
+            <SheetClose asChild>
+              <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
+                <X />
+              </Button>
+            </SheetClose>
+          </SheetHeader>
+          <div
+            ref={historyRef}
+            className="isolate flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
           >
-            <SheetHeader className="flex-row items-center justify-between px-5 py-2">
-              <SheetTitle>Thread</SheetTitle>
-              <SheetClose asChild>
-                <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
-                  <X />
+            <div className="shrink-0 px-5 py-4">
+              <ul aria-label="Original message">
+                <MessageItem
+                  message={root}
+                  grouped={false}
+                  expanded={expanded[root.id]}
+                  onExpand={(value) => setExpanded({ ...expanded, [root.id]: value })}
+                  onEdit={() => onEdit(root)}
+                />
+              </ul>
+              {earlier && (
+                // Styled like the toggle above, as it extends the same list.
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  className="mt-4 ml-10.5 self-start rounded-full"
+                  onClick={() => send({ type: "older", id: root.id })}
+                >
+                  {count > replies.length && `${count - replies.length} `}earlier{" "}
+                  {count - replies.length === 1 ? "reply" : "replies"}
+                  <ChevronUp />
                 </Button>
-              </SheetClose>
-            </SheetHeader>
-            <div
-              ref={historyRef}
-              className="isolate flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
-            >
-              <div className="shrink-0 px-5 py-4">
-                <ul aria-label="Original message">
-                  <MessageItem
-                    message={root}
-                    grouped={false}
-                    expanded={expanded[root.id]}
-                    onExpand={(value) => setExpanded({ ...expanded, [root.id]: value })}
-                    onEdit={() => onEdit(root)}
-                  />
-                </ul>
-                {earlier && (
-                  // Styled like the toggle above, as it extends the same list.
+              )}
+              {!thread &&
+                (fetching ? (
+                  <p role="status" className="text-muted-foreground mt-4 text-sm">
+                    Loading replies…
+                  </p>
+                ) : (
                   <Button
                     variant="secondary"
-                    size="xs"
-                    className="mt-4 ml-10.5 self-start rounded-full"
+                    size="sm"
+                    className="mt-4"
                     onClick={() => send({ type: "older", id: root.id })}
                   >
-                    {count > replies.length && `${count - replies.length} `}earlier{" "}
-                    {count - replies.length === 1 ? "reply" : "replies"}
-                    <ChevronUp />
+                    Retry loading replies
                   </Button>
-                )}
-                {!thread &&
-                  (fetching ? (
-                    <p role="status" className="text-muted-foreground mt-4 text-sm">
-                      Loading replies…
-                    </p>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="mt-4"
-                      onClick={() => send({ type: "older", id: root.id })}
-                    >
-                      Retry loading replies
-                    </Button>
-                  ))}
-                <MessageList
-                  id={root.id}
-                  messages={replies}
-                  label={`Replies to ${root.user}`}
-                  className="mt-4"
-                  expanded={expanded}
-                  onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
-                  onEdit={onEdit}
-                />
-              </div>
+                ))}
+              <MessageList
+                id={root.id}
+                messages={replies}
+                label={`Replies to ${root.user}`}
+                className="mt-4"
+                expanded={expanded}
+                onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
+                onEdit={onEdit}
+              />
             </div>
-            {((thread && thread.length > 0) || edit) && (
-              <div
-                className="pointer-events-none absolute inset-x-0 bottom-0 [&>*]:pointer-events-auto"
-                ref={padComposer}
-              >
-                <ReplyComposer id={root.id} inThread edit={edit} />
-              </div>
-            )}
-          </SheetContent>
-        )}
-      </Sheet>
-      {children}
-    </div>
+          </div>
+          {((thread && thread.length > 0) || edit) && (
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 [&>*]:pointer-events-auto"
+              ref={padComposer}
+            >
+              <ReplyComposer id={root.id} inThread edit={edit} />
+            </div>
+          )}
+        </SheetContent>
+      )}
+    </Sheet>
   );
 }
 
@@ -871,6 +868,114 @@ function AgentToggle({
       {asked && count}
       {(open || asked) && (open ? <ChevronUp /> : <ChevronDown />)}
     </Button>
+  );
+}
+
+// Button names are plain text. Markdown would turn a “>” navigation button into an empty quote.
+function actionLabel(label: string, emojis: Message["emojis"]) {
+  const parts: ReactNode[] = [];
+  let offset = 0;
+  for (const match of label.matchAll(/:([\w+-]+):/g)) {
+    const name = match[1]!;
+    const src = emojis && Object.hasOwn(emojis, name) && emojis[name];
+    parts.push(
+      label.slice(offset, match.index),
+      src ? (
+        <img
+          key={match.index}
+          className="inline h-[1.25em] align-text-bottom"
+          src={src}
+          alt={match[0]}
+        />
+      ) : (
+        (standardEmoji(name) ?? match[0])
+      ),
+    );
+    offset = match.index + match[0].length;
+  }
+  parts.push(label.slice(offset));
+  return parts;
+}
+
+function MessageAttachments({
+  message: m,
+  action,
+}: {
+  message: Message;
+  action: ReturnType<typeof usePostAction>;
+}) {
+  if (!m.attachments?.length) return null;
+  const hasContent = m.attachments.some(({ text }) => text.trim());
+  return (
+    <div
+      className={cn(
+        "mt-2 w-fit max-w-full min-w-0",
+        hasContent && "bg-card rounded-xl border px-3 py-2",
+      )}
+    >
+      {m.attachments.map(({ text, actions }, i) => (
+        <div
+          // oxlint-disable-next-line no-array-index-key -- a post's attachments never reorder
+          key={i}
+          className={cn("py-1", text && "border-t py-3 first:border-0 first:pt-1 last:pb-1")}
+        >
+          {text && (
+            <Markdown
+              text={text}
+              emojis={m.emojis}
+              quotes={m.quotes}
+              channelId={m.channelId}
+              compactQuotes={!!actions?.length}
+            />
+          )}
+          {!!actions?.length && (
+            <div className={cn("flex flex-wrap gap-1.5", text && "mt-2")}>
+              {actions.map(
+                ({ id, name, style, tooltip, disabled, cookie, options, defaultOption, source }) =>
+                  options || source ? (
+                    <BotMenu
+                      key={id}
+                      label={name}
+                      title={tooltip}
+                      disabled={disabled || action.pending}
+                      options={options}
+                      source={source}
+                      initial={defaultOption}
+                      choose={(selectedOption) =>
+                        action.run({
+                          type: "button",
+                          id: m.id,
+                          actionId: id,
+                          cookie,
+                          selectedOption,
+                        })
+                      }
+                    />
+                  ) : (
+                    <Button
+                      key={id}
+                      size="sm"
+                      variant={
+                        style === "danger"
+                          ? "destructive"
+                          : style === "primary"
+                            ? "default"
+                            : "outline"
+                      }
+                      className="h-auto min-h-8 max-w-full py-1.5 text-left text-xs whitespace-normal wrap-anywhere"
+                      title={tooltip}
+                      disabled={disabled || action.pending}
+                      onClick={() => action.run({ type: "button", id: m.id, actionId: id, cookie })}
+                    >
+                      <span className="min-w-0">{actionLabel(name, m.emojis)}</span>
+                    </Button>
+                  ),
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 

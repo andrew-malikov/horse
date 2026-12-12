@@ -1,4 +1,5 @@
 import { Client4 } from "@mattermost/client";
+import type { Post } from "@mattermost/types/posts";
 import { expect, it } from "bun:test";
 
 import { customEmojis, emojiNames } from "./emoji";
@@ -11,7 +12,7 @@ it("finds each shortcode once, including ones that are just numbers between colo
   ]);
 });
 
-it("loads a custom status emoji as an image and resolves built-in aliases locally", async () => {
+it("loads custom status and bot button images and resolves built-in aliases locally", async () => {
   const client = new Client4();
   const lookups: string[] = [];
   client.getCustomEmojiByName = async (name) => {
@@ -29,8 +30,13 @@ it("loads a custom status emoji as an image and resolves built-in aliases locall
   const gif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   client.getCustomEmojiImageUrl = () => gif;
 
-  const { forName } = customEmojis(client);
+  const { forName, forPost } = customEmojis(client);
   expect(await forName("lion_face")).toBeUndefined();
   expect(await forName("pepe-dance")).toBe(gif);
-  expect(lookups).toEqual(["pepe-dance"]);
+  const post = {
+    metadata: { emojis: [] },
+    props: { attachments: [{ actions: [{ id: "go", name: ":warning: Go :custom-go:" }] }] },
+  } as unknown as Post;
+  expect(await forPost(post)).toEqual({ "custom-go": gif });
+  expect(lookups).toEqual(["pepe-dance", "custom-go"]);
 });

@@ -22,16 +22,20 @@ export type Message = {
   readonly edited?: boolean;
   /** Posted by a bot or an integration rather than a person. */
   readonly bot?: boolean;
-  /** Cards bots and integrations attach to the text, with markdown and optional buttons. */
+  readonly ephemeral?: boolean;
+  /** Cards bots and integrations attach to the text, with markdown and optional actions. */
   readonly attachments?: readonly {
     text: string;
-    buttons?: readonly {
+    actions?: readonly {
       id: string;
       name: string;
       cookie?: string;
       tooltip?: string;
       disabled?: boolean;
       style?: string;
+      options?: readonly { text: string; value: string }[];
+      defaultOption?: string;
+      source?: "users" | "channels";
     }[];
   }[];
   /** Images of the custom emoji the text and reactions use, as data URIs by name. */
@@ -248,7 +252,7 @@ export type Upload = {
 
 export type PostAction = { id: string } & (
   | { type: "edit"; text: string }
-  | { type: "button"; actionId: string; cookie?: string }
+  | { type: "button"; actionId: string; cookie?: string; selectedOption?: string }
   | { type: "delete" }
   | { type: "react"; emoji: string; active: boolean }
 );
@@ -286,6 +290,7 @@ export type Profile = {
   readonly status: Status;
   /** Epoch milliseconds when Do Not Disturb ends; absent when it lasts until changed. */
   readonly dndUntil?: number;
+  readonly onVacation?: boolean;
   /** What the user says they are up to; absent when unset or expired. */
   readonly customStatus?: CustomStatus;
 };
@@ -297,6 +302,12 @@ export type MentionTarget =
   | {
       readonly handle: string;
       readonly name: string;
+      readonly description?: string;
+      readonly mainGroup?: { handle: string; name?: string };
+      readonly managedBy?: string;
+      readonly managementUrl?: string;
+      readonly owners?: readonly string[];
+      readonly hierarchy?: readonly string[];
       readonly memberCount: number;
       readonly members?: readonly MentionUser[];
     };

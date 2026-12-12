@@ -30,7 +30,7 @@ it("keeps button-only cards and omits empty cards", () => {
   const post = {
     props: { attachments: [{}, { actions: [{ ...button, type: "button" }] }] },
   } as unknown as Post;
-  expect(postAttachments(post)).toEqual([{ text: "", buttons: [button] }]);
+  expect(postAttachments(post)).toEqual([{ text: "", actions: [button] }]);
 });
 
 it("finds the posts a text links to on the server, each once", () => {
@@ -38,4 +38,22 @@ it("finds the posts a text links to on the server, each once", () => {
   const b = "abcdefghijklmnopqrstuvwxyz";
   const text = `see https://chat.example.com/ozon/pl/${a} and <https://chat.example.com/x/pl/${b}>, again https://chat.example.com/ozon/pl/${a} but not https://other.example.com/ozon/pl/${b}`;
   expect(permalinks(text, "https://chat.example.com")).toEqual([a, b]);
+});
+
+it("keeps a select-only follow-up and its opaque option values", () => {
+  const select = {
+    type: "select",
+    id: "groups",
+    name: "group_id",
+    default_option: "abc",
+    cookie: "signed",
+    options: [{ text: "Support", value: "abc" }],
+  };
+  const post = { props: { attachments: [{ actions: [select] }] } } as unknown as Post;
+  expect(postAttachments(post)[0]?.actions?.[0]).toMatchObject({
+    id: "groups",
+    defaultOption: "abc",
+    cookie: "signed",
+    options: [{ text: "Support", value: "abc" }],
+  });
 });

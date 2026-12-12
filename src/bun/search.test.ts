@@ -91,6 +91,12 @@ it("searches across teams and keeps post results when another search endpoint fa
     { value: "releases", label: "Releases", detail: "Dev" },
   ]);
 
+  const botChannels = await suggestSearchValues(
+    client,
+    { kind: "channel", term: "release", byId: true },
+    sources,
+  );
+  expect(botChannels[0]?.value).toBe("channel");
   delete requested["/api/v4/posts/search"];
   delete requested["/api/v4/users/me/channels"];
   const users = await searchMattermost(client, ":user alice", sources);

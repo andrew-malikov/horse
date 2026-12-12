@@ -295,7 +295,7 @@ Feature: Read and reply in threads
   Scenario: Running a bot button
     Given the app is open
     When I open the thread "Anyone looked at why"
-    And I click "Retry build"
+    And I click "🔄 Retry build"
     Then I see the message "Build queued"
 
   Scenario: Opening the channel from a thread title
@@ -385,7 +385,7 @@ Feature: Read and reply in threads
     Given the app is open
     When I show the "Channels" list
     And I open the channel "alice"
-    And I click "Reply in thread"
+    And I click "Reply"
     Then the thread sheet shows the original message "Lunch today?"
     When I reply "How about noon?"
     Then the replies show the message "How about noon?"
@@ -393,6 +393,17 @@ Feature: Read and reply in threads
     Then I do not see the message "How about noon?"
     When I click "1 reply"
     Then the replies show the message "How about noon?"
+
+  Scenario: Starting a thread from a grouped message
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I reply "On my way"
+    And I reply "Where should we meet?"
+    And I start a thread from the message menu on "Where should we meet?"
+    Then the thread sheet shows the original message "Where should we meet?"
+    When I reply "By the entrance?"
+    Then the replies show the message "By the entrance?"
 
   Scenario: Replies to a direct message open in a bottom sheet
     Given the app is open
@@ -745,11 +756,16 @@ Feature: Read and reply in threads
     Then I see the status "Holidays December 7-13th" on a message from "carol"
     When I click the mention "@carol"
     Then the card for "@carol" shows "Carol Danvers"
+    And the card for "@carol" shows "On vacation"
     And the card for "@carol" shows "Status until"
     And the card for "@carol" shows "QA Engineer"
     And the card for "@carol" shows "carol@example.com"
     And the card for "@carol" shows "GMT+3"
     And the card for "@carol" shows the status emoji "pepe-dance"
+    When I copy the handle from the card
+    Then the clipboard has "@carol"
+    When I copy the email from the card
+    Then the clipboard has "carol@example.com"
 
   Scenario: Clicking a name shows who posted
     Given the app is open
@@ -762,7 +778,18 @@ Feature: Read and reply in threads
     And I click the mention "@release_team"
     Then the card for "@release_team" shows "Release Team"
     And the card for "@release_team" shows "2 members"
-    And the group card shows a photo for "Alice Liddell" and initials "BO" for "Bob Builder"
+    And the card for "@release_team" shows "Alice Liddell"
+    When I copy the handle from the card
+    Then the clipboard has "@release_team"
+
+  Scenario: A bot's inline code handle leads to the duty team
+    Given the app is open
+    When I reply "No open questions for `@release_duty`"
+    And I click the mention "@release_duty"
+    Then the card for "@release_duty" shows "Weekday coverage"
+    And the card for "@release_duty" shows "Managed by Opszone"
+    When I open the main group
+    Then the card for "@release_team" shows "2 members"
 
   Scenario: A code block shows its language and copies its code
     Given the app is open

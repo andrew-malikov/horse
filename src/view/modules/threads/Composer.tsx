@@ -45,7 +45,7 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "./Avatar";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { ComposerTools, ScheduleButton } from "./ComposerTools";
-import { MeetingSuggestions } from "./Meeting";
+import { MeetingPipToggle, MeetingSuggestions } from "./Meeting";
 import { usePostAction } from "./MessageActions";
 
 type FindUsers = (term: string) => Promise<MentionUser[]>;
@@ -459,6 +459,7 @@ function MessageInput({
             )
           }
         >
+          {showMeeting && <MeetingPipToggle />}
           {reply && (
             <input
               ref={picker}

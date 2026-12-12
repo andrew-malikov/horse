@@ -54,7 +54,7 @@ const customReaction = { name: "ship_it", src: chart };
 
 const team: Pick<
   Profile,
-  "name" | "username" | "avatar" | "position" | "customStatus" | "email" | "timeZone"
+  "name" | "username" | "avatar" | "position" | "customStatus" | "email" | "timeZone" | "onVacation"
 >[] = [
   { name: "Alice Liddell", username: "alice", avatar: chart },
   { name: "Bob Builder", username: "bob" },
@@ -63,6 +63,7 @@ const team: Pick<
     username: "carol",
     position: "Acme | QA Engineer",
     email: "carol@example.com",
+    onVacation: true,
     timeZone: "Europe/Minsk",
     customStatus: {
       emoji: "pepe-dance",
@@ -145,7 +146,17 @@ export function mockBackend(
           attachments: [
             {
               text: "**Nightly build failed**\n\n3 of 120 tests failed in `fixtures/db.ts`.",
-              buttons: [{ id: "retry", name: "Retry build" }],
+              actions: [
+                { id: "retry", name: ":arrows_counterclockwise: Retry build" },
+                {
+                  id: "target",
+                  name: "Build target",
+                  options: [
+                    { text: "Mac", value: "darwin" },
+                    { text: "Linux", value: "linux" },
+                  ],
+                },
+              ],
             },
           ],
         }),
@@ -519,6 +530,7 @@ export function mockBackend(
       });
       return null;
     },
+    submitDialog: async () => ({}),
     postAction: async (action: PostAction) => {
       const collections = [
         ...people.map(({ posts }) => posts),
@@ -533,7 +545,16 @@ export function mockBackend(
         else if (action.type === "edit")
           messages[index] = { ...post, edited: true, text: action.text };
         else if (action.type === "button") {
-          messages[index] = { ...post, attachments: [{ text: "Build queued" }] };
+          messages[index] = {
+            ...post,
+            attachments: [
+              {
+                text: action.selectedOption
+                  ? "Queued for " + action.selectedOption
+                  : "Build queued",
+              },
+            ],
+          };
         } else {
           const reactions = { ...post.reactions };
           const users = (reactions[action.emoji] ?? []).filter((name) => name !== "me");
@@ -671,6 +692,16 @@ export function mockBackend(
         ),
       ),
     mention: async (handle: string): Promise<MentionTarget> => {
+      if (handle === "release_duty")
+        return {
+          handle,
+          name: "Release rotation",
+          description: "Weekday coverage",
+          mainGroup: { handle: "release_team", name: "Release Team" },
+          managedBy: "Opszone",
+          memberCount: 0,
+          members: [],
+        };
       if (handle === "release_team") {
         const members = team.slice(0, 2);
         return { handle, name: "Release Team", memberCount: members.length, members };

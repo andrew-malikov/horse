@@ -28,38 +28,47 @@ log.info("main", "Starting", {
 mkdirSync(paths.userData, { recursive: true });
 const store = openStore(join(paths.userData, "horse.sqlite"));
 
-const start = (connection: Connection) => {
-  const session = isConfigured(connection)
-    ? connectMattermost(
-        connection,
-        store,
-        (thread) => rpc.send.thread(thread),
-        (threadId, message) => rpc.send.message({ threadId, message }),
-        (ids) => rpc.send.postsChanged(ids),
-        (update) => rpc.send.synced(update),
-        () => rpc.send.channelsChanged(undefined),
-        (cookie) => {
-          log.info("mattermost", "The gateway refreshed the session cookie");
-          store.setConnection({ ...connection, session: cookie }).catch((error) =>
-            log.error("store", "Saving the refreshed session failed", {
-              error,
-            }),
-          );
-        },
-      )
-    : Promise.resolve(null);
-  // Awaited on the next request; until then a failure is not unhandled.
-  session.catch(() => {});
-  return session;
-};
 const settings = await store.settings();
 setDebug(settings.debug);
-let session = start(settings);
+let connection: Connection = settings;
+let session: ReturnType<typeof connectMattermost> | undefined;
 
-const mattermost = async () => {
-  const connected = await session;
-  if (!connected) throw new Error("Connect to Mattermost in Settings: press Shift twice.");
-  return connected;
+const mattermost = () => {
+  if (!isConfigured(connection))
+    throw new Error("Connect to Mattermost in Settings: press Shift twice.");
+  if (session) return session;
+  const attempt = connectMattermost(
+    connection,
+    store,
+    (thread) => rpc.send.thread(thread),
+    (threadId, message) => rpc.send.message({ threadId, message }),
+    (ids) => rpc.send.postsChanged(ids),
+    (update) => rpc.send.synced(update),
+    () => rpc.send.channelsChanged(undefined),
+    (cookie) => {
+      if (session !== attempt) return;
+      connection = { ...connection, session: cookie };
+      log.info("mattermost", "The gateway refreshed the session cookie");
+      store.setConnection(connection).catch((error) =>
+        log.error("store", "Saving the refreshed session failed", {
+          error,
+        }),
+      );
+    },
+    (request) => rpc.send.botDialog(request),
+  );
+  session = attempt;
+  attempt.catch(() => {
+    if (session === attempt) session = undefined;
+  });
+  return attempt;
+};
+
+const replaceConnection = async (next: Connection) => {
+  await store.setConnection(next);
+  (await session?.catch(() => null))?.close();
+  session = undefined;
+  connection = next;
 };
 
 // shortcut: no agent yet, it echoes the question; wire the agent harness here.
@@ -94,10 +103,8 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         store.setPreferences(preferences);
         if (preferences.debug !== undefined) setDebug(preferences.debug);
       },
-      connect: async (connection) => {
-        await store.setConnection(connection);
-        (await session.catch(() => null))?.close();
-        session = start(connection);
+      connect: async (next) => {
+        await replaceConnection(next);
         await mattermost();
       },
       threads: async (query) => (await mattermost()).threads(query),
@@ -109,19 +116,17 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       // Forgets the login here only: it is the browser's, so revoking it would sign that out too.
       logout: async () => {
         const { server, userAgent } = await store.settings();
-        const connection = {
+        const next = {
           server,
           userAgent,
           token: "",
           session: "",
           antibot: "",
         };
-        await store.setConnection(connection);
-        (await session.catch(() => null))?.close();
-        session = start(connection);
+        await replaceConnection(next);
       },
       spaces: async (change) => {
-        const connected = await session.catch(() => null);
+        const connected = isConfigured(connection) ? await mattermost().catch(() => null) : null;
         return connected ? connected.spaces(change) : store.spaces(change);
       },
       counts: async () => (await mattermost()).counts(),
@@ -147,6 +152,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       asks: store.asks,
       canSchedule: async () => (await mattermost()).canSchedule(),
       reply: async (params) => (await mattermost()).reply(params),
+      submitDialog: async (answer) => (await mattermost()).submitDialog(answer),
       postAction: async (params) => (await mattermost()).postAction(params),
       reactionEmojis: async (term) => (await mattermost()).reactionEmojis(term),
       download: async ({ id, name }) =>
@@ -156,7 +162,15 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       users: async ({ term, id }) => (await mattermost()).users(term, id),
       mention: async ({ handle }) => (await mattermost()).mention(handle),
     }),
-    messages: { meetingPip: (active) => setMeetingPip(active) },
+    messages: {
+      meetingPip: (active) => setMeetingPip(active),
+      resume: () => {
+        void session?.then(
+          (client) => client.resume(),
+          () => {},
+        );
+      },
+    },
   },
 });
 

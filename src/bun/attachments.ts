@@ -1,9 +1,9 @@
 import type { Post } from "@mattermost/types/posts";
 import { isMessageAttachmentArray } from "@mattermost/types/message_attachments";
-import { permalinkPath } from "@domain/thread";
+import { type Message, permalinkPath } from "@domain/thread";
 
-/** A post's message attachments (what bots and integrations send), with their buttons. */
-export const postAttachments = (post: Post) => {
+/** A post's message attachments (what bots and integrations send), with their actions. */
+export const postAttachments = (post: Post): NonNullable<Message["attachments"]> => {
   const attachments = post.props?.attachments;
   if (!isMessageAttachmentArray(attachments)) return [];
   const link = (label: string, url?: string) => (url ? `[${label}](${url})` : label);
@@ -20,11 +20,18 @@ export const postAttachments = (post: Post) => {
         footer,
         actions,
       }) => ({
-        buttons: actions?.flatMap(({ type, id, name, style, tooltip, cookie, disabled }) =>
-          (!type || type === "button") && id && name
-            ? [{ id, name, style, tooltip, cookie, disabled }]
-            : [],
-        ),
+        actions: actions?.flatMap((action) => {
+          const { type, id, name, style, tooltip, cookie, disabled } = action;
+          if (!id || !name) return [];
+          const base = { id, name, style, tooltip, cookie, disabled };
+          if (!type || type === "button") return [base];
+          if (type !== "select") return [];
+          const { options, default_option, data_source } = action;
+          const source =
+            data_source === "users" || data_source === "channels" ? data_source : undefined;
+          if (!options?.length && !source) return [];
+          return [{ ...base, options, defaultOption: default_option, source }];
+        }),
         text: [
           pretext,
           author_name && `**${link(author_name, author_link)}**`,
@@ -39,7 +46,7 @@ export const postAttachments = (post: Post) => {
           .join("\n\n"),
       }),
     )
-    .filter(({ text, buttons }) => text.trim() || buttons?.length);
+    .filter(({ text, actions }) => text.trim() || actions?.length);
 };
 
 /** A post's text followed by its attachments, for places that show it as one text. */

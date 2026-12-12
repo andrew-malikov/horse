@@ -1,3 +1,4 @@
+import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
 import { createContext, useContext } from "react";
 
 import type {
@@ -82,6 +83,7 @@ export type Backend = {
   readonly canSchedule: () => Promise<boolean>;
   /** Returns the posted message, or null when Mattermost accepted it for later. */
   readonly reply: (params: Reply) => Promise<Message | null>;
+  readonly submitDialog: (answer: DialogAnswer) => Promise<DialogResult>;
   readonly postAction: (params: PostAction) => Promise<void>;
   readonly reactionEmojis: (term: string) => Promise<CustomEmojiPreview[]>;
   readonly download: (params: FileDownload) => Promise<string>;
@@ -97,6 +99,8 @@ export type Backend = {
 };
 
 export type Update =
+  | { type: "resume" }
+  | { type: "botDialog"; request: BotDialog }
   | { type: "thread"; thread: Thread }
   | { type: "message"; threadId: string; message: Message }
   | { type: "postsChanged"; ids?: string[] }
@@ -105,7 +109,14 @@ export type Update =
 
 export const ConversationServices = createContext<Pick<
   Backend,
-  "meetingPip" | "postAction" | "reactionEmojis" | "download" | "draft" | "users" | "retryQuote"
+  | "searchValues"
+  | "meetingPip"
+  | "postAction"
+  | "reactionEmojis"
+  | "download"
+  | "draft"
+  | "users"
+  | "retryQuote"
 > | null>(null);
 
 export function useConversationServices() {

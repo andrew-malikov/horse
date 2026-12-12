@@ -461,6 +461,12 @@ Then("the floating meeting follows a speaker without video", async ({ page }) =>
   await expect(pip.getByText("Bob Smith")).toBeVisible();
   await expect(pip.getByText("BS", { exact: true })).toBeVisible();
   await expect(pip.locator("canvas")).toBeHidden();
+  const toggle = page.getByRole("button", { name: "Picture-in-picture", exact: true });
+  await toggle.click();
+  await expect(pip.getByText("Bob Smith")).toBeHidden();
+  await toggle.click();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+  await expect(pip.getByText("Bob Smith")).toBeVisible();
   await pip.close();
 });
 
@@ -1002,7 +1008,7 @@ Then("the thread sheet shows the original message {string}", async ({ page }, te
 
 Then("only the thread reply box is visible", async ({ page }) => {
   await expect(threadSheet(page).getByRole("textbox", { name: "Reply in thread" })).toBeVisible();
-  await expect(page.getByLabel("Reply", { exact: true })).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Reply", exact: true })).toBeHidden();
 });
 
 When("I dismiss the thread with Escape", async ({ page }) => {
@@ -1114,6 +1120,11 @@ Then("the joined reply {string} hides its message menu button", async ({ page },
 
 Then("the joined reply {string} shows its message menu button", async ({ page }, text: string) => {
   await expect(messageMenu(page, text)).toHaveCSS("opacity", "1");
+});
+
+When("I start a thread from the message menu on {string}", async ({ page }, text: string) => {
+  await messageMenu(page, text).click();
+  await page.getByRole("menuitem", { name: "Reply", exact: true }).click();
 });
 
 When("I open the agent panel from the message menu on {string}", async ({ page }, text: string) => {
@@ -1642,8 +1653,17 @@ When("I pick {string} from my emoji favorites", async ({ page }, name: string) =
   await favorites.getByRole("option", { name, exact: true }).click();
 });
 
+When("I copy the {word} from the card", async ({ page }, field: string) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy " + field, exact: true }).click();
+});
+
 When("I click the mention {string}", async ({ page }, mention: string) => {
   await page.locator("main").getByRole("button", { name: mention, exact: true }).click();
+});
+
+When("I open the main group", async ({ page }) => {
+  await page.getByRole("button", { name: /Main group/ }).click();
 });
 
 When("I click the name {string}", async ({ page }, name: string) => {
@@ -1659,17 +1679,6 @@ Then(
   async ({ page }, mention: string, name: string) => {
     const card = page.getByRole("dialog", { name: mention });
     await expect(card.getByRole("img", { name: `:${name}:` })).toBeVisible();
-  },
-);
-
-Then(
-  "the group card shows a photo for {string} and initials {string} for {string}",
-  async ({ page }, photoMember: string, initials: string, fallbackMember: string) => {
-    const members = page.getByRole("list", { name: "Group members" }).getByRole("listitem");
-    await expect(members.filter({ hasText: photoMember }).locator("img")).toBeVisible();
-    await expect(
-      members.filter({ hasText: fallbackMember }).getByText(initials, { exact: true }),
-    ).toBeVisible();
   },
 );
 

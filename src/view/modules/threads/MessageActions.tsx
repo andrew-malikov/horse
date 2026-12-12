@@ -1,5 +1,14 @@
 import type { FileDownload, Message, PostAction } from "@domain/thread";
-import { Bookmark, Bot, Download, Ellipsis, Pencil, SmilePlus, Trash2 } from "lucide-react";
+import {
+  Bookmark,
+  Bot,
+  Download,
+  Ellipsis,
+  MessageSquare,
+  Pencil,
+  SmilePlus,
+  Trash2,
+} from "lucide-react";
 import { useSavedPosts } from "./SavedPosts";
 import { type RefObject, useRef, useState } from "react";
 
@@ -27,6 +36,7 @@ import {
   PopoverTrigger,
 } from "@view/components/ui/popover";
 
+import { SheetTrigger } from "@view/components/ui/sheet";
 import { ReactionPicker } from "./ReactionPicker";
 
 const actionButton =
@@ -59,11 +69,13 @@ export function MessageActions({
   message,
   action,
   onEdit,
+  canStartThread,
   joined,
 }: {
   message: Message;
   action: Action;
   onEdit: () => void;
+  canStartThread: boolean;
   joined?: {
     trigger: RefObject<HTMLButtonElement | null>;
     agentOpen: boolean;
@@ -85,6 +97,19 @@ export function MessageActions({
 
   return (
     <>
+      {!joined && canStartThread && (
+        <SheetTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={actionButton}
+            aria-label="Reply"
+            title="Reply"
+          >
+            <MessageSquare />
+          </Button>
+        </SheetTrigger>
+      )}
       {!joined && Object.keys(message.reactions ?? {}).length === 0 && (
         <AddReactionButton message={message} action={action} hoverOnly />
       )}
@@ -116,6 +141,19 @@ export function MessageActions({
           >
             {joined && (
               <>
+                {canStartThread && (
+                  <SheetTrigger asChild>
+                    <DropdownMenuItem
+                      title="Reply"
+                      onSelect={() => {
+                        movingFocus.current = true;
+                      }}
+                    >
+                      <MessageSquare />
+                      <span className="sr-only">Reply</span>
+                    </DropdownMenuItem>
+                  </SheetTrigger>
+                )}
                 <DropdownMenuItem disabled={action.pending} onSelect={() => setReacting(true)}>
                   <SmilePlus />
                   <span className="sr-only">Add reaction</span>
