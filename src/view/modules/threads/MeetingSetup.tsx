@@ -7,13 +7,14 @@ import { useMeetingDevices, usePreviewInput } from "./meeting-media";
 import type { MeetingOptions } from "./MeetingFrame";
 
 export function MeetingSetup({
+  inSidebar,
   previewActions,
   onConnect,
 }: {
-  previewActions?: ReactNode;
+  inSidebar: boolean;
+  previewActions: ReactNode;
   onConnect: (options: MeetingOptions) => void;
 }) {
-  const inSidebar = Boolean(previewActions);
   const camera = usePreviewInput("video");
   const microphone = usePreviewInput("audio");
   const devices = useMeetingDevices(camera.stream, microphone.stream);
@@ -73,7 +74,7 @@ export function MeetingSetup({
             "absolute bottom-2 shadow-xs",
             inSidebar
               ? "right-2 h-8 px-3 text-xs"
-              : "left-1/2 h-11 -translate-x-1/2 @min-[16rem]:bottom-4 @min-[24rem]:bottom-6",
+              : "right-2 h-11 @min-[20rem]:bottom-4 @min-[20rem]:right-auto @min-[20rem]:left-1/2 @min-[20rem]:-translate-x-1/2 @min-[24rem]:bottom-6",
           )}
           onClick={() =>
             onConnect({

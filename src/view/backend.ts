@@ -72,6 +72,7 @@ export type Backend = {
   readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;
+  readonly meetingPip?: (onVisibility: (visible: boolean) => void) => () => void;
   readonly meetingRoom: (href: string) => Promise<string>;
   readonly search: (query: string) => Promise<SearchResponse>;
   readonly searchValues: (query: SearchValueQuery) => Promise<SearchSuggestion[]>;
@@ -104,7 +105,7 @@ export type Update =
 
 export const ConversationServices = createContext<Pick<
   Backend,
-  "postAction" | "reactionEmojis" | "download" | "draft" | "users" | "retryQuote"
+  "meetingPip" | "postAction" | "reactionEmojis" | "download" | "draft" | "users" | "retryQuote"
 > | null>(null);
 
 export function useConversationServices() {

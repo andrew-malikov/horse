@@ -1,7 +1,7 @@
 import type { Post } from "@mattermost/types/posts";
 import { expect, it } from "vitest";
 
-import { attachmentTexts, permalinks } from "./attachments";
+import { postAttachments, permalinks } from "./attachments";
 
 it("turns each of a bot's attachments into markdown", () => {
   const post = {
@@ -19,10 +19,18 @@ it("turns each of a bot's attachments into markdown", () => {
       ],
     },
   } as unknown as Post;
-  expect(attachmentTexts(post)).toEqual([
+  expect(postAttachments(post).map(({ text }) => text)).toEqual([
     "**bot**\n\n**[Checklist](https://x)**\n\nline 1\nline 2\n\n**Owner**\n@me",
     "second",
   ]);
+});
+
+it("keeps button-only cards and omits empty cards", () => {
+  const button = { id: "retry", name: "Retry", cookie: "token", disabled: true };
+  const post = {
+    props: { attachments: [{}, { actions: [{ ...button, type: "button" }] }] },
+  } as unknown as Post;
+  expect(postAttachments(post)).toEqual([{ text: "", buttons: [button] }]);
 });
 
 it("finds the posts a text links to on the server, each once", () => {

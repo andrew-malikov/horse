@@ -122,7 +122,7 @@ export function Conversation({
           onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
           onEdit={onEdit}
           replies={(m) =>
-            pane && (m.replies || openRoot === m.id)
+            pane && root === undefined
               ? {
                   pane,
                   open: openRoot === m.id,
@@ -267,7 +267,7 @@ type ReplyControls = { pane: HTMLElement; open: boolean; onOpen: (open: boolean)
 type RootPreview = Pick<Message, "text" | "emojis" | "attachments">;
 
 function rootPreview(root: RootPreview) {
-  const text = root.text.trim() || root.attachments?.find((attachment) => attachment.trim());
+  const text = root.text.trim() || root.attachments?.find((card) => card.text.trim())?.text;
   return text ? <MarkdownPreview text={text} emojis={root.emojis} /> : undefined;
 }
 
@@ -529,10 +529,42 @@ function MessageItem({
                 {full ? "Show less" : "Show more"}
               </Button>
             )}
-            {m.attachments?.map((text, i) => (
+            {m.attachments?.map(({ text, buttons }, i) => (
               // oxlint-disable-next-line no-array-index-key -- a post's attachments never reorder
               <div key={i} className="bg-card mt-2 rounded-lg border p-3 shadow-xs">
-                <Markdown text={text} emojis={m.emojis} quotes={m.quotes} channelId={m.channelId} />
+                {text && (
+                  <Markdown
+                    text={text}
+                    emojis={m.emojis}
+                    quotes={m.quotes}
+                    channelId={m.channelId}
+                  />
+                )}
+                {!!buttons?.length && (
+                  <div className={cn("flex flex-wrap gap-2", text && "mt-2")}>
+                    {buttons.map(({ id, name, style, tooltip, disabled, cookie }) => (
+                      <Button
+                        key={id}
+                        size="sm"
+                        variant={
+                          style === "danger"
+                            ? "destructive"
+                            : style === "primary"
+                              ? "default"
+                              : "outline"
+                        }
+                        className="h-auto max-w-full whitespace-normal wrap-anywhere"
+                        title={tooltip}
+                        disabled={disabled || action.pending}
+                        onClick={() =>
+                          action.run({ type: "button", id: m.id, actionId: id, cookie })
+                        }
+                      >
+                        {name}
+                      </Button>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             {m.files && m.files.length > 0 && (
@@ -638,7 +670,7 @@ function ImagePreview({ id, name, src }: { id: string; name: string; src: string
   );
 }
 
-/** The reply count opens a sheet and loads the thread on demand. */
+/** The reply button opens a sheet and loads the thread on demand. */
 function Replies({
   root,
   pane,
@@ -675,7 +707,7 @@ function Replies({
   // Agent boxes the user opened or closed by hand, as in the conversation.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const replies = thread?.filter((m) => m.id !== root.id) ?? [];
-  const count = root.replies ?? 0;
+  const count = Math.max(root.replies ?? 0, replies.length);
   return (
     <div className="col-start-2 mt-1.5 flex items-center gap-2">
       <Sheet
@@ -702,7 +734,7 @@ function Replies({
             ) : (
               <MessageSquare aria-hidden="true" />
             )}
-            {count} {count === 1 ? "reply" : "replies"}
+            {count ? `${count} ${count === 1 ? "reply" : "replies"}` : "Reply in thread"}
           </Button>
         </SheetTrigger>
         {open && (

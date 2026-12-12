@@ -90,9 +90,11 @@ export function PinnedChannel({
   channel,
   active,
   selected,
+  onDragStart,
   onToggle,
 }: {
   selected?: boolean;
+  onDragStart: React.DragEventHandler;
   onToggle: () => void;
   channel: Channel;
   active: boolean;
@@ -101,6 +103,8 @@ export function PinnedChannel({
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
+        draggable={selected ?? true}
+        onDragStart={onDragStart}
         isActive={selected ?? active}
         aria-pressed={selected}
         aria-current={active}

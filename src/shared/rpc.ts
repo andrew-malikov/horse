@@ -112,7 +112,7 @@ export type HorseRPC = {
       /** Current details for a person or group by @handle. */
       mention: { params: { handle: string }; response: MentionTarget };
     };
-    messages: {};
+    messages: { meetingPip: boolean };
   };
   webview: {
     requests: {};
@@ -124,6 +124,7 @@ export type HorseRPC = {
       postsChanged: string[] | undefined;
       synced: { threads: Thread[]; removed: string[] };
       channelsChanged: undefined;
+      pipVisible: boolean;
     };
   };
 };

@@ -1,12 +1,17 @@
 import "./index.css";
 
 import { Electroview } from "electrobun/view";
+import { lazy } from "react";
 import { createRoot } from "react-dom/client";
 
 import type { HorseRPC } from "@shared/rpc";
-import { App } from "./App";
 import type { Update } from "./backend";
+import { MeetingPip } from "./modules/threads/MeetingPip";
 
+const isPip = location.hash === "#pip";
+const App = lazy(async () => ({ default: (await import("./App")).App }));
+
+let pipVisible: ((visible: boolean) => void) | undefined;
 const listeners = new Set<(update: Update) => void>();
 const notify = (update: Update) => listeners.forEach((listener) => listener(update));
 
@@ -14,6 +19,7 @@ const rpc = Electroview.defineRPC<HorseRPC>({
   handlers: {
     requests: {},
     messages: {
+      pipVisible: (visible) => pipVisible?.(visible),
       thread: (thread) => notify({ type: "thread", thread }),
       message: ({ threadId, message }) => notify({ type: "message", threadId, message }),
       postsChanged: (ids) => notify({ type: "postsChanged", ids }),
@@ -25,9 +31,10 @@ const rpc = Electroview.defineRPC<HorseRPC>({
   maxRequestTime: Infinity,
 });
 
-new Electroview({ rpc });
+if (isPip) document.body.classList.add("bg-transparent");
+else new Electroview({ rpc });
 
-createRoot(document.getElementById("root")!).render(
+const app = (
   <App
     backend={{
       settings: () => rpc.request.settings(),
@@ -56,6 +63,14 @@ createRoot(document.getElementById("root")!).render(
       savedMessages: (offset) => rpc.request.savedMessages({ offset }),
       messages: (params) => rpc.request.messages(params),
       resolveLink: (href) => rpc.request.resolveLink(href),
+      meetingPip: (onVisibility) => {
+        pipVisible = onVisibility;
+        rpc.send.meetingPip(true);
+        return () => {
+          pipVisible = undefined;
+          rpc.send.meetingPip(false);
+        };
+      },
       meetingRoom: (href) => rpc.request.meetingRoom(href),
       search: (query) => rpc.request.search(query),
       searchValues: (query) => rpc.request.searchValues(query),
@@ -76,5 +91,7 @@ createRoot(document.getElementById("root")!).render(
         return () => listeners.delete(listener);
       },
     }}
-  />,
+  />
 );
+
+createRoot(document.getElementById("root")!).render(isPip ? <MeetingPip /> : app);

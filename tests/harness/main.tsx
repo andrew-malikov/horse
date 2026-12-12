@@ -3,6 +3,7 @@ import "@view/index.css";
 import { createRoot } from "react-dom/client";
 
 import { App } from "@view/App";
+import { MeetingPip } from "@view/modules/threads/MeetingPip";
 
 import type { Backend, Update } from "@view/backend";
 
@@ -55,7 +56,7 @@ declare global {
   }
 }
 
-createRoot(document.getElementById("root")!).render(
+const app = (
   <App
     backend={{
       settings: () => window.horseSettings(),
@@ -84,6 +85,11 @@ createRoot(document.getElementById("root")!).render(
       savedMessages: (offset) => window.horseSavedMessages(offset),
       messages: (p) => window.horseMessages(p),
       resolveLink: (href) => window.horseResolveLink(href),
+      meetingPip: (onVisibility) => {
+        const visible = (event: Event) => onVisibility((event as CustomEvent<boolean>).detail);
+        window.addEventListener("horse:pip", visible);
+        return () => window.removeEventListener("horse:pip", visible);
+      },
       meetingRoom: (href) => window.horseMeetingRoom(href),
       search: (query) => window.horseSearch(query),
       searchValues: (query) => window.horseSearchValues(query),
@@ -108,5 +114,9 @@ createRoot(document.getElementById("root")!).render(
         return () => window.removeEventListener("horse:update", receive);
       },
     }}
-  />,
+  />
+);
+
+createRoot(document.getElementById("root")!).render(
+  location.hash === "#pip" ? <MeetingPip /> : app,
 );

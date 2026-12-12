@@ -123,7 +123,9 @@ export function mockBackend(
           id: "t1",
           channelId: "town-square",
           attachments: [
-            `[Design channel](/team/channels/design) · [Design thread](/team/threads/${designThreadId})\n\n[Design reply](https://mock.example.com/team/pl/${designReplyId})`,
+            {
+              text: `[Design channel](/team/channels/design) · [Design thread](/team/threads/${designThreadId})\n\n[Design reply](https://mock.example.com/team/pl/${designReplyId})`,
+            },
           ],
           quotes: [
             {
@@ -140,7 +142,12 @@ export function mockBackend(
         message("bob", 42, "Looks like the integration tests race on the db fixture."),
         message("ci-bot", 41.5, "", {
           bot: true,
-          attachments: ["**Nightly build failed**\n\n3 of 120 tests failed in `fixtures/db.ts`."],
+          attachments: [
+            {
+              text: "**Nightly build failed**\n\n3 of 120 tests failed in `fixtures/db.ts`.",
+              buttons: [{ id: "retry", name: "Retry build" }],
+            },
+          ],
         }),
         message(
           "carol",
@@ -446,7 +453,10 @@ export function mockBackend(
       const thread = threads.find((t) => t.id === threadId);
       if (!thread) {
         const post = people.flatMap(({ posts }) => posts).find(({ id }) => id === threadId);
-        if (post) return { messages: [post], thread: { replies: 0 } };
+        if (post) {
+          replies[threadId] = [post];
+          return { messages: replies[threadId], thread: { replies: 0 } };
+        }
         throw new Error(`No thread ${threadId}`);
       }
       const end = Number(cursor ?? thread.messages.length);
@@ -522,7 +532,9 @@ export function mockBackend(
         if (action.type === "delete") messages.splice(index, 1);
         else if (action.type === "edit")
           messages[index] = { ...post, edited: true, text: action.text };
-        else {
+        else if (action.type === "button") {
+          messages[index] = { ...post, attachments: [{ text: "Build queued" }] };
+        } else {
           const reactions = { ...post.reactions };
           const users = (reactions[action.emoji] ?? []).filter((name) => name !== "me");
           const mine = (post.myReactions ?? []).filter((name) => name !== action.emoji);
@@ -580,7 +592,9 @@ export function mockBackend(
       for (const thread of scope ? [] : searchThreads()) {
         if (inChannel && thread.channel !== inChannel) continue;
         for (const post of thread.messages) {
-          const label = [post.text, ...(post.attachments ?? [])].filter(Boolean).join("\n\n");
+          const label = [post.text, ...(post.attachments ?? []).map(({ text }) => text)]
+            .filter(Boolean)
+            .join("\n\n");
           if (!terms.every((word) => label.toLowerCase().includes(word))) continue;
           const author = team.find((user) => user.username === post.username);
           results.push({

@@ -4,8 +4,16 @@ import {
   ChevronRight,
   Copy,
   Maximize2,
+  MessageSquare,
+  Mic,
+  MicOff,
+  VideoOff,
+  AudioLines,
+  Volume2,
+  VolumeX,
   Minimize2,
   PhoneOff,
+  Pin,
   Signal,
   Video,
   X,
@@ -18,12 +26,13 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
 import type { Meeting } from "@domain/meeting";
 import { AppActor } from "@view/app-machine";
-import type { Backend } from "@view/backend";
+import { type Backend, useConversationServices } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { cn } from "@view/lib/tw";
@@ -105,6 +114,80 @@ export function MeetingSuggestions() {
   );
 }
 
+function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
+  const { volume, levels, audioMuted, videoMuted, audioDisabled, videoDisabled } =
+    useSyncExternalStore(activity.subscribe, activity.snapshot);
+  const sound = volume ? "Mute meeting sound" : "Restore meeting sound";
+  const mic = audioMuted ? "Unmute microphone" : "Mute microphone";
+  const camera = videoMuted ? "Turn on camera" : "Turn off camera";
+  return (
+    <div className="text-muted-foreground flex min-w-0 items-center gap-1 px-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        title={mic}
+        aria-label={mic}
+        disabled={audioDisabled}
+        onClick={() => activity.toggleMedia("audio")}
+      >
+        {audioMuted ? <MicOff /> : <Mic className="text-emerald-500" />}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        title={camera}
+        aria-label={camera}
+        disabled={videoDisabled}
+        onClick={() => activity.toggleMedia("video")}
+      >
+        {videoMuted ? <VideoOff /> : <Video className="text-emerald-500" />}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        title={sound}
+        aria-label={sound}
+        onClick={() => activity.toggleVolume()}
+      >
+        {volume ? <Volume2 /> : <VolumeX />}
+      </Button>
+      <span
+        title={`Meeting volume · ${volume}%`}
+        className="relative me-2 flex h-8 min-w-0 flex-1 items-center gap-px rounded-sm focus-within:ring-2 focus-within:ring-ring"
+      >
+        {levels.map((level, i) => (
+          <span
+            // oxlint-disable-next-line react/no-array-index-key -- Each bar is a fixed position in the waveform.
+            key={i}
+            className={cn(
+              "flex-1 rounded-full transition-[height] duration-100",
+              (i * 100) / levels.length < volume ? "bg-foreground/80" : "bg-muted-foreground/30",
+            )}
+            style={{ height: 3 + level * 21 }}
+          />
+        ))}
+        <span
+          className="bg-foreground absolute h-4 w-0.5 -translate-x-1/2 rounded-full"
+          style={{ left: volume + "%" }}
+        />
+        <input
+          type="range"
+          min="0"
+          max="100"
+          aria-label="Meeting volume"
+          aria-valuetext={volume + "%"}
+          value={volume}
+          onChange={(e) => activity.setVolume(e.currentTarget.valueAsNumber)}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </span>
+    </div>
+  );
+}
+
 function MeetingSuggestion({
   session,
   compact = false,
@@ -113,9 +196,14 @@ function MeetingSuggestion({
   compact?: boolean;
 }) {
   const { send } = AppActor.useActorRef();
+  const selection = useContext(MeetingSelection);
   const [expanded, setExpanded] = useState(false);
-  const { meeting, phase, participants, error } = session;
+  const { meeting, phase, participants, error, activity } = session;
+  const { speaker, unread } = useSyncExternalStore(activity.subscribe, activity.snapshot);
+  const speaking = speaker === null ? "You" : speaker && participants.get(speaker);
+  const chatLabel = unread ? `Meeting chat · ${unread} unread` : "Meeting chat";
   const name = meetingName(meeting);
+  const pinned = selection?.pinnedId === meeting.id;
   const hasDetails = phase === "joined" || phase === "failed";
   return (
     <section
@@ -123,12 +211,12 @@ function MeetingSuggestion({
       className={
         compact
           ? "bg-card overflow-hidden rounded-xl border"
-          : "bg-muted/40 border-b first:rounded-t-[inherit]"
+          : "bg-muted/40 @container border-b first:rounded-t-[inherit]"
       }
     >
       <div
         className={cn(
-          "hover:bg-muted has-focus-visible:bg-muted flex items-center rounded-t-[inherit]",
+          "hover:bg-muted has-focus-visible:bg-muted flex flex-wrap items-center rounded-t-[inherit]",
           compact ? "px-1" : "gap-1 px-2",
         )}
       >
@@ -140,7 +228,11 @@ function MeetingSuggestion({
           aria-expanded={hasDetails ? expanded : undefined}
           onClick={() => setExpanded(!expanded)}
         >
-          <Video aria-hidden="true" className="text-muted-foreground" />
+          {phase === "joined" && speaking ? (
+            <AudioLines className="text-emerald-500" aria-hidden="true" />
+          ) : (
+            <Video aria-hidden="true" className="text-muted-foreground" />
+          )}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate text-xs">
               <span className="font-semibold">{name}</span>
@@ -152,13 +244,76 @@ function MeetingSuggestion({
                 </span>
               )}
             </span>
-            <span role="status" className="text-muted-foreground truncate text-xs">
-              {meetingStatus(phase)}
-              {phase === "joined" &&
-                ` · ${participants.size + 1} ${participants.size ? "participants" : "participant"}`}
+            <span className="flex max-w-full items-center gap-1.5 text-xs">
+              {phase === "joined" && speaking && (
+                <span
+                  className="truncate font-semibold text-emerald-600 dark:text-emerald-400"
+                  title={speaking + " speaking"}
+                >
+                  {speaking} speaking
+                </span>
+              )}
+              <span role="status" className="text-muted-foreground truncate text-xs">
+                {meetingStatus(phase)}
+                {phase === "joined" &&
+                  ` · ${participants.size + 1} ${participants.size ? "participants" : "participant"}`}
+              </span>
             </span>
           </span>
         </Button>
+        {phase === "joined" && (
+          <>
+            <div
+              className={cn(
+                "order-last w-full pb-1",
+                !compact && "@xl:order-none @xl:w-64 @xl:pb-0",
+              )}
+            >
+              <MeetingControls activity={activity} />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn(
+                "relative",
+                compact ? "size-8" : "size-11",
+                unread ? "text-primary bg-primary/10" : "text-muted-foreground",
+              )}
+              aria-label={chatLabel}
+              title={chatLabel}
+              onClick={() => {
+                send({ type: "openMeeting", id: meeting.id, name });
+                activity.openChat();
+              }}
+            >
+              <MessageSquare aria-hidden="true" />
+              {unread > 0 && (
+                <span className="bg-primary text-primary-foreground absolute top-0 right-0 min-w-4 rounded-full px-1 text-[10px] leading-4">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </Button>
+          </>
+        )}
+        {phase === "joined" && selection && selection.sessions.size > 1 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              compact ? "size-8" : "size-11",
+              pinned ? "text-primary" : "text-muted-foreground",
+            )}
+            aria-label="Pin meeting"
+            aria-pressed={pinned}
+            title={pinned ? "Pinned in picture-in-picture" : "Pin meeting in picture-in-picture"}
+            disabled={pinned}
+            onClick={() => selection.pin(meeting.id)}
+          >
+            <Pin className={pinned ? "fill-current" : undefined} />
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -173,18 +328,27 @@ function MeetingSuggestion({
         >
           <Maximize2 aria-hidden="true" />
         </Button>
-        <OpenMeetingInBrowser href={meeting.href} className={compact ? "size-8" : undefined} />
         <LeaveMeeting id={meeting.id} compact={compact} />
       </div>
       {hasDetails && expanded && (
         <div className="max-h-36 space-y-2 overflow-y-auto px-4 pt-2 pb-3 text-xs">
           {phase === "joined" && (
             <ul aria-label="Participants" className="flex flex-wrap gap-1.5">
-              <li className="bg-background rounded-md border px-2 py-1">You</li>
+              <li
+                className={cn(
+                  "bg-background rounded-md border px-2 py-1",
+                  speaker === null && "border-emerald-500",
+                )}
+              >
+                You
+              </li>
               {Array.from(participants, ([id, participant]) => (
                 <li
                   key={id}
-                  className="bg-background max-w-full truncate rounded-md border px-2 py-1"
+                  className={cn(
+                    "bg-background max-w-full truncate rounded-md border px-2 py-1",
+                    speaker === id && "border-emerald-500",
+                  )}
                 >
                   {participant}
                 </li>
@@ -217,6 +381,7 @@ export function MeetingHeaderControls({ id }: { id: string }) {
       >
         <Minimize2 aria-hidden="true" />
       </Button>
+      <OpenMeetingInBrowser href={session.meeting.href} className="size-8" />
       <LeaveMeeting id={id} compact />
       <span role="status" className="text-muted-foreground ms-2 text-xs font-normal">
         {meetingStatus(phase)}
@@ -271,12 +436,42 @@ function MeetingConnectionInfo({ stats }: { stats?: ConnectionStats }) {
 
 export function MeetingSurfaces({ visibleId }: { visibleId?: string }) {
   const selection = useContext(MeetingSelection);
+  const pin = selection?.pin;
+  const visiblePhase = visibleId ? selection?.sessions.get(visibleId)?.phase : undefined;
+  useLayoutEffect(() => {
+    if (visibleId && visiblePhase && visiblePhase !== "failed") pin?.(visibleId);
+  }, [visibleId, visiblePhase, pin]);
+  const { meetingPip } = useConversationServices();
+  const pinned = selection?.pinnedId ? selection.sessions.get(selection.pinnedId) : undefined;
+  const active = pinned?.phase === "joined";
+  const [floating, setFloating] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const detach = meetingPip?.(setFloating);
+    return () => {
+      detach?.();
+      setFloating(false);
+    };
+  }, [active, meetingPip]);
   return Array.from(selection?.sessions ?? [], ([id, session]) => (
-    <MeetingSurface key={id} visible={id === visibleId} session={session} />
+    <MeetingSurface
+      key={id}
+      visible={id === visibleId}
+      pip={floating && active && pinned === session}
+      session={session}
+    />
   ));
 }
 
-function MeetingSurface({ visible, session }: { visible: boolean; session: MeetingSession }) {
+function MeetingSurface({
+  visible,
+  pip,
+  session,
+}: {
+  visible: boolean;
+  pip: boolean;
+  session: MeetingSession;
+}) {
   const selection = useContext(MeetingSelection);
   if (!selection) return null;
   const { attempt, frameUrl, error, meeting } = session;
@@ -293,6 +488,8 @@ function MeetingSurface({ visible, session }: { visible: boolean; session: Meeti
         <div className="min-h-0 flex-1">
           <MeetingFrame
             key={attempt}
+            pip={pip ? session : undefined}
+            activity={session.activity}
             src={frameUrl}
             attempt={attempt}
             onEvent={(event) => selection.receive(meeting.id, attempt, event)}
@@ -475,12 +672,6 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
                 )}
               </div>
             </div>
-            {!inSidebar && (
-              <>
-                <OpenMeetingInBrowser href={href} />
-                <CopyMeetingLink href={href} className={actionClass} />
-              </>
-            )}
             <Button
               type="button"
               variant="ghost"
@@ -494,13 +685,12 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
             </Button>
           </div>
           <MeetingSetup
+            inSidebar={inSidebar}
             previewActions={
-              inSidebar && (
-                <div className="bg-background/85 absolute bottom-2 left-2 flex rounded-lg backdrop-blur-sm">
-                  <OpenMeetingInBrowser href={href} className="size-8 text-foreground" />
-                  <CopyMeetingLink href={href} className="size-8" />
-                </div>
-              )
+              <div className="bg-background/85 absolute bottom-2 left-2 flex rounded-lg backdrop-blur-sm">
+                <OpenMeetingInBrowser href={href} className="size-8 text-foreground" />
+                <CopyMeetingLink href={href} className="size-8" />
+              </div>
             }
             onConnect={(options) => selection.connect({ id, href, title, source }, options)}
           />

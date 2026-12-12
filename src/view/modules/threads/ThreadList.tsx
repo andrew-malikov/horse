@@ -54,8 +54,11 @@ import { SavedList } from "./SavedList";
 const item =
   "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground rounded px-2 py-0.5";
 
-/** What a dragged thread carries: its id. */
-const threadDrag = "application/x-horse-thread";
+const spaceDrag = "application/x-horse-space-item";
+function startDrag(event: DragEvent, kind: keyof SpaceSelection, id: string) {
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData(spaceDrag, `${kind}:${id}`);
+}
 // Opaque, so the sticky header can inherit it; hover is fainter than the open conversation's section.
 const sectionClass =
   "group/space bg-sidebar rounded-xl p-1 transition-colors hover:bg-[color-mix(in_oklch,var(--sidebar-accent)_20%,var(--sidebar))]";
@@ -71,6 +74,7 @@ type SpaceSelection = {
 };
 type SelectionProps = {
   selection: SpaceSelection | null;
+  move: (space: string, items: SpaceSelection) => void;
   toggleItem: (kind: keyof SpaceSelection, id: string) => void;
 };
 
@@ -94,11 +98,10 @@ export function Sidebar({
       [kind]: ids.includes(id) ? ids.filter((entry) => entry !== id) : [...ids, id],
     });
   };
-  const moveSelection = (space: string) => {
-    if (!selection) return;
-    for (const threadId of selection.threads)
+  const move = (space: string, items: SpaceSelection) => {
+    for (const threadId of items.threads)
       send({ type: "place", threadId, place: { space, settled } });
-    for (const channelId of selection.pins)
+    for (const channelId of items.pins)
       send({ type: "spaces", change: { type: "pin", channelId, spaceId: space } });
     select(null);
   };
@@ -155,7 +158,7 @@ export function Sidebar({
               <DropdownMenuContent align="start">
                 <DropdownMenuLabel>Move to space</DropdownMenuLabel>
                 {spaces.map(({ id, name }) => (
-                  <DropdownMenuItem key={id} onSelect={() => moveSelection(id)}>
+                  <DropdownMenuItem key={id} onSelect={() => move(id, selection)}>
                     {name}
                   </DropdownMenuItem>
                 ))}
@@ -194,6 +197,7 @@ export function Sidebar({
         {list === "spaces" && (
           <ThreadList
             selection={selection}
+            move={move}
             toggleItem={toggleItem}
             creating={creating}
             onCreated={() => setCreating(false)}
@@ -277,6 +281,7 @@ function ThreadList({
   creating,
   onCreated,
   selection,
+  move,
   toggleItem,
 }: SelectionProps & { creating: boolean; onCreated: () => void }) {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
@@ -312,6 +317,7 @@ function ThreadList({
           key={space.id}
           space={space}
           selection={selection}
+          move={move}
           toggleItem={toggleItem}
           settled={settled}
           pinned={
@@ -357,6 +363,7 @@ function SpaceList({
   settled,
   pinned,
   selection,
+  move,
   toggleItem,
 }: SelectionProps & {
   space: Space;
@@ -372,7 +379,6 @@ function SpaceList({
   const hideEmpty = AppActor.useSelector((s) => s.context.settings.hideEmpty);
   const { send } = AppActor.useActorRef();
   const [renaming, setRenaming] = useState(false);
-  // A thread is dragged over this space.
   const [over, setOver] = useState(false);
   const open = !collapsed.includes(space);
   const unread = count?.unread ?? 0;
@@ -398,7 +404,7 @@ function SpaceList({
       },
     });
   const dragOver = (e: DragEvent) => {
-    if (!e.dataTransfer.types.includes(threadDrag)) return;
+    if (!e.dataTransfer.types.includes(spaceDrag)) return;
     e.preventDefault();
     setOver(true);
   };
@@ -414,8 +420,14 @@ function SpaceList({
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
       onDrop={(e) => {
         setOver(false);
-        const threadId = e.dataTransfer.getData(threadDrag);
-        if (threadId) send({ type: "place", threadId, place: { space, settled: false } });
+        const [kind, id] = e.dataTransfer.getData(spaceDrag).split(":");
+        if (!id || (kind !== "threads" && kind !== "pins")) return;
+        e.preventDefault();
+        if (selection) {
+          if (selection[kind].includes(id)) move(space, selection);
+        } else {
+          move(space, { threads: [], pins: [], [kind]: [id] });
+        }
       }}
       className={cn(sectionClass, active && activeClass, over && "ring-primary ring-2")}
     >
@@ -479,6 +491,7 @@ function SpaceList({
           {pinned.map((channel) => (
             <PinnedChannel
               selected={selection?.pins.includes(channel.id)}
+              onDragStart={(event) => startDrag(event, "pins", channel.id)}
               onToggle={() => toggleItem("pins", channel.id)}
               key={channel.id}
               channel={channel}
@@ -497,9 +510,9 @@ function SpaceList({
               return (
                 <SidebarMenuItem key={thread.id}>
                   <SidebarMenuButton
-                    draggable={!selection}
+                    draggable={checked ?? true}
                     aria-pressed={checked}
-                    onDragStart={(e) => e.dataTransfer.setData(threadDrag, thread.id)}
+                    onDragStart={(event) => startDrag(event, "threads", thread.id)}
                     isActive={checked ?? thread.id === selectedId}
                     aria-current={thread.id === selectedId}
                     onClick={() =>

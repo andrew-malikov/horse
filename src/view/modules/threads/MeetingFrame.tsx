@@ -1,5 +1,9 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 
+import { usePipSource } from "./MeetingPip";
+import type { MeetingSession } from "./meeting-session";
+import type { MeetingActivity } from "./meeting-activity";
+
 export type MeetingOptions = {
   audioMuted: boolean;
   videoMuted: boolean;
@@ -48,10 +52,14 @@ export type MeetingEvent = {
 };
 
 export function MeetingFrame({
+  pip,
+  activity,
   src,
   attempt,
   onEvent,
 }: {
+  pip?: MeetingSession;
+  activity: MeetingActivity;
   src: string;
   attempt: number;
   onEvent: (event: MeetingEvent) => void;
@@ -59,9 +67,30 @@ export function MeetingFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const notify = useEffectEvent(onEvent);
   const origin = new URL(src).origin;
+  usePipSource(pip, frame, origin);
 
   useLayoutEffect(() => {
     const scope = `jitsi_meet_external_api_${attempt}`;
+    let legacyChatOpen = false;
+    let legacy = false;
+    const detach = activity.attach((command, value) => {
+      const child = frame.current?.contentWindow;
+      if (legacy && command !== "volume") {
+        if (command !== "chat" || !legacyChatOpen)
+          child?.postMessage(
+            JSON.stringify({
+              postis: true,
+              scope,
+              method: "message",
+              params: {
+                type: "event",
+                data: { name: "toggle-" + command, data: [] },
+              },
+            }),
+            origin,
+          );
+      } else child?.postMessage({ scope, command, value }, origin);
+    });
     const timeout = setTimeout(() => notify({ name: "load-timeout" }), 25_000);
     const receive = (event: MessageEvent) => {
       const child = frame.current?.contentWindow;
@@ -81,20 +110,33 @@ export function MeetingFrame({
       if (message?.postis !== true || message.scope !== scope) return;
       // Acknowledge Jitsi's iframe handshake so it can flush its queued events.
       if (message.method === "__ready__" && typeof message.params === "string") {
+        legacy = true;
         child.postMessage(event.data, origin);
       } else if (message.method === "message" && message.params?.type === "event") {
         const data = message.params.data;
         if (typeof data?.name !== "string") return;
         if (data.name === "ready" || data.name === "video-conference-joined") clearTimeout(timeout);
+        if (data.name === "audio-mute-status-changed")
+          return activity.setMedia("audio", data.muted, data.disabled);
+        if (data.name === "video-mute-status-changed")
+          return activity.setMedia("video", data.muted, data.disabled);
+        if (data.name === "dominant-speaker") return activity.setDominantSpeaker(data.id);
+        if (data.name === "audio-level") return activity.sample(data.level, data.id);
+        if (data.name === "chat-unread") return activity.setUnread(data.count);
+        if (data.name === "chat-updated") {
+          legacyChatOpen = data.isOpen === true;
+          return activity.setUnread(data.unreadCount);
+        }
         notify(data);
       }
     };
     window.addEventListener("message", receive);
     return () => {
+      detach();
       clearTimeout(timeout);
       window.removeEventListener("message", receive);
     };
-  }, [attempt, origin]);
+  }, [activity, attempt, origin]);
 
   return (
     <iframe

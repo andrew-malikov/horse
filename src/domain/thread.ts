@@ -22,8 +22,18 @@ export type Message = {
   readonly edited?: boolean;
   /** Posted by a bot or an integration rather than a person. */
   readonly bot?: boolean;
-  /** Cards bots and integrations attach to the text, each as markdown. */
-  readonly attachments?: readonly string[];
+  /** Cards bots and integrations attach to the text, with markdown and optional buttons. */
+  readonly attachments?: readonly {
+    text: string;
+    buttons?: readonly {
+      id: string;
+      name: string;
+      cookie?: string;
+      tooltip?: string;
+      disabled?: boolean;
+      style?: string;
+    }[];
+  }[];
   /** Images of the custom emoji the text and reactions use, as data URIs by name. */
   readonly emojis?: Readonly<Record<string, string>>;
   /** Attached files; `src` is the preview as a data URI, for files that have one. */
@@ -238,6 +248,7 @@ export type Upload = {
 
 export type PostAction = { id: string } & (
   | { type: "edit"; text: string }
+  | { type: "button"; actionId: string; cookie?: string }
   | { type: "delete" }
   | { type: "react"; emoji: string; active: boolean }
 );

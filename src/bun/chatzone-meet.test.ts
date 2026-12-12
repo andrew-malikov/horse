@@ -176,3 +176,44 @@ it("keeps local reactions visible and sends each reaction once when the bridge o
   client.sendAndDisplay(next);
   expect(client.sent).toEqual([reaction, next]);
 });
+
+it("scales existing and newly playing voices without losing individual volume settings", () => {
+  const html = chatZoneMeetingPage(
+    "<head></head>",
+    new URL("https://st.ozone.ru/meet.js"),
+    "https://chatzone.o3t.ru",
+    "view",
+  );
+  const boot = html.match(/<script>([\s\S]*?)<\/script>/)![1];
+  const alice = { tagName: "AUDIO", srcObject: {}, volume: 0.6 };
+  const bob = { tagName: "AUDIO", srcObject: {}, volume: 1 };
+  const tracks = [alice];
+  const { volume, play } = runInNewContext(
+    `
+    class Storage {}
+    const parent = {};
+    const document = {querySelectorAll: () => tracks, addEventListener(name, fn) {this[name] = fn}};
+    const window = { document, addEventListener(name, fn) {this[name] = fn} };
+    ${boot}
+    ({
+      volume: value => window.message({source: parent, data: {scope:"jitsi_meet_external_api_3", command:"volume", value}}),
+      play: target => document.play({target})
+    })
+  `,
+    {
+      tracks,
+      URLSearchParams,
+      location: new URL("http://localhost/meet#jitsi_meet_external_api_id=3"),
+    },
+  );
+  volume(0.5);
+  expect(alice.volume).toBe(0.3);
+  tracks.push(bob);
+  play(bob);
+  expect(bob.volume).toBe(0.5);
+  volume(0);
+  expect(alice.volume).toBe(0);
+  volume(1);
+  expect(alice.volume).toBe(0.6);
+  expect(bob.volume).toBe(1);
+});

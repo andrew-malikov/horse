@@ -15,6 +15,7 @@ import type { HorseRPC } from "@shared/rpc";
 import { saveDownload } from "./download";
 import { log, openLog, setDebug } from "./log";
 import { connectMattermost } from "./mattermost";
+import { meetingPip } from "./meeting-pip";
 import { openStore } from "./store";
 
 const channel = await Updater.localInfo.channel();
@@ -155,11 +156,11 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       users: async ({ term, id }) => (await mattermost()).users(term, id),
       mention: async ({ handle }) => (await mattermost()).mention(handle),
     }),
-    messages: {},
+    messages: { meetingPip: (active) => setMeetingPip(active) },
   },
 });
 
-new BrowserWindow({
+const main = new BrowserWindow({
   title: "Horse",
   url: "views://mainview/index.html",
   rpc,
@@ -167,6 +168,8 @@ new BrowserWindow({
   titleBarStyle: "hiddenInset",
   trafficLightOffset: { x: 4, y: 4 },
 });
+
+const setMeetingPip = meetingPip(main, (visible) => rpc.send.pipVisible(visible));
 
 // The view handles workspace navigation. Other links open in the system browser.
 electrobunEventEmitter.on(

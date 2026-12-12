@@ -22,6 +22,8 @@ export const meetingDisplayCapture = `<script>{
   }
 }</script>`;
 
+export const meetingPreviewSize = { width: 384, height: 216 };
+
 const meetingEventBridge = `
     const hash = new URLSearchParams(location.hash.slice(1));
     const option = name => JSON.parse(hash.get(name) ?? "null");
@@ -31,7 +33,120 @@ const meetingEventBridge = `
       scope,
       method: "message",
       params: { type: "event", data: { name, ...data } },
-    }), "*");`;
+    }), "*");
+    // Coalesce simultaneous tracks before crossing the iframe boundary.
+    let peak = 0, speaker, timer, silence;
+    const audioLevel = (id, level, local) => {
+      if (!Number.isFinite(level) || level < 0.01) return;
+      if (level > peak) {
+        peak = level;
+        speaker = local ? null : id;
+      }
+      clearTimeout(silence);
+      timer ??= setTimeout(() => {
+        notify("audio-level", { id: speaker, level: Math.cbrt(Math.min(1, peak)) });
+        peak = 0;
+        timer = undefined;
+        silence = setTimeout(() => notify("audio-level", { level: 0 }), 300);
+      }, 100);
+    };
+
+    // Read the existing camera, never a shared desktop or a second camera capture.
+    let conference, previewTimer, reader, camera;
+    const preview = (speaker, origin) => {
+      clearInterval(previewTimer);
+      reader?.cancel();
+      reader = camera = undefined;
+      if (speaker === undefined || !window.MediaStreamTrackProcessor) return;
+      const surface = new OffscreenCanvas(${meetingPreviewSize.width}, ${meetingPreviewSize.height});
+      const context = surface.getContext("2d");
+      const refresh = () => {
+        const room = conference?.() ?? window.APP?.conference?._room;
+        const available = speaker === null ? room?.getLocalTracks() :
+          room?.getParticipantById(speaker)?.getTracks();
+        const next = available?.find(track => track.isVideoTrack() &&
+          track.getVideoType() === "camera" && !track.isMuted())?.getTrack();
+        if (camera === next) return;
+        reader?.cancel();
+        camera = next;
+        if (!next || next.readyState !== "live") return;
+        const stream = new MediaStreamTrackProcessor({track: next}).readable.getReader();
+        reader = stream;
+        let last = -Infinity;
+        const pump = async () => {
+          while (reader === stream) {
+            const {value: frame, done} = await stream.read();
+            if (done) return;
+            try {
+              if (reader !== stream || performance.now() - last < 60) continue;
+              last = performance.now();
+              // Crop before downsampling so a portrait camera keeps its full horizontal detail.
+              const scale = Math.max(surface.width / frame.displayWidth, surface.height / frame.displayHeight);
+              const width = frame.displayWidth * scale;
+              const height = frame.displayHeight * scale;
+              context.drawImage(frame, (surface.width - width) / 2, (surface.height - height) / 2, width, height);
+              const bitmap = surface.transferToImageBitmap();
+              parent.postMessage({scope, speaker, bitmap}, origin, [bitmap]);
+            } finally {
+              frame.close();
+            }
+          }
+        };
+        void pump().catch(() => stream.cancel());
+      };
+      refresh();
+      previewTimer = setInterval(refresh, 500);
+    };
+
+    let volume = 1;
+    const tracks = new WeakMap();
+    const applyVolume = element => {
+      if (element.tagName !== "AUDIO" || !element.srcObject) return;
+      const previous = tracks.get(element);
+      const base = previous?.applied === element.volume ? previous.base : element.volume;
+      const applied = base * volume;
+      tracks.set(element, { base, applied });
+      if (element.volume !== applied) element.volume = applied;
+    };
+    for (const event of ["play", "volumechange"]) {
+      window.document?.addEventListener(event, e => applyVolume(e.target), true);
+    }
+    let toolbar;
+    const media = {};
+    const reportMedia = (device, muted, disabled) => {
+      const previous = media[device];
+      if (previous?.muted === muted && previous.disabled === disabled) return;
+      media[device] = { muted, disabled };
+      notify(device + "-mute-status-changed", media[device]);
+    };
+    let openChat;
+    let unread;
+    const toolbarStatus = (controls, count, open) => {
+      toolbar = controls;
+      reportMedia("audio", !controls.isMicActive, controls.isMicDisabled || controls.isMicLoading);
+      reportMedia("video", !controls.isCameraActive, controls.isCameraDisabled || controls.isCameraLoading);
+      openChat = open;
+      if (count !== unread) {
+        unread = count;
+        notify("chat-unread", { count });
+      }
+      return count;
+    };
+    window.addEventListener?.("message", event => {
+      if (event.source !== parent || event.data?.scope !== scope) return;
+      const { command, value } = event.data;
+      if (command === "preview") preview(event.data.speaker, event.origin);
+      if (command === "volume" && Number.isFinite(value) && value >= 0 && value <= 1) {
+        volume = value;
+        document.querySelectorAll("audio").forEach(applyVolume);
+      }
+      if (command === "chat") openChat?.();
+      if (command === "audio" && toolbar && !media.audio.disabled)
+        toolbar.whenToggleMic(toolbar.isMicActive);
+      if (command === "video" && toolbar && !media.video.disabled)
+        toolbar.whenToggleCamera(toolbar.isCameraActive);
+    });
+`;
 
 const connectionStatsReporter = `stats => {
   if (!stats) return;
@@ -57,6 +172,10 @@ export const legacyMeetingConnectionStats = `<script>{
       const room = window.APP.conference?._room;
       if (typeof room?.on === "function" && !observed.has(room)) {
         room.on("cq.local_stats_updated", reportConnectionStats);
+        room.on("conference.audioLevelsChanged", (id, level) => audioLevel(id, level, id === room.myUserId?.()));
+        room.on("conference.dominantSpeaker", id => notify("dominant-speaker", {
+          id: id === room.myUserId?.() ? null : id,
+        }));
         observed.add(room);
       }
       return joined.apply(this, args);
@@ -106,7 +225,8 @@ export function chatZoneMeetingPage(html: string, entry: URL, origin: string, ke
       else removeItem.call(this, key);
     };
     window.horseChatzoneMeet = {
-      notify,
+      notify, audioLevel, toolbarStatus,
+      setConference: getRoom => { conference = getRoom; },
       shareOrigin: upstream,
       websocket: upstream.replace(/^https:/, "wss:") + "/meetzone/xmpp-websocket",
       chatBase,
@@ -190,6 +310,11 @@ export function connectChatZoneMeetingModule(source: string, url: URL): string |
   )
     return;
   const module = source
+    // Use the toolbar’s device actions and unread count, including breakout-room chat.
+    .replace(
+      /unreadMessagesCount:(([\w$]+)\.isChatzoneChat&&\2\.isMainRoom\?\2\.chatzoneChatUnreadMessagesCount:[\w$]+\.value),participantsCount:/,
+      "unreadMessagesCount:window.horseChatzoneMeet.toolbarStatus($2,$1,()=>{if($2.sidebarContent!==ESidebarContent.CHAT)$2.whenChangeSidebarContent(ESidebarContent.CHAT)}),participantsCount:",
+    )
     .replace(
       transport,
       transport.replace("websocket:void 0", "websocket:window.horseChatzoneMeet.websocket"),
@@ -213,6 +338,17 @@ export function connectChatZoneMeetingModule(source: string, url: URL): string |
   return `${module}
     {
       const { notify, selectDevices } = window.horseChatzoneMeet;
+      let sdk;
+      if (SdkEvents.TrackAudioLevelChanged) {
+        MeetzoneEventEmitter.addListener(SdkEvents.TrackAudioLevelChanged, (id, level) => {
+          window.horseChatzoneMeet.audioLevel(id, level, id === sdk?.getMyId());
+        });
+      }
+      if (SdkEvents.DominantSpeakerChanged) {
+        MeetzoneEventEmitter.addListener(SdkEvents.DominantSpeakerChanged, id => {
+          notify("dominant-speaker", {id: id === sdk?.getMyId() ? null : id});
+        });
+      }
       const setup = MeetzoneSdk.prototype.setupConferenceTracks;
       const join = MeetzoneSdk.prototype.join;
       const leave = MeetzoneSdk.prototype.leave;
@@ -222,6 +358,8 @@ export function connectChatZoneMeetingModule(source: string, url: URL): string |
         return setup.apply(this, args);
       };
       MeetzoneSdk.prototype.join = async function (...args) {
+        sdk = this;
+        window.horseChatzoneMeet.setConference?.(() => this.jitsiClient?.room);
         notify("ready");
         try {
           const result = await join.apply(this, args);

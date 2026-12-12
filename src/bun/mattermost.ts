@@ -35,7 +35,7 @@ import { calendar } from "./calendar";
 import { cached } from "./cached";
 import { categorize } from "./categories";
 import { GatewaySessionError, gatewaySession } from "./cookie";
-import { attachmentTexts, permalinks, postText } from "./attachments";
+import { postAttachments, permalinks, postText } from "./attachments";
 import { customEmojis } from "./emoji";
 import { searchMattermost, suggestSearchValues } from "./search";
 import { customStatus } from "./status";
@@ -213,7 +213,7 @@ export async function connectMattermost(
       name: fullName(user),
       username: user.username,
       position: user.position || undefined,
-      email: user.email || undefined,
+      email: user.is_bot ? undefined : user.email || undefined,
       timeZone: timeZone(user.timezone),
       avatar: avatarSrc,
       status: status as Status,
@@ -281,7 +281,7 @@ export async function connectMattermost(
       meeting: meeting && { ...meeting, title },
       edited: post.edit_at > 0,
       bot: post.props?.from_bot === "true" || post.props?.from_webhook === "true",
-      attachments: meeting && type === "custom_meetzone_call" ? [] : attachmentTexts(post),
+      attachments: meeting && type === "custom_meetzone_call" ? [] : postAttachments(post),
       emojis: await emojis(post),
       files: await files(post),
       reactions: await reactions(post),
@@ -952,6 +952,9 @@ export async function connectMattermost(
     canSchedule: async () => (await client.getClientConfig()).ScheduledPosts === "true",
     postAction: async (action: PostAction) => {
       switch (action.type) {
+        case "button":
+          await client.doPostActionWithCookie(action.id, action.actionId, action.cookie ?? "");
+          break;
         case "edit": {
           const post = await client.patchPost({ id: action.id, message: action.text });
           await postChanged(post, false).catch((error) =>

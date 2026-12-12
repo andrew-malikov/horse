@@ -4,6 +4,7 @@ import type { Meeting } from "@domain/meeting";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 
+import { MeetingActivity } from "./meeting-activity";
 import { meetingFrameUrl, type MeetingEvent, type MeetingOptions } from "./MeetingFrame";
 
 export type MeetingSourceInfo = { channel: string; preview?: ReactNode };
@@ -22,6 +23,7 @@ export type MeetingSession = {
   phase: "connecting" | "waiting" | "joined" | "failed";
   frameUrl?: string;
   error?: string;
+  activity: MeetingActivity;
   participants: ReadonlyMap<string, string>;
   connectionStats?: ConnectionStats;
 };
@@ -41,6 +43,7 @@ function legacyMeetingUrl(src: string | undefined) {
 
 export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
   const [sessions, setSessions] = useState<ReadonlyMap<string, MeetingSession>>(() => new Map());
+  const [pinnedId, pin] = useState<string>();
   // Iframe events and room requests can finish before React publishes the next render.
   const latest = useRef(sessions);
   const nextAttempt = useRef(0);
@@ -48,11 +51,21 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
   const { send } = actor;
   const myName = AppActor.useSelector((s) => s.context.me?.name);
   const store = useCallback((id: string, session?: MeetingSession) => {
+    const previousPhase = latest.current.get(id)?.phase;
     const next = new Map(latest.current);
     if (session) next.set(id, session);
     else next.delete(id);
     latest.current = next;
     setSessions(next);
+    if (session?.phase === previousPhase) return;
+    if (session?.phase === "joined") {
+      pin((current) => current ?? id);
+    } else if (!session || session.phase === "failed") {
+      pin((current) => {
+        if (current !== id) return current;
+        return Array.from(next.values()).find((call) => call.phase === "joined")?.meeting.id;
+      });
+    }
   }, []);
 
   const leave = useCallback(
@@ -94,7 +107,14 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
     const current = latest.current.get(id);
     if (current && current.phase !== "failed") return false;
     const attempt = ++nextAttempt.current;
-    store(id, { meeting, options, attempt, phase: "connecting", participants: new Map() });
+    store(id, {
+      meeting,
+      options,
+      attempt,
+      phase: "connecting",
+      activity: new MeetingActivity(options),
+      participants: new Map(),
+    });
     void meetingRoom(meeting.href).then(
       (roomUrl) =>
         update(id, attempt, (call) => ({
@@ -130,6 +150,7 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
           update(id, attempt, (call) => ({
             ...call,
             attempt: legacyAttempt,
+            activity: new MeetingActivity(call.options),
             frameUrl: meetingFrameUrl(url, legacyAttempt, call.options, myName),
             connectionStats: undefined,
           }));
@@ -188,7 +209,7 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
     }
   };
 
-  return { sessions, connect, leave, receive };
+  return { sessions, pinnedId, pin, connect, leave, receive };
 }
 
 export const meetingStatus = (phase: MeetingSession["phase"]) =>

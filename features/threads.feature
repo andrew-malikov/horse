@@ -120,6 +120,15 @@ Feature: Read and reply in threads
     And I click the thread header button "Leave meeting"
     Then the meeting has ended in Horse
 
+  Scenario: A minimized meeting shows the speaker and opens unread chat
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    Then I can adjust the meeting volume while Alice speaks
+    And I can toggle my microphone and camera from the suggestion
+    When I open the unread meeting chat
+    Then the meeting chat opens with a browser link in the header
+
   Scenario: A running meeting moves between the composer and page history
     Given the conversation has a MeetZone post and a pasted meeting link
     When I draft the reply "Notes to keep"
@@ -139,19 +148,35 @@ Feature: Read and reply in threads
     Then the meeting has ended in Horse
     And the reply draft contains "Notes to keep"
 
+  Scenario: The floating meeting follows the speaker while Horse is in the background
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    Then the composer shows the collapsed meeting
+    And the floating meeting follows a speaker without video
+
   Scenario: Two meetings stay connected while switching between them
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"
     And I connect to "Release planning"
-    And I open the full meeting "Release planning"
+    Then only "Release planning" appears in picture-in-picture
+    When I open the full meeting "Release planning"
     And I mark the full meeting as open
     And I click the thread header button "Minimize meeting"
     And I prepare to join "Pasted meeting"
     And I connect to "Pasted meeting"
     Then I am in both "Release planning" and "Pasted meeting"
+    And only "Release planning" appears in picture-in-picture
+    When I pin the meeting "Pasted meeting"
+    Then only "Pasted meeting" appears in picture-in-picture
+    When I pin the meeting "Release planning"
+    And I open the full meeting "Pasted meeting"
+    And I click the thread header button "Minimize meeting"
+    Then only "Pasted meeting" appears in picture-in-picture
     When I open the full meeting "Pasted meeting"
     And I hang up in the meeting
     Then only "Release planning" is still connected
+    And only "Release planning" appears in picture-in-picture
     When I open the full meeting "Release planning"
     Then the full meeting still has its previous state
 
@@ -255,6 +280,24 @@ Feature: Read and reply in threads
     And the "Imbox" space lists the thread "Anyone looked at why"
     And the "Guest" space does not list "ci-bot"
 
+  Scenario: Dragging a pinned channel moves the whole selection
+    Given the app is open
+    When I open the channel picker for the "Guest" space
+    And I choose "ci-bot" in the channel picker with the keyboard
+    And I click "Select"
+    And I select "ci-bot" in Spaces
+    And I select "Thread list on the right" in Spaces
+    And I drag the pinned channel "ci-bot" to the "Imbox" space
+    Then the "Imbox" space lists "ci-bot"
+    And the "Imbox" space lists the thread "Thread list on the right"
+    And the "Guest" space does not list "ci-bot"
+
+  Scenario: Running a bot button
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I click "Retry build"
+    Then I see the message "Build queued"
+
   Scenario: Opening the channel from a thread title
     Given the app is open
     When I open the thread "Thread list on the right"
@@ -337,6 +380,19 @@ Feature: Read and reply in threads
     And I open the channel "alice"
     Then I see the message "Lunch today?"
     And I do not see the message "deploy-fix"
+
+  Scenario: Starting a thread on a channel message with no replies
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "Reply in thread"
+    Then the thread sheet shows the original message "Lunch today?"
+    When I reply "How about noon?"
+    Then the replies show the message "How about noon?"
+    When I click "Close thread"
+    Then I do not see the message "How about noon?"
+    When I click "1 reply"
+    Then the replies show the message "How about noon?"
 
   Scenario: Replies to a direct message open in a bottom sheet
     Given the app is open
