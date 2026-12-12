@@ -252,6 +252,26 @@ Feature: Read and reply in threads
     Then I see the message "Feels odd at first"
     And the "Go forward" button is disabled
 
+  Scenario: Back restores the reading position after following a message link
+    Given the app is open
+    And I see the message "Anyone looked at why the nightly build is flaky?"
+    And the window is short
+    Then following "Design reply" and going back restores its position
+
+  Scenario: Back restores the reading position in a direct message
+    Given a direct message has a long history
+    When I show the "Channels" list
+    And I open the channel "alice"
+    Then following "Design reply" and going back restores its position
+
+  Scenario: Jumping to the first unread reply finds the boundary across pages
+    Given the app is open
+    And the window is short
+    When I open the thread "Thread list on the right"
+    And I click "Jump to first unread"
+    Then the message "Feels odd at first" has focus
+    And the new messages start at "Feels odd at first"
+
   Scenario: Older threads load on request
     Given the app is open
     Then the "Guest" space shows "2+" items
@@ -458,13 +478,15 @@ Feature: Read and reply in threads
     Given the first reply fails
     When I show the "Channels" list
     And I open the channel "alice"
-    And I draft the reply "A separate channel message"
+    Then the reply destination includes "@alice"
+    When I draft the reply "A separate channel message"
     And I click "2 replies"
-    Then the reply draft is empty
+    Then the reply destination includes "Can you look at my deploy script?"
+    And the reply draft is empty
     When I reply "I can review it"
     Then I see the send error "Temporarily offline"
     And the reply draft contains "I can review it"
-    When I send the reply
+    When I click "Retry send"
     Then the replies show the message "I can review it"
     When I click "Close thread"
     Then I do not see the message "I can review it"
@@ -748,20 +770,48 @@ Feature: Read and reply in threads
     Then the message "Ship it 🎉" shows "Ship it" in bold
     And the reply has no send later control
 
+  Scenario: Pasting and dropping files keeps the text and sends each file once
+    Given the app is open
+    When I draft the reply "Two documents"
+    And I paste the file "notes.txt" into the reply
+    And I drop the file "changes.txt" into the reply
+    Then the reply draft contains "Two documents"
+    When I send the reply
+    Then the conversation shows the file "notes.txt"
+    And the conversation shows the file "changes.txt"
+
   Scenario: A failed send keeps the draft and attachments with their thread
-    Given the first reply fails
+    Given the first reply is delayed
     When I open the thread "Anyone looked at why"
     And I attach the image "screenshot.png"
     And I reply "Please retry"
-    Then I see the send error "Temporarily offline"
-    When I open the thread "Thread list on the right"
+    And I open the thread "Thread list on the right"
+    And the delayed reply fails
     Then the reply draft is empty
-    When I open the thread "Anyone looked at why"
-    Then the reply draft contains "Please retry"
+    And the composer has no send error
+    When I draft the reply "Unrelated draft"
+    And I open the thread "Anyone looked at why"
+    Then I see the send error "Temporarily offline"
+    And the reply draft contains "Please retry"
     And the reply box shows the image "screenshot.png"
-    When I send the reply
+    When I click "Retry send"
     Then the message "Please retry" shows the image "screenshot.png"
     And the reply draft is empty
+    When I open the thread "Thread list on the right"
+    Then the reply draft contains "Unrelated draft"
+
+  Scenario: A failed draft clear does not restore a sent message on return
+    Given clearing the sent draft fails once
+    When I open the thread "Anyone looked at why"
+    And I reply "Already posted"
+    Then I see the message "Already posted"
+    And I see the send error "Couldn’t save this draft."
+    When I open the thread "Thread list on the right"
+    And I open the thread "Anyone looked at why"
+    Then the reply draft is empty
+    When I click "Retry saving"
+    Then the composer has no send error
+    And I see the message "Already posted"
 
   Scenario: Scheduling queues a reply without posting it immediately
     Given Mattermost supports scheduling
@@ -859,12 +909,53 @@ Feature: Read and reply in threads
     When I toggle the agent conversation
     Then the agent conversation shows "Is this fixed?"
 
+  Scenario: Retrying a failed first page with empty spaces hidden
+    Given the first Guest request fails with empty spaces hidden
+    When I click "Couldn’t load threads. Retry"
+    Then the "Guest" space lists the thread "Thread list on the right"
+
+  Scenario: Hidden destinations stay available in Move and rules
+    Given the app is open
+    When I hide the "Imbox" space
+    And I open the thread "Thread list on the right"
+    And I press Shift twice
+    And I run the command "Move"
+    Then the move picker shows "Imbox (hidden)"
+    When I run the command "Imbox (hidden)"
+    And I open space rules
+    And I route mentions in "alice" to "Imbox (hidden)"
+
   Scenario: Prioritizing overlapping space rules
     Given the app is open
     When I open space rules
     And I route mentions in "alice" to "Guest"
     And I route mentions in "alice, ci-bot" to "Imbox"
-    And I move the second rule up and save
+    Then rule 1 takes priority for "alice"
+    When I move the second rule up and save
     And I reload the app
     And I open space rules
     Then the first rule routes "alice, ci-bot" to "Imbox"
+
+  Scenario: Escape dismisses one layer at a time in a thread
+    Given a direct message has consecutive replies by the same author
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    And I open the agent panel from the message menu on "deploy-fix"
+    Then the agent input in "deploy-fix" has focus
+    When I press Escape
+    Then focus returns to the message menu on "deploy-fix"
+    When I click "Pick emoji"
+    And I dismiss the emoji picker with Escape
+    Then the thread reply box has focus
+    When I dismiss mention suggestions with Escape
+    Then the thread reply box has focus
+    When I press Escape
+    Then focus returns to "2 replies"
+
+  Scenario: Clipboard failure is announced beside the code
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And the clipboard rejects writes
+    And I copy the code in the message "Here's the layout"
+    Then the code copy status is "Copy failed"

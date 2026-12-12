@@ -1,13 +1,19 @@
 /** Caches lookups by id; a failed lookup is retried next time. */
 export const cached = <T>(load: (id: string) => Promise<T>) => {
   const cache = new Map<string, Promise<T>>();
-  return (id: string) => {
+  const get = (id: string) => {
     let value = cache.get(id);
     if (!value) {
       value = load(id);
-      value.catch(() => cache.delete(id));
+      value.catch(() => {
+        if (cache.get(id) === value) cache.delete(id);
+      });
       cache.set(id, value);
     }
     return value;
   };
+  return Object.assign(get, {
+    invalidate: (id: string) => cache.delete(id),
+    clear: () => cache.clear(),
+  });
 };

@@ -36,6 +36,7 @@ export function CommandPalette({
   const [command, setCommand] = useState("");
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const canSearch = AppActor.useSelector(
     (s) => s.context.me !== null && (s.matches("ready") || s.matches("sending")),
   );
@@ -157,6 +158,7 @@ export function CommandPalette({
                   >
                     <FolderInput />
                     {name}
+                    {hidden.includes(space) && " (hidden)"}
                   </CommandItem>
                 ))}
             </CommandGroup>

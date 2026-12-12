@@ -9,7 +9,7 @@ export function CopyButton({
   className,
   size = "icon",
 }: {
-  value: string;
+  value: string | (() => string);
   label: string;
   className?: string;
   size?: "icon" | "icon-xs";
@@ -32,7 +32,7 @@ export function CopyButton({
         title={feedback ?? label}
         onClick={async () => {
           try {
-            await navigator.clipboard.writeText(value);
+            await navigator.clipboard.writeText(typeof value === "string" ? value : value());
             setFeedback("Copied");
           } catch {
             setFeedback("Copy failed");

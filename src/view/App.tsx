@@ -37,7 +37,10 @@ export function App({ backend }: { backend: Backend }) {
         actors: {
           settings: fromPromise(() => backend.settings()),
           setPreferences: fromPromise(({ input }) => backend.setPreferences(input)),
-          connect: fromPromise(({ input }) => backend.connect(input)),
+          connect: fromPromise(async ({ input }) => {
+            await backend.connect(input);
+            return input;
+          }),
           load: fromPromise(async ({ input: server }) => {
             const [asks, counts, me, spaces, canSchedule] = await Promise.all([
               backend.asks(),

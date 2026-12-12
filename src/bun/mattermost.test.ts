@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 
 import type { Thread } from "@domain/thread";
+import { connections } from "./connection";
 import { connectMattermost, verifyBrowserLogin } from "./mattermost";
 import { openStore } from "./store";
 
@@ -99,6 +100,8 @@ it("reports unavailable previews and resolves links on the connected server", as
   const longer = "c".repeat(27);
   const requested: string[] = [];
   let available = false;
+  const socket = Promise.withResolvers<(event: string) => void>();
+  let changed = Promise.withResolvers<string[]>();
   const user = { id: "me", username: "me" };
   const meeting = "https://chatzone.o3t.ru/meet/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
   const reply = {
@@ -115,8 +118,9 @@ it("reports unavailable previews and resolves links on the connected server", as
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
+    fetch(request, listener) {
       const url = new URL(request.url);
+      if (url.pathname.endsWith("/websocket") && listener.upgrade(request)) return;
       if (url.pathname.startsWith("/api/v4/posts/"))
         requested.push(url.pathname.split("/").at(-1)!);
       switch (url.pathname) {
@@ -129,13 +133,13 @@ it("reports unavailable previews and resolves links on the connected server", as
         case "/api/v4/channels/chat":
         case "/api/v4/teams/name/team/channels/name/chat":
           return json({ id: "chat", name: "chat", type: "O" });
-        case "/api/v4/channels/chat/posts":
+        case "/api/v4/channels/source/posts":
           return json({
-            order: ["root", "meeting"],
+            order: ["quote", "meeting"],
             posts: {
-              root: {
-                id: "root",
-                channel_id: "chat",
+              quote: {
+                id: "quote",
+                channel_id: "source",
                 user_id: user.id,
                 type: "",
                 message: `See ${url.origin}/team/pl/${forbidden}, ${url.origin}/team/pl/${missing} or ${url.origin}/team/pl/${longer}`,
@@ -152,6 +156,9 @@ it("reports unavailable previews and resolves links on the connected server", as
           });
         case `/api/v4/posts/${forbidden}`:
           return json({ status_code: 403 }, 403);
+        case `/api/v4/posts/${longer}/patch`:
+          reply.message = "Edited here";
+          return json(reply);
         case `/api/v4/posts/${longer}`:
           return available ? json(reply) : new Response("<h1>Not found</h1>", { status: 404 });
         case "/api/v4/posts/root/thread":
@@ -174,6 +181,16 @@ it("reports unavailable previews and resolves links on the connected server", as
           return json({ status_code: 404 }, 404);
       }
     },
+    websocket: {
+      open(ws) {
+        let seq = 0;
+        ws.send(JSON.stringify({ event: "hello", seq: seq++, data: { connection_id: "fixture" } }));
+        socket.resolve((event) => {
+          ws.send(JSON.stringify({ event, seq: seq++, data: { post: JSON.stringify(reply) } }));
+        });
+      },
+      message() {},
+    },
   });
   const origin = server.url.origin;
   const noop = () => {};
@@ -184,21 +201,23 @@ it("reports unavailable previews and resolves links on the connected server", as
       openStore(":memory:"),
       noop,
       noop,
-      noop,
+      (ids) => {
+        if (ids) changed.resolve(ids);
+      },
       noop,
       noop,
       noop,
     );
     close = client.close;
-    const { messages } = await client.posts("chat");
+    const { messages } = await client.posts("source");
     expect(requested.sort()).toEqual([forbidden, missing, longer]);
     expect(messages.find(({ id }) => id === "meeting")?.meeting).toEqual({
       href: meeting,
       id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       title: "Release planning",
     });
-    const root = messages.find(({ id }) => id === "root");
-    expect(root?.channelId).toBe("chat");
+    const root = messages.find(({ id }) => id === "quote");
+    expect(root?.channelId).toBe("source");
     expect(root?.quotes).toEqual([
       { id: forbidden, origin, unavailable: "forbidden" },
       { id: missing, origin, unavailable: "not-found" },
@@ -236,6 +255,27 @@ it("reports unavailable previews and resolves links on the connected server", as
     await expect(
       client.resolveLink(href.replace(origin, "https://other.example.com")),
     ).rejects.toThrow("Expected a link to this Mattermost server");
+    const preview = async () =>
+      (await client.posts("source")).messages
+        .find((m) => m.id === "quote")
+        ?.quotes?.find((q) => q.id === longer);
+    const notify = await socket.promise;
+    expect(await preview()).toMatchObject({ text: "Available now" });
+    await client.postAction({ type: "edit", id: longer, text: "Edited here" });
+    expect(await changed.promise).toContain("source");
+    expect(await preview()).toMatchObject({ text: "Edited here" });
+
+    changed = Promise.withResolvers();
+    reply.message = "Edited elsewhere";
+    notify("post_edited");
+    expect(await changed.promise).toContain("quote");
+    expect(await preview()).toMatchObject({ text: "Edited elsewhere" });
+
+    changed = Promise.withResolvers();
+    available = false;
+    notify("post_deleted");
+    expect(await changed.promise).toContain("source");
+    expect(await preview()).toMatchObject({ unavailable: "not-found" });
   } finally {
     close?.();
     void server.stop(true);
@@ -309,8 +349,9 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     },
   });
 
-  const store = openStore(":memory:");
+  const database = openStore(":memory:");
   const serverUrl = server.url.origin;
+  const store = database.account(JSON.stringify([serverUrl, me.id]));
   const changes: Thread[] = [];
   let invalidations = 0;
   const until = async (condition: () => boolean) => {
@@ -325,7 +366,7 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
   try {
     const client = await connectMattermost(
       { server: serverUrl, token: "local-fixture", session: "", antibot: "", userAgent: "" },
-      store,
+      database,
       () => {},
       () => {},
       () => invalidations++,
@@ -335,14 +376,14 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     );
     close = client.close;
     await until(() => invalidations === 1 && changes.length === 1);
-    expect(store.threadMentions(serverUrl)).toEqual({ chat: 1 });
+    expect(store.threadMentions()).toEqual({ chat: 1 });
 
     drop();
     current = { ...raw, last_viewed_at: 20, unread_mentions: 0 };
     await until(() => changes.at(-1)?.unread === false);
     expect(invalidations).toBe(2);
-    expect(store.counts(serverUrl).guest).toEqual({ open: 1, settled: 0, unread: 0 });
-    expect(store.threadMentions(serverUrl)).toEqual({});
+    expect(store.counts().guest).toEqual({ open: 1, settled: 0, unread: 0 });
+    expect(store.threadMentions()).toEqual({});
 
     client.spaceRules([{ channelIds: ["chat"], spaceId: "imbox" }]);
     drop();
@@ -351,8 +392,8 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     expect(invalidations).toBe(3);
     expect(resumes).toEqual(["", "s1", "s2"]);
     expect(changes.at(-1)?.space).toBe("imbox");
-    expect(store.counts(serverUrl).imbox).toEqual({ open: 1, settled: 0, unread: 1 });
-    expect(store.threadMentions(serverUrl)).toEqual({ chat: 1 });
+    expect(store.counts().imbox).toEqual({ open: 1, settled: 0, unread: 1 });
+    expect(store.threadMentions()).toEqual({ chat: 1 });
 
     // Another device received a reply during sleep, but the socket stayed open.
     current = { ...raw, last_reply_at: 40, reply_count: 3 };
@@ -362,8 +403,8 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
 
     const beforeRead = channelReads;
     readElsewhere();
-    await until(() => !store.unreadThread(raw.id, serverUrl) && channelReads > beforeRead);
-    expect(store.threadMentions(serverUrl)).toEqual({});
+    await until(() => !store.unreadThread(raw.id) && channelReads > beforeRead);
+    expect(store.threadMentions()).toEqual({});
   } finally {
     close?.();
     void server.stop(true);
@@ -582,6 +623,143 @@ it("only accepts a browser login verified by Mattermost and retains the refreshe
       "could not verify",
     );
   } finally {
+    server.stop(true);
+  }
+});
+
+it("publishes mentions routed into an already listed space while paging Guest", async () => {
+  const row = (id: string, at: number, mentions = 0) => ({
+    id,
+    last_reply_at: at,
+    last_viewed_at: 0,
+    unread_mentions: mentions,
+    reply_count: 1,
+    post: { id, channel_id: "chat", message: id, create_at: at },
+  });
+  const json = (data: unknown) =>
+    Response.json(data, { headers: { "Content-Type": "application/json" } });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const { pathname, searchParams } = new URL(request.url);
+      if (pathname.endsWith("/users/me")) return json({ id: "me", username: "me" });
+      if (pathname.endsWith("/teams")) return json([{ id: "team" }]);
+      if (pathname.endsWith("/channels/chat")) return json({ name: "chat", type: "O" });
+      if (pathname.endsWith("/threads")) {
+        if (searchParams.get("unread") === "true") return json({ threads: [] });
+        return json({
+          threads: searchParams.get("before")
+            ? [row("mention", 2, 1), row("plain", 1)]
+            : Array.from({ length: 30 }, (_, i) => row(String(i), 40 - i)),
+        });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+  const noop = () => {};
+  const listed: Thread[] = [];
+  let close: (() => void) | undefined;
+  try {
+    const client = await connectMattermost(
+      {
+        server: server.url.origin,
+        token: "local-fixture",
+        session: "",
+        antibot: "",
+        userAgent: "",
+      },
+      openStore(":memory:"),
+      noop,
+      noop,
+      noop,
+      ({ threads }) => listed.push(...threads),
+      noop,
+      noop,
+    );
+    close = client.close;
+    client.spaceRules([{ channelIds: ["chat"], spaceId: "imbox" }]);
+    const imbox = await client.threads({ space: "imbox", settled: false });
+    expect(imbox.threads).toHaveLength(0);
+    const guest = { space: "guest", settled: false };
+    const first = await client.threads(guest);
+    const next = await client.threads({ ...guest, cursor: first.cursor });
+    expect(next.threads.map((t) => t.id)).toEqual(["plain"]);
+    expect(client.counts().imbox?.open).toBe(1);
+    expect(listed.map((t) => [t.space, t.id])).toEqual([["imbox", "mention"]]);
+  } finally {
+    close?.();
+    void server.stop(true);
+  }
+});
+
+it("keeps a working login and its gateway after a candidate fails, then switches accounts", async () => {
+  const json = (data: unknown, status = 200) =>
+    Response.json(data, { status, headers: { "Content-Type": "application/json" } });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const id = request.headers.get("Authorization")?.slice(7);
+      const path = new URL(request.url).pathname;
+      if (request.headers.get("Cookie") !== `__Secure-ETC=${id}`)
+        return json({ message: "wrong gateway" }, 403);
+      if (path.endsWith("/users/me")) return json({ id, username: id });
+      if (path.endsWith("/teams"))
+        return id === "failed" ? json({ message: "access denied" }, 403) : json([]);
+      if (path.endsWith("/preferences")) return json([{ category: "flagged_post", name: id }]);
+      return json({}, 404);
+    },
+  });
+  const login = (id: string) => ({
+    server: server.url.origin,
+    token: id,
+    session: id,
+    antibot: "",
+    userAgent: "",
+  });
+  const db = openStore(":memory:");
+  const noop = () => {};
+  const closed: string[] = [];
+  let saved = login("a");
+  const sessions = connections(
+    saved,
+    async (next) => {
+      if (next.token === "unsaved") throw new Error("keychain unavailable");
+      saved = next;
+    },
+    async (connection, refresh) => {
+      const client = await connectMattermost(connection, db, noop, noop, noop, noop, noop, refresh);
+      return {
+        ...client,
+        close: () => {
+          closed.push(connection.token);
+          client.close();
+        },
+      };
+    },
+  );
+  try {
+    const original = await sessions.current();
+    original.spaces({ type: "rename", id: "imbox", name: "Private" });
+    await expect(sessions.connect(login("failed"))).rejects.toBeDefined();
+    expect(saved).toEqual(login("a"));
+    expect(closed).toEqual([]);
+    expect(await sessions.current()).toBe(original);
+    expect(await original.savedIds()).toEqual(["a"]);
+    await expect(sessions.connect(login("unsaved"))).rejects.toThrow("keychain unavailable");
+    expect(closed).toEqual(["unsaved"]);
+    expect(await sessions.current()).toBe(original);
+    await sessions.connect(login("b"));
+    expect(closed).toEqual(["unsaved", "a"]);
+    expect(saved).toEqual(login("b"));
+    const other = await sessions.current();
+    expect(await other.savedIds()).toEqual(["b"]);
+    expect(other.spaces()[0]?.name).toBe("Imbox");
+    await sessions.connect(login("a"));
+    expect((await sessions.current()).spaces()[0]?.name).toBe("Private");
+  } finally {
+    await sessions.logout();
     server.stop(true);
   }
 });

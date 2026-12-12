@@ -98,3 +98,9 @@ When("I sign in through {string}", async ({ page }, server: string) => {
   await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(dialog.getByText(/Signed in as @/)).toContainText(server);
 });
+
+Then("the connection settings show a signed-in account without errors", async ({ page }) => {
+  const dialog = page.getByRole("dialog", { name: "Settings / Mattermost" });
+  await expect(dialog.getByText(/Signed in as @/)).toBeVisible();
+  await expect(dialog.getByRole("status")).toBeEmpty();
+});

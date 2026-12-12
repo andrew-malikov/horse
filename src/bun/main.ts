@@ -8,7 +8,7 @@ import { Updater } from "electrobun/main/updater";
 import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/events";
 import { openExternal, paths, quit } from "electrobun/main/utils";
 
-import { type Connection, isConfigured } from "@domain/settings";
+import { connections } from "./connection";
 import type { Question } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
 import type { HorseRPC } from "@shared/rpc";
@@ -31,46 +31,24 @@ const store = openStore(join(paths.userData, "horse.sqlite"));
 
 const settings = await store.settings();
 setDebug(settings.debug);
-let connection: Connection = settings;
-let session: ReturnType<typeof connectMattermost> | undefined;
-
-const mattermost = () => {
-  if (!isConfigured(connection))
-    throw new Error("Connect to Mattermost in Settings: press Shift twice.");
-  if (session) return session;
-  const attempt = connectMattermost(
+const {
+  current: mattermost,
+  connect,
+  logout,
+  resume,
+} = connections(settings, store.setConnection, (connection, refresh, active) =>
+  connectMattermost(
     connection,
     store,
-    (thread) => rpc.send.thread(thread),
-    (threadId, message) => rpc.send.message({ threadId, message }),
-    (ids) => rpc.send.postsChanged(ids),
-    (update) => rpc.send.synced(update),
-    () => rpc.send.channelsChanged(undefined),
-    (cookie) => {
-      if (session !== attempt) return;
-      connection = { ...connection, session: cookie };
-      log.info("mattermost", "The gateway refreshed the session cookie");
-      store.setConnection(connection).catch((error) =>
-        log.error("store", "Saving the refreshed session failed", {
-          error,
-        }),
-      );
-    },
-    (request) => rpc.send.botDialog(request),
-  );
-  session = attempt;
-  attempt.catch(() => {
-    if (session === attempt) session = undefined;
-  });
-  return attempt;
-};
-
-const replaceConnection = async (next: Connection) => {
-  await store.setConnection(next);
-  (await session?.catch(() => null))?.close();
-  session = undefined;
-  connection = next;
-};
+    (thread) => active() && rpc.send.thread(thread),
+    (threadId, message) => active() && rpc.send.message({ threadId, message }),
+    (ids) => active() && rpc.send.postsChanged(ids),
+    (update) => active() && rpc.send.synced(update),
+    () => active() && rpc.send.channelsChanged(undefined),
+    refresh,
+    (request) => active() && rpc.send.botDialog(request),
+  ),
+);
 
 // shortcut: no agent yet, it echoes the question; wire the agent harness here.
 const agent = async ({ text }: Question) => `You asked "${text}". A real agent would answer here.`;
@@ -108,10 +86,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         const login = await signIn(server);
         return login && verifyBrowserLogin(login);
       },
-      connect: async (next) => {
-        await replaceConnection(next);
-        await mattermost();
-      },
+      connect,
       threads: async (query) => (await mattermost()).threads(query),
       place: async (params) => (await mattermost()).place(params),
       read: async ({ threadId, through }) => (await mattermost()).read(threadId, through),
@@ -119,22 +94,9 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       setStatus: async (params) => (await mattermost()).setStatus(params),
       clearCustomStatus: async () => (await mattermost()).clearCustomStatus(),
       // Forgets the login here only: it is the browser's, so revoking it would sign that out too.
-      logout: async () => {
-        const { server, userAgent } = await store.settings();
-        const next = {
-          server,
-          userAgent,
-          token: "",
-          session: "",
-          antibot: "",
-        };
-        await replaceConnection(next);
-      },
+      logout,
       spaceRules: async (rules) => (await mattermost()).spaceRules(rules),
-      spaces: async (change) => {
-        const connected = isConfigured(connection) ? await mattermost().catch(() => null) : null;
-        return connected ? connected.spaces(change) : store.spaces(change);
-      },
+      spaces: async (change) => (await mattermost()).spaces(change),
       counts: async () => (await mattermost()).counts(),
       channels: async () => (await mattermost()).channels(),
       setChannelMuted: async (params) => (await mattermost()).setChannelMuted(params),
@@ -155,7 +117,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       searchValues: async (query) => (await mattermost()).searchValues(query),
       openSearchResult: async (result) => (await mattermost()).openSearchResult(result),
       retryQuote: async (href) => (await mattermost()).retryQuote(href),
-      asks: store.asks,
+      asks: async () => (await mattermost()).asks(),
       canSchedule: async () => (await mattermost()).canSchedule(),
       reply: async (params) => (await mattermost()).reply(params),
       submitDialog: async (answer) => (await mattermost()).submitDialog(answer),
@@ -164,18 +126,13 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       download: async ({ id, name }) =>
         saveDownload(paths.downloads, name, await (await mattermost()).download(id)),
       draft: store.draft,
-      ask: (question) => store.ask(question, agent),
+      ask: async (question) => (await mattermost()).ask(question, agent),
       users: async ({ term, id }) => (await mattermost()).users(term, id),
       mention: async ({ handle }) => (await mattermost()).mention(handle),
     }),
     messages: {
       meetingPip: (active) => setMeetingPip(active),
-      resume: () => {
-        void session?.then(
-          (client) => client.resume(),
-          () => {},
-        );
-      },
+      resume,
     },
   },
 });

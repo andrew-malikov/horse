@@ -54,3 +54,13 @@ Feature: Settings from the command palette
     And I sign in through "https://chat.example.com"
     And I reopen the settings
     Then the Mattermost server is "https://chat.example.com"
+
+  Scenario: A failed send leaves the signed-in account visible
+    Given the first reply fails
+    When I open the thread "Anyone looked at why"
+    And I reply "Please retry"
+    Then I see the send error "Temporarily offline"
+    When I press Shift twice
+    And I run the command "Settings"
+    And I click "Mattermost"
+    Then the connection settings show a signed-in account without errors

@@ -97,3 +97,10 @@ Feature: Search Mattermost from the command palette
     When I press Shift twice
     And I type "nightly" in the command palette and press Tab
     Then the search groups are "Messages"
+
+  Scenario: Retry most opened threads without leaving the command bar
+    Given the first request for most opened threads fails
+    When I open the thread "Thread list on the right"
+    And I press Shift twice
+    And I retry most opened threads with the keyboard
+    Then I can reopen "Thread list on the right" from the command bar

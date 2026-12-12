@@ -1,14 +1,14 @@
-import { Check, Copy, WrapText } from "lucide-react";
+import { WrapText } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
 import type { ExtraProps } from "react-markdown";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
+import { CopyButton } from "./CopyButton";
 
 /** A fenced code block: its language, a soft-wrap toggle and a copy button. */
 export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps) {
   const pre = useRef<HTMLPreElement>(null);
   const [wrap, setWrap] = useState(false);
-  const [copied, setCopied] = useState(false);
   const code = node?.children[0];
   const language =
     code?.type === "element"
@@ -16,12 +16,6 @@ export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps
           ?.find((name) => name.startsWith("language-"))
           ?.slice("language-".length)
       : undefined;
-
-  const copy = async () => {
-    await navigator.clipboard.writeText(pre.current?.textContent ?? "");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
 
   return (
     <div className="bg-muted rounded-md">
@@ -37,9 +31,7 @@ export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps
         >
           <WrapText />
         </Button>
-        <Button variant="ghost" size="icon-xs" aria-label="Copy code" onClick={copy}>
-          {copied ? <Check /> : <Copy />}
-        </Button>
+        <CopyButton size="icon-xs" label="Copy code" value={() => pre.current?.textContent ?? ""} />
       </div>
       <pre
         ref={pre}

@@ -1,5 +1,5 @@
 import type { Status } from "@domain/thread";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Circle, CircleCheck, CircleMinus, Clock, LogIn, LogOut, X } from "lucide-react";
 
 import { AppActor } from "@view/app-machine";
@@ -36,12 +36,14 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
   const me = AppActor.useSelector((s) => s.context.me);
   const { send } = AppActor.useActorRef();
   const [open, setOpen] = useState(false);
+  const online = useRef<HTMLDivElement>(null);
   if (!me) return null;
 
   const status = (props: { status: Status; dndUntil?: number }) =>
     send({ type: "status", ...props });
   const statusItem = (value: Status, label: string, Icon: typeof Circle) => (
     <DropdownMenuCheckboxItem
+      ref={value === "online" ? online : undefined}
       checked={me.status === value}
       onCheckedChange={() => status({ status: value })}
     >
@@ -75,19 +77,20 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
               <p className="truncate font-semibold">{me.name}</p>
               <p className="text-muted-foreground truncate">@{me.username}</p>
             </div>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Log In"
-              title={signIn.progress ?? "Log In"}
+            <DropdownMenuItem
+              asChild
               disabled={!!signIn.progress}
-              onClick={() => {
-                setOpen(false);
-                void signIn.start();
-              }}
+              onSelect={() => void signIn.start()}
             >
-              <LogIn />
-            </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Log In"
+                title={signIn.progress ?? "Log In"}
+              >
+                <LogIn />
+              </Button>
+            </DropdownMenuItem>
           </div>
           {me.customStatus && (
             <div className="px-2 pb-2 text-sm">
@@ -98,14 +101,18 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
                   </span>
                 )}
                 <p className="min-w-0 flex-1 truncate">{me.customStatus.text}</p>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Clear status"
-                  onClick={() => send({ type: "clearCustomStatus" })}
+                <DropdownMenuItem
+                  asChild
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    online.current?.focus();
+                    send({ type: "clearCustomStatus" });
+                  }}
                 >
-                  <X />
-                </Button>
+                  <Button variant="ghost" size="icon-xs" aria-label="Clear status">
+                    <X />
+                  </Button>
+                </DropdownMenuItem>
               </div>
               {me.customStatus.until && (
                 <p className="text-muted-foreground flex items-center gap-1 text-xs">

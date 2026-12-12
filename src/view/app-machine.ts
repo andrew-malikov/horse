@@ -26,6 +26,7 @@ import {
   type AnyActorRef,
   assertEvent,
   assign,
+  stopChild,
   enqueueActions,
   fromCallback,
   fromPromise,
@@ -51,6 +52,7 @@ type List = {
   cursor: string | undefined;
   /** The child loading the next page; results of any other are stale. */
   listing: string | null;
+  failed?: boolean;
 };
 /** The threads listed per space id; a space gets its list once first expanded. */
 type Lists = Record<string, List>;
@@ -62,12 +64,15 @@ type Fetch = {
   loadOlder?: boolean;
   retry?: boolean;
 };
+type Anchor = { messageId: string; offset: number };
 export type Page =
   | {
       kind: "thread" | "channel";
       id: string;
       name?: string;
       link?: ChatDestination;
+      /** Undefined before positioning, null when pinned to the latest message. */
+      anchor?: Anchor | null;
     }
   | {
       kind: "meeting" | "calendar";
@@ -103,12 +108,31 @@ const listPrefix = "list.";
 const placePrefix = "place.";
 // Child id per thread being marked read.
 const readPrefix = "read.";
-// Child id per profile fetch or change.
-const profilePrefix = "profile.";
+const profileRead = "profile.read";
+const profileWrite = "profile.write";
 // Child id per change to the spaces.
 const spacesPrefix = "spaces.";
 // Child id per count of unread threads requested.
 const countsId = "counts";
+
+const emptyAccount = {
+  connectionError: null,
+  replyErrors: {},
+  me: null,
+  canSchedule: false,
+  spaces: [],
+  lists: {},
+  counts: {},
+  channels: undefined,
+  page: null,
+  pageHistory: emptyPageHistory,
+  messages: {},
+  threadDetails: {},
+  older: {},
+  channelHistory: {},
+  fetching: {},
+  asks: {},
+};
 
 const appSetup = setup({
   types: {
@@ -135,9 +159,11 @@ const appSetup = setup({
       channelHistory: Record<string, true>;
       fetching: Record<string, Fetch>;
       focused: boolean;
+      replyErrors: Record<string, { message: string; scheduledAt?: number } | undefined>;
       pending: { reply: Reply; onSent?: () => void } | null;
       canSchedule: boolean;
       error: string | null;
+      connectionError: string | null;
       /** The user's private conversation with the agent about each message, keyed by message id. */
       asks: Record<string, readonly Ask[]>;
     },
@@ -161,6 +187,7 @@ const appSetup = setup({
       | { type: "viewChannel"; channelId: string }
       | { type: "readThread"; threadId: string }
       | { type: "focusChanged"; focused: boolean }
+      | { type: "position"; id: string; anchor: Anchor | null }
       | { type: "profile" }
       | { type: "status"; status: Status; dndUntil?: number }
       | { type: "clearCustomStatus" }
@@ -228,15 +255,6 @@ const appSetup = setup({
         },
   },
   actions: {
-    rememberConnection: assign(({ context, event }) => {
-      assertEvent(event, "connect");
-      return {
-        settings: { ...context.settings, ...event.connection },
-        retriedLoad: false,
-        canSchedule: false,
-        error: null,
-      };
-    }),
     recordThreadOpen: (_args, _params: { id: string }) => {},
     selectPage: assign(({ context, event }) => {
       assertEvent(event, ["select", "selectChannel"]);
@@ -246,6 +264,7 @@ const appSetup = setup({
           ? { kind: "thread", id: event.threadId, name: event.name, link }
           : { kind: "channel", id: event.channelId, link };
       page.name = pageName(context, page);
+      if (samePage(context.page, page) && !link && !context.page?.link) return {};
       return visitPage(context, page);
     }),
     /** Loads the open thread's messages, then marks only the history on screen read. */
@@ -260,7 +279,8 @@ const appSetup = setup({
         context.older[threadId] !== undefined &&
         !messages?.some((message) => message.id === link.messageId);
       if (!messages || seekingReply) enqueue.raise({ type: "older", id: threadId });
-      else if (selectedThread(context)?.unread) enqueue.raise({ type: "readThread", threadId });
+      else if (atLatest(page) && selectedThread(context)?.unread)
+        enqueue.raise({ type: "readThread", threadId });
     }),
     /** Lists every expanded space not listed yet. */
     list: enqueueActions(({ context, enqueue }) => {
@@ -285,8 +305,13 @@ const appSetup = setup({
       enqueue.stopChild("resolveDestination");
       enqueue.stopChild("channels");
       enqueue.stopChild(countsId);
+      enqueue.stopChild(profileRead);
+      enqueue.stopChild(profileWrite);
       for (const id of Object.keys(self.getSnapshot().children))
         if (
+          id.startsWith(askPrefix) ||
+          id.startsWith(listPrefix) ||
+          id.startsWith(placePrefix) ||
           id.startsWith(spacesPrefix) ||
           id.startsWith(messagesPrefix) ||
           id.startsWith(readPrefix)
@@ -345,7 +370,7 @@ const appSetup = setup({
     // Replaced via `.provide` with the host backend.
     settings: fromPromise<Settings>(async () => defaults),
     setPreferences: fromPromise<void, Partial<Preferences>>(async () => {}),
-    connect: fromPromise<void, Connection>(async () => {}),
+    connect: fromPromise<Connection, Connection>(async ({ input }) => input),
     load: fromPromise<Loaded, string>(async () => {
       throw new Error("No backend");
     }),
@@ -436,25 +461,12 @@ export const appMachine = appSetup.createMachine({
   id: "app",
   context: {
     settings: defaults,
-    me: null,
+    ...emptyAccount,
     retriedLoad: false,
     settled: false,
-    spaces: [],
-    lists: {},
-    counts: {},
-    channels: undefined,
-    page: null,
-    pageHistory: emptyPageHistory,
-    messages: {},
-    threadDetails: {},
-    older: {},
-    channelHistory: {},
-    fetching: {},
     focused: true,
     pending: null,
-    canSchedule: false,
     error: null,
-    asks: {},
   },
   initial: "booting",
   invoke: { src: "updates" },
@@ -507,7 +519,11 @@ export const appMachine = appSetup.createMachine({
         if (!page) return;
         enqueue(trackOpen);
         enqueue.assign({
-          page,
+          // A previously visible permalink may now have newer replies below it.
+          page:
+            page.kind === "thread" && page.link?.kind === "thread" && page.anchor === null
+              ? { ...page, anchor: undefined }
+              : page,
           pageHistory: {
             ...context.pageHistory,
             [direction]: history.slice(0, -1),
@@ -540,7 +556,7 @@ export const appMachine = appSetup.createMachine({
     more: {
       actions: enqueueActions(({ context, event, enqueue }) => {
         const list = context.lists[event.space];
-        if (list?.cursor === undefined || list.listing !== null) return;
+        if (!list || list.listing !== null || (list.cursor === undefined && !list.failed)) return;
         const id = listPrefix + crypto.randomUUID();
         enqueue.assign({
           lists: { ...context.lists, [event.space]: { ...list, listing: id } },
@@ -595,8 +611,7 @@ export const appMachine = appSetup.createMachine({
         const [space, list] = listing(context.lists, event.actorId) ?? [];
         if (!space || !list) return {};
         return {
-          lists: { ...context.lists, [space]: { ...list, listing: null } },
-          error: String(event.error),
+          lists: { ...context.lists, [space]: { ...list, listing: null, failed: true } },
         };
       }),
     },
@@ -625,8 +640,25 @@ export const appMachine = appSetup.createMachine({
         enqueue.spawnChild("read", { id, input: { threadId, through: messages.at(-1)?.at ?? 0 } });
       }),
     },
+    position: {
+      actions: enqueueActions(({ context: { page }, event: { id, anchor }, enqueue }) => {
+        if (!page || page.id !== id || (page.kind !== "thread" && page.kind !== "channel")) return;
+        if (!anchor && atLatest(page)) return;
+        enqueue.assign({ page: { ...page, anchor } });
+        if (anchor) return;
+        if (page.kind === "channel") enqueue.raise({ type: "viewChannel", channelId: id });
+        else enqueue("open");
+      }),
+    },
     focusChanged: {
-      actions: [assign({ focused: ({ event }) => event.focused }), "open"],
+      actions: [
+        assign({ focused: ({ event }) => event.focused }),
+        "open",
+        enqueueActions(({ context: { page }, event, enqueue }) => {
+          if (event.focused && page?.kind === "channel")
+            enqueue.raise({ type: "viewChannel", channelId: page.id });
+        }),
+      ],
     },
     "xstate.done.actor.read.*": {
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -639,32 +671,42 @@ export const appMachine = appSetup.createMachine({
     "xstate.error.actor.read.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
-    // shortcut: profiles that resolve out of order may show the older one until the menu reopens.
     profile: {
-      actions: enqueueActions(({ enqueue }) =>
-        enqueue.spawnChild("me", { id: profilePrefix + crypto.randomUUID() }),
-      ),
+      actions: enqueueActions(({ enqueue, self }) => {
+        // A pending change already returns a fresh profile.
+        if (self.getSnapshot().children[profileWrite]) return;
+        enqueue.stopChild(profileRead);
+        enqueue.spawnChild("me", { id: profileRead });
+      }),
     },
     status: {
-      actions: enqueueActions(({ event, enqueue }) =>
+      actions: enqueueActions(({ event, enqueue }) => {
+        enqueue.stopChild(profileRead);
+        enqueue.stopChild(profileWrite);
         enqueue.spawnChild("setStatus", {
-          id: profilePrefix + crypto.randomUUID(),
+          id: profileWrite,
           input: { status: event.status, dndUntil: event.dndUntil },
-        }),
-      ),
+        });
+      }),
     },
     clearCustomStatus: {
-      actions: enqueueActions(({ enqueue }) =>
-        enqueue.spawnChild("clearCustomStatus", {
-          id: profilePrefix + crypto.randomUUID(),
-        }),
-      ),
+      actions: enqueueActions(({ enqueue }) => {
+        enqueue.stopChild(profileRead);
+        enqueue.stopChild(profileWrite);
+        enqueue.spawnChild("clearCustomStatus", { id: profileWrite });
+      }),
     },
     "xstate.done.actor.profile.*": {
-      actions: assign({ me: ({ event }) => event.output }),
+      actions: [
+        stopChild(({ event }) => event.actorId),
+        assign({ me: ({ event }) => event.output }),
+      ],
     },
     "xstate.error.actor.profile.*": {
-      actions: assign({ error: ({ event }) => String(event.error) }),
+      actions: [
+        stopChild(({ event }) => event.actorId),
+        assign({ error: ({ event }) => String(event.error) }),
+      ],
     },
     spaces: {
       actions: enqueueActions(({ event, enqueue }) =>
@@ -772,7 +814,16 @@ export const appMachine = appSetup.createMachine({
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
     viewChannel: {
-      actions: enqueueActions(({ event: { channelId }, enqueue, self }) => {
+      actions: enqueueActions(({ context, event: { channelId }, enqueue, self }) => {
+        const { page } = context;
+        if (
+          !context.focused ||
+          page?.kind !== "channel" ||
+          page.id !== channelId ||
+          !atLatest(page) ||
+          !context.messages[channelId]
+        )
+          return;
         const id = `viewChannel.${channelId}`;
         if (running(self, id)) return;
         enqueue.spawnChild("viewChannel", { id, input: { channelId } });
@@ -934,7 +985,7 @@ export const appMachine = appSetup.createMachine({
       },
     },
     loading: {
-      on: { connect: { target: "connecting", actions: "rememberConnection" } },
+      on: { connect: "connecting" },
       invoke: {
         src: "load",
         input: ({ context }) => context.settings.server,
@@ -957,6 +1008,7 @@ export const appMachine = appSetup.createMachine({
               page: ({ event }) => event.output.page ?? null,
               pageHistory: emptyPageHistory,
               asks: ({ event }) => event.output.asks,
+              connectionError: null,
               error: null,
             }),
             "list",
@@ -965,7 +1017,10 @@ export const appMachine = appSetup.createMachine({
         },
         onError: {
           target: "offline",
-          actions: assign({ error: ({ event }) => String(event.error) }),
+          actions: assign(({ event }) => ({
+            error: String(event.error),
+            connectionError: String(event.error),
+          })),
         },
       },
     },
@@ -980,31 +1035,41 @@ export const appMachine = appSetup.createMachine({
       },
       on: {
         resume: { target: "loading", actions: assign({ retriedLoad: false }) },
-        connect: { target: "connecting", actions: "rememberConnection" },
+        connect: "connecting",
         logout: "loggingOut",
       },
     },
     connecting: {
-      entry: "stopAccountRequests",
       invoke: {
         src: "connect",
-        input: ({ context: { settings } }) => ({
-          server: settings.server,
-          token: settings.token,
-          session: settings.session,
-          antibot: settings.antibot,
-          userAgent: settings.userAgent,
-        }),
-        onDone: "loading",
+        input: ({ event }) => {
+          assertEvent(event, "connect");
+          return event.connection;
+        },
+        onDone: {
+          target: "loading",
+          actions: [
+            "stopAccountRequests",
+            assign({
+              settings: ({ context, event }) => ({ ...context.settings, ...event.output }),
+              retriedLoad: false,
+              error: null,
+              ...emptyAccount,
+            }),
+          ],
+        },
         onError: {
           target: "ready",
-          actions: assign({ error: ({ event }) => String(event.error) }),
+          actions: assign(({ event }) => ({
+            error: String(event.error),
+            connectionError: String(event.error),
+          })),
         },
       },
     },
     ready: {
       on: {
-        connect: { target: "connecting", actions: "rememberConnection" },
+        connect: "connecting",
         logout: "loggingOut",
         reply: {
           // Files alone make a post too.
@@ -1016,6 +1081,10 @@ export const appMachine = appSetup.createMachine({
             (event.text.trim() !== "" || (event.files?.length ?? 0) > 0),
           target: "sending",
           actions: assign({
+            replyErrors: ({ context, event }) => ({
+              ...context.replyErrors,
+              [event.threadId ?? context.page!.id]: undefined,
+            }),
             pending: ({ context, event }) => ({
               reply: {
                 threadId: event.threadId ?? context.page!.id,
@@ -1031,34 +1100,24 @@ export const appMachine = appSetup.createMachine({
       },
     },
     loggingOut: {
-      entry: "stopAccountRequests",
       invoke: {
         src: "logout",
         // The view asks to connect again once the login is gone.
         onDone: {
           target: "ready",
-          actions: assign({
-            settings: ({ context }) => ({
-              ...context.settings,
-              token: "",
-              session: "",
-              antibot: "",
+          actions: [
+            "stopAccountRequests",
+            assign({
+              settings: ({ context }) => ({
+                ...context.settings,
+                token: "",
+                session: "",
+                antibot: "",
+              }),
+              ...emptyAccount,
+              error: null,
             }),
-            me: null,
-            canSchedule: false,
-            spaces: [],
-            lists: {},
-            counts: {},
-            channels: undefined,
-            page: null,
-            pageHistory: emptyPageHistory,
-            messages: {},
-            threadDetails: {},
-            older: {},
-            channelHistory: {},
-            fetching: {},
-            error: null,
-          }),
+          ],
         },
         onError: {
           target: "ready",
@@ -1084,7 +1143,13 @@ export const appMachine = appSetup.createMachine({
         onError: {
           target: "ready",
           actions: assign({
-            error: ({ event }) => String(event.error),
+            replyErrors: ({ context, event }) => {
+              const { threadId, scheduledAt } = context.pending!.reply;
+              return {
+                ...context.replyErrors,
+                [threadId]: { message: String(event.error), scheduledAt },
+              };
+            },
             pending: null,
           }),
         },
@@ -1133,6 +1198,10 @@ export function pageName(
   }
   return page.name ?? page.link?.name;
 }
+
+// A permalink must finish positioning before it can acknowledge the newest reply.
+const atLatest = (page: Extract<Page, { kind: "thread" | "channel" }>) =>
+  page.anchor === undefined ? page.link?.kind !== "thread" : page.anchor === null;
 
 const messageTarget = (page?: Page | null) =>
   page?.link?.kind === "thread" ? page.link.messageId : undefined;

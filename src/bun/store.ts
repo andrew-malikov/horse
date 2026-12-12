@@ -26,7 +26,7 @@ const pageSize = 30;
 
 /** A server thread as Horse keeps it: `data` is the server's own JSON, read back as is. */
 export type Stored = {
-  readonly mention?: { owner: string; channelId: string };
+  readonly mention?: { channelId: string };
   readonly id: string;
   readonly lastAt: number;
   readonly data: string;
@@ -59,64 +59,70 @@ export function openStore(path: string) {
     files text,
     primary key (owner, id)
   )`);
-  db.run(`create table if not exists asks (
-    id integer primary key,
-    thread_id text not null,
-    message_id text not null,
-    question text not null,
-    answer text,
-    error text
-  )`);
-  db.run(`create table if not exists thread_opens (
-    owner text not null,
-    thread_id text not null,
-    opened_at integer not null
-  )`);
-  db.run("create index if not exists opens_by_time on thread_opens (opened_at)");
-  db.run(`create table if not exists threads (
-    id text primary key,
-    server text not null,
-    last_at integer not null,
-    space text not null default 'guest',
-    settled integer not null default 0,
-    data text not null
-  )`);
-  db.run(
-    "create index if not exists threads_list on threads (server, space, settled, last_at desc, id desc)",
-  );
-  db.run(`create table if not exists spaces (
-    id text primary key,
-    name text not null,
-    position integer not null
-  )`);
-  if (!db.query("select 1 from spaces limit 1").get())
-    defaultSpaces.forEach(({ id, name }, position) =>
-      db.run("insert into spaces (id, name, position) values (?, ?, ?)", [id, name, position]),
-    );
-  // Retire the reserved People and Bots spaces. Their channels are in the channel list.
+  // Old server-only caches, global spaces and questions have no reliable user identity.
+  // Keep them intact for recovery. Never give them to whoever happens to log in first.
   db.transaction(() => {
-    db.run("update threads set space = ? where space in ('people', 'bots')", [guest]);
-    db.run("delete from spaces where id in ('people', 'bots')");
+    for (const table of ["threads", "horizons", "spaces", "asks"]) {
+      const columns = db.query<{ name: string }, []>(`pragma table_info(${table})`).all();
+      if (columns.length && !columns.some((column) => column.name === "owner"))
+        db.run(`alter table ${table} rename to legacy_${table}`);
+    }
+    db.run(`create table if not exists asks (
+      id integer primary key,
+      owner text not null,
+      thread_id text not null,
+      message_id text not null,
+      question text not null,
+      answer text,
+      error text
+    )`);
+    db.run(`create table if not exists thread_opens (
+      owner text not null,
+      thread_id text not null,
+      opened_at integer not null
+    )`);
+    db.run("create index if not exists opens_by_time on thread_opens (opened_at)");
+    db.run(`create table if not exists threads (
+      id text not null,
+      owner text not null,
+      last_at integer not null,
+      space text not null default 'guest',
+      settled integer not null default 0,
+      data text not null,
+      primary key (owner, id)
+    )`);
+    db.run(
+      "create index if not exists account_threads_list on threads (owner, space, settled, last_at desc, id desc)",
+    );
+    db.run(`create table if not exists spaces (
+      owner text not null,
+      id text not null,
+      name text not null,
+      position integer not null,
+      primary key (owner, id)
+    )`);
+    db.run(`create table if not exists channel_pins (
+      owner text not null,
+      channel_id text not null,
+      space_id text not null,
+      primary key (owner, channel_id)
+    )`);
+    db.run(`create table if not exists space_rules (
+      owner text not null,
+      position integer not null,
+      space_id text not null,
+      channels text not null,
+      primary key (owner, position)
+    )`);
+    db.run(`create table if not exists horizons (
+      owner text not null,
+      team_id text not null,
+      before text,
+      at integer not null,
+      synced integer not null,
+      primary key (owner, team_id)
+    )`);
   })();
-  db.run(`create table if not exists channel_pins (
-    owner text not null,
-    channel_id text not null,
-    space_id text not null,
-    primary key (owner, channel_id)
-  )`);
-  db.run(`create table if not exists space_rules (
-    owner text not null,
-    position integer not null,
-    space_id text not null,
-    channels text not null,
-    primary key (owner, position)
-  )`);
-  db.run(`create table if not exists horizons (
-    team_id text primary key,
-    before text,
-    at integer not null,
-    synced integer not null
-  )`);
   // An agent run dies with the app; without this its question would look pending forever.
   db.run(
     "update asks set error = 'Horse quit before the agent answered' where answer is null and error is null",
@@ -127,130 +133,6 @@ export function openStore(path: string) {
       ?.value;
   const set = (key: string, value: string) =>
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
-
-  // The server's own view of the thread: unread until the user views its latest post.
-  const isUnread =
-    "json_extract(data, '$.last_viewed_at') < coalesce(json_extract(data, '$.last_reply_at'), last_at)";
-  const columns = `data, space, settled, ${isUnread} as unread`;
-  type Row = { data: string; space: string; settled: number; unread: number };
-  const filed = ({ data, space, settled, unread }: Row): Filed => ({
-    data,
-    space,
-    settled: settled === 1,
-    unread: unread === 1,
-  });
-
-  const spaceRules = (owner: string, rules?: SpaceRule[]): SpaceRule[] => {
-    if (rules)
-      db.transaction(() => {
-        db.run("delete from space_rules where owner = ?", [owner]);
-        rules.forEach(({ spaceId, channelIds }, position) => {
-          if (!channelIds.length || !db.query("select 1 from spaces where id = ?").get(spaceId))
-            throw new Error("Choose channels and an existing space for each rule.");
-          db.run(
-            "insert into space_rules (owner, position, space_id, channels) values (?, ?, ?, ?)",
-            [owner, position, spaceId, JSON.stringify(channelIds)],
-          );
-        });
-      })();
-    return db
-      .query<{ spaceId: string; channels: string }, [string]>(
-        "select space_id as spaceId, channels from space_rules where owner = ? order by position",
-      )
-      .all(owner)
-      .map(({ spaceId, channels }) => ({ spaceId, channelIds: JSON.parse(channels) }));
-  };
-
-  // A thread that got a new message comes back from wherever the user settled it.
-  const saveThread = (server: string, { id, lastAt, data, mention }: Stored) => {
-    const destination =
-      mention &&
-      spaceRules(mention.owner).find((rule) => rule.channelIds.includes(mention.channelId))
-        ?.spaceId;
-    // Replaying an unread thread must not undo a manual move.
-    return filed(
-      db
-        .query<Row, [string, string, number, string, string | null]>(
-          `insert into threads (id, server, last_at, data, space) values (?, ?, ?, ?, coalesce(?5, 'guest'))
-           on conflict (id) do update set
-             space = case when ?5 is not null and
-               json_extract(excluded.data, '$.unread_mentions') > coalesce(json_extract(data, '$.unread_mentions'), 0)
-               then excluded.space else space end,
-             settled = settled and excluded.last_at <= last_at,
-             last_at = excluded.last_at,
-             data = excluded.data
-           returning ${columns}`,
-        )
-        .get(id, server, lastAt, data, destination ?? null)!,
-    );
-  };
-  const horizon = (teamId: string) =>
-    db
-      .query<Horizon, [string]>("select before, at, synced from horizons where team_id = ?")
-      .get(teamId) ?? undefined;
-  const setHorizon = (teamId: string, { before, at, synced }: Horizon) =>
-    db.run("insert or replace into horizons (team_id, before, at, synced) values (?, ?, ?, ?)", [
-      teamId,
-      before,
-      at,
-      synced,
-    ]);
-
-  const named = (name: string) => {
-    if (name.trim() === "") throw new Error("A space needs a name");
-    return name.trim();
-  };
-  /** Applies the change, if any, and answers with every space in order. */
-  const spaces = (change?: SpaceChange, owner?: string) => {
-    if ((change?.type === "rename" || change?.type === "delete") && change.id === guest)
-      throw new Error("Guest stays as it is");
-    if (change?.type === "add")
-      db.run(
-        "insert into spaces (id, name, position) values (?, ?, (select coalesce(min(position), 0) - 1 from spaces))",
-        [crypto.randomUUID(), named(change.name)],
-      );
-    if (change?.type === "rename")
-      db.run("update spaces set name = ? where id = ?", [named(change.name), change.id]);
-    // The deleted space's threads go to the guest space, settled ones staying settled.
-    if (change?.type === "delete")
-      db.transaction(() => {
-        db.run("update threads set space = ? where space = ?", [guest, change.id]);
-        db.run("delete from space_rules where space_id = ?", [change.id]);
-        db.run("delete from channel_pins where space_id = ?", [change.id]);
-        db.run("delete from spaces where id = ?", [change.id]);
-      })();
-    if (change?.type === "pin") {
-      if (owner === undefined) throw new Error("Channel pins need a connected account");
-      if (change.spaceId === null) {
-        db.run("delete from channel_pins where owner = ? and channel_id = ?", [
-          owner,
-          change.channelId,
-        ]);
-      } else {
-        const { changes } = db.run(
-          `insert into channel_pins (owner, channel_id, space_id)
-           select ?, ?, id from spaces where id = ?
-           on conflict (owner, channel_id) do update set space_id = excluded.space_id`,
-          [owner, change.channelId, change.spaceId],
-        );
-        if (changes === 0) throw new Error("The destination space no longer exists");
-      }
-    }
-    const listed = db
-      .query<Space, []>("select id, name from spaces order by position, rowid")
-      .all();
-    if (owner === undefined) return listed;
-    const pins = db
-      .query<{ channel_id: string; space_id: string }, [string]>(
-        "select channel_id, space_id from channel_pins where owner = ? order by rowid",
-      )
-      .all(owner);
-    return listed.map(({ id, name }) => ({
-      id,
-      name,
-      pinnedChannelIds: pins.filter((pin) => pin.space_id === id).map((pin) => pin.channel_id),
-    }));
-  };
 
   return {
     draft: db.transaction(({ owner, id, patch }: DraftRequest): SavedDraft | null => {
@@ -299,58 +181,245 @@ export function openStore(path: string) {
         .all(owner)
         .map(({ id }) => id);
     },
+    settings: async (): Promise<Settings> => ({
+      theme: (get("theme") as Theme | undefined) ?? "dark",
+      debug: get("debug") === "true",
+      // Saved comma separated, as String() writes an array.
+      collapsed: get("collapsed")?.split(",").filter(Boolean) ?? [],
+      collapsedChannelCategories: JSON.parse(get("collapsedChannelCategories") ?? "[]"),
+      channelOrder: JSON.parse(get("channelOrder") ?? "[]"),
+      hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
+      hideEmpty: get("hideEmpty") === "true",
+      server: get("server") ?? "",
+      userAgent: get("userAgent") ?? "",
+      ...noCookies,
+      ...JSON.parse((await secrets.get(cookiesKey)) ?? "{}"),
+    }),
+    setPreferences: (preferences: Partial<Preferences>) => {
+      for (const [key, value] of Object.entries(preferences))
+        set(
+          key,
+          key === "collapsedChannelCategories" || key === "channelOrder"
+            ? JSON.stringify(value)
+            : String(value),
+        );
+    },
+    setConnection: async ({ server, userAgent, token, session, antibot }: Connection) => {
+      if (token || session || antibot)
+        await secrets.set({ ...cookiesKey, value: JSON.stringify({ token, session, antibot }) });
+      else await secrets.delete(cookiesKey);
+      set("server", server);
+      set("userAgent", userAgent);
+    },
+    account: (owner: string) => accountStore(db, owner),
+  };
+}
+
+function accountStore(db: Database, owner: string) {
+  db.transaction(() => {
+    if (db.query("select 1 from spaces where owner = ?").get(owner)) return;
+    defaultSpaces.forEach(({ id, name }, position) =>
+      db.run("insert into spaces (owner, id, name, position) values (?, ?, ?, ?)", [
+        owner,
+        id,
+        name,
+        position,
+      ]),
+    );
+    // Pins and rules prove the destination id belonged to this account, but not its global name.
+    db.run(
+      `insert or ignore into spaces (owner, id, name, position)
+      select owner, space_id, 'Recovered space', 2 from channel_pins where owner = ?1
+      union select owner, space_id, 'Recovered space', 2 from space_rules where owner = ?1`,
+      [owner],
+    );
+  })();
+  // The server's view of the thread: unread until the user views its latest post.
+  const isUnread =
+    "json_extract(data, '$.last_viewed_at') < coalesce(json_extract(data, '$.last_reply_at'), last_at)";
+  const columns = `data, space, settled, ${isUnread} as unread`;
+  type Row = { data: string; space: string; settled: number; unread: number };
+  const filed = ({ data, space, settled, unread }: Row): Filed => ({
+    data,
+    space,
+    settled: settled === 1,
+    unread: unread === 1,
+  });
+
+  const spaceRules = (rules?: SpaceRule[]): SpaceRule[] => {
+    if (rules)
+      db.transaction(() => {
+        db.run("delete from space_rules where owner = ?", [owner]);
+        rules.forEach(({ spaceId, channelIds }, position) => {
+          if (
+            !channelIds.length ||
+            !db.query("select 1 from spaces where owner = ? and id = ?").get(owner, spaceId)
+          )
+            throw new Error("Choose channels and an existing space for each rule.");
+          db.run(
+            "insert into space_rules (owner, position, space_id, channels) values (?, ?, ?, ?)",
+            [owner, position, spaceId, JSON.stringify(channelIds)],
+          );
+        });
+      })();
+    return db
+      .query<{ spaceId: string; channels: string }, [string]>(
+        "select space_id as spaceId, channels from space_rules where owner = ? order by position",
+      )
+      .all(owner)
+      .map(({ spaceId, channels }) => ({ spaceId, channelIds: JSON.parse(channels) }));
+  };
+
+  // A thread that got a new message comes back from wherever the user settled it.
+  const saveThread = ({ id, lastAt, data, mention }: Stored) => {
+    const destination =
+      mention && spaceRules().find((rule) => rule.channelIds.includes(mention.channelId))?.spaceId;
+    // Replaying an unread thread must not undo a manual move.
+    return filed(
+      db
+        .query<Row, [string, string, number, string, string | null]>(
+          `insert into threads (id, owner, last_at, data, space) values (?, ?, ?, ?, coalesce(?5, 'guest'))
+           on conflict (owner, id) do update set
+             space = case when ?5 is not null and
+               json_extract(excluded.data, '$.unread_mentions') > coalesce(json_extract(data, '$.unread_mentions'), 0)
+               then excluded.space else space end,
+             settled = settled and excluded.last_at <= last_at,
+             last_at = excluded.last_at,
+             data = excluded.data
+           returning ${columns}`,
+        )
+        .get(id, owner, lastAt, data, destination ?? null)!,
+    );
+  };
+  const horizon = (teamId: string) =>
+    db
+      .query<Horizon, [string, string]>(
+        "select before, at, synced from horizons where owner = ? and team_id = ?",
+      )
+      .get(owner, teamId) ?? undefined;
+  const setHorizon = (teamId: string, { before, at, synced }: Horizon) =>
+    db.run(
+      "insert or replace into horizons (owner, team_id, before, at, synced) values (?, ?, ?, ?, ?)",
+      [owner, teamId, before, at, synced],
+    );
+
+  const named = (name: string) => {
+    if (name.trim() === "") throw new Error("A space needs a name");
+    return name.trim();
+  };
+  /** Applies the change, if any, and answers with every space in order. */
+  const spaces = (change?: SpaceChange) => {
+    if ((change?.type === "rename" || change?.type === "delete") && change.id === guest)
+      throw new Error("Guest stays as it is");
+    if (change?.type === "add")
+      db.run(
+        "insert into spaces (owner, id, name, position) values (?, ?, ?, (select coalesce(min(position), 0) - 1 from spaces where owner = ?1))",
+        [owner, crypto.randomUUID(), named(change.name)],
+      );
+    if (change?.type === "rename")
+      db.run("update spaces set name = ? where owner = ? and id = ?", [
+        named(change.name),
+        owner,
+        change.id,
+      ]);
+    // The deleted space's threads go to the guest space, settled ones staying settled.
+    if (change?.type === "delete")
+      db.transaction(() => {
+        db.run("update threads set space = ? where owner = ? and space = ?", [
+          guest,
+          owner,
+          change.id,
+        ]);
+        db.run("delete from space_rules where owner = ? and space_id = ?", [owner, change.id]);
+        db.run("delete from channel_pins where owner = ? and space_id = ?", [owner, change.id]);
+        db.run("delete from spaces where owner = ? and id = ?", [owner, change.id]);
+      })();
+    if (change?.type === "pin") {
+      if (change.spaceId === null) {
+        db.run("delete from channel_pins where owner = ? and channel_id = ?", [
+          owner,
+          change.channelId,
+        ]);
+      } else {
+        const { changes } = db.run(
+          `insert into channel_pins (owner, channel_id, space_id)
+           select ?, ?, id from spaces where owner = ?1 and id = ?
+           on conflict (owner, channel_id) do update set space_id = excluded.space_id`,
+          [owner, change.channelId, change.spaceId],
+        );
+        if (changes === 0) throw new Error("The destination space no longer exists");
+      }
+    }
+    const listed = db
+      .query<Space, [string]>(
+        "select id, name from spaces where owner = ? order by position, rowid",
+      )
+      .all(owner);
+    const pins = db
+      .query<{ channel_id: string; space_id: string }, [string]>(
+        "select channel_id, space_id from channel_pins where owner = ? order by rowid",
+      )
+      .all(owner);
+    return listed.map(({ id, name }) => ({
+      id,
+      name,
+      pinnedChannelIds: pins.filter((pin) => pin.space_id === id).map((pin) => pin.channel_id),
+    }));
+  };
+
+  return {
     spaceRules,
     saveThread,
     horizon,
     setHorizon,
     spaces,
-    thread: (id: string, server: string): Filed | undefined => {
+    thread: (id: string): Filed | undefined => {
       const row = db
-        .query<Row, [string, string]>(`select ${columns} from threads where id = ? and server = ?`)
-        .get(id, server);
+        .query<Row, [string, string]>(`select ${columns} from threads where id = ? and owner = ?`)
+        .get(id, owner);
       return row ? filed(row) : undefined;
     },
-    removeThread: (id: string, server: string) =>
-      db.run("delete from threads where id = ? and server = ?", [id, server]).changes > 0,
-    unreadThread: (id: string, server: string): Filed | undefined => {
+    removeThread: (id: string) =>
+      db.run("delete from threads where id = ? and owner = ?", [id, owner]).changes > 0,
+    unreadThread: (id: string): Filed | undefined => {
       const row = db
         .query<Row, [string, string]>(
-          `select ${columns} from threads where id = ? and server = ? and ${isUnread}`,
+          `select ${columns} from threads where id = ? and owner = ? and ${isUnread}`,
         )
-        .get(id, server);
+        .get(id, owner);
       return row ? filed(row) : undefined;
     },
     /** Files the thread; undefined when it isn't stored. */
     place: (id: string, { space, settled }: Place) => {
       const row = db
-        .query<Row, [string, number, string]>(
-          `update threads set space = ?, settled = ? where id = ? returning ${columns}`,
+        .query<Row, [string, number, string, string]>(
+          `update threads set space = ?, settled = ? where id = ? and owner = ? returning ${columns}`,
         )
-        .get(space, settled ? 1 : 0, id);
+        .get(space, settled ? 1 : 0, id, owner);
       return row ? filed(row) : undefined;
     },
     /** Notes the user viewed the thread at `at`; undefined when it isn't stored. */
     read: (id: string, at: number, mentions?: number) => {
       const row = db
-        .query<Row, [number, number | null, string]>(
+        .query<Row, [number, number | null, string, string]>(
           `update threads set data = json_set(data, '$.last_viewed_at', ?,
              '$.unread_mentions', coalesce(?, json_extract(data, '$.unread_mentions')))
-           where id = ? returning ${columns}`,
+           where id = ? and owner = ? returning ${columns}`,
         )
-        .get(at, mentions ?? null, id);
+        .get(at, mentions ?? null, id, owner);
       return row ? filed(row) : undefined;
     },
     /** Returns the threads whose read state changed, for lists already on screen. */
-    readAllBut: (server: string, unreadIds: readonly string[]) =>
+    readAllBut: (unreadIds: readonly string[]) =>
       db
         .query<Row, [string, string]>(
           `update threads set data = json_set(data, '$.last_viewed_at', last_at, '$.unread_mentions', 0)
-         where server = ? and ${isUnread} and id not in (select value from json_each(?))
+         where owner = ? and ${isUnread} and id not in (select value from json_each(?))
          returning ${columns}`,
         )
-        .all(server, JSON.stringify(unreadIds))
+        .all(owner, JSON.stringify(unreadIds))
         .map(filed),
-    counts: (server: string): SpaceCounts =>
+    counts: (): SpaceCounts =>
       Object.fromEntries(
         db
           .query<{ space: string; open: number; settled: number; unread: number }, [string]>(
@@ -358,23 +427,23 @@ export function openStore(path: string) {
                     count(case when settled = 0 then 1 end) as open,
                     count(case when settled = 1 then 1 end) as settled,
                     count(case when settled = 0 and ${isUnread} then 1 end) as unread
-             from threads where server = ? group by space`,
+             from threads where owner = ? group by space`,
           )
-          .all(server)
+          .all(owner)
           .map(({ space, ...count }) => [space, count]),
       ),
     /** Unread mentions in replies, which Mattermost tracks separately from channel root posts. */
-    threadMentions: (server: string): Readonly<Record<string, number>> =>
+    threadMentions: (): Readonly<Record<string, number>> =>
       Object.fromEntries(
         db
           .query<{ channel: string; n: number }, [string]>(
             `select json_extract(data, '$.post.channel_id') as channel,
                     sum(json_extract(data, '$.unread_mentions')) as n
              from threads
-             where server = ? and ${isUnread} and json_extract(data, '$.unread_mentions') > 0
+             where owner = ? and ${isUnread} and json_extract(data, '$.unread_mentions') > 0
              group by channel`,
           )
-          .all(server)
+          .all(owner)
           .map(({ channel, n }) => [channel, n]),
       ),
     /**
@@ -384,10 +453,10 @@ export function openStore(path: string) {
      * while it reaches past what is stored.
      */
     threads: async (
-      server: string,
       teamIds: readonly string[],
       { space, settled, cursor }: Place & { cursor?: string },
       older: Older,
+      onRouted?: (rows: Map<string, Filed>) => Promise<void>,
     ): Promise<{ threads: Filed[]; cursor?: string }> => {
       const after: { at: number; id: string } = cursor
         ? JSON.parse(cursor)
@@ -413,10 +482,10 @@ export function openStore(path: string) {
             [string, string, number, number, number, string, number]
           >(
             `select id, last_at, ${columns} from threads
-             where server = ? and space = ? and settled = ? and last_at >= ? and (last_at, id) < (?, ?)
+             where owner = ? and space = ? and settled = ? and last_at >= ? and (last_at, id) < (?, ?)
              order by last_at desc, id desc limit ?`,
           )
-          .all(server, space, settled ? 1 : 0, floor, after.at, after.id, pageSize);
+          .all(owner, space, settled ? 1 : 0, floor, after.at, after.id, pageSize);
         const last = rows.at(-1);
         if (rows.length === pageSize || !edge)
           return {
@@ -429,7 +498,12 @@ export function openStore(path: string) {
         const synced = edge.horizon?.synced ?? Date.now();
         // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
         const page = await older(edge.teamId, edge.horizon?.before ?? undefined);
-        for (const thread of page.threads) saveThread(server, thread);
+        // Older Guest pages can also populate spaces the view has already listed.
+        const routed = new Map<string, Filed>();
+        for (const thread of page.threads) {
+          const row = saveThread(thread);
+          if (row.space !== guest) routed.set(thread.id, row);
+        }
         setHorizon(edge.teamId, {
           before: page.before,
           at: Math.min(
@@ -438,45 +512,17 @@ export function openStore(path: string) {
           ),
           synced,
         });
+        // oxlint-disable-next-line no-await-in-loop -- publish each stored page even if the next fails
+        if (routed.size && onRouted) await onRouted(routed);
       }
-    },
-    settings: async (): Promise<Settings> => ({
-      theme: (get("theme") as Theme | undefined) ?? "dark",
-      debug: get("debug") === "true",
-      // Saved comma separated, as String() writes an array.
-      collapsed: get("collapsed")?.split(",").filter(Boolean) ?? [],
-      collapsedChannelCategories: JSON.parse(get("collapsedChannelCategories") ?? "[]"),
-      channelOrder: JSON.parse(get("channelOrder") ?? "[]"),
-      hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
-      hideEmpty: get("hideEmpty") === "true",
-      server: get("server") ?? "",
-      userAgent: get("userAgent") ?? "",
-      ...noCookies,
-      ...JSON.parse((await secrets.get(cookiesKey)) ?? "{}"),
-    }),
-    setPreferences: (preferences: Partial<Preferences>) => {
-      for (const [key, value] of Object.entries(preferences))
-        set(
-          key,
-          key === "collapsedChannelCategories" || key === "channelOrder"
-            ? JSON.stringify(value)
-            : String(value),
-        );
-    },
-    setConnection: async ({ server, userAgent, token, session, antibot }: Connection) => {
-      set("server", server);
-      set("userAgent", userAgent);
-      if (token || session || antibot)
-        await secrets.set({ ...cookiesKey, value: JSON.stringify({ token, session, antibot }) });
-      else await secrets.delete(cookiesKey);
     },
     asks: () => {
       const rows = db
         .query<
           { message_id: string; question: string; answer: string | null; error: string | null },
-          []
-        >("select message_id, question, answer, error from asks order by id")
-        .all();
+          [string]
+        >("select message_id, question, answer, error from asks where owner = ? order by id")
+        .all(owner);
       const asks: Record<string, Ask[]> = {};
       for (const { message_id, question, answer, error } of rows)
         (asks[message_id] ??= []).push({
@@ -489,8 +535,8 @@ export function openStore(path: string) {
     /** Saves the question before the agent runs, then its answer or failure. */
     ask: async (question: Question, agent: (question: Question) => Promise<string>) => {
       const { lastInsertRowid: id } = db.run(
-        "insert into asks (thread_id, message_id, question) values (?, ?, ?)",
-        [question.threadId, question.messageId, question.text],
+        "insert into asks (owner, thread_id, message_id, question) values (?, ?, ?, ?)",
+        [owner, question.threadId, question.messageId, question.text],
       );
       try {
         const answer = await agent(question);

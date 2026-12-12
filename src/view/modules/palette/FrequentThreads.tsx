@@ -11,14 +11,32 @@ export function FrequentThreads({
   frequentThreads,
   onOpen,
 }: Pick<Backend, "frequentThreads"> & { onOpen: () => void }) {
-  const [threads, setThreads] = useState<FrequentThread[]>([]);
+  const [threads, setThreads] = useState<FrequentThread[] | null>();
   const { send } = AppActor.useActorRef();
   useEffect(() => {
-    void frequentThreads()
-      .then(setThreads)
-      .catch(() => {});
-  }, [frequentThreads]);
-  if (!threads.length) return null;
+    if (threads !== undefined) return;
+    let active = true;
+    void frequentThreads().then(
+      (result) => {
+        if (active) setThreads(result);
+      },
+      () => {
+        if (active) setThreads(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [frequentThreads, threads]);
+  if (threads === null)
+    return (
+      <CommandGroup heading="Most opened threads">
+        <CommandItem value="Retry loading threads" onSelect={() => setThreads(undefined)}>
+          Couldn’t load threads. Retry
+        </CommandItem>
+      </CommandGroup>
+    );
+  if (!threads?.length) return null;
 
   return (
     <CommandGroup

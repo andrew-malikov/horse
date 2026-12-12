@@ -90,6 +90,7 @@ export function Sidebar({
   const [previous, setList] = useState<"spaces" | "channels" | "saved">("spaces");
   const [selection, select] = useState<SpaceSelection | null>(null);
   const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const settled = AppActor.useSelector((s) => s.context.settled);
   const toggleItem: SelectionProps["toggleItem"] = (kind, id) => {
     if (!selection) return;
@@ -161,6 +162,7 @@ export function Sidebar({
                 {spaces.map(({ id, name }) => (
                   <DropdownMenuItem key={id} onSelect={() => move(id, selection)}>
                     {name}
+                    {hidden.includes(id) && " (hidden)"}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -411,7 +413,12 @@ function SpaceList({
     setOver(true);
   };
   // A collapsed space isn't listed, so it isn't known to be empty and stays.
-  if (hideEmpty && list?.threads.length === 0 && !(pinned?.length ?? pinnedChannelIds?.length))
+  if (
+    hideEmpty &&
+    !list?.failed &&
+    list?.threads.length === 0 &&
+    !(pinned?.length ?? pinnedChannelIds?.length)
+  )
     return null;
   return (
     <section
@@ -548,7 +555,7 @@ function SpaceList({
               );
             })}
           </SidebarMenu>
-          {list.cursor !== undefined && (
+          {(list.failed || list.cursor !== undefined) && (
             <Button
               variant="ghost"
               size="xs"
@@ -556,7 +563,11 @@ function SpaceList({
               disabled={list.listing !== null}
               onClick={() => send({ type: "more", space })}
             >
-              More threads
+              {list.failed
+                ? list.listing
+                  ? "Retrying…"
+                  : "Couldn’t load threads. Retry"
+                : "More threads"}
             </Button>
           )}
         </>
@@ -633,7 +644,8 @@ function SpaceMenu({
         <DialogContent showCloseButton={false} className="sm:max-w-sm">
           <DialogTitle>Delete {name}?</DialogTitle>
           <DialogDescription>
-            Its threads move to Guest and its channel pins are removed.
+            Its threads move to Guest. Channel pins and rules that move threads to this space are
+            removed.
           </DialogDescription>
           <DialogFooter>
             <DialogClose asChild>

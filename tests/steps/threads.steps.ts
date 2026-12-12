@@ -759,7 +759,7 @@ Given("a direct message has a long history", ({ page }) => {
         ...oldest,
         id: `history-${i}`,
         at: oldest.at - (40 - i) * 60_000,
-        text: `Earlier message ${i}`,
+        text: i === 15 ? `[Design reply](/team/pl/${"f".repeat(26)})` : `Earlier message ${i}`,
       }));
       return { ...result, messages: [...history, ...result.messages] };
     },
@@ -842,6 +842,52 @@ When("Horse reconnects", async ({ page }) => {
 
 When("I draft the reply {string}", async ({ page }, text: string) => {
   await page.getByRole("textbox", { name: "Reply" }).fill(text);
+});
+
+const delayedReply = new WeakMap<Page, () => void>();
+
+Given("the first reply is delayed", ({ page }) => {
+  const backend = mockBackend();
+  const gate = Promise.withResolvers<void>();
+  return open(page, {
+    ...backend,
+    reply: async (input) => {
+      if (delayedReply.has(page)) return backend.reply(input);
+      delayedReply.set(page, gate.resolve);
+      await gate.promise;
+      throw new Error("Temporarily offline");
+    },
+  });
+});
+
+When("the delayed reply fails", async ({ page }) => {
+  await expect.poll(() => delayedReply.has(page)).toBe(true);
+  delayedReply.get(page)!();
+  await expect(page.getByRole("textbox", { name: "Reply" })).toBeEditable();
+});
+
+Then("the reply destination includes {string}", async ({ page }, destination: string) => {
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await expect.poll(() => reply.getAttribute("aria-description")).toContain(destination);
+});
+
+Then("the composer has no send error", async ({ page }) => {
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+Given("clearing the sent draft fails once", ({ page }) => {
+  const backend = mockBackend();
+  let fail = true;
+  return open(page, {
+    ...backend,
+    draft: (request) => {
+      if (fail && request.patch?.state === null) {
+        fail = false;
+        throw new Error("Disk unavailable");
+      }
+      return backend.draft(request);
+    },
+  });
 });
 
 Given("the first reply fails", ({ page }) => {
@@ -934,6 +980,18 @@ Then("I see the message {string}", async ({ page }, text: string) => {
   await expect(
     page.getByRole("main").getByRole("listitem").filter({ hasText: text }),
   ).toBeVisible();
+});
+
+Then("following {string} and going back restores its position", async ({ page }, name: string) => {
+  const link = page.getByRole("main").getByRole("link", { name });
+  await link.scrollIntoViewIfNeeded();
+  const top = await link.evaluate((element) => element.getBoundingClientRect().top);
+  await link.click();
+  await expect(
+    page.getByRole("main").getByRole("listitem").filter({ hasText: "Feels odd at first" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Go back" }).click();
+  await expect.poll(async () => (await link.boundingBox())?.y).toBeCloseTo(top, 0);
 });
 
 When("I follow the message link {string}", async ({ page }, name: string) => {
@@ -1498,6 +1556,26 @@ When("I paste the text {string} into the reply", async ({ page }, text: string) 
   await page.getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+v");
 });
 
+When(
+  /^I (paste|drop) the file "([^"]+)" into the reply$/,
+  async ({ page }, action: string, name: string) => {
+    await page.getByRole("textbox", { name: "Reply" }).evaluate(
+      (element, payload) => {
+        const data = new DataTransfer();
+        data.items.add(new File(["content"], payload.name, { type: "text/plain" }));
+        const init = { bubbles: true, cancelable: true };
+        element.dispatchEvent(
+          payload.action === "paste"
+            ? new ClipboardEvent("paste", { ...init, clipboardData: data })
+            : new DragEvent("drop", { ...init, dataTransfer: data }),
+        );
+      },
+      { action, name },
+    );
+    await expect(page.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  },
+);
+
 When("I paste a screenshot into the reply", async ({ page }) => {
   await page.evaluate(
     async (bytes) => {
@@ -2010,3 +2088,82 @@ Then(
     await expect(rule.locator("option:checked")).toHaveText(destination);
   },
 );
+
+Given("the first Guest request fails with empty spaces hidden", ({ page }) => {
+  const backend = mockBackend();
+  let first = true;
+  return open(page, {
+    ...backend,
+    settings: async () => ({ ...(await backend.settings()), hideEmpty: true }),
+    threads: async (query) => {
+      if (first && query.space === "guest") {
+        first = false;
+        throw new Error("Offline");
+      }
+      return backend.threads(query);
+    },
+  });
+});
+
+Then("rule 1 takes priority for {string}", async ({ page }, channel: string) => {
+  await expect(page.getByText(`Rule 1 already handles ${channel}.`)).toBeVisible();
+});
+
+When("I press Escape", ({ page }) => page.keyboard.press("Escape"));
+
+When("I dismiss the emoji picker with Escape", async ({ page }) => {
+  await expect(page.getByRole("combobox", { name: "Search emoji" })).toBeFocused();
+  await page.keyboard.press("Escape");
+});
+
+Then("the thread reply box has focus", async ({ page }) => {
+  await expect(threadSheet(page).getByRole("textbox", { name: "Reply in thread" })).toBeFocused();
+});
+
+When("the clipboard rejects writes", async ({ page }) => {
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new Error("Denied");
+    };
+  });
+});
+
+Then("the code copy status is {string}", async ({ page }, status: string) => {
+  await expect(page.getByRole("status").filter({ hasText: status })).toHaveText(status);
+});
+
+Given("the first request for most opened threads fails", ({ page }) => {
+  const backend = mockBackend();
+  let first = true;
+  return open(page, {
+    ...backend,
+    frequentThreads: async () => {
+      if (first) {
+        first = false;
+        throw new Error("Offline");
+      }
+      return backend.frequentThreads();
+    },
+  });
+});
+
+When("I retry most opened threads with the keyboard", async ({ page }) => {
+  const retry = frequentThreads(page).filter({ hasText: "Retry" });
+  await expect(retry).toBeVisible();
+  await commandInput(page).press("Home");
+  await expect(retry).toHaveAttribute("aria-selected", "true");
+  await commandInput(page).press("Enter");
+});
+
+Then("I can reopen {string} from the command bar", async ({ page }, text: string) => {
+  await expect(frequentThreads(page).filter({ hasText: text })).toBeVisible();
+  await expect(commandInput(page)).toBeFocused();
+});
+
+When("I dismiss mention suggestions with Escape", async ({ page }) => {
+  await page.keyboard.type("@al");
+  const suggestions = page.getByRole("listbox", { name: "Mention" });
+  await expect(suggestions).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(suggestions).toBeHidden();
+});

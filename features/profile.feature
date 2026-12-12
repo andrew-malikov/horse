@@ -34,3 +34,10 @@ Feature: My profile from the titlebar
     And I click "Log In"
     And I open my profile
     Then my profile shows "Me Myself"
+
+  Scenario: Keyboard access to profile actions
+    Given the app is open
+    When I clear my custom status with the keyboard
+    Then my profile does not show "On holiday"
+    When I press Escape
+    Then focus returns to "Profile"

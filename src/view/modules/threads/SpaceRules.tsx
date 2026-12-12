@@ -57,6 +57,7 @@ export function SpaceRules({ spaceRules, disabled }: Props & { disabled: boolean
 function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
   const { send } = AppActor.useActorRef();
   const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const categories = AppActor.useSelector((s) => s.context.channels);
   const channels = new Map(
     categories?.flatMap((group) => group.channels.map((channel) => [channel.id, channel] as const)),
@@ -100,6 +101,16 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
         )}
         {rules.map((rule, index) => {
           const { channelIds, spaceId } = rule;
+          const overlaps = channelIds.flatMap((id) => {
+            const first = rules.findIndex((other) => other.channelIds.includes(id));
+            return first < index
+              ? [
+                  <p key={id}>
+                    Rule {first + 1} already handles {channels.get(id)?.name ?? "this channel"}.
+                  </p>,
+                ]
+              : [];
+          });
           const update = (patch: Partial<SpaceRule>) =>
             setRules(rules.with(index, { ...rule, ...patch }));
           const toggle = (id: string) =>
@@ -189,6 +200,9 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
                   </PopoverContent>
                 </Popover>
               </div>
+              {overlaps.length > 0 && (
+                <div className="text-xs text-muted-foreground">{overlaps}</div>
+              )}
               <label className="flex items-center gap-3">
                 Move to
                 <select
@@ -199,6 +213,7 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
                   {spaces.map((space) => (
                     <option key={space.id} value={space.id}>
                       {space.name}
+                      {hidden.includes(space.id) && " (hidden)"}
                     </option>
                   ))}
                 </select>

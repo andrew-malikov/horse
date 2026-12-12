@@ -38,7 +38,7 @@ export function SettingsDialog({
   const busy = !!signIn.progress;
   const settings = AppActor.useSelector((s) => s.context.settings);
   const username = AppActor.useSelector((s) => s.matches("ready") && s.context.me?.username);
-  const error = AppActor.useSelector((s) => s.context.error);
+  const error = AppActor.useSelector((s) => s.context.connectionError);
   const { send } = AppActor.useActorRef();
   const [closingSection, setClosingSection] = useState<(typeof sections)[number]>(sections[0]);
   const section = sections.find((s) => s.id === sectionId) ?? closingSection;

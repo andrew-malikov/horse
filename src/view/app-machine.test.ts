@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
-import type { Settings } from "@domain/settings";
+import type { Connection, Settings } from "@domain/settings";
 import type {
   Category,
   Message,
@@ -45,13 +45,21 @@ const start = (
     posts = async () => ({ messages: [] }),
     channels = async () => [],
     read = async ({ threadId }) => thread(threadId),
+    viewChannel = async () => {},
     counts = async () => ({}),
     beforeLoad = () => {},
+    connect = async () => {},
+    me = async () => ({ name: "Me", username: "me", status: "online" }) as Profile,
+    setStatus = me,
   }: {
     threads?: (input: Place & { cursor?: string }) => Promise<ThreadPage>;
+    viewChannel?: (input: { channelId: string }) => Promise<void>;
     read?: (input: { threadId: string; through: number }) => Promise<Thread>;
     counts?: () => Promise<SpaceCounts>;
     beforeLoad?: () => void;
+    connect?: (connection: Connection) => Promise<void>;
+    me?: () => Promise<Profile>;
+    setStatus?: () => Promise<Profile>;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
     posts?: (input: { channelId: string; cursor?: string }) => Promise<MessagePage>;
     channels?: () => Promise<Category[]>;
@@ -74,6 +82,10 @@ const start = (
           antibot: "",
           userAgent: "",
         })),
+        connect: fromPromise(async ({ input }) => {
+          await connect(input);
+          return input;
+        }),
         load: fromPromise(async () => {
           beforeLoad();
           return {
@@ -88,6 +100,8 @@ const start = (
             } as Profile,
           };
         }),
+        me: fromPromise(me),
+        setStatus: fromPromise(setStatus),
         threads: fromPromise(({ input }) => threads(input)),
         messages: fromPromise(({ input, signal }) =>
           fetchConversation({ posts, messages }, input, signal),
@@ -95,6 +109,7 @@ const start = (
         channels: fromPromise(() => channels()),
         place: fromPromise(async ({ input: { threadId, ...place } }) => thread(threadId, place)),
         read: fromPromise(({ input }) => read(input)),
+        viewChannel: fromPromise(({ input }) => viewChannel(input)),
         counts: fromPromise(() => counts()),
         reply: fromPromise(({ input }) => reply(input)),
         ask: fromPromise(({ input }) => ask(input)),
@@ -105,6 +120,42 @@ const start = (
 const noReply = async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" });
 
 describe("appMachine", () => {
+  it("keeps a status change when an earlier profile lookup finishes late", async () => {
+    const lookup = Promise.withResolvers<Profile>();
+    const change = Promise.withResolvers<Profile>();
+    const actor = start(noReply, undefined, {
+      me: () => lookup.promise,
+      setStatus: () => change.promise,
+    });
+    await waitFor(actor, (s) => s.matches("ready"));
+    actor.send({ type: "profile" });
+    actor.send({ type: "status", status: "away" });
+    actor.send({ type: "profile" });
+    change.resolve({ name: "Me", username: "me", status: "away" });
+    await waitFor(actor, (s) => s.context.me?.status === "away");
+    lookup.resolve({ name: "Me", username: "me", status: "online" });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(actor.getSnapshot().context.me?.status).toBe("away");
+    actor.stop();
+  });
+
+  it("ignores a late failure after a newer profile lookup succeeds", async () => {
+    const first = Promise.withResolvers<Profile>();
+    let calls = 0;
+    const actor = start(noReply, undefined, {
+      me: async () =>
+        ++calls === 1 ? first.promise : { name: "Updated", username: "me", status: "away" },
+    });
+    await waitFor(actor, (s) => s.matches("ready"));
+    actor.send({ type: "profile" });
+    actor.send({ type: "profile" });
+    await waitFor(actor, (s) => s.context.me?.name === "Updated");
+    first.reject(new Error("Stale"));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(actor.getSnapshot().context.error).toBeNull();
+    actor.stop();
+  });
+
   it("loads the account on resume after startup failed without a Settings reconnect", async () => {
     let offline = true;
     const actor = start(noReply, undefined, {
@@ -155,19 +206,33 @@ describe("appMachine", () => {
     expect(b).toEqual([]);
   });
 
-  it("reports a failed reply", async () => {
-    // Arrange
-    const actor = start(async () => {
-      throw new Error("offline");
+  it("keeps a delayed failure with its destination and accepts only one retry", async () => {
+    const first = Promise.withResolvers<Message>();
+    const attempts: string[] = [];
+    const actor = start(async ({ threadId }) => {
+      attempts.push(threadId);
+      return attempts.length === 1
+        ? first.promise
+        : { id: "sent", user: "me", username: "me", at: 1, text: "hi" };
     });
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => s.context.messages.a !== undefined);
 
-    // Act
     actor.send({ type: "reply", text: "hi" });
-    await waitFor(actor, (s) => s.matches("ready") && s.context.error !== null);
+    actor.send({ type: "select", threadId: "b" });
+    first.reject(new Error("offline"));
+    await waitFor(actor, (s) => s.matches("ready"));
+    const { replyErrors, error } = actor.getSnapshot().context;
+    expect(error).toBeNull();
+    expect(replyErrors.a?.message).toContain("offline");
+    expect(replyErrors.b).toBeUndefined();
 
-    // Assert
-    expect(actor.getSnapshot().context.error).toBe("Error: offline");
+    actor.send({ type: "select", threadId: "a" });
+    actor.send({ type: "reply", text: "hi" });
+    actor.send({ type: "reply", text: "hi" });
+    await waitFor(actor, (s) => s.matches("ready"));
+    expect(attempts).toEqual(["a", "a"]);
+    expect(actor.getSnapshot().context.replyErrors.a).toBeUndefined();
+    actor.stop();
   });
 
   it("answers concurrent asks on the message each was asked about", async () => {
@@ -233,6 +298,27 @@ describe("appMachine", () => {
 });
 
 describe("appMachine reconnecting", () => {
+  it("keeps the current account on failed login and clears its questions on logout", async () => {
+    const actor = start(noReply, async () => "answer", {
+      connect: async () => {
+        throw new Error("login refused");
+      },
+    });
+    await waitFor(actor, (s) => s.matches("ready"));
+    actor.send({ type: "ask", messageId: "m", text: "private" });
+    await waitFor(actor, (s) => s.context.asks.m?.[0]?.answer === "answer");
+    actor.send({
+      type: "connect",
+      connection: { server: "other", token: "bad", session: "", antibot: "", userAgent: "" },
+    });
+    const failure = await waitFor(actor, (s) => s.matches("ready") && s.context.error !== null);
+    expect(failure.context.settings).toMatchObject({ server: "s", token: "t" });
+    expect(failure.context.asks.m?.[0]?.question).toBe("private");
+    actor.send({ type: "logout" });
+    const loggedOut = await waitFor(actor, (s) => s.matches("ready") && s.context.me === null);
+    expect(loggedOut.context.asks).toEqual({});
+  });
+
   it("lists the new server's channels, not the old one's", async () => {
     // Arrange
     const servers = [["old"], ["new"]].map((names) =>
@@ -464,6 +550,57 @@ describe("appMachine with a live server", () => {
       id: "a",
       unread: false,
     });
+  });
+
+  it("waits for the newest reply after returning to history or following a link", async () => {
+    const reads: string[] = [];
+    const actor = start(noReply, undefined, {
+      messages: async () => ({ messages: [await noReply()] }),
+      read: async ({ threadId }) => {
+        reads.push(threadId);
+        return thread(threadId);
+      },
+    });
+    await waitFor(actor, (s) => !!s.context.messages.a);
+    actor.send({ type: "position", id: "a", anchor: { messageId: "m", offset: -20 } });
+    actor.send({
+      type: "select",
+      threadId: "b",
+      link: { kind: "thread", id: "b", name: "b", messageId: "m" },
+    });
+    actor.send({ type: "thread", thread: thread("b", { unread: true }) });
+    await waitFor(actor, (s) => !!s.context.messages.b);
+    actor.send({ type: "thread", thread: thread("a", { unread: true }) });
+    actor.send({ type: "go", direction: "back" });
+    actor.send({ type: "focusChanged", focused: false });
+    actor.send({ type: "focusChanged", focused: true });
+    expect(reads).toEqual([]);
+    actor.send({ type: "position", id: "a", anchor: null });
+    await waitFor(actor, (s) => !s.context.lists.guest?.threads.find((t) => t.id === "a")?.unread);
+    expect(reads).toEqual(["a"]);
+    actor.stop();
+  });
+
+  it("only views a restored channel at the bottom in a focused window", async () => {
+    const views: string[] = [];
+    const actor = start(noReply, undefined, {
+      posts: async () => ({ messages: [await noReply()] }),
+      viewChannel: async ({ channelId }) => {
+        views.push(channelId);
+      },
+    });
+    await waitFor(actor, (s) => !!s.context.messages.a);
+    actor.send({ type: "focusChanged", focused: false });
+    actor.send({ type: "selectChannel", channelId: "c" });
+    await waitFor(actor, (s) => !!s.context.messages.c);
+    actor.send({ type: "position", id: "c", anchor: { messageId: "m", offset: -10 } });
+    actor.send({ type: "select", threadId: "a" });
+    actor.send({ type: "focusChanged", focused: true });
+    actor.send({ type: "go", direction: "back" });
+    expect(views).toEqual([]);
+    actor.send({ type: "position", id: "c", anchor: null });
+    expect(views).toEqual(["c"]);
+    actor.stop();
   });
 
   it("waits for the focused thread to catch up before marking its loaded replies read", async () => {

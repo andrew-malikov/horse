@@ -53,6 +53,7 @@ type ComposerProps = {
   id: string;
   label: string;
   placeholder: string;
+  destination: string;
   disabled: boolean;
   canSchedule: boolean;
   users: FindUsers;
@@ -75,11 +76,16 @@ const emptyDraft: Draft = { files: [], pendingFileReads: 0, revision: 0 };
 type UpdateDraft = (change: (current: Draft) => Draft) => void;
 
 // Order writes and reads even if the composer unmounts before a save comes back.
-const draftWrites = new WeakMap<Backend["draft"], Map<string, Promise<void>>>();
+// A remounted composer must also wait for files still being read before loading the saved draft.
+const fileReads = new Map<string, Promise<void>>();
+// Keep an unsaved snapshot on failure, including a failed clear after a successful send.
+const draftWrites = new WeakMap<Backend["draft"], Map<string, Promise<SavedDraft | undefined>>>();
+const saveError = "Couldn’t save this draft.";
 
 /** The message box: plain markdown text, with @mentions shown as chips that send as `@username`, and files. */
 export function Composer({ id, ...props }: ComposerProps) {
   const { draft: accessDraft } = useConversationServices();
+  const failure = AppActor.useSelector((s) => s.context.replyErrors[id]);
   const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId === id);
   const owner = AppActor.useSelector(({ context: { settings, me } }) =>
     me
@@ -107,11 +113,13 @@ export function Composer({ id, ...props }: ComposerProps) {
     // A composer reopened during a send waits for that send's draft update before restoring.
     if (!owner || sending || loadError === key || draftCache.current.has(key)) return;
     let active = true;
-    const pending = draftWrites.get(accessDraft)?.get(key);
+
     void (async () => {
-      await pending?.catch(() => undefined);
-      const saved = await accessDraft({ owner, id });
+      await fileReads.get(key);
+      const unsaved = await draftWrites.get(accessDraft)?.get(key);
+      const saved = unsaved ?? (await accessDraft({ owner, id }));
       if (!active) return;
+      if (unsaved) setSaveErrors((errors) => ({ ...errors, [key]: saveError }));
       putDraft(key, { ...emptyDraft, ...saved });
     })().catch(() => {
       if (active) setLoadError(key);
@@ -126,26 +134,25 @@ export function Composer({ id, ...props }: ComposerProps) {
       let pending = draftWrites.get(accessDraft);
       if (!pending) draftWrites.set(accessDraft, (pending = new Map()));
       const writes = pending;
-      const write = (writes.get(key) ?? Promise.resolve())
-        .then(
-          () => accessDraft({ owner, id, patch }),
-          () =>
-            accessDraft({
-              owner,
-              id,
-              patch: { state: snapshot.state ?? null, files: snapshot.files },
-            }),
+      const write = (writes.get(key) ?? Promise.resolve(undefined))
+        .then((unsaved) =>
+          accessDraft({
+            owner,
+            id,
+            patch: unsaved ? { state: snapshot.state ?? null, files: snapshot.files } : patch,
+          }),
         )
-        .then(() => undefined);
+        .then(
+          () => undefined,
+          () => ({ state: snapshot.state, files: snapshot.files }),
+        );
       writes.set(key, write);
-      void write.then(
-        () => {
-          if (writes.get(key) !== write) return;
-          writes.delete(key);
-          setSaveErrors((errors) => (errors[key] ? { ...errors, [key]: "" } : errors));
-        },
-        () => setSaveErrors((errors) => ({ ...errors, [key]: "Couldn’t save this draft." })),
-      );
+      void write.then((unsaved) => {
+        if (writes.get(key) !== write) return;
+        if (!unsaved) writes.delete(key);
+        const error = unsaved ? saveError : "";
+        setSaveErrors((errors) => (errors[key] || error ? { ...errors, [key]: error } : errors));
+      });
     },
     [accessDraft, id, key, owner, setSaveErrors],
   );
@@ -174,7 +181,7 @@ export function Composer({ id, ...props }: ComposerProps) {
           </div>
         ) : (
           <p role="status" className="text-muted-foreground">
-            Loading draft…
+            {sending ? "Sending…" : "Loading draft…"}
           </p>
         )}
       </div>
@@ -189,6 +196,10 @@ export function Composer({ id, ...props }: ComposerProps) {
       showMeeting={props.showMeeting}
       reply={{
         draft: current,
+        destination: props.destination,
+        failure,
+        sending,
+        draftKey: key,
         updateDraft,
         saveError: saveErrors[key],
         retrySave: () => persist({ state: current.state ?? null, files: current.files }, current),
@@ -236,7 +247,10 @@ export function EditComposer({
   );
 }
 
-type ReplyInput = Pick<ComposerProps, "canSchedule" | "onSend"> & {
+type ReplyInput = Pick<ComposerProps, "canSchedule" | "onSend" | "destination"> & {
+  failure?: { message: string; scheduledAt?: number };
+  sending: boolean;
+  draftKey: string;
   draft: Draft;
   updateDraft: UpdateDraft;
   saveError?: string;
@@ -275,22 +289,29 @@ function MessageInput({
       pendingFileReads: current.pendingFileReads + 1,
       fileError: undefined,
     }));
-    try {
-      const read = await Promise.all(
-        picked.map(async (file) => ({ name: file.name, data: await dataUri(file) })),
-      );
-      reply.updateDraft((current) => ({
-        ...current,
-        pendingFileReads: current.pendingFileReads - 1,
-        files: [...current.files, ...read],
-      }));
-    } catch {
-      reply.updateDraft((current) => ({
-        ...current,
-        pendingFileReads: current.pendingFileReads - 1,
-        fileError: "Could not read the attachment.",
-      }));
-    }
+    const key = reply.draftKey;
+    const readFiles = async () => {
+      try {
+        const read = await Promise.all(
+          picked.map(async (file) => ({ name: file.name, data: await dataUri(file) })),
+        );
+        reply.updateDraft((current) => ({
+          ...current,
+          pendingFileReads: current.pendingFileReads - 1,
+          files: [...current.files, ...read],
+        }));
+      } catch {
+        reply.updateDraft((current) => ({
+          ...current,
+          pendingFileReads: current.pendingFileReads - 1,
+          fileError: "Could not read the attachment.",
+        }));
+      }
+    };
+    const pending = (fileReads.get(key) ?? Promise.resolve()).then(readFiles);
+    fileReads.set(key, pending);
+    await pending;
+    if (fileReads.get(key) === pending) fileReads.delete(key);
   };
   const submit: Submit = (text, at) => {
     if (disabled) return false;
@@ -328,7 +349,18 @@ function MessageInput({
       }}
     >
       <div
-        data-slot={edit ? "edit-composer" : undefined}
+        data-slot={edit ? "edit-composer" : "reply-composer"}
+        onDragOverCapture={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = reply && !disabled ? "copy" : "none";
+        }}
+        onDropCapture={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          void attachFiles([...event.dataTransfer.files]);
+        }}
         onKeyDown={
           edit &&
           ((event) => {
@@ -379,7 +411,7 @@ function MessageInput({
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {files.map((file, i) => (
               // oxlint-disable-next-line no-array-index-key -- two picks of one file share everything else
-              <div key={i} className="relative">
+              <div key={i} className="relative max-w-full">
                 {file.data.startsWith("data:image/") ? (
                   <img
                     src={file.data}
@@ -389,7 +421,9 @@ function MessageInput({
                 ) : (
                   <span className="text-muted-foreground flex h-8 items-center gap-1 rounded-md border px-2 text-sm">
                     <Paperclip className="size-3.5" />
-                    {file.name}
+                    <span className="truncate" title={file.name}>
+                      {file.name}
+                    </span>
                   </span>
                 )}
                 <Button
@@ -416,18 +450,16 @@ function MessageInput({
             contentEditable={
               <ContentEditable
                 aria-label={label}
+                aria-description={reply?.destination}
                 aria-placeholder={placeholder}
                 onPasteCapture={
                   reply &&
                   ((event) => {
-                    if (disabled) return;
-                    const images = [...event.clipboardData.files].filter((file) =>
-                      file.type.startsWith("image/"),
-                    );
-                    if (images.length === 0) return;
+                    const picked = [...event.clipboardData.files];
+                    if (!picked.length) return;
                     event.preventDefault();
                     event.stopPropagation();
-                    void attachFiles(images);
+                    void attachFiles(picked);
                   })
                 }
                 placeholder={
@@ -451,7 +483,7 @@ function MessageInput({
                 size="icon-sm"
                 className="rounded-full"
                 aria-label="Attach files"
-                disabled={disabled || reading}
+                disabled={disabled}
                 onClick={() => picker.current?.click()}
               >
                 <Paperclip />
@@ -484,6 +516,14 @@ function MessageInput({
             )}
           </div>
         </ComposerTools>
+        {(reading || reply?.sending) && (
+          <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
+            {reading ? "Reading files…" : "Sending…"}
+          </p>
+        )}
+        {reply?.failure && (
+          <SendFailure failure={reply.failure} disabled={submitDisabled} onSend={submit} />
+        )}
         {fileError && (
           <p role="alert" className="text-destructive px-4 pb-2 text-xs">
             {fileError}
@@ -493,7 +533,7 @@ function MessageInput({
           <div role="alert" className="text-destructive px-4 pb-2 text-xs">
             {reply.saveError}
             <Button variant="ghost" size="xs" onClick={reply.retrySave}>
-              Retry
+              Retry saving
             </Button>
           </div>
         )}
@@ -538,7 +578,7 @@ const dataUri = (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
+    reader.onerror = reader.onabort = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
 
@@ -571,6 +611,34 @@ type Submit = (text: string, scheduledAt?: number) => boolean;
 function send(editor: LexicalEditor, onSend: Submit, scheduledAt?: number) {
   const text = editor.getEditorState().read(() => $getRoot().getTextContent());
   return onSend(text, scheduledAt);
+}
+
+function SendFailure({
+  failure,
+  disabled,
+  onSend,
+}: {
+  failure: NonNullable<ReplyInput["failure"]>;
+  disabled: boolean;
+  onSend: Submit;
+}) {
+  const [editor] = useLexicalComposerContext();
+  const { scheduledAt, message } = failure;
+  return (
+    <div role="alert" className="text-destructive flex items-center gap-2 px-4 pb-2 text-xs">
+      <span className="min-w-0 break-words">
+        {scheduledAt === undefined ? "Couldn’t send." : "Couldn’t schedule."} {message}
+      </span>
+      <Button
+        variant="ghost"
+        size="xs"
+        disabled={disabled}
+        onClick={() => send(editor, onSend, scheduledAt)}
+      >
+        {scheduledAt === undefined ? "Retry send" : "Retry scheduling"}
+      </Button>
+    </div>
+  );
 }
 
 function SubmitButton({

@@ -67,20 +67,14 @@ const timeZone = (zone: UserProfile["timezone"]) =>
 const fullName = ({ first_name, last_name, username }: UserProfile) =>
   [first_name, last_name].filter(Boolean).join(" ") || username;
 
-// Client4 calls the global fetch and offers no hook, so requests to the connected server are
-// routed through its gateway session here.
+// Client4 calls global fetch with the object returned by getOptions. Associate each
+// request with its own client so a candidate login never replaces a working gateway.
 const plainFetch = globalThis.fetch;
-let routed: {
-  origin: string;
-  fetch: (input: string, init?: RequestInit) => Promise<Response>;
-};
-globalThis.fetch = Object.assign(
-  (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-    routed && typeof input === "string" && input.startsWith(`${routed.origin}/`)
-      ? routed.fetch(input, init)
-      : plainFetch(input, init),
-  plainFetch,
-);
+const routes = new WeakMap<RequestInit, ReturnType<typeof gatewaySession>["fetch"]>();
+globalThis.fetch = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+  const send = init && routes.get(init);
+  return send && typeof input === "string" ? send(input, init) : plainFetch(input, init);
+}, plainFetch);
 
 // Verify the new browser session independently of the account currently routed through Client4.
 export async function verifyBrowserLogin(connection: Connection): Promise<Connection> {
@@ -108,7 +102,7 @@ export async function verifyBrowserLogin(connection: Connection): Promise<Connec
  */
 export async function connectMattermost(
   { server, token, session: etc, antibot, userAgent }: Connection,
-  store: ReturnType<typeof openStore>,
+  database: ReturnType<typeof openStore>,
   onThread: (thread: Thread) => void,
   onMessage: (threadId: string, message: Message) => void,
   onPostsChanged: (ids?: string[]) => void,
@@ -126,7 +120,14 @@ export async function connectMattermost(
     onSession,
     plainFetch,
   );
-  routed = { origin: url, fetch: session.fetch };
+  const getOptions = client.getOptions.bind(client);
+  client.getOptions = (options) => {
+    const init = getOptions(options);
+    routes.set(init, (input, request) =>
+      input.startsWith(url + "/") ? session.fetch(input, request) : plainFetch(input, request),
+    );
+    return init;
+  };
   const authenticatedRequest = (target: string, options: RequestInit) => {
     const headers = new Headers(options.headers);
     headers.set("Authorization", `Bearer ${token}`);
@@ -183,6 +184,8 @@ export async function connectMattermost(
   }
 
   const me = await client.getMe();
+  if (typeof me?.id !== "string" || !me.id)
+    throw new Error("Mattermost could not verify this session.");
   const teams = await client.getMyTeams();
   const userById = cached((id) => client.getUser(id));
   const username = cached(async (id) => fullName(await userById(id)));
@@ -207,6 +210,7 @@ export async function connectMattermost(
   };
   const channel = cached((id) => client.getChannel(id));
   const owner = JSON.stringify([url, me.id]);
+  const store = database.account(owner);
   const channelOf = cached(async (id) => describe(await channel(id)));
   const { forName: emojiImage, forPost: emojis, forPicker: reactionEmojis } = customEmojis(client);
   // shortcut: every preview seen stays in memory for the session; bound the cache if that grows too big.
@@ -231,10 +235,10 @@ export async function connectMattermost(
     list.forEach(({ emoji_name }, i) => (users[emoji_name] ??= []).push(names[i]!));
     return users;
   };
-  // shortcut: a linked post stays as first seen for the session; edits show after a restart.
+  const quotedIn = new Map<string, Set<string>>();
   const linked = cached((id) => client.getPost(id));
-  const loadQuote = async (id: string, load = linked): Promise<Quote> => {
-    const quoted = await load(id).catch((error: unknown) => {
+  const loadQuote = async (id: string): Promise<Quote> => {
+    const quoted = await linked(id).catch((error: unknown) => {
       if (error instanceof ClientError && error.status_code === 403) return "forbidden";
       if (
         (error instanceof ClientError && error.status_code === 404) ||
@@ -244,6 +248,7 @@ export async function connectMattermost(
       throw error;
     });
     if (typeof quoted === "string") return { id, origin: url, unavailable: quoted };
+    if (quoted.delete_at) return { id, origin: url, unavailable: "not-found" };
     const author = await userById(quoted.user_id);
     return {
       id,
@@ -259,12 +264,16 @@ export async function connectMattermost(
   };
   const quotes = async (post: Post) => {
     const found = await Promise.all(
-      permalinks(postText(post), url).map((id) =>
-        loadQuote(id).catch((error) => {
+      permalinks(postText(post), url).map((id) => {
+        const locations = quotedIn.get(id) ?? new Set<string>();
+        locations.add(post.channel_id);
+        locations.add(post.root_id || post.id);
+        quotedIn.set(id, locations);
+        return loadQuote(id).catch((error) => {
           log.error("mattermost", "quote", { error });
           return undefined;
-        }),
-      ),
+        });
+      }),
     );
     return found.filter((quote) => quote !== undefined);
   };
@@ -388,7 +397,7 @@ export async function connectMattermost(
     id: thread.id,
     lastAt: Math.max(thread.last_reply_at, thread.post.create_at),
     data: JSON.stringify(thread),
-    mention: thread.unread_mentions > 0 ? { owner, channelId: thread.post.channel_id } : undefined,
+    mention: thread.unread_mentions > 0 ? { channelId: thread.post.channel_id } : undefined,
   });
   const teamIds = teams.map((team) => team.id);
 
@@ -416,7 +425,7 @@ export async function connectMattermost(
   let lastSync: number | undefined;
   let changedDuringSync: Set<string> | undefined;
   const current = (id: string, filed: Filed) => {
-    const row = store.thread(id, url);
+    const row = store.thread(id);
     return (
       !closed &&
       row?.data === filed.data &&
@@ -427,11 +436,31 @@ export async function connectMattermost(
   const remember = (id: string) => changedDuringSync?.add(id);
   const removeThread = (id: string) => {
     remember(id);
-    if (!closed && store.removeThread(id, url)) onSynced({ threads: [], removed: [id] });
+    if (!closed && store.removeThread(id)) onSynced({ threads: [], removed: [id] });
   };
   const publishThread = async (raw: UserThreadWithPost, filed: Filed) => {
     const thread = await toThread(raw, filed);
     if (current(thread.id, filed)) onThread(thread);
+  };
+  const publishRows = async (rows: Map<string, Filed>, removed = new Set<string>()) => {
+    const threads = await Promise.all(
+      [...rows].map(async ([id, filed]) => {
+        try {
+          return await toThread(JSON.parse(filed.data), filed);
+        } catch (error) {
+          log.error("mattermost", "sync thread details", { id, error });
+          return undefined;
+        }
+      }),
+    );
+    if (!closed)
+      onSynced({
+        threads: threads.filter(
+          (thread): thread is Thread =>
+            thread !== undefined && current(thread.id, rows.get(thread.id)!),
+        ),
+        removed: [...removed].filter((id) => !store.thread(id)),
+      });
   };
   // REST pages and live events can overlap. Keep the live state of any thread touched during a scan.
   const syncThreads = async (catchUp: boolean, publish: boolean) => {
@@ -461,15 +490,12 @@ export async function connectMattermost(
       for (const thread of new Map([...recent, ...unread].map((t) => [t.id, t])).values()) {
         if (changed.has(thread.id)) continue;
         if (thread.post.delete_at) {
-          if (store.removeThread(thread.id, url)) removed.add(thread.id);
+          if (store.removeThread(thread.id)) removed.add(thread.id);
         } else {
-          rows.set(thread.id, store.saveThread(url, stored(thread)));
+          rows.set(thread.id, store.saveThread(stored(thread)));
         }
       }
-      for (const filed of store.readAllBut(url, [
-        ...changed,
-        ...unread.map((thread) => thread.id),
-      ])) {
+      for (const filed of store.readAllBut([...changed, ...unread.map((thread) => thread.id)])) {
         rows.set((JSON.parse(filed.data) as UserThreadWithPost).id, filed);
       }
       if (catchUp) {
@@ -479,26 +505,7 @@ export async function connectMattermost(
           if (horizon) store.setHorizon(teamId, { ...horizon, synced: started });
         }
       }
-      if (publish) {
-        const threads = await Promise.all(
-          [...rows].map(async ([id, filed]) => {
-            try {
-              return await toThread(JSON.parse(filed.data), filed);
-            } catch (error) {
-              log.error("mattermost", "sync thread details", { id, error });
-              return undefined;
-            }
-          }),
-        );
-        if (!closed)
-          onSynced({
-            threads: threads.filter(
-              (thread): thread is Thread =>
-                thread !== undefined && current(thread.id, rows.get(thread.id)!),
-            ),
-            removed: [...removed].filter((id) => !store.thread(id, url)),
-          });
-      }
+      if (publish) await publishRows(rows, removed);
     } finally {
       changedDuringSync = undefined;
     }
@@ -555,6 +562,7 @@ export async function connectMattermost(
   };
   const connected = () => {
     reconnecting = false;
+    linked.clear();
     onPostsChanged();
     resume();
   };
@@ -576,7 +584,10 @@ export async function connectMattermost(
   const postChanged = async (post: Post, deleted: boolean) => {
     if (closed) return;
     delivering.delete(post.id);
-    onPostsChanged([post.channel_id, post.root_id || post.id]);
+    linked.invalidate(post.id);
+    onPostsChanged([
+      ...new Set([post.channel_id, post.root_id || post.id, ...(quotedIn.get(post.id) ?? [])]),
+    ]);
     if (deleted) {
       postLocations.delete(post.id);
       if (!post.root_id) {
@@ -585,13 +596,13 @@ export async function connectMattermost(
       }
       queueSync();
     } else if (!post.root_id) {
-      const row = store.thread(post.id, url);
+      const row = store.thread(post.id);
       if (row) {
         const raw: UserThreadWithPost = JSON.parse(row.data);
         if (post.edit_at > (raw.post.edit_at ?? 0)) {
           remember(post.id);
           raw.post = post;
-          await publishThread(raw, store.saveThread(url, stored(raw)));
+          await publishThread(raw, store.saveThread(stored(raw)));
         }
       }
     }
@@ -628,7 +639,7 @@ export async function connectMattermost(
         if (!known || post.type.startsWith("system_")) return;
         if (!post.root_id) shownRoots.add(post.id);
         else if (shownRoots.has(post.root_id)) onPostsChanged([post.channel_id]);
-        if (post.root_id && !store.thread(post.root_id, url)) onPostsChanged([post.root_id]);
+        if (post.root_id && !store.thread(post.root_id)) onPostsChanged([post.root_id]);
         const delivery = Symbol();
         delivering.set(post.id, delivery);
         try {
@@ -652,7 +663,7 @@ export async function connectMattermost(
           return;
         }
         remember(thread.id);
-        const filed = store.saveThread(url, stored(thread));
+        const filed = store.saveThread(stored(thread));
         if (thread.unread_mentions || Number(data.previous_unread_mentions)) channelsChanged();
         await publishThread(thread, filed);
       } else if (event === "thread_read_changed") {
@@ -720,6 +731,8 @@ export async function connectMattermost(
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
     resume,
+    asks: store.asks,
+    ask: store.ask,
     ...calendar((path, options) => authenticatedRequest(url + path, options), me.email),
     meetingRoom: async (href: string) => {
       const meeting = parseMeetingLink(href);
@@ -822,20 +835,26 @@ export async function connectMattermost(
     retryQuote: async (href: string) => {
       const link = parsePermalink(href);
       if (link?.origin !== url) throw new Error("Expected a link to a message on this server.");
-      return loadQuote(link.id, client.getPost);
+      linked.invalidate(link.id);
+      return loadQuote(link.id);
     },
     /** A page of the threads filed at the place, newest first. */
     threads: async (query: Place & { cursor?: string }): Promise<ThreadPage> => {
-      const page = await store.threads(url, teamIds, query, async (teamId, before) => {
-        const { threads } = await client.getUserThreads(me.id, teamId, {
-          before,
-          perPage: pageSize,
-        });
-        return {
-          threads: threads.map(stored),
-          before: threads.length === pageSize ? threads.at(-1)!.id : null,
-        };
-      });
+      const page = await store.threads(
+        teamIds,
+        query,
+        async (teamId, before) => {
+          const { threads } = await client.getUserThreads(me.id, teamId, {
+            before,
+            perPage: pageSize,
+          });
+          return {
+            threads: threads.map(stored),
+            before: threads.length === pageSize ? threads.at(-1)!.id : null,
+          };
+        },
+        publishRows,
+      );
       return {
         threads: await Promise.all(page.threads.map((t) => toThread(JSON.parse(t.data), t))),
         cursor: page.cursor,
@@ -843,11 +862,11 @@ export async function connectMattermost(
     },
     /** Marks only replies already loaded by the view read. */
     read: async (threadId: string, through: number) => {
-      const unread = store.unreadThread(threadId, url);
+      const unread = store.unreadThread(threadId);
       if (!unread) return null;
       const { post } = JSON.parse(unread.data) as UserThreadWithPost;
       const { team_id } = await channel(post.channel_id);
-      const currentUnread = store.unreadThread(threadId, url);
+      const currentUnread = store.unreadThread(threadId);
       if (!currentUnread || closed) return null;
       const thread: UserThreadWithPost = JSON.parse(currentUnread.data);
       if (through < thread.last_reply_at) return null;
@@ -859,7 +878,7 @@ export async function connectMattermost(
         through,
       );
       remember(threadId);
-      const latest = store.thread(threadId, url);
+      const latest = store.thread(threadId);
       if (!latest || closed) return null;
       const raw: UserThreadWithPost = JSON.parse(latest.data);
       // A WebSocket read or mark-unread can arrive while the request is in flight.
@@ -887,18 +906,18 @@ export async function connectMattermost(
       return profile();
     },
     counts: () => {
-      const counts = store.counts(url);
+      const counts = store.counts();
       if (teamIds.every((id) => store.horizon(id)?.before === null)) return counts;
       return {
         ...counts,
         [guest]: { ...(counts[guest] ?? { open: 0, settled: 0, unread: 0 }), openPartial: true },
       };
     },
-    recordThreadOpen: (id: string) => store.recordThreadOpen(owner, id),
+    recordThreadOpen: (id: string) => database.recordThreadOpen(owner, id),
     frequentThreads: async () => {
       const results = await Promise.allSettled(
-        store.frequentThreadIds(owner).map(async (id) => {
-          const row = store.thread(id, url);
+        database.frequentThreadIds(owner).map(async (id) => {
+          const row = store.thread(id);
           // Links and search can open threads outside the user's filed threads.
           const post = row ? (JSON.parse(row.data) as UserThreadWithPost).post : await linked(id);
           const { channel: name } = await channelOf(post.channel_id);
@@ -907,8 +926,8 @@ export async function connectMattermost(
       );
       return results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
     },
-    spaceRules: (rules?: SpaceRule[]) => store.spaceRules(owner, rules),
-    spaces: (change?: SpaceChange) => store.spaces(change, owner),
+    spaceRules: (rules?: SpaceRule[]) => store.spaceRules(rules),
+    spaces: (change?: SpaceChange) => store.spaces(change),
     /** Files the thread at the place. */
     place: async ({ threadId, ...place }: Place & { threadId: string }) => {
       const filed = store.place(threadId, place);
@@ -923,7 +942,7 @@ export async function connectMattermost(
         Promise.all(teamIds.map((teamId) => client.getMyChannelMembers(teamId))),
       ]);
       const byChannel = new Map(memberships.flat().map((member) => [member.channel_id, member]));
-      const replies = store.threadMentions(url);
+      const replies = store.threadMentions();
       const listed = await Promise.all(
         unique.map(async (item) => {
           const member = byChannel.get(item.id);
@@ -987,7 +1006,7 @@ export async function connectMattermost(
     /** `cursor` holds the oldest reply loaded so far, to continue before. */
     messages: async (threadId: string, cursor?: string): Promise<MessagePage> => {
       const from: { id: string; at: number } | undefined = cursor ? JSON.parse(cursor) : undefined;
-      const before = cursor ? undefined : store.thread(threadId, url);
+      const before = cursor ? undefined : store.thread(threadId);
       // Newest replies first; every page brings the root post along too.
       const result = await client
         .getPaginatedPostThread(threadId, {
@@ -1008,7 +1027,7 @@ export async function connectMattermost(
       const root = posts[threadId];
       if (root && !cursor && !closed) {
         channels.set(threadId, root.channel_id);
-        const row = store.thread(threadId, url);
+        const row = store.thread(threadId);
         if (row && row.data === before?.data) {
           const raw: UserThreadWithPost = JSON.parse(row.data);
           const edited = root.edit_at > (raw.post.edit_at ?? 0);
@@ -1016,7 +1035,7 @@ export async function connectMattermost(
             remember(threadId);
             if (edited) raw.post = root;
             raw.reply_count = root.reply_count;
-            await publishThread(raw, store.saveThread(url, stored(raw)));
+            await publishThread(raw, store.saveThread(stored(raw)));
           }
         }
       }
@@ -1029,7 +1048,7 @@ export async function connectMattermost(
           .filter((post) => !(more && post.id === threadId) && !post.type.startsWith("system_"))
           .map(toMessage),
       );
-      const filed = root && store.thread(threadId, url);
+      const filed = root && store.thread(threadId);
       return {
         messages,
         thread: root && {

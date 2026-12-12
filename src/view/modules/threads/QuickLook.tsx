@@ -1,6 +1,6 @@
 import type { MentionTarget, Status } from "@domain/thread";
 import { ChevronRight, TreePalm } from "lucide-react";
-import { type ReactNode, createContext, useContext, useState } from "react";
+import { type ReactNode, createContext, useContext, useRef, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 
@@ -33,14 +33,28 @@ function Handle({ name }: { name: string }) {
 /** Opens a quick look from its child, the trigger. Fetches fresh details on each open. */
 export function QuickLook({ handle, children }: { handle: string; children: ReactNode }) {
   const lookUp = useContext(LookUpMention);
-  // Null when the lookup failed; the last one fetched shows until the new one arrives.
+  const request = useRef<Promise<MentionTarget> | null>(null);
   const [details, setDetails] = useState<MentionTarget | null>();
   const time =
     details && "timeZone" in details && details.timeZone && formatLocalTime(details.timeZone);
   return (
     <Popover
+      key={handle}
       onOpenChange={(open) => {
-        if (open) lookUp(handle).then(setDetails, () => setDetails(null));
+        if (!open) {
+          request.current = null;
+          return;
+        }
+        setDetails(undefined);
+        const pending = (request.current = lookUp(handle));
+        void pending.then(
+          (value) => {
+            if (request.current === pending) setDetails(value);
+          },
+          () => {
+            if (request.current === pending) setDetails(null);
+          },
+        );
       }}
     >
       <PopoverTrigger asChild>{children}</PopoverTrigger>

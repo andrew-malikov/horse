@@ -47,7 +47,7 @@ import { BotPrompt } from "./BotDialogs";
 import { BotMenu } from "./BotMenu";
 import { AddReactionButton, DownloadButton, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
-import { useHistoryScroller } from "./useHistoryScroller";
+import { useHistoryScroller, useReadingPosition } from "./useHistoryScroller";
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
 export function Conversation({
@@ -84,23 +84,7 @@ export function Conversation({
       ? thread.rootId
       : undefined;
   if (thread && !openRoot) setThread(null);
-  const jumped = useRef<ChatDestination | null>(null);
-  const target =
-    link?.kind === "thread" && messages?.find((message) => message.id === link.messageId);
-  useLayoutEffect(() => {
-    if (!target) {
-      jumped.current = null;
-      return;
-    }
-    if (jumped.current === link) return;
-    const message = scroller.current?.querySelector<HTMLElement>(
-      `[data-message-id="${CSS.escape(target.id)}"]`,
-    );
-    if (!message) return;
-    jumped.current = link;
-    message.scrollIntoView({ block: "center", inline: "nearest" });
-    message.focus({ preventScroll: true });
-  }, [link, target, scroller]);
+  useReadingPosition(id, link, messages, scroller);
 
   return (
     <section
@@ -144,7 +128,13 @@ export function Conversation({
         aria-hidden={!!openRoot}
         ref={padComposer}
       >
-        <ReplyComposer key={id} id={id} edit={edit} active={!openRoot} />
+        <ReplyComposer
+          key={id}
+          id={id}
+          edit={edit}
+          active={!openRoot}
+          destination={root ? `Thread in ${name} · ${root.text || "Original message"}` : name}
+        />
       </div>
       {openRoot && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 bg-black/30" />
@@ -191,11 +181,13 @@ function useMessageEdit(
 
 function ReplyComposer({
   id,
+  destination,
   inThread = false,
   active = true,
   edit,
 }: {
   id: string;
+  destination: string;
   inThread?: boolean;
   active?: boolean;
   edit?: MessageEdit;
@@ -228,6 +220,7 @@ function ReplyComposer({
         <Composer
           id={id}
           label={label}
+          destination={destination}
           placeholder={`${label}… @ to mention`}
           disabled={!ready}
           showMeeting={active && !replyHidden}
@@ -320,8 +313,37 @@ function MessageList({
   if (boundary === undefined && viewed !== undefined && messages?.length)
     setBoundary(messages.at(-1)!.at > viewed ? viewed : null);
   const firstUnread = boundary == null ? undefined : messages?.find((m) => m.at > boundary)?.id;
+  const list = useRef<HTMLOListElement>(null);
+  const older = AppActor.useSelector((s) => s.context.older[id]);
+  const { send } = AppActor.useActorRef();
+  const seeking = useRef(false);
+  const [dividerVisible, setDividerVisible] = useState(false);
+  const watchDivider = useCallback((element: HTMLLIElement | null) => {
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setDividerVisible(!!entry?.isIntersecting),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const jump = useCallback(() => {
+    if (!firstUnread) return;
+    seeking.current = older !== undefined && firstUnread === messages?.[0]?.id;
+    if (seeking.current) {
+      send({ type: "older", id });
+      return;
+    }
+    const item = list.current?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(firstUnread)}"]`,
+    );
+    item?.scrollIntoView({ block: "center", inline: "nearest" });
+    item?.focus({ preventScroll: true });
+  }, [firstUnread, older, messages, send, id]);
+  useLayoutEffect(() => {
+    if (seeking.current) jump();
+  }, [jump]);
   return (
-    <ol aria-label={label} className={cn("flex flex-col", className)}>
+    <ol ref={list} aria-label={label} className={cn("flex flex-col", className)}>
       {messageRows(messages ?? [], firstUnread).map(({ posts, imageOnly, grouped }) => {
         const inImageRow = posts.length > 1;
         const spacing = grouped ? "mt-0.5" : "mt-3.5 first:mt-0";
@@ -367,6 +389,7 @@ function MessageList({
           <Fragment key={posts[0]!.id}>
             {posts[0]!.id === firstUnread && (
               <li
+                ref={watchDivider}
                 role="separator"
                 aria-label="New messages"
                 className="text-primary mt-3 flex items-center gap-3 text-xs font-medium first:mt-0 before:h-px before:flex-1 before:bg-current after:h-px after:flex-1 after:bg-current"
@@ -378,6 +401,23 @@ function MessageList({
           </Fragment>
         );
       })}
+      {firstUnread && !dividerVisible && (
+        <li
+          role="presentation"
+          className="absolute right-5 bottom-[calc(var(--composer)+0.5rem)] z-10"
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="rounded-full shadow"
+            onClick={jump}
+          >
+            <ChevronUp />
+            Jump to first unread
+          </Button>
+        </li>
+      )}
     </ol>
   );
 }
@@ -430,9 +470,6 @@ function MessageItem({
   const status = AppActor.useSelector(({ context: { me } }) =>
     me?.username === m.username ? me.customStatus : m.customStatus,
   );
-  const linked = AppActor.useSelector(
-    ({ context: { page } }) => page?.link?.kind === "thread" && page.link.messageId === m.id,
-  );
   const { send } = AppActor.useActorRef();
   const pending = isPending(conversation);
   const asked = conversation.length > 0;
@@ -470,7 +507,7 @@ function MessageItem({
   const item = (
     <li
       data-message-id={m.id}
-      tabIndex={linked ? -1 : undefined}
+      tabIndex={-1}
       className={cn(
         "relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2.5",
         inImageRow && "w-max max-w-full shrink-0",
@@ -744,8 +781,11 @@ function Replies({
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
             if (
-              event.target instanceof Element &&
-              event.target.closest('[data-slot="edit-composer"], [data-slot="bot-prompt"]')
+              event.isComposing ||
+              (event.target instanceof Element &&
+                event.target.closest(
+                  '[data-slot="edit-composer"], [data-slot="bot-prompt"], [data-slot="agent-panel"], [data-slot="reply-composer"]:has([role="listbox"])',
+                ))
             ) {
               event.preventDefault();
             }
@@ -822,7 +862,12 @@ function Replies({
               className="pointer-events-none absolute inset-x-0 bottom-0 [&>*]:pointer-events-auto"
               ref={padComposer}
             >
-              <ReplyComposer id={root.id} inThread edit={edit} />
+              <ReplyComposer
+                id={root.id}
+                inThread
+                edit={edit}
+                destination={`Thread · ${root.user} · ${root.text || root.files?.[0]?.name || "Original message"}`}
+              />
             </div>
           )}
         </SheetContent>
@@ -1073,6 +1118,18 @@ function AgentPanel({
   return (
     <div
       role="region"
+      data-slot="agent-panel"
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.nativeEvent.isComposing ||
+          !event.currentTarget.contains(event.target as Node)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
       aria-label={`Agent on ${user}'s message`}
       aria-busy={pending}
       className="bg-muted/50 mt-2 flex flex-col gap-3 rounded-lg border p-3 text-sm"
@@ -1098,7 +1155,7 @@ function AgentPanel({
           }
           disabled={pending}
           className="min-h-0 min-w-0 flex-1 resize-none"
-          onKeyDown={(e) => (e.key === "Escape" ? onClose() : sendOnEnter(e, onAsk))}
+          onKeyDown={(e) => sendOnEnter(e, onAsk)}
         />
         <Button
           autoFocus={autoFocus && pending}

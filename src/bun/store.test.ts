@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, it } from "vitest";
 
 import { openStore } from "./store";
@@ -5,7 +6,7 @@ import { openStore } from "./store";
 it("keeps agent conversations across restarts, failing the ones cut off", async () => {
   // Arrange
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
-  const store = openStore(path);
+  const store = openStore(path).account("me");
   const question = (text: string) => ({ threadId: "t", messageId: "m", text });
   await store.ask(question("why?"), async () => "because");
   await expect(
@@ -16,7 +17,7 @@ it("keeps agent conversations across restarts, failing the ones cut off", async 
   void store.ask(question("still there?"), () => new Promise(() => {}));
 
   // Act
-  const asks = openStore(path).asks();
+  const asks = openStore(path).account("me").asks();
 
   // Assert
   expect(asks).toEqual({
@@ -29,7 +30,7 @@ it("keeps agent conversations across restarts, failing the ones cut off", async 
 });
 
 const tempStore = () =>
-  openStore(`${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`);
+  openStore(`${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`).account("s");
 const guest = { space: "guest", settled: false } as const;
 
 it("restores the draft for its account and preserves attachments when only its text changes", () => {
@@ -70,12 +71,12 @@ it("lists guest threads newest first across teams, fetching older ones only as t
   };
 
   // Act
-  const first = await store.threads("s", ["a", "b"], guest, older);
+  const first = await store.threads(["a", "b"], guest, older);
   const fetchedFirst = fetched.length;
   const ids = first.threads.map((t) => JSON.parse(t.data));
   for (let cursor = first.cursor; cursor;) {
     // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
-    const page = await store.threads("s", ["a", "b"], { ...guest, cursor }, older);
+    const page = await store.threads(["a", "b"], { ...guest, cursor }, older);
     ids.push(...page.threads.map((t) => JSON.parse(t.data)));
     cursor = page.cursor;
   }
@@ -94,12 +95,12 @@ it("lists guest threads newest first across teams, fetching older ones only as t
 it("keeps a filed thread where it was put, unsettling it when a new message arrives", () => {
   // Arrange
   const store = tempStore();
-  store.saveThread("s", { id: "t", lastAt: 1, data: "{}" });
+  store.saveThread({ id: "t", lastAt: 1, data: "{}" });
   store.place("t", { space: "imbox", settled: true });
 
   // Act
-  const resaved = store.saveThread("s", { id: "t", lastAt: 1, data: "{}" });
-  const replied = store.saveThread("s", { id: "t", lastAt: 2, data: "{}" });
+  const resaved = store.saveThread({ id: "t", lastAt: 1, data: "{}" });
+  const replied = store.saveThread({ id: "t", lastAt: 2, data: "{}" });
 
   // Assert
   expect(resaved).toMatchObject({ space: "imbox", settled: true });
@@ -108,40 +109,40 @@ it("keeps a filed thread where it was put, unsettling it when a new message arri
 
 it("counts open, settled, and unread threads per space for the current server", () => {
   // Arrange
-  const store = tempStore();
+  const database = openStore(":memory:");
+  const store = database.account("s");
   const thread = (id: string, viewedAt: number) => ({
     id,
     lastAt: 2,
     data: JSON.stringify({ last_viewed_at: viewedAt }),
   });
-  for (const id of ["opened", "settled", "filed", "elsewhere"])
-    store.saveThread("s", thread(id, 1));
-  store.saveThread("s", thread("seen", 2));
-  store.saveThread("other-server", thread("other", 1));
+  for (const id of ["opened", "settled", "filed", "elsewhere"]) store.saveThread(thread(id, 1));
+  store.saveThread(thread("seen", 2));
+  database.account("other-server").saveThread(thread("other", 1));
   store.place("settled", { space: "guest", settled: true });
   store.place("filed", { space: "imbox", settled: false });
 
   // Act
-  store.readAllBut("s", ["opened", "settled", "filed"]);
+  store.readAllBut(["opened", "settled", "filed"]);
   const opened = store.read("opened", 2);
 
   // Assert
   expect(opened).toMatchObject({ unread: false });
-  expect(store.counts("s")).toEqual({
+  expect(store.counts()).toEqual({
     guest: { open: 3, settled: 1, unread: 0 },
     imbox: { open: 1, settled: 0, unread: 1 },
   });
 });
 
 it("counts unread reply mentions per channel, including filed threads", () => {
-  const store = openStore(":memory:");
+  const store = openStore(":memory:").account("s");
   for (const [id, channel, unreadMentions] of [
     ["filed", "design", 2],
     ["open", "design", 1],
     ["ordinary", "design", 0],
     ["elsewhere", "ops", 1],
   ] as const) {
-    store.saveThread("s", {
+    store.saveThread({
       id,
       lastAt: 3,
       data: JSON.stringify({
@@ -152,19 +153,19 @@ it("counts unread reply mentions per channel, including filed threads", () => {
     });
   }
   store.place("filed", { space: "imbox", settled: true });
-  expect(store.threadMentions("s")).toEqual({ design: 3, ops: 1 });
+  expect(store.threadMentions()).toEqual({ design: 3, ops: 1 });
 
   store.read("open", 3);
   store.read("filed", 2, 1);
-  store.readAllBut("s", ["filed"]);
-  expect(store.threadMentions("s")).toEqual({ design: 1 });
+  store.readAllBut(["filed"]);
+  expect(store.threadMentions()).toEqual({ design: 1 });
 });
 
 it("deletes a space, sending its threads to the guest space", async () => {
   // Arrange
   const store = tempStore();
   const [added] = store.spaces({ type: "add", name: "Later" });
-  store.saveThread("s", { id: "t", lastAt: 1, data: "{}" });
+  store.saveThread({ id: "t", lastAt: 1, data: "{}" });
   store.place("t", { space: added!.id, settled: true });
 
   // Act
@@ -172,7 +173,7 @@ it("deletes a space, sending its threads to the guest space", async () => {
 
   // Assert
   expect(spaces.map((s) => s.name)).not.toContain("Later");
-  const { threads } = await store.threads("s", [], { space: "guest", settled: true }, async () => ({
+  const { threads } = await store.threads([], { space: "guest", settled: true }, async () => ({
     threads: [],
     before: null,
   }));
@@ -183,20 +184,26 @@ it("deletes a space, sending its threads to the guest space", async () => {
 it("keeps one pin per channel and account across restarts, and clears it on space deletion", () => {
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
   const store = openStore(path);
-  store.spaces({ type: "pin", channelId: "dm", spaceId: "guest" }, "first");
-  store.spaces({ type: "pin", channelId: "dm", spaceId: "guest" }, "other");
-  store.spaces({ type: "pin", channelId: "dm", spaceId: "imbox" }, "first");
+  store.account("first").spaces({ type: "pin", channelId: "dm", spaceId: "guest" });
+  store.account("other").spaces({ type: "pin", channelId: "dm", spaceId: "guest" });
+  store.account("first").spaces({ type: "pin", channelId: "dm", spaceId: "imbox" });
 
   const reopened = openStore(path);
   const pinnedIn = (owner: string) =>
-    reopened.spaces(undefined, owner).find((space) => space.pinnedChannelIds?.includes("dm"))?.id;
+    reopened
+      .account(owner)
+      .spaces()
+      .find((space) => space.pinnedChannelIds?.includes("dm"))?.id;
   expect(pinnedIn("first")).toBe("imbox");
   expect(pinnedIn("other")).toBe("guest");
   expect(
-    reopened.spaces(undefined, "first").find((space) => space.id === "guest")?.pinnedChannelIds,
+    reopened
+      .account("first")
+      .spaces()
+      .find((space) => space.id === "guest")?.pinnedChannelIds,
   ).toEqual([]);
 
-  reopened.spaces({ type: "delete", id: "imbox" });
+  reopened.account("first").spaces({ type: "delete", id: "imbox" });
   expect(pinnedIn("first")).toBeUndefined();
   expect(pinnedIn("other")).toBe("guest");
 });
@@ -221,18 +228,19 @@ it("ranks each account's thread opens over the last two weeks across restarts", 
 
 it("routes new mentions in priority order without replaying them over manual moves", () => {
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
-  const store = openStore(path);
+  const store = openStore(path).account("me");
   const [space] = store.spaces({ type: "add", name: "Work" });
   const work = { spaceId: space!.id, channelIds: ["one", "two"] };
   const inbox = { spaceId: "imbox", channelIds: ["two"] };
-  store.spaceRules("me", [work, inbox]);
-  const reopened = openStore(path);
+  store.spaceRules([work, inbox]);
+  const database = openStore(path);
+  const reopened = database.account("me");
   const arrive = (id: string, channelId: string, count: number, owner = "me", lastAt = count) =>
-    reopened.saveThread("s", {
+    database.account(owner).saveThread({
       id,
       lastAt,
       data: JSON.stringify({ unread_mentions: count }),
-      mention: count ? { owner, channelId } : undefined,
+      mention: count ? { channelId } : undefined,
     });
   expect(arrive("t", "two", 1).space).toBe(work.spaceId);
   expect(arrive("a", "one", 1).space).toBe(work.spaceId);
@@ -241,8 +249,115 @@ it("routes new mentions in priority order without replaying them over manual mov
   expect(arrive("d", "two", 0).space).toBe("guest");
   reopened.place("t", { space: "guest", settled: false });
   expect(arrive("t", "two", 1, "me", 2).space).toBe("guest");
-  reopened.spaceRules("me", [inbox, work]);
+  reopened.spaceRules([inbox, work]);
   expect(arrive("t", "two", 2, "me", 3).space).toBe("imbox");
   reopened.spaces({ type: "delete", id: work.spaceId });
-  expect(reopened.spaceRules("me")).toEqual([inbox]);
+  expect(reopened.spaceRules()).toEqual([inbox]);
+});
+
+it("isolates identical thread, team, space and message ids on one server across restart", async () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const database = openStore(path);
+  const first = JSON.stringify(["https://chat.test", "first"]);
+  const second = JSON.stringify(["https://chat.test", "second"]);
+  const a = database.account(first);
+  const b = database.account(second);
+  const rule = { spaceId: "imbox", channelIds: ["chat"] };
+  const thread = {
+    id: "t",
+    lastAt: 10,
+    data: JSON.stringify({ last_viewed_at: 1, unread_mentions: 2, post: { channel_id: "chat" } }),
+  };
+  const horizon = { before: "next", at: 10, synced: 20 };
+  a.saveThread(thread);
+  a.place("t", { space: "imbox", settled: true });
+  a.setHorizon("team", horizon);
+  a.spaces({ type: "rename", id: "imbox", name: "Private" });
+  a.spaces({ type: "pin", channelId: "chat", spaceId: "imbox" });
+  a.spaceRules([rule]);
+  await a.ask({ threadId: "t", messageId: "m", text: "mine" }, async () => "private");
+
+  expect(b.horizon("team")).toBeUndefined();
+  expect(b.thread("t")).toBeUndefined();
+  expect(b.place("t", guest)).toBeUndefined();
+  expect(b.asks()).toEqual({});
+  expect(b.spaces()[0]).toEqual({ id: "imbox", name: "Imbox", pinnedChannelIds: [] });
+  b.saveThread({ ...thread, lastAt: 30 });
+  b.setHorizon("team", { before: null, at: 30, synced: 40 });
+  b.read("t", 2);
+  b.readAllBut([]);
+  b.spaces({ type: "delete", id: "imbox" });
+  await b.ask({ threadId: "t", messageId: "m", text: "other" }, async () => "second");
+
+  const reopened = openStore(path);
+  const original = reopened.account(first);
+  const other = reopened.account(second);
+  expect(original.horizon("team")).toEqual(horizon);
+  expect(original.unreadThread("t")).toEqual({
+    space: "imbox",
+    settled: true,
+    unread: true,
+    data: thread.data,
+  });
+  expect(original.threadMentions()).toEqual({ chat: 2 });
+  expect(original.spaces()[0]).toEqual({
+    id: "imbox",
+    name: "Private",
+    pinnedChannelIds: ["chat"],
+  });
+  expect(original.spaceRules()).toEqual([rule]);
+  expect(original.asks()).toEqual({ m: [{ question: "mine", answer: "private" }] });
+  expect(other.asks()).toEqual({ m: [{ question: "other", answer: "second" }] });
+  expect(other.thread("t")).toMatchObject({ ...guest, unread: false });
+  expect(other.removeThread("t")).toBe(true);
+  expect(original.thread("t")?.data).toBe(thread.data);
+});
+
+it("archives ambiguous legacy data and keeps owned drafts, pins and rules", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const legacy = new Database(path, { create: true });
+  legacy.exec(`
+    create table threads (id text primary key, server text, last_at integer, space text, settled integer, data text);
+    insert into threads values ('t','https://chat.test',10,'private',1,'{}');
+    create index threads_list on threads(server, space, settled, last_at desc, id desc);
+    create table spaces (id text primary key, name text, position integer);
+    insert into spaces values ('private','Secret',1);
+    create table horizons (team_id text primary key, before text, at integer, synced integer);
+    insert into horizons values ('team','old',10,20);
+    create table asks (id integer primary key,thread_id text,message_id text,question text,answer text,error text);
+    insert into asks values (1,'t','m','private',null,null);
+    create table drafts (owner text,id text,state text,files text,primary key(owner,id));
+    insert into drafts values ('a','t','draft','[]');
+    create table channel_pins (owner text,channel_id text,space_id text,primary key(owner,channel_id));
+    insert into channel_pins values ('a','chat','private');
+    create table space_rules (owner text,position integer,space_id text,channels text,primary key(owner,position));
+    insert into space_rules values ('a',0,'private','["chat"]');
+  `);
+  const newcomer = openStore(path).account("b");
+  expect(newcomer.thread("t")).toBeUndefined();
+  expect(newcomer.horizon("team")).toBeUndefined();
+  expect(newcomer.spaces().map((space) => space.id)).toEqual(["imbox", "guest"]);
+  expect(newcomer.asks()).toEqual({});
+  const db = openStore(path);
+  const a = db.account("a");
+  expect(db.draft({ owner: "a", id: "t" })).toEqual({ state: "draft", files: [] });
+  expect(a.spaces().at(-1)).toEqual({
+    id: "private",
+    name: "Recovered space",
+    pinnedChannelIds: ["chat"],
+  });
+  expect(a.spaceRules()).toEqual([{ spaceId: "private", channelIds: ["chat"] }]);
+  expect(a.asks()).toEqual({});
+  expect(a.thread("t")).toBeUndefined();
+  expect(legacy.query("select question,error from legacy_asks").get()).toEqual({
+    question: "private",
+    error: null,
+  });
+  expect(legacy.query("select name from legacy_spaces").get()).toEqual({ name: "Secret" });
+  expect(legacy.query("select space,settled from legacy_threads").get()).toEqual({
+    space: "private",
+    settled: 1,
+  });
+  expect(legacy.query("select synced from legacy_horizons").get()).toEqual({ synced: 20 });
+  legacy.close();
 });
