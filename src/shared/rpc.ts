@@ -34,6 +34,7 @@ import type {
   Status,
   Question,
   Space,
+  SpaceRule,
   SpaceChange,
   SpaceCounts,
   Thread,
@@ -68,6 +69,7 @@ export type HorseRPC = {
       /** Forgets the login and disconnects. */
       logout: { params: void; response: void };
       /** Applies the change, if any; answers with every space in order. */
+      spaceRules: { params: SpaceRule[] | undefined; response: SpaceRule[] };
       spaces: { params: SpaceChange | undefined; response: Space[] };
       /** Unread threads per space, across every thread stored. */
       counts: { params: void; response: SpaceCounts };

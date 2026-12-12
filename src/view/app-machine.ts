@@ -611,7 +611,7 @@ export const appMachine = appSetup.createMachine({
       }),
     },
     "xstate.done.actor.place.*": {
-      actions: [assign(({ context, event }) => file(context, event.output)), "open", "count"],
+      actions: [assign(({ context, event }) => file(context, event.output, true)), "open", "count"],
     },
     "xstate.error.actor.place.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
@@ -1169,6 +1169,7 @@ function file(
     fetching: Record<string, Fetch>;
   },
   thread: Thread,
+  manual = false,
 ) {
   let { page } = context;
   const lists = { ...context.lists };
@@ -1181,7 +1182,7 @@ function file(
     if (index < 0) continue;
     const threads = list.threads.toSpliced(index, 1);
     // Filing the open thread moves on to the next one in its list, like an inbox.
-    if (page?.kind === "thread" && page.id === thread.id) {
+    if (manual && page?.kind === "thread" && page.id === thread.id) {
       const next = threads[index] ?? threads[index - 1];
       page = next ? threadPage(next) : null;
     }

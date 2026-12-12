@@ -11,6 +11,7 @@ import {
   type Question,
   type SavedDraft,
   type Space,
+  type SpaceRule,
   type SpaceChange,
   type SpaceCounts,
   type Upload,
@@ -24,7 +25,12 @@ const noCookies: Cookies = { token: "", session: "", antibot: "" };
 const pageSize = 30;
 
 /** A server thread as Horse keeps it: `data` is the server's own JSON, read back as is. */
-export type Stored = { readonly id: string; readonly lastAt: number; readonly data: string };
+export type Stored = {
+  readonly mention?: { owner: string; channelId: string };
+  readonly id: string;
+  readonly lastAt: number;
+  readonly data: string;
+};
 /** A stored thread, where the user filed it, and whether they have seen its latest post. */
 export type Filed = Place & { readonly data: string; readonly unread: boolean };
 /**
@@ -98,6 +104,13 @@ export function openStore(path: string) {
     space_id text not null,
     primary key (owner, channel_id)
   )`);
+  db.run(`create table if not exists space_rules (
+    owner text not null,
+    position integer not null,
+    space_id text not null,
+    channels text not null,
+    primary key (owner, position)
+  )`);
   db.run(`create table if not exists horizons (
     team_id text primary key,
     before text,
@@ -127,20 +140,50 @@ export function openStore(path: string) {
     unread: unread === 1,
   });
 
+  const spaceRules = (owner: string, rules?: SpaceRule[]): SpaceRule[] => {
+    if (rules)
+      db.transaction(() => {
+        db.run("delete from space_rules where owner = ?", [owner]);
+        rules.forEach(({ spaceId, channelIds }, position) => {
+          if (!channelIds.length || !db.query("select 1 from spaces where id = ?").get(spaceId))
+            throw new Error("Choose channels and an existing space for each rule.");
+          db.run(
+            "insert into space_rules (owner, position, space_id, channels) values (?, ?, ?, ?)",
+            [owner, position, spaceId, JSON.stringify(channelIds)],
+          );
+        });
+      })();
+    return db
+      .query<{ spaceId: string; channels: string }, [string]>(
+        "select space_id as spaceId, channels from space_rules where owner = ? order by position",
+      )
+      .all(owner)
+      .map(({ spaceId, channels }) => ({ spaceId, channelIds: JSON.parse(channels) }));
+  };
+
   // A thread that got a new message comes back from wherever the user settled it.
-  const saveThread = (server: string, { id, lastAt, data }: Stored) =>
-    filed(
+  const saveThread = (server: string, { id, lastAt, data, mention }: Stored) => {
+    const destination =
+      mention &&
+      spaceRules(mention.owner).find((rule) => rule.channelIds.includes(mention.channelId))
+        ?.spaceId;
+    // Replaying an unread thread must not undo a manual move.
+    return filed(
       db
-        .query<Row, [string, string, number, string]>(
-          `insert into threads (id, server, last_at, data) values (?, ?, ?, ?)
+        .query<Row, [string, string, number, string, string | null]>(
+          `insert into threads (id, server, last_at, data, space) values (?, ?, ?, ?, coalesce(?5, 'guest'))
            on conflict (id) do update set
+             space = case when ?5 is not null and
+               json_extract(excluded.data, '$.unread_mentions') > coalesce(json_extract(data, '$.unread_mentions'), 0)
+               then excluded.space else space end,
              settled = settled and excluded.last_at <= last_at,
              last_at = excluded.last_at,
              data = excluded.data
            returning ${columns}`,
         )
-        .get(id, server, lastAt, data)!,
+        .get(id, server, lastAt, data, destination ?? null)!,
     );
+  };
   const horizon = (teamId: string) =>
     db
       .query<Horizon, [string]>("select before, at, synced from horizons where team_id = ?")
@@ -172,6 +215,7 @@ export function openStore(path: string) {
     if (change?.type === "delete")
       db.transaction(() => {
         db.run("update threads set space = ? where space = ?", [guest, change.id]);
+        db.run("delete from space_rules where space_id = ?", [change.id]);
         db.run("delete from channel_pins where space_id = ?", [change.id]);
         db.run("delete from spaces where id = ?", [change.id]);
       })();
@@ -255,6 +299,7 @@ export function openStore(path: string) {
         .all(owner)
         .map(({ id }) => id);
     },
+    spaceRules,
     saveThread,
     horizon,
     setHorizon,

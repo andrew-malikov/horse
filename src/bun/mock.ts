@@ -27,6 +27,7 @@ import {
   type Status,
   type Question,
   type Space,
+  type SpaceRule,
   type SpaceChange,
   type SpaceCounts,
   type Thread,
@@ -287,6 +288,7 @@ export function mockBackend(
     ),
   ];
 
+  let rules: SpaceRule[] = [];
   let spaces: Space[] = [...defaultSpaces];
   const pins = new Map<string, string>();
   const places: Record<string, Place> = {};
@@ -407,12 +409,17 @@ export function mockBackend(
     logout: async () => {
       settings = { ...settings, token: "", session: "", antibot: "" };
     },
+    spaceRules: async (next?: SpaceRule[]) => {
+      if (next) rules = next;
+      return rules;
+    },
     spaces: async (change?: SpaceChange) => {
       if (change?.type === "add")
         spaces = [{ id: crypto.randomUUID(), name: change.name }, ...spaces];
       if (change?.type === "rename")
         spaces = spaces.map((s) => (s.id === change.id ? { ...s, name: change.name } : s));
       if (change?.type === "delete") {
+        rules = rules.filter((rule) => rule.spaceId !== change.id);
         spaces = spaces.filter((s) => s.id !== change.id);
         for (const [id, place] of Object.entries(places))
           if (place.space === change.id) places[id] = { ...place, space: guest };

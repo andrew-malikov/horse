@@ -344,12 +344,14 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     expect(store.counts(serverUrl).guest).toEqual({ open: 1, settled: 0, unread: 0 });
     expect(store.threadMentions(serverUrl)).toEqual({});
 
+    client.spaceRules([{ channelIds: ["chat"], spaceId: "imbox" }]);
     drop();
     current = { ...raw, last_reply_at: 30, reply_count: 2 };
     await until(() => changes.at(-1)?.replies === 2);
     expect(invalidations).toBe(3);
     expect(resumes).toEqual(["", "s1", "s2"]);
-    expect(store.counts(serverUrl).guest).toEqual({ open: 1, settled: 0, unread: 1 });
+    expect(changes.at(-1)?.space).toBe("imbox");
+    expect(store.counts(serverUrl).imbox).toEqual({ open: 1, settled: 0, unread: 1 });
     expect(store.threadMentions(serverUrl)).toEqual({ chat: 1 });
 
     // Another device received a reply during sleep, but the socket stayed open.

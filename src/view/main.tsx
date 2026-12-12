@@ -68,6 +68,7 @@ const app = (
       setStatus: (p) => rpc.request.setStatus(p),
       clearCustomStatus: () => rpc.request.clearCustomStatus(),
       logout: () => rpc.request.logout(),
+      spaceRules: (rules) => rpc.request.spaceRules(rules),
       spaces: (change) => rpc.request.spaces(change),
       counts: () => rpc.request.counts(),
       channels: () => rpc.request.channels(),

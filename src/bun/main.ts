@@ -130,6 +130,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         };
         await replaceConnection(next);
       },
+      spaceRules: async (rules) => (await mattermost()).spaceRules(rules),
       spaces: async (change) => {
         const connected = isConfigured(connection) ? await mattermost().catch(() => null) : null;
         return connected ? connected.spaces(change) : store.spaces(change);

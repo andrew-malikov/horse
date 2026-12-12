@@ -137,7 +137,10 @@ export type Space = {
   readonly pinnedChannelIds?: readonly string[];
 };
 
-/** Where new threads arrive, and where a deleted space's threads go; it can't be renamed, deleted or hidden. */
+/** Route new mentions in any of these channels to one space. First match wins. */
+export type SpaceRule = { readonly channelIds: readonly string[]; readonly spaceId: string };
+
+/** Where unmatched new threads arrive, and where a deleted space's threads go; it can't be renamed, deleted or hidden. */
 export const guest = "guest";
 
 /** An edit to the user's spaces; a new space goes on top. */

@@ -1,4 +1,4 @@
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { eventsOn, type CalendarEvent } from "@domain/calendar";
@@ -6,7 +6,8 @@ import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { preference, remember } from "@view/preferences";
-import { AgendaItem } from "./AgendaItem";
+import { MeetingLink } from "@view/modules/threads/Meeting";
+import { timeRange } from "./AgendaItem";
 import { useEvents } from "./useEvents";
 
 export function TodayMeetings({
@@ -77,13 +78,17 @@ function MeetingBadge({
       <PopoverContent
         align="end"
         aria-label="Today's meetings"
-        className="max-h-[min(70vh,32rem)] w-max max-w-[min(26rem,95vw)] space-y-3 overflow-y-auto p-3 text-sm"
+        className="max-h-[min(70vh,32rem)] w-[min(26rem,95vw)] divide-y overflow-y-auto p-0 text-sm"
       >
         {upcoming.length > 0 && <MeetingList events={upcoming} />}
         {past.length > 0 && (
-          <details className="space-y-2">
-            <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
+          <details className="group divide-y">
+            <summary className="text-muted-foreground hover:text-foreground hover:bg-accent flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-medium [&::-webkit-details-marker]:hidden">
               Past meetings ({past.length})
+              <ChevronDown
+                aria-hidden="true"
+                className="size-4 transition-transform group-open:rotate-180"
+              />
             </summary>
             <MeetingList events={past} />
           </details>
@@ -95,10 +100,21 @@ function MeetingBadge({
 
 function MeetingList({ events }: { events: CalendarEvent[] }) {
   return (
-    <ol className="space-y-3">
+    <ol className="divide-y">
       {events.map((event) => (
-        <li key={event.id}>
-          <AgendaItem event={event} compact />
+        <li
+          key={event.id}
+          className="grid grid-cols-[minmax(0,1fr)_auto_4.5rem] items-center gap-3 py-2 pr-2 pl-4"
+        >
+          <span className="truncate font-medium" title={event.title}>
+            {event.title}
+          </span>
+          <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
+            {timeRange(event)}
+          </span>
+          {event.meeting && (
+            <MeetingLink meeting={{ ...event.meeting, title: event.title }} compact />
+          )}
         </li>
       ))}
     </ol>

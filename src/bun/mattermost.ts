@@ -26,6 +26,7 @@ import type {
   Reply,
   SaveMessages,
   SavedMessagePage,
+  SpaceRule,
   SpaceChange,
   Status,
   Thread,
@@ -387,6 +388,7 @@ export async function connectMattermost(
     id: thread.id,
     lastAt: Math.max(thread.last_reply_at, thread.post.create_at),
     data: JSON.stringify(thread),
+    mention: thread.unread_mentions > 0 ? { owner, channelId: thread.post.channel_id } : undefined,
   });
   const teamIds = teams.map((team) => team.id);
 
@@ -905,6 +907,7 @@ export async function connectMattermost(
       );
       return results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
     },
+    spaceRules: (rules?: SpaceRule[]) => store.spaceRules(owner, rules),
     spaces: (change?: SpaceChange) => store.spaces(change, owner),
     /** Files the thread at the place. */
     place: async ({ threadId, ...place }: Place & { threadId: string }) => {

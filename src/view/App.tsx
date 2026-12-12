@@ -274,7 +274,11 @@ function Layout({ backend }: { backend: Backend }) {
         </main>
         {!showConnectPrompt && (
           <>
-            <Sidebar savedMessages={savedMessages} calendarRef={setCalendarSidebar} />
+            <Sidebar
+              spaceRules={backend.spaceRules}
+              savedMessages={savedMessages}
+              calendarRef={setCalendarSidebar}
+            />
             {/* Pinned to the window corner so it stays put whether the sidebar is open or not. */}
             <SidebarTrigger className="absolute top-1.5 right-2 z-20" />
           </>

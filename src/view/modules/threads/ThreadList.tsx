@@ -48,6 +48,7 @@ import { ChannelList } from "./ChannelList";
 import { ChannelPinPicker, PinnedChannel } from "./ChannelPins";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
+import { SpaceRules } from "./SpaceRules";
 import { SavedList } from "./SavedList";
 
 const item =
@@ -78,9 +79,10 @@ type SelectionProps = {
 };
 
 export function Sidebar({
+  spaceRules,
   savedMessages,
   calendarRef,
-}: Pick<Backend, "savedMessages"> & {
+}: Pick<Backend, "savedMessages" | "spaceRules"> & {
   calendarRef: (node: HTMLDivElement | null) => void;
 }) {
   const { send } = AppActor.useActorRef();
@@ -184,6 +186,7 @@ export function Sidebar({
               >
                 <SquareCheck />
               </Button>
+              <SpaceRules spaceRules={spaceRules} disabled={!connected} />
               <SpacesMenu />
               <SettledToggle />
             </div>

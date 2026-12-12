@@ -36,6 +36,7 @@ import type {
   Status,
   Question,
   Space,
+  SpaceRule,
   SpaceChange,
   SpaceCounts,
   Thread,
@@ -58,6 +59,7 @@ export type Backend = {
   readonly setStatus: (params: { status: Status; dndUntil?: number }) => Promise<Profile>;
   readonly clearCustomStatus: () => Promise<Profile>;
   readonly logout: () => Promise<void>;
+  readonly spaceRules: (rules?: SpaceRule[]) => Promise<SpaceRule[]>;
   readonly spaces: (change?: SpaceChange) => Promise<Space[]>;
   readonly counts: () => Promise<SpaceCounts>;
   readonly channels: () => Promise<Category[]>;

@@ -23,6 +23,7 @@ declare global {
     horseSetStatus: Host["setStatus"];
     horseClearCustomStatus: Host["clearCustomStatus"];
     horseLogout: Host["logout"];
+    horseSpaceRules: Host["spaceRules"];
     horseSpaces: Host["spaces"];
     horseCounts: Host["counts"];
     horseChannels: Host["channels"];
@@ -72,6 +73,7 @@ const app = (
       setStatus: (p) => window.horseSetStatus(p),
       clearCustomStatus: () => window.horseClearCustomStatus(),
       logout: () => window.horseLogout(),
+      spaceRules: (rules) => window.horseSpaceRules(rules),
       spaces: (change) => window.horseSpaces(change),
       counts: () => window.horseCounts(),
       channels: () => window.horseChannels(),

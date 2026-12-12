@@ -591,14 +591,35 @@ function OpenMeetingInBrowser({ href, className }: Pick<Meeting, "href"> & { cla
   );
 }
 
-export function MeetingLink({ meeting, label }: { meeting: Meeting; label?: ReactNode }) {
+export function MeetingLink({
+  meeting,
+  label,
+  compact,
+}: {
+  meeting: Meeting;
+  label?: ReactNode;
+  compact?: boolean;
+}) {
   const selection = useContext(MeetingSelection);
   const source = useContext(MeetingOrigin);
   const { href, title } = meeting;
   return (
-    <span className="bg-card inline-flex max-w-full items-center rounded-lg border align-middle">
-      <Button asChild variant="ghost" className="min-w-0 shrink justify-start rounded-e-none">
+    <span
+      className={
+        compact
+          ? "inline-flex"
+          : "bg-card inline-flex max-w-full items-center rounded-lg border align-middle"
+      }
+    >
+      <Button
+        asChild
+        variant="ghost"
+        size={compact ? "icon" : "default"}
+        className={compact ? undefined : "min-w-0 shrink justify-start rounded-e-none"}
+      >
         <a
+          aria-label={compact ? "Join meeting" : undefined}
+          title={compact ? "Join meeting" : undefined}
           href={href}
           target="_blank"
           rel="noreferrer"
@@ -610,11 +631,19 @@ export function MeetingLink({ meeting, label }: { meeting: Meeting; label?: Reac
           }}
         >
           <Video aria-hidden="true" className="text-primary" />
-          <span className="truncate">{label ?? title ?? "Chatzone Meet"}</span>
-          <ChevronRight aria-hidden="true" className="text-muted-foreground size-3.5" />
+          {!compact && (
+            <>
+              <span className="truncate">{label ?? title ?? "Chatzone Meet"}</span>
+              <ChevronRight aria-hidden="true" className="text-muted-foreground size-3.5" />
+            </>
+          )}
         </a>
       </Button>
-      <CopyButton label="Copy meeting link" value={href} className="rounded-s-none border-s" />
+      <CopyButton
+        label="Copy meeting link"
+        value={href}
+        className={compact ? "text-muted-foreground" : "rounded-s-none border-s"}
+      />
     </span>
   );
 }

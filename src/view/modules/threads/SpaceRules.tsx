@@ -1,0 +1,245 @@
+import { ArrowDown, ArrowUp, Check, ListFilter, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import type { SpaceRule } from "@domain/thread";
+import { AppActor } from "@view/app-machine";
+import type { Backend } from "@view/backend";
+import { Button } from "@view/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@view/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@view/components/ui/sheet";
+
+type Props = Pick<Backend, "spaceRules">;
+
+export function SpaceRules({ spaceRules, disabled }: Props & { disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Sheet open={open && !disabled} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="Space rules"
+          aria-label="Space rules"
+          disabled={disabled}
+        >
+          <ListFilter />
+        </Button>
+      </SheetTrigger>
+      <SheetContent side="left" className="gap-0 sm:max-w-md">
+        <SheetHeader className="border-b pr-12">
+          <SheetTitle>Space rules</SheetTitle>
+          <SheetDescription>
+            When someone mentions you in a followed thread, the first matching rule moves it to a
+            space. Unmatched threads stay where they are.
+          </SheetDescription>
+        </SheetHeader>
+        <RuleEditor spaceRules={spaceRules} close={() => setOpen(false)} />
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
+  const { send } = AppActor.useActorRef();
+  const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const categories = AppActor.useSelector((s) => s.context.channels);
+  const channels = new Map(
+    categories?.flatMap((group) => group.channels.map((channel) => [channel.id, channel] as const)),
+  );
+  const [rules, setRules] = useState<(SpaceRule & { key: string })[]>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!categories) send({ type: "channels" });
+  }, [categories, send]);
+  useEffect(() => {
+    void spaceRules().then(
+      (saved) => setRules(saved.map((rule) => ({ ...rule, key: crypto.randomUUID() }))),
+      () => setError("Couldn’t load space rules. Close and reopen to retry."),
+    );
+  }, [spaceRules]);
+  if (!rules)
+    return <p className="p-4 text-sm text-muted-foreground">{error || "Loading rules…"}</p>;
+
+  const move = (index: number, to: number) => {
+    setRules(rules.toSpliced(index, 1).toSpliced(to, 0, rules[index]!));
+  };
+  const save = async () => {
+    setSaving(true);
+    try {
+      await spaceRules(rules.map(({ channelIds, spaceId }) => ({ channelIds, spaceId })));
+      close();
+    } catch {
+      setError("Couldn’t save space rules. Please try again.");
+      setSaving(false);
+    }
+  };
+  return (
+    <>
+      <fieldset
+        disabled={saving}
+        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm"
+      >
+        {!rules.length && (
+          <p className="text-muted-foreground">No rules yet. New threads go to Guest.</p>
+        )}
+        {rules.map((rule, index) => {
+          const { channelIds, spaceId } = rule;
+          const update = (patch: Partial<SpaceRule>) =>
+            setRules(rules.with(index, { ...rule, ...patch }));
+          const toggle = (id: string) =>
+            update({
+              channelIds: channelIds.includes(id)
+                ? channelIds.filter((other) => other !== id)
+                : [...channelIds, id],
+            });
+          return (
+            <section key={rule.key} className="space-y-3 rounded-xl border bg-card p-3">
+              <div className="flex items-center gap-1">
+                <span className="mr-auto font-medium">{index + 1}. Mentioned in</span>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Move rule ${index + 1} up`}
+                  disabled={!index}
+                  onClick={() => move(index, index - 1)}
+                >
+                  <ArrowUp />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Move rule ${index + 1} down`}
+                  disabled={index === rules.length - 1}
+                  onClick={() => move(index, index + 1)}
+                >
+                  <ArrowDown />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Delete rule ${index + 1}`}
+                  onClick={() => setRules(rules.toSpliced(index, 1))}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {channelIds.map((id) => {
+                  const name =
+                    channels.get(id)?.name ?? (categories ? "Unavailable channel" : "Loading…");
+                  return (
+                    <Button
+                      key={id}
+                      size="xs"
+                      variant="secondary"
+                      className="max-w-full"
+                      aria-label={`Remove ${name}`}
+                      onClick={() => toggle(id)}
+                    >
+                      <span className="truncate">{name}</span>
+                      <X />
+                    </Button>
+                  );
+                })}
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="xs">
+                      <Plus />
+                      Add channels
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="p-0">
+                    <Command>
+                      <CommandInput placeholder="Search channels…" />
+                      <CommandList>
+                        <CommandEmpty>
+                          {categories ? "No matching channels." : "Loading channels…"}
+                        </CommandEmpty>
+                        {Array.from(channels.values(), (channel) => (
+                          <CommandItem
+                            key={channel.id}
+                            value={`${channel.name} ${channel.slug ?? ""} ${channel.team ?? ""} ${channel.id}`}
+                            onSelect={() => toggle(channel.id)}
+                          >
+                            <span className="truncate">{channel.name}</span>
+                            <span className="ml-auto truncate text-xs text-muted-foreground">
+                              {channel.team}
+                            </span>
+                            {channelIds.includes(channel.id) && <Check />}
+                          </CommandItem>
+                        ))}
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
+              </div>
+              <label className="flex items-center gap-3">
+                Move to
+                <select
+                  className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2"
+                  value={spaceId}
+                  onChange={(event) => update({ spaceId: event.target.value })}
+                >
+                  {spaces.map((space) => (
+                    <option key={space.id} value={space.id}>
+                      {space.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </section>
+          );
+        })}
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full"
+          onClick={() =>
+            setRules([
+              ...rules,
+              { key: crypto.randomUUID(), channelIds: [], spaceId: spaces[0]!.id },
+            ])
+          }
+        >
+          <Plus />
+          Add rule
+        </Button>
+      </fieldset>
+      <SheetFooter className="border-t">
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={close} disabled={saving}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            disabled={saving || rules.some((rule) => !rule.channelIds.length)}
+            onClick={save}
+          >
+            {saving ? "Saving…" : "Save rules"}
+          </Button>
+        </div>
+      </SheetFooter>
+    </>
+  );
+}

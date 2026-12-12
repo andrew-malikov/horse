@@ -858,3 +858,13 @@ Feature: Read and reply in threads
     Then I do not see the agent conversation
     When I toggle the agent conversation
     Then the agent conversation shows "Is this fixed?"
+
+  Scenario: Prioritizing overlapping space rules
+    Given the app is open
+    When I open space rules
+    And I route mentions in "alice" to "Guest"
+    And I route mentions in "alice, ci-bot" to "Imbox"
+    And I move the second rule up and save
+    And I reload the app
+    And I open space rules
+    Then the first rule routes "alice, ci-bot" to "Imbox"

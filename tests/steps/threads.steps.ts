@@ -1974,3 +1974,39 @@ When("I search the emoji picker for {string} and pick {string}", async ({ page }
   );
   await input.press("Enter");
 });
+
+When("I open space rules", async ({ page }) => {
+  await page.getByRole("button", { name: "Space rules" }).click();
+});
+
+When(
+  "I route mentions in {string} to {string}",
+  async ({ page }, channels: string, destination: string) => {
+    await page.getByRole("button", { name: "Add rule" }).click();
+    await page.getByRole("button", { name: "Add channels" }).last().click();
+    for (const name of channels.split(", ")) {
+      // oxlint-disable-next-line no-await-in-loop -- select each channel in the same picker
+      await page.getByRole("option", { name, exact: true }).click();
+    }
+    await page.keyboard.press("Escape");
+    await page
+      .getByRole("combobox", { name: "Move to" })
+      .last()
+      .selectOption({ label: destination });
+  },
+);
+
+When("I move the second rule up and save", async ({ page }) => {
+  await page.getByRole("button", { name: "Move rule 2 up" }).click();
+  await page.getByRole("button", { name: "Save rules" }).click();
+  await expect(page.getByRole("dialog", { name: "Space rules" })).toBeHidden();
+});
+
+Then(
+  "the first rule routes {string} to {string}",
+  async ({ page }, channels: string, destination: string) => {
+    const rule = page.getByRole("dialog", { name: "Space rules" }).locator("section").first();
+    await expect(rule.getByRole("button", { name: /^Remove / })).toHaveText(channels.split(", "));
+    await expect(rule.locator("option:checked")).toHaveText(destination);
+  },
+);
