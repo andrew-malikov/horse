@@ -22,6 +22,7 @@ export const isConfigured = ({ server, token }: Connection) => server !== "" && 
 /** Choices that apply as soon as they change. */
 export type Preferences = {
   readonly theme: Theme;
+  readonly sounds: boolean;
   readonly debug: boolean;
   /** Ids of the spaces whose threads the list hides. */
   readonly collapsed: readonly string[];

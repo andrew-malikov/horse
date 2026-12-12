@@ -251,6 +251,8 @@ it("routes new mentions in priority order without replaying them over manual mov
   expect(arrive("t", "two", 1, "me", 2).space).toBe("guest");
   reopened.spaceRules([inbox, work]);
   expect(arrive("t", "two", 2, "me", 3).space).toBe("imbox");
+  reopened.place("t", { space: work.spaceId, settled: false });
+  expect(arrive("t", "two", 3, "me", 4).space).toBe(work.spaceId);
   reopened.spaces({ type: "delete", id: work.spaceId });
   expect(reopened.spaceRules()).toEqual([inbox]);
 });

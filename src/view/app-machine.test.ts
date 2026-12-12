@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
 import type { Connection, Settings } from "@domain/settings";
@@ -51,6 +51,7 @@ const start = (
     connect = async () => {},
     me = async () => ({ name: "Me", username: "me", status: "online" }) as Profile,
     setStatus = me,
+    chime = () => {},
   }: {
     threads?: (input: Place & { cursor?: string }) => Promise<ThreadPage>;
     viewChannel?: (input: { channelId: string }) => Promise<void>;
@@ -59,6 +60,7 @@ const start = (
     beforeLoad?: () => void;
     connect?: (connection: Connection) => Promise<void>;
     me?: () => Promise<Profile>;
+    chime?: (senderId: string) => void;
     setStatus?: () => Promise<Profile>;
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
     posts?: (input: { channelId: string; cursor?: string }) => Promise<MessagePage>;
@@ -67,9 +69,11 @@ const start = (
 ) =>
   createActor(
     appMachine.provide({
+      actions: { chime: (_, { senderId }) => chime(senderId) },
       actors: {
         settings: fromPromise<Settings>(async () => ({
           theme: "dark",
+          sounds: true,
           debug: false,
           collapsed: [],
           collapsedChannelCategories: [],
@@ -120,6 +124,48 @@ const start = (
 const noReply = async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" });
 
 describe("appMachine", () => {
+  it("plays the sender's chime only when the conversation needs attention", async () => {
+    const chime = vi.fn<(senderId: string) => void>();
+    const actor = start(noReply, undefined, {
+      chime,
+      setStatus: async () => ({ name: "Me", username: "me", status: "dnd" }),
+    });
+    await waitFor(actor, (s) => s.context.page?.id === "a");
+    let sequence = 0;
+    const notify = (conversationId: string) =>
+      actor.send({
+        type: "notification",
+        notification: {
+          senderId: "kim",
+          sender: "Kim",
+          kind: "mention",
+          text: "Hi",
+          at: 1,
+          conversationId,
+          postId: String(++sequence),
+        },
+      });
+    actor.send({ type: "focusChanged", focused: true });
+    notify("a");
+    expect(chime).not.toHaveBeenCalled();
+    notify("b");
+    expect(chime).toHaveBeenCalledWith("kim");
+    actor.send({ type: "focusChanged", focused: false });
+    notify("a");
+    expect(chime).toHaveBeenCalledTimes(2);
+    actor.send({ type: "preferences", preferences: { sounds: false } });
+    notify("b");
+    actor.send({ type: "preferences", preferences: { sounds: true } });
+    actor.send({ type: "status", status: "dnd" });
+    await waitFor(actor, (s) => s.context.me?.status === "dnd");
+    notify("b");
+    expect(chime).toHaveBeenCalledTimes(2);
+    expect(actor.getSnapshot().context.notices).toHaveLength(5);
+    actor.send({ type: "clearNotifications" });
+    expect(actor.getSnapshot().context.notices).toHaveLength(0);
+    actor.stop();
+  });
+
   it("keeps a status change when an earlier profile lookup finishes late", async () => {
     const lookup = Promise.withResolvers<Profile>();
     const change = Promise.withResolvers<Profile>();
@@ -171,6 +217,30 @@ describe("appMachine", () => {
     actor.stop();
   });
 
+  it("retries a failed startup once, then waits for the next resume", async () => {
+    vi.useFakeTimers();
+    let attempts = 0;
+    const actor = start(noReply, undefined, {
+      beforeLoad: () => {
+        if (++attempts < 3) throw new Error("Network unavailable");
+      },
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(attempts).toBe(2);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(attempts).toBe(2);
+      actor.send({ type: "resume" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(actor.getSnapshot().context.me?.username).toBe("me");
+    } finally {
+      actor.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("refreshes only the open conversation when the app resumes", async () => {
     let resumed = false;
     const actor = start(noReply, undefined, {
@@ -198,7 +268,7 @@ describe("appMachine", () => {
     actor.send({ type: "reply", text: "hi" });
     actor.send({ type: "select", threadId: "b" });
     resolve({ id: "m", user: "me", username: "me", at: 0, text: "hi" });
-    await waitFor(actor, (s) => s.matches("ready") && s.context.messages.b !== undefined);
+    await waitFor(actor, (s) => s.context.pending === null && s.context.messages.b !== undefined);
 
     // Assert
     const { a, b } = actor.getSnapshot().context.messages;
@@ -220,7 +290,7 @@ describe("appMachine", () => {
     actor.send({ type: "reply", text: "hi" });
     actor.send({ type: "select", threadId: "b" });
     first.reject(new Error("offline"));
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => s.context.pending === null);
     const { replyErrors, error } = actor.getSnapshot().context;
     expect(error).toBeNull();
     expect(replyErrors.a?.message).toContain("offline");
@@ -229,7 +299,7 @@ describe("appMachine", () => {
     actor.send({ type: "select", threadId: "a" });
     actor.send({ type: "reply", text: "hi" });
     actor.send({ type: "reply", text: "hi" });
-    await waitFor(actor, (s) => s.matches("ready"));
+    await waitFor(actor, (s) => s.context.pending === null);
     expect(attempts).toEqual(["a", "a"]);
     expect(actor.getSnapshot().context.replyErrors.a).toBeUndefined();
     actor.stop();

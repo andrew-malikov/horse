@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { legacyMeetingConnectionStats } from "@bun/chatzone-meet";
+import { legacyMeetingConnectionStats } from "@jitsi/chatzone-meet";
 import { mockBackend } from "@bun/mock";
 import type { Backend } from "@view/backend";
 
@@ -983,6 +983,12 @@ Then("I see the message {string}", async ({ page }, text: string) => {
 });
 
 Then("following {string} and going back restores its position", async ({ page }, name: string) => {
+  // Chromium reports resize loops as window errors that Playwright's pageErrors misses.
+  const errors = await page.evaluateHandle(() => {
+    const messages: string[] = [];
+    window.addEventListener("error", (event) => messages.push(event.message), { once: true });
+    return messages;
+  });
   const link = page.getByRole("main").getByRole("link", { name });
   await link.scrollIntoViewIfNeeded();
   const top = await link.evaluate((element) => element.getBoundingClientRect().top);
@@ -992,6 +998,7 @@ Then("following {string} and going back restores its position", async ({ page },
   ).toBeFocused();
   await page.getByRole("button", { name: "Go back" }).click();
   await expect.poll(async () => (await link.boundingBox())?.y).toBeCloseTo(top, 0);
+  expect(await errors.jsonValue()).toEqual([]);
 });
 
 When("I follow the message link {string}", async ({ page }, name: string) => {
@@ -2166,4 +2173,33 @@ When("I dismiss mention suggestions with Escape", async ({ page }) => {
   await expect(suggestions).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(suggestions).toBeHidden();
+});
+
+When("Dave mentions me in the design thread", async ({ page }) => {
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("horse:update", {
+        detail: {
+          type: "notification",
+          notification: {
+            sender: "Dave",
+            senderId: "dave",
+            kind: "mention",
+            at: Date.now(),
+            text: "Feels odd at first",
+            conversationId: "e".repeat(26),
+            postId: "f".repeat(26),
+          },
+        },
+      }),
+    );
+  });
+});
+
+Then("picture-in-picture is disabled and the sidebar is out of view", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "Picture-in-picture" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(page.getByRole("radio", { name: "Spaces", exact: true })).not.toBeInViewport();
 });

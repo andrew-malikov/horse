@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
-import { log, openLog } from "./log";
+import { log, openLog } from "../log";
 
 it("appends records as JSON lines, keeping an error's message and stack", () => {
   // Arrange

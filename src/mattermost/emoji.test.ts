@@ -1,6 +1,6 @@
 import { Client4 } from "@mattermost/client";
 import type { Post } from "@mattermost/types/posts";
-import { expect, it } from "bun:test";
+import { expect, it } from "vitest";
 
 import { customEmojis, emojiNames } from "./emoji";
 

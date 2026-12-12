@@ -44,8 +44,8 @@ export function SpaceRules({ spaceRules, disabled }: Props & { disabled: boolean
         <SheetHeader className="border-b pr-12">
           <SheetTitle>Space rules</SheetTitle>
           <SheetDescription>
-            When someone mentions you in a followed thread, the first matching rule moves it to a
-            space. Unmatched threads stay where they are.
+            When someone mentions you in a followed thread in Guest, the first matching rule moves
+            it to a space. Threads in other spaces stay where they are.
           </SheetDescription>
         </SheetHeader>
         <RuleEditor spaceRules={spaceRules} close={() => setOpen(false)} />

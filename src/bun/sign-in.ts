@@ -3,7 +3,7 @@ import { BrowserWindow } from "electrobun/main/browser-window";
 import { Session } from "electrobun/main/native";
 
 import type { Connection } from "@domain/settings";
-import { browserConnection, loginOrigin } from "./cookie";
+import { browserConnection, loginOrigin } from "../mattermost/cookie";
 
 // Mattermost owns the OIDC redirect and callback. Wait for its session, never the IdP's.
 export async function signIn(address: string): Promise<Connection | null> {

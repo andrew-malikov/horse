@@ -109,14 +109,14 @@ export function MeetingProvider({
 
 export function MeetingPipToggle() {
   const selection = useContext(MeetingSelection);
-  if (!selection?.sessions.size) return null;
+  if (!selection) return null;
   const { pipEnabled, setPipEnabled } = selection;
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon-sm"
-      className="rounded-full aria-pressed:bg-muted aria-[pressed=false]:text-muted-foreground"
+      className="size-7 aria-pressed:text-teal-600 dark:aria-pressed:text-teal-400 aria-[pressed=false]:text-muted-foreground"
       aria-label="Picture-in-picture"
       aria-pressed={pipEnabled}
       title={pipEnabled ? "Disable picture-in-picture" : "Enable picture-in-picture"}

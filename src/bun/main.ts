@@ -13,8 +13,9 @@ import type { Question } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
 import type { HorseRPC } from "@shared/rpc";
 import { saveDownload } from "./download";
-import { log, openLog, setDebug } from "./log";
-import { connectMattermost, verifyBrowserLogin } from "./mattermost";
+import { log, openLog, setDebug } from "../log";
+import { verifyBrowserLogin } from "../mattermost/session";
+import { connectMattermost } from "./mattermost";
 import { meetingPip } from "./meeting-pip";
 import { signIn } from "./sign-in";
 import { openStore } from "./store";
@@ -47,6 +48,8 @@ const {
     () => active() && rpc.send.channelsChanged(undefined),
     refresh,
     (request) => active() && rpc.send.botDialog(request),
+    (notification) => active() && rpc.send.notification(notification),
+    (online) => active() && rpc.send.online(online),
   ),
 );
 
@@ -90,7 +93,12 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       threads: async (query) => (await mattermost()).threads(query),
       place: async (params) => (await mattermost()).place(params),
       read: async ({ threadId, through }) => (await mattermost()).read(threadId, through),
-      me: async () => (await mattermost()).me(),
+      me: async () => {
+        const client = await mattermost();
+        // The socket can open before the new account becomes active.
+        rpc.send.online(client.online());
+        return client.me();
+      },
       setStatus: async (params) => (await mattermost()).setStatus(params),
       clearCustomStatus: async () => (await mattermost()).clearCustomStatus(),
       // Forgets the login here only: it is the browser's, so revoking it would sign that out too.

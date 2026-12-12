@@ -1,6 +1,8 @@
 import { CalendarDays, ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { newlyScheduled } from "@view/notifications";
+import { AppActor } from "@view/app-machine";
 import { eventsOn, type CalendarEvent } from "@domain/calendar";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
@@ -12,10 +14,21 @@ import { useEvents } from "./useEvents";
 
 export function TodayMeetings({
   account,
+  hidden,
   calendarEvents,
-}: Pick<Backend, "calendarEvents"> & { account: string }) {
+}: Pick<Backend, "calendarEvents"> & { account: string; hidden: boolean }) {
   const { result, now } = useEvents(calendarEvents);
-  if (!result || (result.error && !result.events.length)) return null;
+  const { send } = AppActor.useActorRef();
+  const previous = useRef<typeof result>(undefined);
+  useEffect(() => {
+    if (!result || result.error) return;
+    const last = previous.current;
+    previous.current = result;
+    if (!last) return;
+    for (const event of newlyScheduled(last, result.events))
+      send({ type: "meetingScheduled", event });
+  }, [result, send]);
+  if (hidden || !result || (result.error && !result.events.length)) return null;
   const events = eventsOn(result.events, now).filter((event) => !event.cancelled);
   return (
     <MeetingBadge

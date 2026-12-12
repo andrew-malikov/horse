@@ -118,13 +118,14 @@ Then("the pending meeting appears below the daily agenda in the sidebar", async 
   const agenda = page.getByRole("region", { name: "Daily agenda" });
   const pending = page.getByRole("region", { name: "Meetings", exact: true });
   await expect(pending.getByRole("button", { name: "Connect" })).toBeVisible();
-  const [agendaBounds, pendingBounds] = await Promise.all([
+  const [agendaBounds, pendingBounds, toolbar] = await Promise.all([
     agenda.boundingBox(),
     pending.boundingBox(),
+    page.getByRole("contentinfo").boundingBox(),
   ]);
   expect(pendingBounds!.x).toBeCloseTo(agendaBounds!.x);
   expect(pendingBounds!.y).toBeGreaterThanOrEqual(agendaBounds!.y + agendaBounds!.height);
-  expect(pendingBounds!.y + pendingBounds!.height).toBeCloseTo(page.viewportSize()!.height);
+  expect(pendingBounds!.y + pendingBounds!.height).toBeCloseTo(toolbar!.y);
 });
 
 Then("the calendar shows {string}", async ({ page }, mode: string) => {

@@ -5,6 +5,16 @@ export type CustomEmojiPreview = {
   readonly src?: string;
 };
 
+export type MessageNotification = {
+  senderId: string;
+  sender: string;
+  kind: "mention" | "direct" | "reply";
+  text: string;
+  at: number;
+  conversationId: string;
+  postId: string;
+};
+
 export type Message = {
   readonly id: string;
   readonly channelId?: string;
@@ -137,7 +147,7 @@ export type Space = {
   readonly pinnedChannelIds?: readonly string[];
 };
 
-/** Route new mentions in any of these channels to one space. First match wins. */
+/** Route Guest threads on new mentions in these channels. First match wins. */
 export type SpaceRule = { readonly channelIds: readonly string[]; readonly spaceId: string };
 
 /** Where unmatched new threads arrive, and where a deleted space's threads go; it can't be renamed, deleted or hidden. */

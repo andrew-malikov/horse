@@ -6,8 +6,11 @@ import { parseChatLink, type Place } from "@domain/thread";
 
 import { Alert, AlertDescription } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
-import { SidebarProvider, SidebarTrigger, useSidebar } from "./components/ui/sidebar";
-import { AppActor, appMachine, pageName, selectedThread } from "./app-machine";
+import { SidebarProvider } from "./components/ui/sidebar";
+import { BottomBar } from "./BottomBar";
+import { chime, enableAudio } from "./chime";
+import { pageName, selectedThread } from "./inbox";
+import { AppActor, appMachine } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { accountKey, lastPage, remember } from "./preferences";
 import { BotPrompt, useBotForm } from "./modules/threads/BotDialogs";
@@ -30,6 +33,7 @@ export function App({ backend }: { backend: Backend }) {
     <AppActor.Provider
       logic={appMachine.provide({
         actions: {
+          chime: (_, { senderId }) => chime(senderId),
           recordThreadOpen: (_, { id }) => {
             void backend.recordThreadOpen(id).catch(() => {});
           },
@@ -78,11 +82,13 @@ export function App({ backend }: { backend: Backend }) {
           messages: fromPromise(({ input, signal }) => fetchConversation(backend, input, signal)),
           updates: fromCallback(({ sendBack }) => {
             const focus = () => sendBack({ type: "focusChanged", focused: document.hasFocus() });
+            const cleanupAudio = enableAudio();
             const unsubscribe = backend.subscribe(sendBack);
             window.addEventListener("focus", focus);
             window.addEventListener("blur", focus);
             focus();
             return () => {
+              cleanupAudio();
               unsubscribe();
               window.removeEventListener("focus", focus);
               window.removeEventListener("blur", focus);
@@ -109,9 +115,7 @@ function Layout({ backend }: { backend: Backend }) {
   const actor = AppActor.useActorRef();
   const page = AppActor.useSelector((s) => s.context.page);
   const account = AppActor.useSelector((s) =>
-    (s.matches("ready") || s.matches("sending")) && s.context.me
-      ? accountKey(s.context.settings.server, s.context.me)
-      : null,
+    s.matches("ready") && s.context.me ? accountKey(s.context.settings.server, s.context.me) : null,
   );
   const calendarPage = page?.kind === "calendar";
   const meetingPage = page?.kind === "meeting";
@@ -149,7 +153,9 @@ function Layout({ backend }: { backend: Backend }) {
   }, [account, page, name]);
   const signIn = useSignIn(backend.signIn);
   const showConnectPrompt = AppActor.useSelector(
-    (s) => !s.context.me && (s.matches("ready") || s.matches("offline") || !!s.context.error),
+    (s) =>
+      !s.context.me &&
+      (s.matches("ready") || s.matches({ opening: "offline" }) || !!s.context.error),
   );
   const appError = AppActor.useSelector((s) => s.context.error);
   const error = signIn.error || appError;
@@ -158,7 +164,7 @@ function Layout({ backend }: { backend: Backend }) {
 
   return (
     <SidebarProvider
-      className="relative h-screen"
+      className="relative h-screen flex-col"
       style={{ "--sidebar-width": "320px" } as CSSProperties}
       onClick={(event) => {
         if (
@@ -173,11 +179,7 @@ function Layout({ backend }: { backend: Backend }) {
         if (!(event.target instanceof Element)) return;
         const href = event.target.closest("a[href]:not([download])")?.getAttribute("href");
         const state = actor.getSnapshot();
-        if (
-          (!state.matches("ready") && !state.matches("sending")) ||
-          !href ||
-          !parseChatLink(href, state.context.settings.server)
-        )
+        if (!state.matches("ready") || !href || !parseChatLink(href, state.context.settings.server))
           return;
         event.preventDefault();
         actor.send({ type: "openLink", href });
@@ -185,107 +187,114 @@ function Layout({ backend }: { backend: Backend }) {
     >
       {bot.modal}
       <SavedPostsProvider backend={backend} account={account}>
-        <main className="relative flex min-w-0 flex-1 flex-col">
-          <MeetingProvider key={String(showConnectPrompt)} meetingRoom={meetingRoom}>
-            {/* Titlebar: macOS draws the window buttons over the left padding. */}
-            <header className="electrobun-webkit-app-region-drag @container flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
-              {channelId && name ? (
-                <button
-                  type="button"
-                  className="electrobun-webkit-app-region-no-drag truncate hover:underline"
-                  onClick={() =>
-                    actor.send({
-                      type: "selectChannel",
-                      channelId,
-                      link: { kind: "channel", id: channelId, name },
-                    })
-                  }
-                >
-                  {name}
-                </button>
+        <MeetingProvider key={String(showConnectPrompt)} meetingRoom={meetingRoom}>
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            <main className="relative flex min-w-0 flex-1 flex-col">
+              {/* Titlebar: macOS draws the window buttons over the left padding. */}
+              <header className="electrobun-webkit-app-region-drag @container flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
+                {channelId && name ? (
+                  <button
+                    type="button"
+                    className="electrobun-webkit-app-region-no-drag truncate hover:underline"
+                    onClick={() =>
+                      actor.send({
+                        type: "selectChannel",
+                        channelId,
+                        link: { kind: "channel", id: channelId, name },
+                      })
+                    }
+                  >
+                    {name}
+                  </button>
+                ) : (
+                  <span className={calendarPage ? "truncate @max-[34rem]:sr-only" : "truncate"}>
+                    {name ?? "Horse"}
+                  </span>
+                )}
+                {!calendarPage && !meetingPage && replies !== undefined && (
+                  <small className="text-muted-foreground ml-2 shrink-0 font-normal">
+                    {replies + 1} messages
+                  </small>
+                )}
+                {!showConnectPrompt && (
+                  <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
+                    <PageHistoryButtons />
+                    {meetingPage && <MeetingHeaderControls id={page.id} />}
+                    {!calendarPage && !meetingPage && page && place && (
+                      <SettleButton threadId={page.id} place={place} />
+                    )}
+                    {page?.kind === "thread" && <ThreadBookmark id={page.id} />}
+                  </div>
+                )}
+                {calendarPage && <div ref={setCalendarHeader} className="min-w-0 flex-1" />}
+                <div className="electrobun-webkit-app-region-no-drag mr-2 ml-auto flex items-center gap-1">
+                  {account && (
+                    <TodayMeetings
+                      hidden={calendarPage || meetingPage}
+                      key={account}
+                      account={account}
+                      calendarEvents={backend.calendarEvents}
+                    />
+                  )}
+                  <ProfileMenu signIn={signIn} />
+                </div>
+              </header>
+              {showConnectPrompt ? (
+                <ConnectPrompt
+                  signIn={signIn}
+                  onSettings={() => setSettingsSection("mattermost")}
+                />
               ) : (
-                <span className={calendarPage ? "truncate @max-[34rem]:sr-only" : "truncate"}>
-                  {name ?? "Horse"}
-                </span>
-              )}
-              {!calendarPage && !meetingPage && replies !== undefined && (
-                <small className="text-muted-foreground ml-2 shrink-0 font-normal">
-                  {replies + 1} messages
-                </small>
-              )}
-              {!showConnectPrompt && (
-                <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
-                  <PageHistoryButtons />
-                  {meetingPage && <MeetingHeaderControls id={page.id} />}
-                  {!calendarPage && !meetingPage && page && place && (
-                    <SettleButton threadId={page.id} place={place} />
+                <>
+                  {calendarPage && account && (
+                    <Calendar
+                      appointment={page.appointment}
+                      account={account}
+                      backend={backend}
+                      header={calendarHeader}
+                      sidebar={calendarSidebar}
+                    />
                   )}
-                  {page?.kind === "thread" && <ThreadBookmark id={page.id} />}
-                </div>
+                  <div className={meetingPage || calendarPage ? "hidden" : "contents"}>
+                    {conversation && conversationName ? (
+                      <BotPrompt value={bot.prompt}>
+                        <Conversation
+                          id={conversation.id}
+                          name={conversationName}
+                          link={conversation.link ?? null}
+                          rootText={
+                            conversation.kind === "thread"
+                              ? (details?.rootText ?? selected?.text ?? null)
+                              : undefined
+                          }
+                        />
+                      </BotPrompt>
+                    ) : (
+                      <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
+                    )}
+                  </div>
+                  <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
+                </>
               )}
-              {calendarPage && <div ref={setCalendarHeader} className="min-w-0 flex-1" />}
-              <TitlebarActions>
-                {account && !calendarPage && !meetingPage && (
-                  <TodayMeetings
-                    key={account}
-                    account={account}
-                    calendarEvents={backend.calendarEvents}
-                  />
-                )}
-                <ProfileMenu signIn={signIn} />
-              </TitlebarActions>
-            </header>
-            {showConnectPrompt ? (
-              <ConnectPrompt signIn={signIn} onSettings={() => setSettingsSection("mattermost")} />
-            ) : (
-              <>
-                {calendarPage && account && (
-                  <Calendar
-                    account={account}
-                    backend={backend}
-                    header={calendarHeader}
-                    sidebar={calendarSidebar}
-                  />
-                )}
-                <div className={meetingPage || calendarPage ? "hidden" : "contents"}>
-                  {conversation && conversationName ? (
-                    <BotPrompt value={bot.prompt}>
-                      <Conversation
-                        id={conversation.id}
-                        name={conversationName}
-                        link={conversation.link ?? null}
-                        rootText={
-                          conversation.kind === "thread"
-                            ? (details?.rootText ?? selected?.text ?? null)
-                            : undefined
-                        }
-                      />
-                    </BotPrompt>
-                  ) : (
-                    <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
-                  )}
-                </div>
-                <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
-              </>
+              {error && (
+                <Alert variant="destructive" className="absolute top-10 right-2 left-2 z-50 w-auto">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+            </main>
+            {!showConnectPrompt && (
+              <Sidebar
+                spaceRules={backend.spaceRules}
+                savedMessages={savedMessages}
+                calendarRef={setCalendarSidebar}
+              />
             )}
-          </MeetingProvider>
-          {error && (
-            <Alert variant="destructive" className="absolute top-10 right-2 left-2 z-50 w-auto">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-        </main>
-        {!showConnectPrompt && (
-          <>
-            <Sidebar
-              spaceRules={backend.spaceRules}
-              savedMessages={savedMessages}
-              calendarRef={setCalendarSidebar}
-            />
-            {/* Pinned to the window corner so it stays put whether the sidebar is open or not. */}
-            <SidebarTrigger className="absolute top-1.5 right-2 z-20" />
-          </>
-        )}
+          </div>
+          <BottomBar
+            sidebar={!showConnectPrompt}
+            onSettings={() => setSettingsSection("appearance")}
+          />
+        </MeetingProvider>
         <CommandPalette
           frequentThreads={backend.frequentThreads}
           search={search}
@@ -328,18 +337,6 @@ function PageHistoryButtons() {
         <ChevronRight />
       </Button>
     </>
-  );
-}
-
-function TitlebarActions({ children }: { children: React.ReactNode }) {
-  // With the sidebar closed, its trigger sits in this titlebar's corner.
-  const { open } = useSidebar();
-  return (
-    <div
-      className={`electrobun-webkit-app-region-no-drag ml-auto flex items-center gap-1 ${open ? "mr-2" : "mr-10"}`}
-    >
-      {children}
-    </div>
   );
 }
 

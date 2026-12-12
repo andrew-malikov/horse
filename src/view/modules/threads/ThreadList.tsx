@@ -108,11 +108,11 @@ export function Sidebar({
     select(null);
   };
   const list = calendar ? "calendar" : previous;
-  const connected = AppActor.useSelector((s) => s.matches("ready") || s.matches("sending"));
+  const connected = AppActor.useSelector((s) => s.matches("ready"));
   // The new space's name field shows on top of the list while true.
   const [creating, setCreating] = useState(false);
   return (
-    <SidebarRoot side="right">
+    <SidebarRoot side="right" className="absolute h-full">
       {/* Keeps the window draggable from the sidebar's top edge, level with the titlebar. */}
       <SidebarHeader className="electrobun-webkit-app-region-drag h-10 shrink-0 flex-row items-center">
         <ToggleGroup.Root

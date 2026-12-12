@@ -1,6 +1,6 @@
 import { BrowserWindow } from "electrobun/main/browser-window";
 
-import { meetingPreviewSize } from "./chatzone-meet";
+import { meetingPreviewSize } from "../jitsi/chatzone-meet";
 
 export function meetingPip(main: BrowserWindow, visibility: (visible: boolean) => void) {
   let pip: BrowserWindow | undefined;

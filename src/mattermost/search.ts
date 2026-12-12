@@ -11,7 +11,7 @@ import {
 } from "@domain/search";
 import type { MentionUser } from "@domain/thread";
 import { postText } from "./attachments";
-import { log } from "./log";
+import { log } from "../log";
 
 const messageLimit = 12;
 const groupLimit = 8;

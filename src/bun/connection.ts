@@ -1,5 +1,5 @@
 import { type Connection, isConfigured } from "@domain/settings";
-import { log } from "./log";
+import { log } from "../log";
 
 // A candidate owns its cookies and events until startup and credential storage both succeed.
 export function connections<T extends { close(): void; resume(): void }>(

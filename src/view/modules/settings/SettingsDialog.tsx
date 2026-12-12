@@ -1,7 +1,8 @@
-import { Bug, Palette, Server, X } from "lucide-react";
+import { Bell, Bug, Palette, Server, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { defaultUserAgent, type Theme } from "@domain/settings";
+import { chime } from "@view/chime";
 import { AppActor } from "@view/app-machine";
 import type { SignIn } from "./useSignIn";
 import { Button } from "@view/components/ui/button";
@@ -18,6 +19,7 @@ import { cn } from "@view/lib/tw";
 
 const sections = [
   { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "notifications", label: "Notifications", icon: Bell },
   { id: "mattermost", label: "Mattermost", icon: Server },
   { id: "advanced", label: "Advanced", icon: Bug },
 ] as const;
@@ -37,7 +39,9 @@ export function SettingsDialog({
   const [manual, setManual] = useState(false);
   const busy = !!signIn.progress;
   const settings = AppActor.useSelector((s) => s.context.settings);
-  const username = AppActor.useSelector((s) => s.matches("ready") && s.context.me?.username);
+  const username = AppActor.useSelector(
+    (s) => s.matches({ ready: "idle" }) && s.context.me?.username,
+  );
   const error = AppActor.useSelector((s) => s.context.connectionError);
   const { send } = AppActor.useActorRef();
   const [closingSection, setClosingSection] = useState<(typeof sections)[number]>(sections[0]);
@@ -112,6 +116,27 @@ export function SettingsDialog({
                         <SelectItem value="dark">Dark</SelectItem>
                       </SelectContent>
                     </Select>
+                  </Row>
+                </Card>
+              ) : section.id === "notifications" ? (
+                <Card>
+                  <Row
+                    id="sounds"
+                    title="Message sounds"
+                    description="Each sender has a distinct chime for direct messages, mentions and followed replies."
+                  >
+                    <Button variant="outline" size="sm" onClick={() => chime(crypto.randomUUID())}>
+                      Preview
+                    </Button>
+                    <input
+                      id="sounds"
+                      type="checkbox"
+                      checked={settings.sounds}
+                      onChange={(event) =>
+                        send({ type: "preferences", preferences: { sounds: event.target.checked } })
+                      }
+                      className="accent-primary size-4"
+                    />
                   </Row>
                 </Card>
               ) : section.id === "advanced" ? (

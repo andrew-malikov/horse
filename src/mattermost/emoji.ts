@@ -7,7 +7,7 @@ import { standardEmoji } from "@shared/emoji";
 import { postAttachments, postText } from "./attachments";
 import { cached } from "./cached";
 import { fetchImage } from "./image";
-import { log } from "./log";
+import { log } from "../log";
 
 /** The `:name:` shortcodes in a text, each once. */
 export const emojiNames = (text: string) => [

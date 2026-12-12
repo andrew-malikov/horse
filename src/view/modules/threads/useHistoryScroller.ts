@@ -3,6 +3,28 @@ import { useCallback, useLayoutEffect, type RefObject } from "react";
 
 import { AppActor } from "@view/app-machine";
 
+// Resizing the composer changes the history viewport. Restoring a position can
+// also update React state. Keep both writes out of the resize delivery cycle.
+function onResize(element: HTMLElement, update: () => void) {
+  let frame = 0;
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  });
+  observer.observe(element);
+  return () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+  };
+}
+
+export function padComposer(element: HTMLElement | null) {
+  if (!element) return;
+  return onResize(element, () =>
+    element.parentElement?.style.setProperty("--composer", `${element.offsetHeight}px`),
+  );
+}
+
 /** Reversed lists measure scrollTop from zero at the newest message, going negative into history. */
 export function useHistoryScroller(
   id: string | undefined,
@@ -76,7 +98,7 @@ export function useReadingPosition(
     // offset is unreachable. Restore it as the editor settles, until the reader moves.
     let restoredTop: number;
     let height: number;
-    let resize: ResizeObserver | undefined;
+    let stopRestoring: (() => void) | undefined;
     if (saved) {
       const restore = () =>
         list.scrollBy(
@@ -86,9 +108,9 @@ export function useReadingPosition(
       restore();
       restoredTop = list.scrollTop;
       height = list.scrollHeight;
-      resize = new ResizeObserver(() => {
+      stopRestoring = onResize(list, () => {
         if (!saved.isConnected) {
-          resize?.disconnect();
+          stopRestoring?.();
           return;
         }
         restore();
@@ -96,7 +118,6 @@ export function useReadingPosition(
         height = list.scrollHeight;
         remember();
       });
-      resize.observe(list);
     } else if (target) {
       target.scrollIntoView({ block: "center", inline: "nearest" });
     } else list.scrollTo(0, 0);
@@ -107,9 +128,9 @@ export function useReadingPosition(
     let latest = list.scrollTop >= -1;
     const onScroll = () => {
       // Changing padding can clamp scrollTop without a user scroll.
-      if (resize && list.scrollTop !== restoredTop && list.scrollHeight === height) {
-        resize.disconnect();
-        resize = undefined;
+      if (stopRestoring && list.scrollTop !== restoredTop && list.scrollHeight === height) {
+        stopRestoring();
+        stopRestoring = undefined;
       }
       const pinned = list.scrollTop >= -1;
       if (pinned === latest) return;
@@ -120,7 +141,7 @@ export function useReadingPosition(
     list.addEventListener("scrollend", remember);
     list.addEventListener("click", remember, true);
     return () => {
-      resize?.disconnect();
+      stopRestoring?.();
       list.removeEventListener("scroll", onScroll);
       list.removeEventListener("scrollend", remember);
       list.removeEventListener("click", remember, true);

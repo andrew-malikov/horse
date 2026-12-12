@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it } from "vitest";
 import type { BotDialog } from "@domain/bot";
 import { botDialogs } from "./bot-dialogs";
 

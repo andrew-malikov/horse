@@ -24,6 +24,7 @@ import type {
   MentionTarget,
   MentionUser,
   Message,
+  MessageNotification,
   MessagePage,
   Place,
   PostAction,
@@ -108,6 +109,8 @@ export type Update =
   | { type: "message"; threadId: string; message: Message }
   | { type: "postsChanged"; ids?: string[] }
   | { type: "synced"; threads: Thread[]; removed: string[] }
+  | { type: "online"; online: boolean }
+  | { type: "notification"; notification: MessageNotification }
   | { type: "channelsChanged" };
 
 export const ConversationServices = createContext<Pick<

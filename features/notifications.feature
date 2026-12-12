@@ -1,0 +1,31 @@
+Feature: Notification center
+
+  Scenario: Follow a mention to its message
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And Dave mentions me in the design thread
+    And I click "Notifications, new activity"
+    And I click "Dave mentioned you"
+    Then the message "Feels odd at first" has focus
+
+  Scenario: Open a new meeting from the notification center
+    Given the clock starts at 10:29
+    And the app is open
+    And "Release planning" is on today's calendar
+    When the window regains focus
+    And I open today's meeting badge
+    And I dismiss today's meetings
+    And another meeting "Design review" is added today
+    And a minute passes in chat
+    And I click "Notifications, new activity"
+    And I click "Meeting scheduled Design review"
+    Then "Design review" appears in the week and daily agenda
+
+  Scenario: Configure picture-in-picture before joining a meeting
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I click "Picture-in-picture"
+    And I click "Toggle Sidebar"
+    Then picture-in-picture is disabled and the sidebar is out of view
+    When I click "Settings"
+    Then I see the settings "Appearance"

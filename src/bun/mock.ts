@@ -301,6 +301,7 @@ export function mockBackend(
 
   let settings: Settings = {
     theme: "dark",
+    sounds: true,
     debug: false,
     collapsed: [],
     collapsedChannelCategories: [],

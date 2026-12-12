@@ -1,5 +1,5 @@
 import type { Profile } from "@domain/thread";
-import type { Page } from "./app-machine";
+import type { Page } from "./inbox";
 
 export function accountKey(server: string, me: Profile) {
   return JSON.stringify([server, me.id ?? me.username]);

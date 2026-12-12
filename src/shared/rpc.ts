@@ -22,6 +22,7 @@ import type {
   MentionTarget,
   MentionUser,
   Message,
+  MessageNotification,
   MessagePage,
   Place,
   PostAction,
@@ -129,6 +130,8 @@ export type HorseRPC = {
       message: { threadId: string; message: Message };
       postsChanged: string[] | undefined;
       synced: { threads: Thread[]; removed: string[] };
+      online: boolean;
+      notification: MessageNotification;
       channelsChanged: undefined;
       pipVisible: boolean;
     };

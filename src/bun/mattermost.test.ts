@@ -2,7 +2,8 @@ import { expect, it } from "bun:test";
 
 import type { Thread } from "@domain/thread";
 import { connections } from "./connection";
-import { connectMattermost, verifyBrowserLogin } from "./mattermost";
+import { verifyBrowserLogin } from "../mattermost/session";
+import { connectMattermost } from "./mattermost";
 import { openStore } from "./store";
 
 it("keeps the server's saved-post order and continues past a short page", async () => {
@@ -354,6 +355,7 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
   const store = database.account(JSON.stringify([serverUrl, me.id]));
   const changes: Thread[] = [];
   let invalidations = 0;
+  const connectivity: boolean[] = [];
   const until = async (condition: () => boolean) => {
     const deadline = Date.now() + 6000;
     while (!condition() && Date.now() < deadline) {
@@ -373,6 +375,9 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
       ({ threads }) => changes.push(...threads),
       () => channelReads++,
       () => {},
+      undefined,
+      undefined,
+      (online) => connectivity.push(online),
     );
     close = client.close;
     await until(() => invalidations === 1 && changes.length === 1);
@@ -391,6 +396,8 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     await until(() => changes.at(-1)?.replies === 2);
     expect(invalidations).toBe(3);
     expect(resumes).toEqual(["", "s1", "s2"]);
+    expect(connectivity).toEqual([true, false, true, false, true]);
+    expect(client.online()).toBe(true);
     expect(changes.at(-1)?.space).toBe("imbox");
     expect(store.counts().imbox).toEqual({ open: 1, settled: 0, unread: 1 });
     expect(store.threadMentions()).toEqual({ chat: 1 });

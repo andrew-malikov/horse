@@ -1,0 +1,106 @@
+import type { Group } from "@mattermost/types/groups";
+import { type Client4, ClientError } from "@mattermost/client";
+import type { UserProfile, UserStatus } from "@mattermost/types/users";
+import type { MentionTarget, Profile } from "@domain/thread";
+import { log } from "../log";
+
+/** Full name when the profile has one, the username otherwise. */
+export const fullName = ({ first_name, last_name, username }: UserProfile) =>
+  [first_name, last_name].filter(Boolean).join(" ") || username;
+
+export function directory(
+  client: Client4,
+  url: string,
+  authenticatedRequest: (url: string, options: RequestInit) => Promise<Response>,
+  toProfile: (user: UserProfile, status: UserStatus, includeAvatar: boolean) => Promise<Profile>,
+) {
+  type DirectoryGroup = Group & {
+    managed_by?: string;
+    props?: {
+      team_group?: string;
+      team_owners?: string[];
+      hierarchy?: string[];
+      managed_by_display_name?: string;
+      link?: string;
+    };
+  };
+  const chatZone = ["chatzone.o3t.ru", "chatzone.o3.ru", "chatzone.o3team.ru"].includes(
+    new URL(url).hostname,
+  );
+  async function onVacation(id: string) {
+    const response = await authenticatedRequest(url + "/api/v5/users/extended", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: [id] }),
+    });
+    if (!response.ok) return;
+    const { users } = (await response.json()) as {
+      users?: { id: string; extendedInformation?: { statusTags?: string[] } }[];
+    };
+    return users
+      ?.find((user) => user.id === id)
+      ?.extendedInformation?.statusTags?.includes("VACATION_TAG");
+  }
+
+  async function directoryGroup(name: string): Promise<DirectoryGroup | undefined> {
+    const response = await authenticatedRequest(url + "/api/v5/groups/names", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ names: [name] }),
+    });
+    if (!response.ok) return;
+    const data = (await response.json()) as { groups?: DirectoryGroup[] };
+    return data.groups?.find((group) => group.name.toLowerCase() === name.toLowerCase());
+  }
+
+  return async (handle: string): Promise<MentionTarget> => {
+    const name = handle.toLowerCase();
+    const user = await client.getUserByUsername(name).catch((error: unknown) => {
+      if (error instanceof ClientError && error.status_code === 404) return null;
+      throw error;
+    });
+    if (user) {
+      const [status, vacation] = await Promise.all([
+        client.getStatus(user.id),
+        chatZone && !user.is_bot ? onVacation(user.id).catch(() => undefined) : undefined,
+      ]);
+      return { ...(await toProfile(user, status, false)), onVacation: vacation };
+    }
+
+    let group = chatZone ? await directoryGroup(name).catch(() => undefined) : undefined;
+    if (!group) {
+      const groups = await client.searchGroups({
+        q: name,
+        filter_allow_reference: true,
+        include_member_count: true,
+      });
+      group = groups.find((candidate) => candidate.name.toLowerCase() === name);
+    }
+    if (!group) throw new Error(`Mention not found: @${handle}`);
+
+    const { props, managed_by } = group;
+    const main = props?.team_group;
+    const [team, members] = await Promise.all([
+      main ? directoryGroup(main).catch(() => undefined) : undefined,
+      client.getProfilesInGroup(group.id, 0, 100).catch((error) => {
+        log.error("mattermost", "group members", { error });
+        return undefined;
+      }),
+    ]);
+    const link = props?.link && URL.parse(props.link);
+    return {
+      handle: group.name,
+      name: group.display_name || group.name,
+      description: group.description,
+      mainGroup: main ? { handle: main, name: team?.display_name } : undefined,
+      managedBy:
+        props?.managed_by_display_name ||
+        (managed_by && managed_by.charAt(0).toUpperCase() + managed_by.slice(1)),
+      managementUrl: link && link.protocol === "https:" ? link.href : undefined,
+      owners: props?.team_owners,
+      hierarchy: props?.hierarchy,
+      memberCount: group.member_count ?? members?.length ?? 0,
+      members: members?.map((member) => ({ username: member.username, name: fullName(member) })),
+    };
+  };
+}

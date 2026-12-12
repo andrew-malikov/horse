@@ -177,11 +177,13 @@ function Navigation({ unit, move }: { unit: string; move: (step: number) => void
 }
 
 export function Calendar({
+  appointment,
   account,
   backend,
   header,
   sidebar,
 }: {
+  appointment?: { id: string; start: number };
   account: string;
   backend: Backend;
   header: HTMLDivElement | null;
@@ -212,6 +214,14 @@ export function Calendar({
     if (weekend(day)) setWorkWeek(false);
     setSelected(id);
   };
+  const [lastAppointment, setLastAppointment] = useState<typeof appointment>();
+  if (appointment !== lastAppointment) {
+    setLastAppointment(appointment);
+    if (appointment) {
+      select(new Date(appointment.start), appointment.id);
+      refresh();
+    }
+  }
   const moveMonth = (step: number) => {
     const last = new Date(date.getFullYear(), date.getMonth() + step + 1, 0);
     select(new Date(last.getFullYear(), last.getMonth(), Math.min(last.getDate(), date.getDate())));
@@ -219,9 +229,10 @@ export function Calendar({
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 7 * 64 - 12;
   }, []);
+  const selectedId = agenda.find((event) => event.id === selected)?.id;
   useLayoutEffect(() => {
-    if (selected) selectedItem.current?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
+    if (selectedId) selectedItem.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedId]);
   const grid = { gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` };
 
   return (

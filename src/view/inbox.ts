@@ -1,0 +1,175 @@
+import type { Category, ChatDestination, Thread, ThreadDetails } from "@domain/thread";
+import type { Fetch } from "./messages";
+
+type List = {
+  threads: Thread[];
+  /** Where the next page starts; undefined once all are listed. */
+  cursor: string | undefined;
+  /** The child loading the next page; results of any other are stale. */
+  listing: string | null;
+  failed?: boolean;
+};
+/** The threads listed per space id; a space gets its list once first expanded. */
+export type Lists = Record<string, List>;
+export type Anchor = { messageId: string; offset: number };
+export type Page =
+  | {
+      kind: "thread" | "channel";
+      id: string;
+      name?: string;
+      link?: ChatDestination;
+      /** Undefined before positioning, null when pinned to the latest message. */
+      anchor?: Anchor | null;
+    }
+  | {
+      kind: "meeting" | "calendar";
+      id: string;
+      name: string;
+      link?: never;
+      appointment?: { id: string; start: number };
+    };
+export type PageHistory = Record<"back" | "forward", readonly Page[]>;
+export const emptyPageHistory: PageHistory = { back: [], forward: [] };
+
+/** The open thread, from whichever list holds it. */
+export function selectedThread({ lists, page }: { lists: Lists; page: Page | null }) {
+  if (page?.kind !== "thread") return;
+  return Object.values(lists)
+    .flatMap((list) => list.threads)
+    .find((t) => t.id === page.id);
+}
+
+export const threadPage = (thread: Thread): Page => ({
+  kind: "thread",
+  id: thread.id,
+  name: `~${thread.channel}`,
+});
+
+export function pageName(
+  { lists, channels }: { lists: Lists; channels: Category[] | undefined },
+  page: Page | null,
+) {
+  if (!page) return;
+  const thread = selectedThread({ lists, page });
+  if (thread) return `~${thread.channel}`;
+  if (page.kind === "channel") {
+    const channel = channels?.flatMap((c) => c.channels).find((c) => c.id === page.id);
+    if (channel) return `${channel.direct ? "@" : "~"}${channel.name}`;
+  }
+  return page.name ?? page.link?.name;
+}
+
+// A permalink must finish positioning before it can acknowledge the newest reply.
+export const atLatest = (page: Extract<Page, { kind: "thread" | "channel" }>) =>
+  page.anchor === undefined ? page.link?.kind !== "thread" : page.anchor === null;
+
+const messageTarget = (page?: Page | null) =>
+  page?.link?.kind === "thread" ? page.link.messageId : undefined;
+
+export const samePage = (a: Page | null | undefined, b: Page | null) =>
+  a?.kind === b?.kind && a?.id === b?.id && messageTarget(a) === messageTarget(b);
+
+export function visitPage(
+  context: { page: Page | null; pageHistory: PageHistory },
+  page: Page | null,
+) {
+  if (samePage(context.page, page)) return { page };
+  const back = context.page
+    ? [...context.pageHistory.back, context.page]
+    : context.pageHistory.back;
+  return {
+    page,
+    pageHistory: {
+      back: samePage(back.at(-1), page) ? back.slice(0, -1) : back,
+      forward: [],
+    },
+  };
+}
+
+/** The space whose list the child is loading. */
+export const listing = (lists: Lists, actorId: string) =>
+  Object.entries(lists).find(([, list]) => list.listing === actorId);
+
+/** Shows a changed thread in the list it belongs to and takes it out of any other. */
+export function fileThread(
+  context: {
+    settled: boolean;
+    lists: Lists;
+    page: Page | null;
+    pageHistory: PageHistory;
+    threadDetails: Record<string, ThreadDetails>;
+    fetching: Record<string, Fetch>;
+  },
+  thread: Thread,
+  manual = false,
+) {
+  let { page } = context;
+  const lists = { ...context.lists };
+  for (const [space, list] of Object.entries(lists) as [string, List][]) {
+    if (space === thread.space && thread.settled === context.settled) {
+      lists[space] = { ...list, threads: upsert(list.threads, thread) };
+      continue;
+    }
+    const index = list.threads.findIndex((t) => t.id === thread.id);
+    if (index < 0) continue;
+    const threads = list.threads.toSpliced(index, 1);
+    // Filing the open thread moves on to the next one in its list, like an inbox.
+    if (manual && page?.kind === "thread" && page.id === thread.id) {
+      const next = threads[index] ?? threads[index - 1];
+      page = next ? threadPage(next) : null;
+    }
+    lists[space] = { ...list, threads };
+  }
+  const { id, replies, space, settled, text } = thread;
+  return {
+    lists,
+    ...visitPage(context, page),
+    ...((context.threadDetails[id] ||
+      context.fetching[id] ||
+      (context.page?.kind === "thread" && context.page.id === id)) && {
+      threadDetails: {
+        ...context.threadDetails,
+        [id]: {
+          replies,
+          lastViewedAt: thread.lastViewedAt,
+          rootText: text,
+          place: { space, settled },
+        },
+      },
+    }),
+  };
+}
+
+/** Replaces the thread with the same id, or adds it in order of its latest post. */
+function upsert(threads: Thread[], thread: Thread) {
+  if (threads.some((t) => t.id === thread.id))
+    return threads.map((t) => (t.id === thread.id ? thread : t));
+  const index = threads.findIndex((t) => t.lastAt <= thread.lastAt);
+  return index < 0 ? [...threads, thread] : threads.toSpliced(index, 0, thread);
+}
+
+export function removeThreads(
+  context: { lists: Lists; page: Page | null; pageHistory: PageHistory },
+  ids: readonly string[],
+) {
+  const removed = new Set(ids);
+  const available = (page: Page) => page.kind !== "thread" || !removed.has(page.id);
+  const page = context.page && available(context.page) ? context.page : null;
+  const keep = (entries: readonly Page[]) =>
+    entries
+      .filter(available)
+      .filter((entry, index, pages) => !samePage(entry, pages[index + 1] ?? page));
+  return {
+    lists: Object.fromEntries(
+      Object.entries(context.lists).map(([space, list]) => [
+        space,
+        { ...list, threads: list.threads.filter((thread) => !removed.has(thread.id)) },
+      ]),
+    ),
+    page,
+    pageHistory: {
+      back: keep(context.pageHistory.back),
+      forward: keep(context.pageHistory.forward),
+    },
+  };
+}

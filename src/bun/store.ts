@@ -183,6 +183,7 @@ export function openStore(path: string) {
     },
     settings: async (): Promise<Settings> => ({
       theme: (get("theme") as Theme | undefined) ?? "dark",
+      sounds: get("sounds") !== "false",
       debug: get("debug") === "true",
       // Saved comma separated, as String() writes an array.
       collapsed: get("collapsed")?.split(",").filter(Boolean) ?? [],
@@ -280,7 +281,7 @@ function accountStore(db: Database, owner: string) {
         .query<Row, [string, string, number, string, string | null]>(
           `insert into threads (id, owner, last_at, data, space) values (?, ?, ?, ?, coalesce(?5, 'guest'))
            on conflict (owner, id) do update set
-             space = case when ?5 is not null and
+             space = case when threads.space = 'guest' and ?5 is not null and
                json_extract(excluded.data, '$.unread_mentions') > coalesce(json_extract(data, '$.unread_mentions'), 0)
                then excluded.space else space end,
              settled = settled and excluded.last_at <= last_at,

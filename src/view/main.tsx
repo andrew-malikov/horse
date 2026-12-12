@@ -25,6 +25,8 @@ const rpc = Electroview.defineRPC<HorseRPC>({
       message: ({ threadId, message }) => notify({ type: "message", threadId, message }),
       postsChanged: (ids) => notify({ type: "postsChanged", ids }),
       synced: (update) => notify({ type: "synced", ...update }),
+      online: (online) => notify({ type: "online", online }),
+      notification: (notification) => notify({ type: "notification", notification }),
       channelsChanged: () => notify({ type: "channelsChanged" }),
     },
   },

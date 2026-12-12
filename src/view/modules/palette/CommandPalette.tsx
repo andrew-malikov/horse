@@ -10,7 +10,8 @@ import {
 import { useEffect, useState } from "react";
 
 import { doublePress } from "@shared/double-press";
-import { AppActor, selectedThread } from "@view/app-machine";
+import { selectedThread } from "@view/inbox";
+import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import {
@@ -37,9 +38,7 @@ export function CommandPalette({
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
-  const canSearch = AppActor.useSelector(
-    (s) => s.context.me !== null && (s.matches("ready") || s.matches("sending")),
-  );
+  const canSearch = AppActor.useSelector((s) => s.context.me !== null && s.matches("ready"));
   const { send } = AppActor.useActorRef();
   const moving = page !== null && typeof page === "object";
   const searching = page === "search" && canSearch;

@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it } from "vitest";
 import { runInNewContext } from "node:vm";
 
 import { chatZoneMeetingPage, connectChatZoneMeetingModule } from "./chatzone-meet";

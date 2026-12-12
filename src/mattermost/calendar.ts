@@ -24,6 +24,7 @@ type Participant = {
 export function calendar(
   request: (path: string, options: RequestInit) => Promise<Response>,
   organizer: string,
+  escapeHTML: (text: string) => string,
 ) {
   async function send(path: string, body?: object) {
     const response = await request(`/api/v5/calendar/${path}`, {
@@ -77,7 +78,7 @@ export function calendar(
     },
     async scheduleMeeting({ start, end, title, guests, notes }: MeetingDraft) {
       if (!title.trim() || !(start < end)) throw new Error("Check the meeting title and times.");
-      const html = Bun.escapeHTML(notes).replaceAll("\n", "<br>");
+      const html = escapeHTML(notes).replaceAll("\n", "<br>");
       await send("event", {
         subject: title.trim(),
         start: new Date(start).toISOString(),
