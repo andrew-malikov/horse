@@ -21,6 +21,7 @@ import {
   type Place,
   type PostAction,
   type Profile,
+  type SaveMessages,
   type SavedMessagePage,
   type SavedDraft,
   type Status,
@@ -42,6 +43,7 @@ const message = (user: string, ago: number, text: string, extra?: Partial<Messag
   id: crypto.randomUUID(),
   user,
   username: user,
+  customStatus: team.find((person) => person.username === user)?.customStatus,
   at: minutes(ago),
   text,
   ...extra,
@@ -62,7 +64,12 @@ const team: Pick<
     position: "Acme | QA Engineer",
     email: "carol@example.com",
     timeZone: "Europe/Minsk",
-    customStatus: { emoji: "pepe-dance", emojiSrc: chart, text: "Holidays December 7-13th" },
+    customStatus: {
+      emoji: "pepe-dance",
+      emojiSrc: chart,
+      text: "Holidays December 7-13th",
+      until: Date.now() + 86_400_000,
+    },
   },
   { name: "Me Myself", username: "me" },
 ];
@@ -89,6 +96,7 @@ const summary = ({ id, channel, messages, unread = false }: Mocked, place: Place
     channel,
     ...place,
     unread,
+    lastViewedAt: (unread ? messages[0] : messages.at(-1))?.at,
     text: messages[0]?.text ?? "",
     replies: messages.length - 1,
     lastAt: messages.at(-1)?.at ?? 0,
@@ -266,6 +274,8 @@ export function mockBackend(
   const places: Record<string, Place> = {};
   const channelMentions: Record<string, number> = { design: 1 };
   const mutedChannels = new Set<string>();
+  const opens = new Map<string, number>();
+  const saved = new Set(["t1", designReplyId]);
   const drafts = new Map<string, SavedDraft>();
   const placeOf = (id: string) => places[id] ?? { space: guest, settled: false };
 
@@ -302,13 +312,31 @@ export function mockBackend(
     scheduleMeeting: async ({ title, start, end }: MeetingDraft) => {
       events.push({ id: crypto.randomUUID(), title, start, end });
     },
+    savedIds: async () => [...saved],
+    setSaved: async ({ ids, saved: active }: SaveMessages) => {
+      for (const id of ids) {
+        if (active) saved.add(id);
+        else saved.delete(id);
+      }
+    },
     savedMessages: async (offset: number): Promise<SavedMessagePage> => {
-      const id = offset === 0 ? "t1" : designReplyId;
-      const thread = threads.find(({ messages }) => messages.some((post) => post.id === id))!;
-      const saved = thread.messages.find((post) => post.id === id)!;
+      const messages = searchThreads()
+        .flatMap((thread) =>
+          thread.messages
+            .filter((post) => saved.has(post.id))
+            .map(({ id, user, at, text, emojis }) => ({
+              id,
+              user,
+              at,
+              text,
+              emojis,
+              channel: thread.channel,
+            })),
+        )
+        .sort((a, b) => b.at - a.at);
       return {
-        messages: [{ ...saved, channel: thread.channel }],
-        nextOffset: offset === 0 ? 30 : undefined,
+        messages: messages.slice(offset, offset + 1),
+        nextOffset: offset + 1 < messages.length ? offset + 1 : undefined,
       };
     },
     settings: async () => settings,
@@ -424,7 +452,9 @@ export function mockBackend(
       const end = Number(cursor ?? thread.messages.length);
       const start = Math.max(0, end - 3);
       return {
-        messages: thread.messages.slice(start, end),
+        messages: thread.messages
+          .slice(start, end)
+          .map((post) => Object.assign({ channelId: thread.channel }, post)),
         cursor: start > 0 ? String(start) : undefined,
         thread: { replies: thread.messages.length - 1, place: placeOf(threadId) },
       };
@@ -454,6 +484,17 @@ export function mockBackend(
       if (muted) mutedChannels.add(channelId);
       else mutedChannels.delete(channelId);
     },
+    recordThreadOpen: async (id: string) => {
+      const count = opens.get(id) ?? 0;
+      opens.delete(id);
+      opens.set(id, count + 1);
+    },
+    frequentThreads: async () =>
+      [...opens]
+        .reverse()
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .flatMap(([id]) => threads.filter((t) => t.id === id).map((t) => summary(t, placeOf(id)))),
     viewChannel: async ({ channelId }: { channelId: string }) => {
       delete channelMentions[channelId];
     },

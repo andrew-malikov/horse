@@ -156,8 +156,18 @@ it("reports unavailable previews and resolves links on the connected server", as
           return available ? json(reply) : new Response("<h1>Not found</h1>", { status: 404 });
         case "/api/v4/posts/root/thread":
           return json({
-            order: [longer],
-            posts: { root: { reply_count: 8, message: "The original post" }, [longer]: reply },
+            order: [longer, "root"],
+            posts: {
+              root: {
+                ...reply,
+                id: "root",
+                root_id: "",
+                create_at: 1,
+                reply_count: 8,
+                message: "The original post",
+              },
+              [longer]: reply,
+            },
             has_next: true,
           });
         default:

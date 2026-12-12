@@ -6,7 +6,16 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
-import { Archive, ChevronRight, Ellipsis, Eye, MessageSquare, Plus } from "lucide-react";
+import {
+  Archive,
+  ChevronRight,
+  Ellipsis,
+  Eye,
+  MessageSquare,
+  Plus,
+  Square,
+  SquareCheck,
+} from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
@@ -56,6 +65,15 @@ const headerClass = "sticky top-0 z-10 flex items-center gap-1 bg-inherit";
 const toggleClass =
   "text-sidebar-foreground flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2.5 text-sm font-semibold";
 
+type SpaceSelection = {
+  threads: string[];
+  pins: string[];
+};
+type SelectionProps = {
+  selection: SpaceSelection | null;
+  toggleItem: (kind: keyof SpaceSelection, id: string) => void;
+};
+
 export function Sidebar({
   savedMessages,
   calendarRef,
@@ -65,6 +83,25 @@ export function Sidebar({
   const { send } = AppActor.useActorRef();
   const calendar = AppActor.useSelector((s) => s.context.page?.kind === "calendar");
   const [previous, setList] = useState<"spaces" | "channels" | "saved">("spaces");
+  const [selection, select] = useState<SpaceSelection | null>(null);
+  const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const settled = AppActor.useSelector((s) => s.context.settled);
+  const toggleItem: SelectionProps["toggleItem"] = (kind, id) => {
+    if (!selection) return;
+    const ids = selection[kind];
+    select({
+      ...selection,
+      [kind]: ids.includes(id) ? ids.filter((entry) => entry !== id) : [...ids, id],
+    });
+  };
+  const moveSelection = (space: string) => {
+    if (!selection) return;
+    for (const threadId of selection.threads)
+      send({ type: "place", threadId, place: { space, settled } });
+    for (const channelId of selection.pins)
+      send({ type: "spaces", change: { type: "pin", channelId, spaceId: space } });
+    select(null);
+  };
   const list = calendar ? "calendar" : previous;
   const connected = AppActor.useSelector((s) => s.matches("ready") || s.matches("sending"));
   // The new space's name field shows on top of the list while true.
@@ -78,6 +115,7 @@ export function Sidebar({
           value={list}
           // Pressing the shown list again would clear the value; keep it.
           onValueChange={(value) => {
+            if (value) select(null);
             if (value === "calendar") send({ type: "openCalendar" });
             else if (value === "spaces" || value === "channels" || value === "saved") {
               setList(value);
@@ -102,28 +140,64 @@ export function Sidebar({
         </ToggleGroup.Root>
       </SidebarHeader>
       {/* The toolbar for the shown list. */}
-      {list === "spaces" && (
-        <div className="flex justify-between px-2">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="New space"
-            onClick={() => setCreating(true)}
-          >
-            <Plus />
-          </Button>
-          <div className="flex">
-            <SpacesMenu />
-            <SettledToggle />
+      {list === "spaces" &&
+        (selection ? (
+          <div className="flex items-center gap-1 px-2 h-8">
+            <Button variant="ghost" size="xs" onClick={() => select(null)}>
+              Cancel
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="xs" disabled={!selection.threads.length && !selection.pins.length}>
+                  Move ({selection.threads.length + selection.pins.length})
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuLabel>Move to space</DropdownMenuLabel>
+                {spaces.map(({ id, name }) => (
+                  <DropdownMenuItem key={id} onSelect={() => moveSelection(id)}>
+                    {name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="flex justify-between px-2">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="New space"
+              onClick={() => setCreating(true)}
+            >
+              <Plus />
+            </Button>
+            <div className="flex">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Select"
+                title="Select threads and pinned channels"
+                onClick={() => select({ threads: [], pins: [] })}
+              >
+                <SquareCheck />
+              </Button>
+              <SpacesMenu />
+              <SettledToggle />
+            </div>
+          </div>
+        ))}
       <SidebarContent>
         {calendar && (
           <div ref={calendarRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
         )}
         {list === "spaces" && (
-          <ThreadList creating={creating} onCreated={() => setCreating(false)} />
+          <ThreadList
+            selection={selection}
+            toggleItem={toggleItem}
+            creating={creating}
+            onCreated={() => setCreating(false)}
+          />
         )}
         {list === "channels" && <ChannelList />}
         {list === "saved" && connected && <SavedList savedMessages={savedMessages} />}
@@ -199,7 +273,12 @@ function SpacesMenu() {
   );
 }
 
-function ThreadList({ creating, onCreated }: { creating: boolean; onCreated: () => void }) {
+function ThreadList({
+  creating,
+  onCreated,
+  selection,
+  toggleItem,
+}: SelectionProps & { creating: boolean; onCreated: () => void }) {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const settled = AppActor.useSelector((s) => s.context.settled);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
@@ -232,6 +311,8 @@ function ThreadList({ creating, onCreated }: { creating: boolean; onCreated: () 
         <SpaceList
           key={space.id}
           space={space}
+          selection={selection}
+          toggleItem={toggleItem}
           settled={settled}
           pinned={
             settled
@@ -275,7 +356,9 @@ function SpaceList({
   space: { id: space, name, pinnedChannelIds },
   settled,
   pinned,
-}: {
+  selection,
+  toggleItem,
+}: SelectionProps & {
   space: Space;
   settled: boolean;
   pinned: Channel[] | undefined;
@@ -369,7 +452,7 @@ function SpaceList({
             )}
           </button>
         )}
-        {!renaming && (space !== guest || !settled) && (
+        {!selection && !renaming && (space !== guest || !settled) && (
           <SpaceMenu
             id={space}
             name={name}
@@ -389,9 +472,18 @@ function SpaceList({
         )}
       </div>
       {open && pinned && pinned.length > 0 && (
-        <SidebarMenu aria-label="Pinned channels">
+        <SidebarMenu
+          aria-label="Pinned channels"
+          className={list?.threads.length ? "mb-1" : undefined}
+        >
           {pinned.map((channel) => (
-            <PinnedChannel key={channel.id} channel={channel} active={channel.id === channelId} />
+            <PinnedChannel
+              selected={selection?.pins.includes(channel.id)}
+              onToggle={() => toggleItem("pins", channel.id)}
+              key={channel.id}
+              channel={channel}
+              active={channel.id === channelId}
+            />
           ))}
         </SidebarMenu>
       )}
@@ -400,17 +492,25 @@ function SpaceList({
           <SidebarMenu>
             {list.threads.map((thread) => {
               const replies = thread.replies;
+              const checked = selection?.threads.includes(thread.id);
+              const Mark = checked ? SquareCheck : Square;
               return (
                 <SidebarMenuItem key={thread.id}>
                   <SidebarMenuButton
-                    draggable
+                    draggable={!selection}
+                    aria-pressed={checked}
                     onDragStart={(e) => e.dataTransfer.setData(threadDrag, thread.id)}
-                    isActive={thread.id === selectedId}
+                    isActive={checked ?? thread.id === selectedId}
                     aria-current={thread.id === selectedId}
-                    onClick={() => send({ type: "select", threadId: thread.id })}
+                    onClick={() =>
+                      selection
+                        ? toggleItem("threads", thread.id)
+                        : send({ type: "select", threadId: thread.id })
+                    }
                     className="h-auto flex-col items-stretch gap-1 rounded-lg px-3 py-2.5"
                   >
                     <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                      {selection && <Mark className="size-4 shrink-0" />}
                       <Avatar
                         name={thread.channel}
                         src={thread.avatar}

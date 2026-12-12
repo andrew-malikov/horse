@@ -61,6 +61,12 @@ export function openStore(path: string) {
     answer text,
     error text
   )`);
+  db.run(`create table if not exists thread_opens (
+    owner text not null,
+    thread_id text not null,
+    opened_at integer not null
+  )`);
+  db.run("create index if not exists opens_by_time on thread_opens (opened_at)");
   db.run(`create table if not exists threads (
     id text primary key,
     server text not null,
@@ -232,6 +238,23 @@ export function openStore(path: string) {
       ]);
       return null;
     }),
+    recordThreadOpen: (owner: string, id: string, now = Date.now()) => {
+      db.run("insert into thread_opens (owner, thread_id, opened_at) values (?, ?, ?)", [
+        owner,
+        id,
+        now,
+      ]);
+    },
+    frequentThreadIds: (owner: string, now = Date.now()) => {
+      db.run("delete from thread_opens where opened_at < ?", [now - 14 * 24 * 60 * 60 * 1000]);
+      return db
+        .query<{ id: string }, [string]>(
+          `select thread_id as id from thread_opens where owner = ?
+         group by thread_id order by count(*) desc, max(opened_at) desc, id limit 6`,
+        )
+        .all(owner)
+        .map(({ id }) => id);
+    },
     saveThread,
     horizon,
     setHorizon,

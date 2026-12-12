@@ -18,6 +18,7 @@ import type {
   Ask,
   CustomEmojiPreview,
   DraftRequest,
+  FrequentThread,
   FileDownload,
   MentionTarget,
   MentionUser,
@@ -28,6 +29,7 @@ import type {
   Profile,
   Quote,
   Reply,
+  SaveMessages,
   SavedMessagePage,
   SavedDraft,
   Status,
@@ -58,11 +60,15 @@ export type Backend = {
   readonly counts: () => Promise<SpaceCounts>;
   readonly channels: () => Promise<Category[]>;
   readonly setChannelMuted: (params: ChannelMute) => Promise<void>;
+  readonly recordThreadOpen: (id: string) => Promise<void>;
+  readonly frequentThreads: () => Promise<FrequentThread[]>;
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly calendarEvents: (params: CalendarRange) => Promise<CalendarEvent[]>;
   readonly calendarGuests: (params: GuestSearch) => Promise<Guest[]>;
   readonly scheduleMeeting: (params: MeetingDraft) => Promise<void>;
+  readonly savedIds: () => Promise<string[]>;
+  readonly setSaved: (params: SaveMessages) => Promise<void>;
   readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;

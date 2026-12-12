@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { findEmoji } from "./ComposerEmoji";
+import { findEmoji } from "./useEmojiSearch";
 
 it("suggests emoji starting with the typed text, whatever its case, before those only containing it", () => {
   const names = findEmoji("Smile").map((e) => e.name);

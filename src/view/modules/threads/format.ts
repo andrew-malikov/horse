@@ -27,11 +27,11 @@ export const continues = (prev: Message | undefined, m: Message) =>
   prev !== undefined && prev.user === m.user && m.at - prev.at < 5 * 60_000;
 
 /** Consecutive single-image posts can share a row while keeping their own message controls. */
-export function messageRows(messages: readonly Message[]) {
+export function messageRows(messages: readonly Message[], firstUnread?: string) {
   const rows: { posts: Message[]; imageOnly: boolean; grouped: boolean }[] = [];
   let previous: Message | undefined;
   for (const message of messages) {
-    const grouped = continues(previous, message);
+    const grouped = message.id !== firstUnread && continues(previous, message);
     const imageOnly =
       !message.text.trim() &&
       !message.meeting &&

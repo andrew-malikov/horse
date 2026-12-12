@@ -1,6 +1,7 @@
-import type { Ask, ChatDestination, Message } from "@domain/thread";
+import type { Ask, ChatDestination, CustomStatus, Message } from "@domain/thread";
 import { Bot, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
 import {
+  Fragment,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
@@ -38,11 +39,11 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "./Avatar";
 import { Composer, EditComposer, type MessageEdit } from "./Composer";
 import { formatTime, isLong, messageRows } from "./format";
-import { Markdown, MarkdownPreview } from "./Markdown";
+import { CustomStatusEmoji, Markdown, MarkdownPreview } from "./Markdown";
 import { MeetingLink, MeetingSource, PendingMeetings } from "./Meeting";
 import { AddReactionButton, DownloadButton, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
-import { whenVisible } from "./whenVisible";
+import { useHistoryScroller } from "./useHistoryScroller";
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
 export function Conversation({
@@ -62,9 +63,6 @@ export function Conversation({
     rootText === undefined
       ? undefined
       : (messages?.find((message) => message.id === id) ?? { text: rootText ?? "" });
-  // Older messages are on the server.
-  const older = AppActor.useSelector((s) => s.context.older[id] !== undefined);
-  const { send } = AppActor.useActorRef();
   // Agent boxes the user opened or closed by hand; conversations themselves live in the machine.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [pane, setPane] = useState<HTMLElement | null>(null);
@@ -74,6 +72,7 @@ export function Conversation({
     link: ChatDestination | null;
   } | null>(null);
   const { edit, onEdit, scroller } = useMessageEdit(id, messages);
+  const historyRef = useHistoryScroller(id, scroller);
   const openRoot =
     thread?.conversationId === id &&
     thread.link === link &&
@@ -108,11 +107,13 @@ export function Conversation({
       {/* Reversed scroller starts at, and stays pinned to, the newest message; it pads by the
           composer's height so messages slide under the composer yet the last one stays reachable. */}
       <div
-        ref={scroller}
+        key={id}
+        ref={historyRef}
         className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
         inert={!!openRoot}
       >
         <MessageList
+          id={id}
           messages={messages}
           channel={name}
           root={root}
@@ -131,15 +132,6 @@ export function Conversation({
               : undefined
           }
         />
-        {older && (
-          <div
-            // Above the list, as the scroller is reversed; a new element per page, so it asks again
-            // while the top is still in view.
-            key={messages?.length}
-            className="h-px shrink-0"
-            ref={whenVisible(() => send({ type: "older", id }))}
-          />
-        )}
       </div>
       {/* Outside the scroller: the mention menu closes when its caret sits in a scrolling box. */}
       <div
@@ -280,6 +272,7 @@ function rootPreview(root: RootPreview) {
 }
 
 function MessageList({
+  id,
   messages,
   channel,
   root,
@@ -290,6 +283,7 @@ function MessageList({
   onEdit,
   replies,
 }: {
+  id: string;
   messages: readonly Message[] | undefined;
   channel?: string;
   root?: RootPreview;
@@ -300,9 +294,25 @@ function MessageList({
   onEdit: (message: Message) => void;
   replies?: (message: Message) => ReplyControls | undefined;
 }) {
+  const viewed = AppActor.useSelector(({ context }) => {
+    for (const list of Object.values(context.lists)) {
+      const thread = list.threads.find((item) => item.id === id);
+      if (thread) return thread.lastViewedAt;
+    }
+    return (
+      context.threadDetails[id]?.lastViewedAt ??
+      context.channels?.flatMap((category) => category.channels).find((item) => item.id === id)
+        ?.lastViewedAt
+    );
+  });
+  // Opening marks the conversation read. Keep the previous boundary for this visit.
+  const [boundary, setBoundary] = useState<number | null>();
+  if (boundary === undefined && viewed !== undefined && messages?.length)
+    setBoundary(messages.at(-1)!.at > viewed ? viewed : null);
+  const firstUnread = boundary == null ? undefined : messages?.find((m) => m.at > boundary)?.id;
   return (
     <ol aria-label={label} className={cn("flex flex-col", className)}>
-      {messageRows(messages ?? []).map(({ posts, imageOnly, grouped }) => {
+      {messageRows(messages ?? [], firstUnread).map(({ posts, imageOnly, grouped }) => {
         const inImageRow = posts.length > 1;
         const spacing = grouped ? "mt-0.5" : "mt-3.5 first:mt-0";
         const items = posts.map((m, index) => {
@@ -327,8 +337,9 @@ function MessageList({
             item
           );
         });
-        if (!imageOnly) return items[0];
-        return (
+        const row = !imageOnly ? (
+          items[0]
+        ) : (
           <li key={posts[0]!.id} className={spacing}>
             <ol
               aria-label={inImageRow ? "Image previews" : undefined}
@@ -342,8 +353,44 @@ function MessageList({
             </ol>
           </li>
         );
+        return (
+          <Fragment key={posts[0]!.id}>
+            {posts[0]!.id === firstUnread && (
+              <li
+                role="separator"
+                aria-label="New messages"
+                className="text-primary mt-3 flex items-center gap-3 text-xs font-medium first:mt-0 before:h-px before:flex-1 before:bg-current after:h-px after:flex-1 after:bg-current"
+              >
+                New messages
+              </li>
+            )}
+            {row}
+          </Fragment>
+        );
       })}
     </ol>
+  );
+}
+
+function AuthorStatus({ status }: { status: CustomStatus }) {
+  const { until } = status;
+  const [expired, setExpired] = useState(() => !!until && until <= Date.now());
+  useEffect(() => {
+    if (!until || expired) return;
+    let timer: number;
+    function check() {
+      const remaining = until! - Date.now();
+      if (remaining <= 0) setExpired(true);
+      else timer = window.setTimeout(check, Math.min(remaining, 2_147_483_647));
+    }
+    check();
+    return () => window.clearTimeout(timer);
+  }, [until, expired]);
+  if (expired) return null;
+  return (
+    <span className="max-w-32 truncate" title={status.text || status.emoji}>
+      {status.emoji ? <CustomStatusEmoji {...status} /> : status.text}
+    </span>
   );
 }
 
@@ -370,6 +417,9 @@ function MessageItem({
 }) {
   // Only this message's agent conversation, so asks elsewhere don't re-render it.
   const conversation = AppActor.useSelector((s) => s.context.asks[m.id]) ?? [];
+  const status = AppActor.useSelector(({ context: { me } }) =>
+    me?.username === m.username ? me.customStatus : m.customStatus,
+  );
   const linked = AppActor.useSelector(
     ({ context: { page } }) => page?.link?.kind === "thread" && page.link.messageId === m.id,
   );
@@ -421,17 +471,18 @@ function MessageItem({
         )}
         <div>
           {!grouped ? (
-            <div className="text-muted-foreground flex min-h-6 items-center text-xs">
+            <div className="text-muted-foreground flex min-h-6 items-center gap-1.5 text-xs">
               <QuickLook handle={m.username}>
                 <button
                   type="button"
-                  className="text-foreground mr-1.5 text-sm font-semibold hover:underline"
+                  className="text-foreground text-sm font-semibold hover:underline"
                 >
                   {m.user}
                 </button>
               </QuickLook>
+              {status && <AuthorStatus key={status.until} status={status} />}
               {m.bot && (
-                <Badge variant="secondary" className="mr-1.5 px-1.5 py-0 text-[10px]">
+                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
                   Bot
                 </Badge>
               )}
@@ -616,6 +667,7 @@ function Replies({
   });
   const { send } = AppActor.useActorRef();
   const { edit, onEdit, scroller } = useMessageEdit(open ? root.id : undefined, thread);
+  const historyRef = useHistoryScroller(open ? root.id : undefined, scroller);
   useEffect(() => {
     if (open && thread && focused && !fetching && unread !== false)
       send({ type: "readThread", threadId: root.id });
@@ -682,7 +734,7 @@ function Replies({
               </SheetClose>
             </SheetHeader>
             <div
-              ref={scroller}
+              ref={historyRef}
               className="isolate flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
             >
               <div className="shrink-0 px-5 py-4">
@@ -724,6 +776,7 @@ function Replies({
                     </Button>
                   ))}
                 <MessageList
+                  id={root.id}
                   messages={replies}
                   label={`Replies to ${root.user}`}
                   className="mt-4"
@@ -776,7 +829,6 @@ function AgentToggle({
       }
       // Hover-only until there is something to expand or collapse.
       className={cn(
-        "ml-1.5",
         !open &&
           !asked &&
           "opacity-0 group-hover/message:opacity-100 group-has-focus-visible/message:opacity-100 [@media(hover:none)]:opacity-100",
@@ -799,8 +851,11 @@ function Reactions({
   action: ReturnType<typeof usePostAction>;
   className?: string;
 }) {
-  // Most used first; the sort is stable, so ties keep the order they were first used in.
-  const ranked = Object.entries(m.reactions ?? {}).sort(([, a], [, b]) => b.length - a.length);
+  const mine = new Set(m.myReactions);
+  const ranked = Object.entries(m.reactions ?? {}).sort(
+    ([left, a], [right, b]) =>
+      Number(mine.has(right)) - Number(mine.has(left)) || b.length - a.length,
+  );
   if (ranked.length === 0) return null;
   const emoji = (name: string) => <MarkdownPreview text={`:${name}:`} emojis={m.emojis} />;
   return (
@@ -820,18 +875,18 @@ function Reactions({
           {ranked.map(([name, users]) => (
             <Button
               key={name}
-              variant={m.myReactions?.includes(name) ? "secondary" : "ghost"}
+              variant="ghost"
               size="xs"
-              className="min-w-6 rounded-full px-1"
+              className="min-w-6 rounded-full px-1 aria-pressed:bg-blue-500/20 aria-pressed:ring-1 aria-pressed:ring-blue-500/70 aria-pressed:hover:bg-blue-500/30"
               aria-label={`:${name}:, ${users.length} ${users.length === 1 ? "person" : "people"}`}
-              aria-pressed={m.myReactions?.includes(name) ?? false}
+              aria-pressed={mine.has(name)}
               disabled={action.pending}
               onClick={() =>
                 void action.run({
                   id: m.id,
                   type: "react",
                   emoji: name,
-                  active: !m.myReactions?.includes(name),
+                  active: !mine.has(name),
                 })
               }
             >

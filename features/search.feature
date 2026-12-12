@@ -79,18 +79,21 @@ Feature: Search Mattermost from the command palette
     When I enter "a :channel" in the search input
     Then the search groups are "Channels"
 
-  Scenario: Reopen an earlier page from the command bar
+  Scenario: Reopen a frequently visited thread from the command bar
     Given the app is open
     When I follow the message link "Design reply"
     Then the message "Feels odd at first" has focus
-    When I show the "Channels" list
+    When I open the thread "nightly build is flaky"
+    And I open the thread "Thread list on the right"
+    And I show the "Channels" list
     And I open the channel "agents"
     Then the conversation is titled "~agents"
     When I press Shift twice
-    And I reopen the history page containing "nightly build is flaky"
+    Then the most opened threads show "Thread list on the right" before "nightly build is flaky"
+    When I reopen the thread containing "nightly build is flaky"
     Then the conversation is titled "~town-square"
-    When I click "Go forward"
-    Then the message "Feels odd at first" has focus
+    When I click "Go back"
+    Then the conversation is titled "~agents"
     When I press Shift twice
     And I type "nightly" in the command palette and press Tab
     Then the search groups are "Messages"

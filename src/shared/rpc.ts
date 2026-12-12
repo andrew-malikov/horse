@@ -16,6 +16,7 @@ import type {
   Ask,
   CustomEmojiPreview,
   DraftRequest,
+  FrequentThread,
   FileDownload,
   MentionTarget,
   MentionUser,
@@ -26,6 +27,7 @@ import type {
   Profile,
   Quote,
   Reply,
+  SaveMessages,
   SavedMessagePage,
   SavedDraft,
   Status,
@@ -70,12 +72,16 @@ export type HorseRPC = {
       /** Every channel the user is in, by category, all at once. */
       channels: { params: void; response: Category[] };
       setChannelMuted: { params: ChannelMute; response: void };
+      recordThreadOpen: { params: string; response: void };
+      frequentThreads: { params: void; response: FrequentThread[] };
       viewChannel: { params: { channelId: string }; response: void };
       /** A channel's newest top-level posts, or the ones before `cursor`; their replies load by `messages`. */
       posts: { params: { channelId: string; cursor?: string }; response: MessagePage };
       calendarEvents: { params: CalendarRange; response: CalendarEvent[] };
       calendarGuests: { params: GuestSearch; response: Guest[] };
       scheduleMeeting: { params: MeetingDraft; response: void };
+      savedIds: { params: void; response: string[] };
+      setSaved: { params: SaveMessages; response: void };
       savedMessages: { params: { offset: number }; response: SavedMessagePage };
       /** The thread's newest messages, or the ones before `cursor`. */
       messages: {

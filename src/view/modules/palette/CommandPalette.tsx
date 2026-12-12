@@ -23,14 +23,15 @@ import {
   CommandShortcut,
 } from "@view/components/ui/command";
 import { GlobalSearch } from "./GlobalSearch";
-import { PaletteHistory } from "./PaletteHistory";
+import { FrequentThreads } from "./FrequentThreads";
 
 /** Opens on a double Shift press. */
 export function CommandPalette({
+  frequentThreads,
   search,
   searchValues,
   onSettings,
-}: Pick<Backend, "search" | "searchValues"> & { onSettings: () => void }) {
+}: Pick<Backend, "frequentThreads" | "search" | "searchValues"> & { onSettings: () => void }) {
   const [page, setPage] = useState<"commands" | "search" | { threadId: string } | null>(null);
   const [command, setCommand] = useState("");
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
@@ -186,7 +187,9 @@ export function CommandPalette({
           />
           <CommandList className="max-h-[min(55vh,24rem)]">
             <CommandEmpty>No results.</CommandEmpty>
-            {page === "commands" && !command.trim() && <PaletteHistory onOpen={close} />}
+            {page === "commands" && !command.trim() && canSearch && (
+              <FrequentThreads frequentThreads={frequentThreads} onOpen={close} />
+            )}
             {thread && (
               <CommandGroup heading="Thread">
                 <CommandItem

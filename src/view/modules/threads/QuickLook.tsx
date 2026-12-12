@@ -137,16 +137,15 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
                 )}
                 {details.customStatus && (
                   <div>
-                    <dt className="text-muted-foreground text-xs">Status</dt>
+                    <dt className="text-muted-foreground text-xs">
+                      Status
+                      {details.customStatus.until &&
+                        ` until ${formatUntil(details.customStatus.until)}`}
+                    </dt>
                     <dd className="flex items-center gap-2">
                       <CustomStatusEmoji {...details.customStatus} />
                       <span className="min-w-0">{details.customStatus.text}</span>
                     </dd>
-                    {details.customStatus.until && (
-                      <dd className="text-muted-foreground text-xs">
-                        Until {formatUntil(details.customStatus.until)}
-                      </dd>
-                    )}
                   </div>
                 )}
               </dl>

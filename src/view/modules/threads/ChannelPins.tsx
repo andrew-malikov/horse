@@ -1,4 +1,4 @@
-import { Ellipsis, Pin } from "lucide-react";
+import { Ellipsis, Pin, Square, SquareCheck } from "lucide-react";
 import { useEffect } from "react";
 
 import type { Channel } from "@domain/thread";
@@ -86,39 +86,57 @@ export function ChannelPinPicker({
   );
 }
 
-export function PinnedChannel({ channel, active }: { channel: Channel; active: boolean }) {
+export function PinnedChannel({
+  channel,
+  active,
+  selected,
+  onToggle,
+}: {
+  selected?: boolean;
+  onToggle: () => void;
+  channel: Channel;
+  active: boolean;
+}) {
   const { send } = AppActor.useActorRef();
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        isActive={active}
+        isActive={selected ?? active}
+        aria-pressed={selected}
         aria-current={active}
-        onClick={() => send({ type: "selectChannel", channelId: channel.id })}
+        onClick={
+          selected !== undefined
+            ? onToggle
+            : () => send({ type: "selectChannel", channelId: channel.id })
+        }
         className="h-9 gap-2 rounded-lg px-3 pr-9"
       >
+        {selected !== undefined && (selected ? <SquareCheck /> : <Square />)}
         <Avatar name={channel.name} src={channel.avatar} className="size-5 text-xs" />
         <span className="truncate">{channel.name}</span>
         <Pin aria-hidden="true" className="text-muted-foreground ml-auto" />
       </SidebarMenuButton>
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <SidebarMenuAction showOnHover aria-label={`${channel.name} pin actions`}>
-            <Ellipsis />
-          </SidebarMenuAction>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onSelect={() =>
-              send({
-                type: "spaces",
-                change: { type: "pin", channelId: channel.id, spaceId: null },
-              })
-            }
-          >
-            Unpin
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {selected === undefined && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuAction showOnHover aria-label={`${channel.name} pin actions`}>
+              <Ellipsis />
+            </SidebarMenuAction>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onSelect={() =>
+                send({
+                  type: "spaces",
+                  change: { type: "pin", channelId: channel.id, spaceId: null },
+                })
+              }
+            >
+              Unpin
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </SidebarMenuItem>
   );
 }

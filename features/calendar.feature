@@ -1,5 +1,23 @@
 Feature: Calendar
 
+  Scenario: Reopening the app resumes the calendar in the chosen week mode
+    Given the app is open
+    When I show the "Calendar" list
+    And I choose "Work week"
+    And I reload the app
+    Then the calendar shows "Work week"
+    When I choose "Whole week"
+    And I reload the app
+    Then the calendar shows "Whole week"
+
+  Scenario: Cancelled meetings stay on the grid and out of the agenda
+    Given the app is open
+    And "Release planning" is on today's calendar
+    And today's meetings are cancelled
+    When I show the "Calendar" list
+    Then "Release planning" appears in the weekly grid
+    And the daily agenda has no meetings
+
   Scenario: Schedule a meeting in the selected week
     Given the app is open
     When I show the "Calendar" list
@@ -56,3 +74,26 @@ Feature: Calendar
     And I open the full meeting
     And I hang up in the meeting
     Then the meeting has ended in Horse
+
+  Scenario: Discover a new meeting without leaving chat
+    Given the clock is running
+    And the app is open
+    And "Release planning" is on today's calendar
+    When the window regains focus
+    And I open today's meeting badge
+    Then today's popover lists "Release planning" at "10:00 – 10:30"
+    When I dismiss today's meetings
+    And another meeting "Design review" is added today
+    And a minute passes in chat
+    Then the header flags a new meeting among 2 meetings
+    When I open today's meeting badge
+    Then today's popover lists "Design review" at "14:00 – 14:30"
+    When I dismiss today's meetings
+    Then the header shows 2 meetings without a new meeting alert
+    When I show the "Calendar" list
+    Then the meeting badge is hidden
+    When I show the "Channels" list
+    Then the header shows 2 meetings without a new meeting alert
+    When today's meetings are cancelled
+    And the window regains focus
+    Then the meeting badge is hidden

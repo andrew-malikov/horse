@@ -25,11 +25,15 @@ declare global {
     horseCounts: Host["counts"];
     horseChannels: Host["channels"];
     horseSetChannelMuted: Host["setChannelMuted"];
+    horseRecordThreadOpen: Host["recordThreadOpen"];
+    horseFrequentThreads: Host["frequentThreads"];
     horseViewChannel: Host["viewChannel"];
     horsePosts: Host["posts"];
     horseCalendarEvents: Host["calendarEvents"];
     horseCalendarGuests: Host["calendarGuests"];
     horseScheduleMeeting: Host["scheduleMeeting"];
+    horseSavedIds: Host["savedIds"];
+    horseSetSaved: Host["setSaved"];
     horseSavedMessages: Host["savedMessages"];
     horseMessages: Host["messages"];
     horseResolveLink: Host["resolveLink"];
@@ -68,11 +72,15 @@ createRoot(document.getElementById("root")!).render(
       counts: () => window.horseCounts(),
       channels: () => window.horseChannels(),
       setChannelMuted: (p) => window.horseSetChannelMuted(p),
+      recordThreadOpen: (id) => window.horseRecordThreadOpen(id),
+      frequentThreads: () => window.horseFrequentThreads(),
       viewChannel: (p) => window.horseViewChannel(p),
       posts: (p) => window.horsePosts(p),
       calendarEvents: (params) => window.horseCalendarEvents(params),
       calendarGuests: (params) => window.horseCalendarGuests(params),
       scheduleMeeting: (params) => window.horseScheduleMeeting(params),
+      savedIds: () => window.horseSavedIds(),
+      setSaved: (params) => window.horseSetSaved(params),
       savedMessages: (offset) => window.horseSavedMessages(offset),
       messages: (p) => window.horseMessages(p),
       resolveLink: (href) => window.horseResolveLink(href),

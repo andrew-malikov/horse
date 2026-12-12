@@ -5,39 +5,21 @@ import {
   ChevronLeft,
   ChevronRight,
   CalendarPlus,
-  Video,
 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
-import {
-  type RefObject,
-  type PointerEvent,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import {
-  dayLayout,
-  dayOf,
-  eventsOn,
-  monday,
-  type CalendarEvent,
-  type CalendarRange,
-} from "@domain/calendar";
+import { dayLayout, dayOf, eventsOn, monday, type CalendarRange } from "@domain/calendar";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
+import { preference, remember } from "@view/preferences";
 import { cn } from "@view/lib/tw";
-import { CalendarMeetings, MeetingLink } from "@view/modules/threads/Meeting";
+import { CalendarMeetings } from "@view/modules/threads/Meeting";
+import { AgendaItem, time, timeRange } from "./AgendaItem";
+import { useEvents } from "./useEvents";
 import { ScheduleMeeting } from "./ScheduleMeeting";
 
-const time = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
 const shortDay = new Intl.DateTimeFormat("en", { weekday: "short" });
 const fullDay = new Intl.DateTimeFormat("en", { weekday: "long", month: "long", day: "numeric" });
 const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
@@ -55,9 +37,6 @@ const slots = Array.from({ length: (24 * 60) / slotMinutes }, (_, index) => {
     label: String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0"),
   };
 });
-const timeRange = (event: CalendarRange) =>
-  time.format(event.start) + " – " + time.format(event.end);
-
 type Schedule = CalendarRange & { trigger: HTMLButtonElement; day?: number };
 
 function slotRange(day: Date, origin: number, offset: number) {
@@ -197,55 +176,24 @@ function Navigation({ unit, move }: { unit: string; move: (step: number) => void
   );
 }
 
-function useEvents(calendarEvents: Backend["calendarEvents"], start: number) {
-  const [result, setResult] = useState<{
-    start: number;
-    events: CalendarEvent[];
-    error?: string;
-  }>();
-  const [now, setNow] = useState(() => new Date());
-  const refresh = useCallback(() => setNow(new Date()), []);
-
-  useEffect(() => {
-    let current = true;
-    const end = dayOf(new Date(start), 42).getTime();
-    void calendarEvents({ start, end }).then(
-      (events) => {
-        if (current) setResult({ start, events: events.toSorted((a, b) => a.start - b.start) });
-      },
-      (error) => {
-        if (current)
-          setResult((last) => ({
-            start,
-            events: last?.start === start ? last.events : [],
-            error: String(error),
-          }));
-      },
-    );
-    window.addEventListener("focus", refresh);
-    const timer = window.setTimeout(refresh, 60_000 - (now.getTime() % 60_000));
-    return () => {
-      current = false;
-      window.removeEventListener("focus", refresh);
-      window.clearTimeout(timer);
-    };
-  }, [calendarEvents, start, now, refresh]);
-
-  return { result: result?.start === start ? result : undefined, refresh, now };
-}
-
 export function Calendar({
+  account,
   backend,
   header,
   sidebar,
 }: {
+  account: string;
   backend: Backend;
   header: HTMLDivElement | null;
   sidebar: HTMLDivElement | null;
 }) {
   const selection = useRef<HTMLDivElement>(null);
-  const [date, setDate] = useState(() => dayOf(new Date()));
-  const [workWeek, setWorkWeek] = useState(false);
+  const weekKey = "horse.week." + account;
+  const [workWeek, setWorkWeek] = useState(() => preference(weekKey) === "work");
+  const [date, setDate] = useState(() => {
+    const today = dayOf(new Date());
+    return workWeek && weekend(today) ? monday(today) : today;
+  });
   const [selected, setSelected] = useState<string>();
   const [schedule, setSchedule] = useState<Schedule>();
   const scroller = useRef<HTMLDivElement>(null);
@@ -257,7 +205,8 @@ export function Calendar({
   const start = monday(date);
   const days = Array.from({ length: workWeek ? 5 : 7 }, (_, index) => dayOf(start, index));
   const weekRange = week.formatRange(start, days.at(-1)!);
-  const agenda = eventsOn(events, date);
+  const active = events.filter((event) => !event.cancelled);
+  const agenda = eventsOn(active, date);
   const select = (day: Date, id?: string) => {
     setDate(dayOf(day));
     if (weekend(day)) setWorkWeek(false);
@@ -310,6 +259,7 @@ export function Calendar({
                   if (!value) return;
                   if (value === "work" && weekend(date)) select(start);
                   setWorkWeek(value === "work");
+                  remember(weekKey, value);
                 }}
                 className="flex text-xs font-medium"
               >
@@ -505,7 +455,7 @@ export function Calendar({
                   ))}
                   {Array.from({ length: 42 }, (_, index) => {
                     const day = dayOf(first, index);
-                    const count = eventsOn(events, day).length;
+                    const count = eventsOn(active, day).length;
                     return (
                       <button
                         key={+day}
@@ -547,25 +497,7 @@ export function Calendar({
                       selected === event.id && "bg-sidebar-accent",
                     )}
                   >
-                    <div className="text-muted-foreground flex items-center gap-1 text-xs tabular-nums">
-                      {event.meeting && <Video className="size-3.5" />}
-                      {timeRange(event)}
-                    </div>
-                    <p className="my-1 font-medium wrap-anywhere">
-                      {event.cancelled && "Cancelled · "}
-                      {event.title}
-                    </p>
-                    {event.location && (
-                      <p className="text-muted-foreground mb-1 text-xs wrap-anywhere">
-                        {event.location}
-                      </p>
-                    )}
-                    {event.meeting && !event.cancelled && (
-                      <MeetingLink
-                        meeting={{ ...event.meeting, title: event.title }}
-                        label="Join meeting"
-                      />
-                    )}
+                    <AgendaItem event={event} />
                   </article>
                 ))}
               </section>

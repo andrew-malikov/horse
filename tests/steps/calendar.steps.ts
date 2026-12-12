@@ -126,3 +126,86 @@ Then("the pending meeting appears below the daily agenda in the sidebar", async 
   expect(pendingBounds!.y).toBeGreaterThanOrEqual(agendaBounds!.y + agendaBounds!.height);
   expect(pendingBounds!.y + pendingBounds!.height).toBeCloseTo(page.viewportSize()!.height);
 });
+
+Then("the calendar shows {string}", async ({ page }, mode: string) => {
+  await expect(page.getByRole("radio", { name: mode })).toBeChecked();
+  await expect(page.getByLabel("Weekly calendar")).toBeVisible();
+});
+
+When("I choose {string}", async ({ page }, mode: string) => {
+  await page.getByRole("radio", { name: mode }).click();
+});
+
+Given("today's meetings are cancelled", async ({ page }) => {
+  await page.evaluate(() => {
+    const events = window.horseCalendarEvents;
+    window.horseCalendarEvents = async (range) =>
+      (await events(range)).map((event) => Object.assign(event, { cancelled: true }));
+  });
+});
+
+Then("{string} appears in the weekly grid", async ({ page }, title: string) => {
+  await expect(page.getByLabel("Weekly calendar").getByText(title)).toBeVisible();
+});
+
+When("the window regains focus", async ({ page }) => {
+  await page.getByRole("radio", { name: "Calendar" }).waitFor();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+});
+
+const badge = (page: Page) => page.getByTitle("Today's meetings", { exact: true });
+
+When("I open today's meeting badge", async ({ page }) => {
+  await badge(page).click();
+});
+
+Then(
+  "today's popover lists {string} at {string}",
+  async ({ page }, title: string, time: string) => {
+    const item = page
+      .getByRole("dialog", { name: "Today's meetings" })
+      .getByRole("listitem")
+      .filter({ hasText: title });
+    await expect(item).toContainText(time);
+  },
+);
+
+When("I dismiss today's meetings", async ({ page }) => {
+  await page.keyboard.press("Escape");
+});
+
+When("another meeting {string} is added today", async ({ page }, title: string) => {
+  await page.evaluate((meetingTitle) => {
+    const events = window.horseCalendarEvents;
+    const start = new Date().setHours(14, 0, 0, 0);
+    window.horseCalendarEvents = async (range) => [
+      ...(await events(range)),
+      { id: "review", title: meetingTitle, start, end: start + 30 * 60_000 },
+    ];
+  }, title);
+});
+
+Then("the header flags a new meeting among {int} meetings", async ({ page }, count: number) => {
+  await expect(badge(page)).toHaveAccessibleName(count + " meetings New meetings today");
+});
+
+Then(
+  "the header shows {int} meetings without a new meeting alert",
+  async ({ page }, count: number) => {
+    await expect(badge(page)).toHaveAccessibleName(count + " meetings");
+  },
+);
+
+Then("the meeting badge is hidden", async ({ page }) => {
+  await expect(badge(page)).toBeHidden();
+});
+
+Given("the clock is running", async ({ page }) => {
+  await page.clock.install();
+});
+
+When("a minute passes in chat", async ({ page }) => {
+  await page.clock.fastForward(60_000);
+});

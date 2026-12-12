@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight } from "lucide-react";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { fromCallback, fromPromise } from "xstate";
 
 import { isConfigured } from "@domain/settings";
@@ -10,6 +10,8 @@ import { Button } from "./components/ui/button";
 import { SidebarProvider, SidebarTrigger, useSidebar } from "./components/ui/sidebar";
 import { AppActor, appMachine, pageName, selectedThread } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
+import { accountKey, lastPage, remember } from "./preferences";
+import { TodayMeetings } from "./modules/calendar/TodayMeetings";
 import { Calendar } from "./modules/calendar/Calendar";
 import { CommandPalette } from "./modules/palette/CommandPalette";
 import { ProfileMenu } from "./modules/profile/ProfileMenu";
@@ -18,6 +20,7 @@ import { type SettingsSection, SettingsDialog } from "./modules/settings/Setting
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
 import { MeetingHeaderControls, MeetingProvider, MeetingSurfaces } from "./modules/threads/Meeting";
+import { SavedPostsProvider, ThreadBookmark } from "./modules/threads/SavedPosts";
 import { Sidebar } from "./modules/threads/ThreadList";
 import { LookUpMention } from "./modules/threads/QuickLook";
 
@@ -25,11 +28,16 @@ export function App({ backend }: { backend: Backend }) {
   return (
     <AppActor.Provider
       logic={appMachine.provide({
+        actions: {
+          recordThreadOpen: (_, { id }) => {
+            void backend.recordThreadOpen(id).catch(() => {});
+          },
+        },
         actors: {
           settings: fromPromise(() => backend.settings()),
           setPreferences: fromPromise(({ input }) => backend.setPreferences(input)),
           connect: fromPromise(({ input }) => backend.connect(input)),
-          load: fromPromise(async () => {
+          load: fromPromise(async ({ input: server }) => {
             const [asks, counts, me, spaces, canSchedule] = await Promise.all([
               backend.asks(),
               backend.counts(),
@@ -37,7 +45,14 @@ export function App({ backend }: { backend: Backend }) {
               backend.spaces(),
               backend.canSchedule().catch(() => false),
             ]);
-            return { asks, counts, me, spaces, canSchedule };
+            return {
+              asks,
+              counts,
+              me,
+              spaces,
+              canSchedule,
+              page: lastPage(accountKey(server, me)),
+            };
           }),
           threads: fromPromise(({ input }) => backend.threads(input)),
           place: fromPromise(({ input }) => backend.place(input)),
@@ -89,6 +104,11 @@ function Layout({ backend }: { backend: Backend }) {
   const [calendarSidebar, setCalendarSidebar] = useState<HTMLDivElement | null>(null);
   const actor = AppActor.useActorRef();
   const page = AppActor.useSelector((s) => s.context.page);
+  const account = AppActor.useSelector((s) =>
+    (s.matches("ready") || s.matches("sending")) && s.context.me
+      ? accountKey(s.context.settings.server, s.context.me)
+      : null,
+  );
   const calendarPage = page?.kind === "calendar";
   const meetingPage = page?.kind === "meeting";
   const conversation = AppActor.useSelector(({ context }) =>
@@ -107,9 +127,21 @@ function Layout({ backend }: { backend: Backend }) {
   const details = AppActor.useSelector(({ context }) =>
     conversation?.kind === "thread" ? context.threadDetails[conversation.id] : undefined,
   );
+  const channelId = AppActor.useSelector(({ context }) =>
+    page?.kind === "thread"
+      ? context.messages[page.id]?.find((message) => message.channelId)?.channelId
+      : undefined,
+  );
   const replies = selected?.replies ?? details?.replies;
   const place = selected ?? details?.place;
   const name = meetingPage || calendarPage ? page.name : conversationName;
+  useEffect(() => {
+    if (!account || page?.kind === "meeting") return;
+    remember(
+      "horse.page." + account,
+      page ? JSON.stringify({ kind: page.kind, id: page.id, name }) : null,
+    );
+  }, [account, page, name]);
   const unconfigured = AppActor.useSelector(
     (s) => !s.matches("booting") && !isConfigured(s.context.settings),
   );
@@ -144,76 +176,109 @@ function Layout({ backend }: { backend: Backend }) {
         actor.send({ type: "openLink", href });
       }}
     >
-      <main className="relative flex min-w-0 flex-1 flex-col">
-        <MeetingProvider key={String(unconfigured)} meetingRoom={meetingRoom}>
-          {/* Titlebar: macOS draws the window buttons over the left padding. */}
-          <header className="electrobun-webkit-app-region-drag @container flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
-            <span className={calendarPage ? "truncate @max-[34rem]:sr-only" : "truncate"}>
-              {name ?? "Horse"}
-            </span>
-            {!calendarPage && !meetingPage && replies !== undefined && (
-              <small className="text-muted-foreground ml-2 shrink-0 font-normal">
-                {replies + 1} messages
-              </small>
-            )}
-            {!unconfigured && (
-              <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
-                <PageHistoryButtons />
-                {meetingPage && <MeetingHeaderControls id={page.id} />}
-                {!calendarPage && !meetingPage && page && place && (
-                  <SettleButton threadId={page.id} place={place} />
-                )}
-              </div>
-            )}
-            {calendarPage && <div ref={setCalendarHeader} className="min-w-0 flex-1" />}
-            <TitlebarActions />
-          </header>
-          {unconfigured ? (
-            <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
-          ) : (
-            <>
-              {calendarPage && (
-                <Calendar backend={backend} header={calendarHeader} sidebar={calendarSidebar} />
+      <SavedPostsProvider backend={backend} account={account}>
+        <main className="relative flex min-w-0 flex-1 flex-col">
+          <MeetingProvider key={String(unconfigured)} meetingRoom={meetingRoom}>
+            {/* Titlebar: macOS draws the window buttons over the left padding. */}
+            <header className="electrobun-webkit-app-region-drag @container flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
+              {channelId && name ? (
+                <button
+                  type="button"
+                  className="electrobun-webkit-app-region-no-drag truncate hover:underline"
+                  onClick={() =>
+                    actor.send({
+                      type: "selectChannel",
+                      channelId,
+                      link: { kind: "channel", id: channelId, name },
+                    })
+                  }
+                >
+                  {name}
+                </button>
+              ) : (
+                <span className={calendarPage ? "truncate @max-[34rem]:sr-only" : "truncate"}>
+                  {name ?? "Horse"}
+                </span>
               )}
-              <div className={meetingPage || calendarPage ? "hidden" : "contents"}>
-                {conversation && conversationName ? (
-                  <Conversation
-                    id={conversation.id}
-                    name={conversationName}
-                    link={conversation.link ?? null}
-                    rootText={
-                      conversation.kind === "thread"
-                        ? (details?.rootText ?? selected?.text ?? null)
-                        : undefined
-                    }
+              {!calendarPage && !meetingPage && replies !== undefined && (
+                <small className="text-muted-foreground ml-2 shrink-0 font-normal">
+                  {replies + 1} messages
+                </small>
+              )}
+              {!unconfigured && (
+                <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
+                  <PageHistoryButtons />
+                  {meetingPage && <MeetingHeaderControls id={page.id} />}
+                  {!calendarPage && !meetingPage && page && place && (
+                    <SettleButton threadId={page.id} place={place} />
+                  )}
+                  {page?.kind === "thread" && <ThreadBookmark id={page.id} />}
+                </div>
+              )}
+              {calendarPage && <div ref={setCalendarHeader} className="min-w-0 flex-1" />}
+              <TitlebarActions>
+                {account && !calendarPage && !meetingPage && (
+                  <TodayMeetings
+                    key={account}
+                    account={account}
+                    calendarEvents={backend.calendarEvents}
                   />
-                ) : (
-                  <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
                 )}
-              </div>
-              <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
-            </>
+              </TitlebarActions>
+            </header>
+            {unconfigured ? (
+              <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
+            ) : (
+              <>
+                {calendarPage && account && (
+                  <Calendar
+                    account={account}
+                    backend={backend}
+                    header={calendarHeader}
+                    sidebar={calendarSidebar}
+                  />
+                )}
+                <div className={meetingPage || calendarPage ? "hidden" : "contents"}>
+                  {conversation && conversationName ? (
+                    <Conversation
+                      id={conversation.id}
+                      name={conversationName}
+                      link={conversation.link ?? null}
+                      rootText={
+                        conversation.kind === "thread"
+                          ? (details?.rootText ?? selected?.text ?? null)
+                          : undefined
+                      }
+                    />
+                  ) : (
+                    <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
+                  )}
+                </div>
+                <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
+              </>
+            )}
+          </MeetingProvider>
+          {error && (
+            <Alert variant="destructive" className="absolute top-10 right-2 left-2 z-50 w-auto">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
-        </MeetingProvider>
-        {error && (
-          <Alert variant="destructive" className="absolute top-10 right-2 left-2 z-50 w-auto">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
+        </main>
+        {!unconfigured && (
+          <>
+            <Sidebar savedMessages={savedMessages} calendarRef={setCalendarSidebar} />
+            {/* Pinned to the window corner so it stays put whether the sidebar is open or not. */}
+            <SidebarTrigger className="absolute top-1.5 right-2 z-20" />
+          </>
         )}
-      </main>
-      {!unconfigured && (
-        <>
-          <Sidebar savedMessages={savedMessages} calendarRef={setCalendarSidebar} />
-          {/* Pinned to the window corner so it stays put whether the sidebar is open or not. */}
-          <SidebarTrigger className="absolute top-1.5 right-2 z-20" />
-        </>
-      )}
-      <CommandPalette
-        search={search}
-        searchValues={searchValues}
-        onSettings={() => setSettingsSection("appearance")}
-      />
-      <SettingsDialog section={settingsSection} onSection={setSettingsSection} />
+        <CommandPalette
+          frequentThreads={backend.frequentThreads}
+          search={search}
+          searchValues={searchValues}
+          onSettings={() => setSettingsSection("appearance")}
+        />
+        <SettingsDialog section={settingsSection} onSection={setSettingsSection} />
+      </SavedPostsProvider>
     </SidebarProvider>
   );
 }
@@ -251,13 +316,14 @@ function PageHistoryButtons() {
   );
 }
 
-function TitlebarActions() {
+function TitlebarActions({ children }: { children: React.ReactNode }) {
   // With the sidebar closed, its trigger sits in this titlebar's corner.
   const { open } = useSidebar();
   return (
     <div
       className={`electrobun-webkit-app-region-no-drag ml-auto flex items-center gap-1 ${open ? "mr-2" : "mr-10"}`}
     >
+      {children}
       <ProfileMenu />
     </div>
   );

@@ -29,10 +29,12 @@ import {
   enqueueActions,
   fromCallback,
   fromPromise,
+  raise,
   setup,
 } from "xstate";
 
 type Loaded = {
+  page?: Page | null;
   asks: Record<string, Ask[]>;
   counts: SpaceCounts;
   me: Profile;
@@ -60,7 +62,7 @@ type Fetch = {
   loadOlder?: boolean;
   retry?: boolean;
 };
-type Page =
+export type Page =
   | {
       kind: "thread" | "channel";
       id: string;
@@ -138,13 +140,14 @@ const appSetup = setup({
       asks: Record<string, readonly Ask[]>;
     },
     events: {} as
-      | { type: "select"; threadId: string; link?: ChatDestination }
+      | { type: "resumePage" }
+      | { type: "select"; threadId: string; name?: string; link?: ChatDestination }
       | { type: "selectChannel"; channelId: string; link?: ChatDestination }
       | { type: "openCalendar" }
       | { type: "leaveCalendar" }
       | { type: "openMeeting"; id: string; name: string }
       | { type: "closeMeeting"; id: string }
-      | { type: "go"; direction: keyof PageHistory; steps?: number }
+      | { type: "go"; direction: keyof PageHistory }
       | { type: "openLink"; href: string }
       | { type: "openSearchResult"; result: SearchTarget }
       | { type: "more"; space: string }
@@ -231,12 +234,13 @@ const appSetup = setup({
         error: null,
       };
     }),
+    recordThreadOpen: (_args, _params: { id: string }) => {},
     selectPage: assign(({ context, event }) => {
       assertEvent(event, ["select", "selectChannel"]);
       const link = event.link;
       const page: Page =
         event.type === "select"
-          ? { kind: "thread", id: event.threadId, link }
+          ? { kind: "thread", id: event.threadId, name: event.name, link }
           : { kind: "channel", id: event.channelId, link };
       page.name = pageName(context, page);
       return visitPage(context, page);
@@ -339,7 +343,7 @@ const appSetup = setup({
     settings: fromPromise<Settings>(async () => defaults),
     setPreferences: fromPromise<void, Partial<Preferences>>(async () => {}),
     connect: fromPromise<void, Connection>(async () => {}),
-    load: fromPromise<Loaded>(async () => {
+    load: fromPromise<Loaded, string>(async () => {
       throw new Error("No backend");
     }),
     threads: fromPromise<ThreadPage, Place & { cursor?: string }>(async () => ({
@@ -381,6 +385,17 @@ const appSetup = setup({
       throw new Error("No backend");
     }),
   },
+});
+
+const trackOpen = appSetup.enqueueActions(({ context, event, enqueue }) => {
+  assertEvent(event, ["select", "go"]);
+  const target =
+    event.type === "select"
+      ? { kind: "thread", id: event.threadId }
+      : context.pageHistory[event.direction].at(-1);
+  if (target?.kind !== "thread") return;
+  if (context.page?.kind === "thread" && context.page.id === target.id) return;
+  enqueue({ type: "recordThreadOpen", params: { id: target.id } });
 });
 
 const openPage = appSetup.enqueueActions(({ context, enqueue }) => {
@@ -440,7 +455,8 @@ export const appMachine = appSetup.createMachine({
   initial: "booting",
   invoke: { src: "updates" },
   on: {
-    select: { actions: ["selectPage", openPage] },
+    resumePage: { actions: openPage },
+    select: { actions: [trackOpen, "selectPage", openPage] },
     selectChannel: { actions: ["selectPage", openPage] },
     openCalendar: {
       actions: [
@@ -483,19 +499,15 @@ export const appMachine = appSetup.createMachine({
         const { direction } = event;
         const other = direction === "back" ? "forward" : "back";
         const history = context.pageHistory[direction];
-        const index = history.length - (event.steps ?? 1);
-        const page = history[index];
+        const page = history.at(-1);
         if (!page) return;
+        enqueue(trackOpen);
         enqueue.assign({
           page,
           pageHistory: {
             ...context.pageHistory,
-            [direction]: history.slice(0, index),
-            [other]: [
-              ...context.pageHistory[other],
-              ...(context.page ? [context.page] : []),
-              ...history.slice(index + 1).reverse(),
-            ],
+            [direction]: history.slice(0, -1),
+            [other]: [...context.pageHistory[other], ...(context.page ? [context.page] : [])],
           },
           error: null,
         });
@@ -913,6 +925,7 @@ export const appMachine = appSetup.createMachine({
       on: { connect: { target: "connecting", actions: "rememberConnection" } },
       invoke: {
         src: "load",
+        input: ({ context }) => context.settings.server,
         onDone: {
           target: "ready",
           actions: [
@@ -929,13 +942,13 @@ export const appMachine = appSetup.createMachine({
               fetching: {},
               // Another server may have other channels; the list loads them again when shown.
               channels: undefined,
-              page: null,
+              page: ({ event }) => event.output.page ?? null,
               pageHistory: emptyPageHistory,
               asks: ({ event }) => event.output.asks,
               error: null,
             }),
             "list",
-            "open",
+            raise({ type: "resumePage" }),
           ],
         },
         onError: {
@@ -1156,7 +1169,12 @@ function file(
       (context.page?.kind === "thread" && context.page.id === id)) && {
       threadDetails: {
         ...context.threadDetails,
-        [id]: { replies, rootText: text, place: { space, settled } },
+        [id]: {
+          replies,
+          lastViewedAt: thread.lastViewedAt,
+          rootText: text,
+          place: { space, settled },
+        },
       },
     }),
   };

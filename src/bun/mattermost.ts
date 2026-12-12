@@ -23,6 +23,7 @@ import type {
   Profile,
   Quote,
   Reply,
+  SaveMessages,
   SavedMessagePage,
   SpaceChange,
   Status,
@@ -136,6 +137,7 @@ export async function connectMattermost(
     return { channel: await username(other), avatar: await avatar(other) };
   };
   const channel = cached((id) => client.getChannel(id));
+  const owner = JSON.stringify([url, me.id]);
   const channelOf = cached(async (id) => describe(await channel(id)));
   const { forName: emojiImage, forPost: emojis, forPicker: reactionEmojis } = customEmojis(client);
   // shortcut: every preview seen stays in memory for the session; bound the cache if that grows too big.
@@ -197,15 +199,15 @@ export async function connectMattermost(
     );
     return found.filter((quote) => quote !== undefined);
   };
+  const statusOf = async (user: UserProfile) => {
+    const shown = customStatus(user.props?.customStatus);
+    return shown && { ...shown, emojiSrc: shown.emoji ? await emojiImage(shown.emoji) : undefined };
+  };
   const toProfile = async (
     user: UserProfile,
     { status, dnd_end_time }: UserStatus,
   ): Promise<Profile> => {
-    const shown = customStatus(user.props?.customStatus);
-    const [avatarSrc, emojiSrc] = await Promise.all([
-      avatar(user.id),
-      shown?.emoji ? emojiImage(shown.emoji) : undefined,
-    ]);
+    const [avatarSrc, shown] = await Promise.all([avatar(user.id), statusOf(user)]);
     return {
       id: user.id,
       name: fullName(user),
@@ -216,7 +218,7 @@ export async function connectMattermost(
       avatar: avatarSrc,
       status: status as Status,
       dndUntil: status === "dnd" && dnd_end_time ? dnd_end_time * 1000 : undefined,
-      customStatus: shown && { ...shown, emojiSrc },
+      customStatus: shown,
     };
   };
   // Fetched afresh each time: the status changes on the server, by other clients and by itself.
@@ -257,6 +259,7 @@ export async function connectMattermost(
   };
 
   const toMessage = async (post: Post): Promise<Message> => {
+    const author = await userById(post.user_id);
     postLocations.set(post.id, [post.channel_id, post.root_id || post.id]);
     const type = post.props?.type || post.type;
     const meeting =
@@ -269,8 +272,9 @@ export async function connectMattermost(
     return {
       id: post.id,
       channelId: post.channel_id,
-      user: await username(post.user_id),
-      username: (await userById(post.user_id)).username,
+      user: fullName(author),
+      username: author.username,
+      customStatus: await statusOf(author).catch(() => undefined),
       avatar: await avatar(post.user_id),
       at: post.create_at,
       text: post.message,
@@ -289,7 +293,7 @@ export async function connectMattermost(
   };
 
   const toThread = async (
-    { id, post, reply_count, last_reply_at }: UserThreadWithPost,
+    { id, post, reply_count, last_reply_at, last_viewed_at }: UserThreadWithPost,
     { space, settled, unread }: Place & { unread: boolean },
   ): Promise<Thread> => {
     channels.set(id, post.channel_id);
@@ -298,6 +302,7 @@ export async function connectMattermost(
       space,
       settled,
       unread,
+      lastViewedAt: last_viewed_at,
       ...(await channelOf(post.channel_id)),
       text: postText(post),
       emojis: await emojis(post),
@@ -621,6 +626,10 @@ export async function connectMattermost(
       name: `${destination.direct ? "@" : "~"}${destination.name}`,
     };
   };
+  const savedIds = async () =>
+    ((await client.getUserPreferences(me.id)) ?? [])
+      .filter(({ category }) => category === "flagged_post")
+      .map(({ name }) => name);
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
     ...calendar((path, options) => authenticatedRequest(url + path, options), me.email),
@@ -644,16 +653,23 @@ export async function connectMattermost(
       searchMattermost(client, query, { joinedChannels, person: toMentionUser, teamNames }),
     searchValues: (query: SearchValueQuery) =>
       suggestSearchValues(client, query, { joinedChannels, teamNames }),
+    savedIds,
+    setSaved: async ({ ids, saved }: SaveMessages) => {
+      const preferences = ids.map((name) => ({
+        user_id: me.id,
+        category: "flagged_post",
+        name,
+        value: "true",
+      }));
+      if (saved) await client.savePreferences(me.id, preferences);
+      else await client.deletePreferences(me.id, preferences);
+    },
     savedMessages: async (offset: number): Promise<SavedMessagePage> => {
       // The flagged-post endpoint uses its page parameter as a row offset.
       const { order, posts } = await client.getFlaggedPosts(me.id, "", "", offset, pageSize);
       const next = offset + pageSize;
       // Permissions can shrink a page after the query. The flag count bounds the remaining offsets.
-      const more =
-        order.length === pageSize ||
-        ((await client.getUserPreferences(me.id)) ?? []).filter(
-          ({ category }) => category === "flagged_post",
-        ).length > next;
+      const more = order.length === pageSize || (await savedIds()).length > next;
       const messages = await Promise.all(
         order
           .map((id) => posts[id])
@@ -790,7 +806,20 @@ export async function connectMattermost(
         [guest]: { ...(counts[guest] ?? { open: 0, settled: 0, unread: 0 }), openPartial: true },
       };
     },
-    spaces: (change?: SpaceChange) => store.spaces(change, JSON.stringify([url, me.id])),
+    recordThreadOpen: (id: string) => store.recordThreadOpen(owner, id),
+    frequentThreads: async () => {
+      const results = await Promise.allSettled(
+        store.frequentThreadIds(owner).map(async (id) => {
+          const row = store.thread(id, url);
+          // Links and search can open threads outside the user's filed threads.
+          const post = row ? (JSON.parse(row.data) as UserThreadWithPost).post : await linked(id);
+          const { channel: name } = await channelOf(post.channel_id);
+          return { id, channel: name, text: postText(post), emojis: await emojis(post) };
+        }),
+      );
+      return results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    },
+    spaces: (change?: SpaceChange) => store.spaces(change, owner),
     /** Files the thread at the place. */
     place: async ({ threadId, ...place }: Place & { threadId: string }) => {
       const filed = store.place(threadId, place);
@@ -810,6 +839,7 @@ export async function connectMattermost(
         unique.map(async (item) => {
           const member = byChannel.get(item.id);
           return Object.assign(await toChannel(item), {
+            lastViewedAt: member?.last_viewed_at,
             mentions:
               (member?.mention_count_root ?? member?.mention_count ?? 0) + (replies[item.id] ?? 0),
             muted: member?.notify_props?.mark_unread === "mention",
@@ -898,21 +928,25 @@ export async function connectMattermost(
       }
       const page = order.map((id) => posts[id]!).sort((a, b) => a.create_at - b.create_at);
       const oldest = order.findLast((id) => id !== threadId);
+      // Mattermost repeats the root on every page. Only show it beside its actual first reply.
+      const more = has_next && oldest;
       const messages = await Promise.all(
-        page.filter((post) => !post.type.startsWith("system_")).map(toMessage),
+        page
+          .filter((post) => !(more && post.id === threadId) && !post.type.startsWith("system_"))
+          .map(toMessage),
       );
       const filed = root && store.thread(threadId, url);
       return {
         messages,
         thread: root && {
+          lastViewedAt: filed
+            ? (JSON.parse(filed.data) as UserThreadWithPost).last_viewed_at
+            : undefined,
           replies: root.reply_count,
           rootText: postText(root),
           place: filed && { space: filed.space, settled: filed.settled },
         },
-        cursor:
-          has_next && oldest
-            ? JSON.stringify({ id: oldest, at: posts[oldest]!.create_at })
-            : undefined,
+        cursor: more ? JSON.stringify({ id: oldest, at: posts[oldest]!.create_at }) : undefined,
       };
     },
     canSchedule: async () => (await client.getClientConfig()).ScheduledPosts === "true",

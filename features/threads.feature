@@ -1,5 +1,30 @@
 Feature: Read and reply in threads
 
+  Scenario: Saving a reply separately from its thread
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I click the thread header button "Unsave thread"
+    And I choose "Save message" on "Looks like the integration tests"
+    Then the thread header has an "Save thread" button
+    When I show the "Saved" list
+    And I unsave "Looks like the integration tests" from Saved
+    And I click the thread header button "Save thread"
+    Then the thread header has an "Unsave thread" button
+    When I load more saved messages
+    Then the saved messages show "Anyone looked at why" before "Feels odd at first"
+
+  Scenario: Removing several saved messages across pages
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I show the "Saved" list
+    And I click "Select"
+    And I select "Anyone looked at why" in Saved
+    And I load more saved messages
+    And I select "Feels odd at first" in Saved
+    And I click "Unsave (2)"
+    Then Saved is empty
+    And the thread header has an "Save thread" button
+
   Scenario: An older saved reply opens at the original message
     Given the app is open
     When I show the "Saved" list
@@ -13,10 +38,19 @@ Feature: Read and reply in threads
     When I show the "Channels" list
     Then I see the channel "design"
 
-  Scenario: Opening a channel shows its posts
+  Scenario: Reopening the app resumes a thread
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    Then I see the message "Feels odd at first"
+    When I reload the app
+    Then I see the message "Feels odd at first"
+
+  Scenario: Reopening the app resumes a channel
     Given the app is open
     When I show the "Channels" list
     And I open the channel "design"
+    Then I see the message "Thread list on the right"
+    When I reload the app
     Then I see the message "Thread list on the right"
 
   Scenario: Filtering finds channels in collapsed categories
@@ -197,6 +231,39 @@ Feature: Read and reply in threads
     And the "Imbox" space lists the thread "Thread list on the right"
     And the "Imbox" space shows "1" items
 
+  Scenario: Moving threads and pinned channels together
+    Given the app is open
+    When I open the channel picker for the "Guest" space
+    And I choose "ci-bot" in the channel picker with the keyboard
+    And I open the channel picker for the "Guest" space
+    And I choose "alice" in the channel picker with the keyboard
+    And I click "Select"
+    And I show more threads in the "Guest" space
+    And I select "release notes" in Spaces
+    And I click "Cancel"
+    And I click "Select"
+    And I select "alice" in Spaces
+    And I select "ci-bot" in Spaces
+    And I select "Thread list on the right" in Spaces
+    And I select "Anyone looked at why" in Spaces
+    And I click "Move (4)"
+    And I move the selection to "Imbox"
+    Then the "Guest" space lists the thread "release notes"
+    And the "Imbox" space lists "alice"
+    And the "Imbox" space lists "ci-bot"
+    And the "Imbox" space lists the thread "Thread list on the right"
+    And the "Imbox" space lists the thread "Anyone looked at why"
+    And the "Guest" space does not list "ci-bot"
+
+  Scenario: Opening the channel from a thread title
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And I click the thread header button "~design"
+    Then I see the message "Thread list on the right"
+    And I do not see the message "Feels odd at first"
+    When I click "Go back"
+    Then I see the message "Feels odd at first"
+
   Scenario: Dragging a thread onto a space files it there
     Given the app is open
     When I drag the thread "Thread list on the right" to the "Imbox" space
@@ -350,11 +417,24 @@ Feature: Read and reply in threads
     Then I see the thread "Thread list on the right"
     And the "Guest" space shows "1" items
 
+  Scenario: Scrolling halfway up loads older replies without moving the visible messages
+    Given the app is open
+    And the window is short
+    When I open the thread "Thread list on the right"
+    Then I see the message "Release checklist"
+    And I do not see the message "Thread list on the right"
+    And scrolling halfway up loads "Thread list on the right" without moving "Release checklist"
+
   Scenario: Opening a thread marks it read
     Given the app is open
     Then the "Guest" space has 2 unread threads
     When I open the thread "Thread list on the right"
     Then the "Guest" space has 1 unread thread
+    And the new messages start at "Feels odd at first"
+    When I open the thread "Anyone looked at why"
+    And I open the thread "Thread list on the right"
+    Then I see the message "Feels odd at first"
+    And there is no new messages divider
 
   Scenario: A collapsed space hides its threads but keeps counting them
     Given the app is open
@@ -366,6 +446,13 @@ Feature: Read and reply in threads
   Scenario: Older messages load at the top of the conversation
     Given the app is open
     Then I see the message "Anyone looked at why the nightly build is flaky?"
+
+  Scenario: My reactions come first even when others are more popular
+    Given the app is open
+    When I toggle the reaction "eyes" on "I checked the last 10 runs"
+    Then the first reaction on "I checked the last 10 runs" is mine with emoji "eyes"
+    When I toggle the reaction "eyes" on "I checked the last 10 runs"
+    Then the first reaction on "I checked the last 10 runs" is from others with emoji "tada"
 
   Scenario: A message shows its files and reactions
     Given the app is open
@@ -549,6 +636,14 @@ Feature: Read and reply in threads
     Then the conversation shows the file "notes.txt"
     And the conversation does not show the image "screenshot.png"
 
+  Scenario: Custom emoji in a draft from typing and picker search
+    Given the app is open
+    When I type "Go :ship_i" in a reply and pick "ship_it"
+    Then the reply draft contains "Go :ship_it:"
+    When I click "Pick emoji"
+    And I search the emoji picker for "ship_i" and pick "ship_it"
+    Then the reply draft contains "Go :ship_it: :ship_it:"
+
   Scenario: Typing an emoji's name suggests it
     Given the app is open
     When I type "Ship it :tad" in a reply and pick "tada"
@@ -591,8 +686,10 @@ Feature: Read and reply in threads
 
   Scenario: Clicking a mention shows who it is
     Given the app is open
+    Then I see the status "Holidays December 7-13th" on a message from "carol"
     When I click the mention "@carol"
     Then the card for "@carol" shows "Carol Danvers"
+    And the card for "@carol" shows "Status until"
     And the card for "@carol" shows "QA Engineer"
     And the card for "@carol" shows "carol@example.com"
     And the card for "@carol" shows "GMT+3"

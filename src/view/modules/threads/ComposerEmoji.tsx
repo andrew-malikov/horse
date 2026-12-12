@@ -1,5 +1,4 @@
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import { LexicalNodeMenuPlugin } from "@lexical/react/LexicalNodeMenuPlugin";
 import {
   LexicalTypeaheadMenuPlugin,
   MenuOption,
@@ -7,43 +6,29 @@ import {
   type MenuRenderFn,
   useBasicTypeaheadTriggerMatch,
 } from "@lexical/react/LexicalTypeaheadMenuPlugin";
-import {
-  $createTextNode,
-  $getRoot,
-  BLUR_COMMAND,
-  COMMAND_PRIORITY_NORMAL,
-  KEY_ESCAPE_COMMAND,
-} from "lexical";
+import { $createTextNode, COMMAND_PRIORITY_NORMAL, KEY_ESCAPE_COMMAND } from "lexical";
 import { Smile } from "lucide-react";
-import { search } from "node-emoji";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
+import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
 import { ComposerSuggestions } from "./ComposerSuggestions";
+import { findEmoji, useEmojiSearch, type PickerEmoji } from "./useEmojiSearch";
 
-const catalog = search("");
+const catalog = findEmoji("");
 const byName = new Map(catalog.map((entry) => [entry.name, entry]));
 const favoriteCount = 8;
 const punctuation = PUNCTUATION.replace("\\-", "").replace("_", "");
-
-/** Emoji whose name contains the query, with prefix matches first. */
-export function findEmoji(query: string) {
-  const typed = query.toLowerCase().replace(/^:|:$/g, "");
-  if (!typed) return catalog;
-  const later = (name: string) => Number(!name.startsWith(typed));
-  return catalog
-    .filter(({ name }) => name.includes(typed))
-    .toSorted((a, b) => later(a.name) - later(b.name));
-}
 
 class EmojiOption extends MenuOption {
   constructor(
     readonly name: string,
     readonly emoji: string,
     readonly favorite = false,
+    readonly src?: string,
   ) {
     super(favorite ? `favorite:${name}` : name);
   }
@@ -65,15 +50,14 @@ function readUsage(key: string): Record<string, number> {
   return {};
 }
 
-function emojiOptions(query: string, usage: Record<string, number>) {
-  const results = findEmoji(query);
+function emojiOptions(results: PickerEmoji[], query: string, usage: Record<string, number>) {
   if (!results.length) return [];
   const favorites = Object.keys(usage)
     .toSorted((a, b) => usage[b]! - usage[a]!)
     .slice(0, favoriteCount);
   const matches = results
     .filter(({ name }) => query || !favorites.includes(name))
-    .map(({ name, emoji }) => new EmojiOption(name, emoji));
+    .map(({ name, emoji, src }) => new EmojiOption(name, emoji ?? `:${name}:`, false, src));
   return [
     ...matches,
     ...favorites.map((name) => new EmojiOption(name, byName.get(name)!.emoji, true)),
@@ -111,31 +95,18 @@ function EmojiPicker({ box, disabled, onPick, usageKey }: PickerProps & { usageK
   );
   const browsing = !disabled && mode === "browse";
   const open = !disabled && mode !== null;
-  const options = useMemo(
-    () => (open ? emojiOptions(browsing ? "" : (query ?? ""), usage) : []),
-    [open, browsing, query, usage],
-  );
-
-  useEffect(() => {
-    if (!browsing) return;
-    const stop = editor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
-      if (dirtyElements.size || dirtyLeaves.size) stopBrowsing();
-    });
-    const blur = editor.registerCommand(
-      BLUR_COMMAND,
-      () => {
-        stopBrowsing();
-        return false;
-      },
-      COMMAND_PRIORITY_NORMAL,
-    );
-    return () => {
-      stop();
-      blur();
-    };
-  }, [browsing, editor, stopBrowsing]);
+  const [search, setSearch] = useState("");
+  const term = browsing ? search : (query ?? "");
+  const { options: results, result } = useEmojiSearch(open ? term : null);
+  const options = useMemo(() => emojiOptions(results, term, usage), [results, term, usage]);
+  const empty = !result
+    ? "Searching…"
+    : result.failed
+      ? "Couldn’t load custom emoji"
+      : "No matching emoji";
 
   const remember = ({ name }: EmojiOption) => {
+    if (!byName.has(name)) return;
     const next = { ...usage, [name]: (usage[name] ?? 0) + 1 };
     setUsage(next);
     try {
@@ -145,7 +116,7 @@ function EmojiPicker({ box, disabled, onPick, usageKey }: PickerProps & { usageK
     }
   };
   const renderMenu: MenuRenderFn<EmojiOption> = (_, menu) => (
-    <EmojiSuggestions box={box} menu={menu} />
+    <EmojiSuggestions box={box} menu={menu} empty={empty} />
   );
 
   return (
@@ -166,26 +137,25 @@ function EmojiPicker({ box, disabled, onPick, usageKey }: PickerProps & { usageK
             KEY_ESCAPE_COMMAND,
             new KeyboardEvent("keydown", { key: "Escape" }),
           );
-          if (mode === "type") return;
+          setSearch("");
           setMode("browse");
-          const root = editor.getRootElement();
-          if (root && root.ownerDocument.activeElement !== root) editor.focus();
         }}
       >
         <Smile />
       </Button>
       {browsing && (
-        <LexicalNodeMenuPlugin
-          nodeKey={editor.getEditorState().read(() => $getRoot().getKey())}
+        <EmojiBrowser
+          box={box}
           options={options}
-          commandPriority={COMMAND_PRIORITY_NORMAL}
-          onClose={stopBrowsing}
-          onSelectOption={(option, _, close) => {
+          empty={empty}
+          search={search}
+          setSearch={setSearch}
+          close={stopBrowsing}
+          onPick={(option) => {
             onPick(option.emoji);
             remember(option);
-            close();
+            stopBrowsing();
           }}
-          menuRenderFn={renderMenu}
         />
       )}
       <LexicalTypeaheadMenuPlugin
@@ -209,12 +179,97 @@ function EmojiPicker({ box, disabled, onPick, usageKey }: PickerProps & { usageK
   );
 }
 
+type Menu = Pick<
+  Parameters<MenuRenderFn<EmojiOption>>[1],
+  "options" | "selectedIndex" | "selectOptionAndCleanUp" | "setHighlightedIndex"
+>;
+
+function EmojiBrowser({
+  box,
+  options,
+  empty,
+  search,
+  setSearch,
+  close,
+  onPick,
+}: {
+  box: HTMLElement | null;
+  options: EmojiOption[];
+  empty: string;
+  search: string;
+  setSearch: (text: string) => void;
+  close: () => void;
+  onPick: (option: EmojiOption) => void;
+}) {
+  const [editor] = useLexicalComposerContext();
+  const listId = useId();
+  const [index, highlight] = useState(0);
+  const selectedIndex = options[index] ? index : 0;
+  return (
+    <EmojiSuggestions
+      box={box}
+      empty={empty}
+      listId={listId}
+      menu={{
+        options,
+        selectedIndex,
+        setHighlightedIndex: highlight,
+        selectOptionAndCleanUp: onPick,
+      }}
+    >
+      <Input
+        autoFocus
+        role="combobox"
+        aria-label="Search emoji"
+        aria-expanded="true"
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={options.length ? `${listId}-${selectedIndex}` : undefined}
+        placeholder="Search emoji…"
+        value={search}
+        className="rounded-none border-0 border-b shadow-none focus-visible:ring-inset"
+        onBlur={close}
+        onChange={(event) => {
+          setSearch(event.currentTarget.value);
+          highlight(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            close();
+            editor.focus();
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            const option = options[selectedIndex];
+            if (option) onPick(option);
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            highlight(
+              Math.max(
+                0,
+                Math.min(options.length - 1, selectedIndex + (event.key === "ArrowDown" ? 1 : -1)),
+              ),
+            );
+          }
+        }}
+      />
+    </EmojiSuggestions>
+  );
+}
+
 function EmojiSuggestions({
   box,
+  listId,
+  children,
+  empty,
   menu: { options, selectedIndex, selectOptionAndCleanUp, setHighlightedIndex },
 }: {
   box: HTMLElement | null;
-  menu: Parameters<MenuRenderFn<EmojiOption>>[1];
+  menu: Menu;
+  listId?: string;
+  children?: React.ReactNode;
+  empty: string;
 }) {
   const matches = options.filter((option) => !option.favorite);
   const favorites = options.slice(matches.length);
@@ -228,7 +283,7 @@ function EmojiSuggestions({
   const cell = (option: EmojiOption, index: number) => (
     <div
       key={option.key}
-      id={`typeahead-item-${index}`}
+      id={`${listId ?? "typeahead-item"}-${index}`}
       ref={(el) => option.setRefElement(el)}
       role="option"
       aria-label={option.name}
@@ -242,13 +297,18 @@ function EmojiSuggestions({
       onMouseEnter={() => setHighlightedIndex(index)}
       onClick={() => selectOptionAndCleanUp(option)}
     >
-      {option.emoji}
+      {option.src ? (
+        <img src={option.src} alt="" className="size-6 object-contain" />
+      ) : (
+        <span className="truncate">{option.emoji}</span>
+      )}
     </div>
   );
 
   return (
     <ComposerSuggestions anchor={box}>
-      <div role="listbox" aria-label="Emoji">
+      {children}
+      <div id={listId} role="listbox" aria-label="Emoji">
         {matches.length ? (
           <div
             role="group"
@@ -258,7 +318,7 @@ function EmojiSuggestions({
             {matches.map(cell)}
           </div>
         ) : (
-          <p className="text-muted-foreground p-3 text-sm">No matching emoji</p>
+          <p className="text-muted-foreground p-3 text-sm">{empty}</p>
         )}
         {favorites.length > 0 && (
           <div role="group" aria-label="Favorites" className="border-t p-1.5">

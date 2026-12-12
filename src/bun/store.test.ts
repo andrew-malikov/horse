@@ -200,3 +200,21 @@ it("keeps one pin per channel and account across restarts, and clears it on spac
   expect(pinnedIn("first")).toBeUndefined();
   expect(pinnedIn("other")).toBe("guest");
 });
+
+it("ranks each account's thread opens over the last two weeks across restarts", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const store = openStore(path);
+  const now = Date.now();
+  const cutoff = now - 14 * 24 * 60 * 60 * 1000;
+  store.recordThreadOpen("me", "expired", cutoff - 1);
+  store.recordThreadOpen("me", "popular", cutoff);
+  store.recordThreadOpen("me", "popular", cutoff + 1);
+  store.recordThreadOpen("me", "older", now - 1);
+  store.recordThreadOpen("me", "latest", now);
+  store.recordThreadOpen("other", "private", now);
+
+  const reopened = openStore(path);
+  expect(reopened.frequentThreadIds("me", now)).toEqual(["popular", "latest", "older"]);
+  expect(reopened.frequentThreadIds("me", now + 1)).toEqual(["latest", "older", "popular"]);
+  expect(reopened.frequentThreadIds("other", now)).toEqual(["private"]);
+});

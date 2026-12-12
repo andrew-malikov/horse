@@ -1,5 +1,6 @@
 import type { FileDownload, Message, PostAction } from "@domain/thread";
-import { Bot, Download, Ellipsis, Pencil, SmilePlus, Trash2 } from "lucide-react";
+import { Bookmark, Bot, Download, Ellipsis, Pencil, SmilePlus, Trash2 } from "lucide-react";
+import { useSavedPosts } from "./SavedPosts";
 import { type RefObject, useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
@@ -70,6 +71,9 @@ export function MessageActions({
     onToggleAgent: () => void;
   };
 }) {
+  const { ids, pending, change } = useSavedPosts();
+  const saved = ids?.has(message.id);
+  const saveLabel = saved ? "Unsave message" : "Save message";
   const own = AppActor.useSelector(
     (snapshot) => snapshot.context.me?.username === message.username,
   );
@@ -84,93 +88,99 @@ export function MessageActions({
       {!joined && Object.keys(message.reactions ?? {}).length === 0 && (
         <AddReactionButton message={message} action={action} hoverOnly />
       )}
-      {(own || joined) && (
-        <Popover open={reacting} onOpenChange={setReacting}>
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <PopoverAnchor asChild>
-                <Button
-                  ref={menu}
-                  variant="ghost"
-                  size="icon-xs"
-                  className={
-                    reacting || joined?.agentOpen || joined?.agentCount ? undefined : actionButton
-                  }
-                  aria-label="Message actions"
-                  disabled={!joined && action.pending}
-                >
-                  <Ellipsis />
-                </Button>
-              </PopoverAnchor>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="center"
-              className="flex min-w-0 flex-col *:size-8 *:justify-center *:p-0 pointer-coarse:*:size-11"
-              onCloseAutoFocus={(event) => {
-                if (deleting || reacting || movingFocus.current) event.preventDefault();
-                movingFocus.current = false;
-              }}
-            >
-              {joined && (
-                <>
-                  <DropdownMenuItem disabled={action.pending} onSelect={() => setReacting(true)}>
-                    <SmilePlus />
-                    <span className="sr-only">Add reaction</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      movingFocus.current = !joined.agentOpen;
-                      joined.onToggleAgent();
-                    }}
-                  >
-                    <Bot />
-                    <span className="sr-only">
-                      {joined.agentOpen
-                        ? "Close agent panel"
-                        : joined.agentCount > 0
-                          ? `Open agent conversation (${joined.agentCount})`
-                          : "Ask the agent"}
-                    </span>
-                  </DropdownMenuItem>
-                </>
-              )}
-              {own && (
-                <>
-                  <DropdownMenuItem
-                    disabled={action.pending}
-                    onSelect={() => {
-                      movingFocus.current = true;
-                      onEdit();
-                    }}
-                  >
-                    <Pencil />
-                    <span className="sr-only">Edit message</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem disabled={action.pending} onSelect={() => setDeleting(true)}>
-                    <Trash2 className="text-destructive" />
-                    <span className="sr-only">Delete message</span>
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {joined && (
-            <ReactionPopover
-              message={message}
-              action={action}
-              onPick={() => setReacting(false)}
-              align="start"
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                const button = menu.current;
-                if (button && button.ownerDocument.activeElement === button.ownerDocument.body) {
-                  button.focus();
+      <Popover open={reacting} onOpenChange={setReacting}>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <PopoverAnchor asChild>
+              <Button
+                ref={menu}
+                variant="ghost"
+                size="icon-xs"
+                className={
+                  reacting || joined?.agentOpen || joined?.agentCount ? undefined : actionButton
                 }
-              }}
-            />
-          )}
-        </Popover>
-      )}
+                aria-label="Message actions"
+                disabled={!joined && action.pending}
+              >
+                <Ellipsis />
+              </Button>
+            </PopoverAnchor>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="center"
+            className="flex min-w-0 flex-col *:size-8 *:justify-center *:p-0 pointer-coarse:*:size-11"
+            onCloseAutoFocus={(event) => {
+              if (deleting || reacting || movingFocus.current) event.preventDefault();
+              movingFocus.current = false;
+            }}
+          >
+            {joined && (
+              <>
+                <DropdownMenuItem disabled={action.pending} onSelect={() => setReacting(true)}>
+                  <SmilePlus />
+                  <span className="sr-only">Add reaction</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    movingFocus.current = !joined.agentOpen;
+                    joined.onToggleAgent();
+                  }}
+                >
+                  <Bot />
+                  <span className="sr-only">
+                    {joined.agentOpen
+                      ? "Close agent panel"
+                      : joined.agentCount > 0
+                        ? `Open agent conversation (${joined.agentCount})`
+                        : "Ask the agent"}
+                  </span>
+                </DropdownMenuItem>
+              </>
+            )}
+            <DropdownMenuItem
+              title={saveLabel}
+              disabled={!ids || pending}
+              onSelect={() => void change([message.id], !saved)}
+            >
+              <Bookmark className={saved ? "fill-current" : undefined} />
+              <span className="sr-only">{saveLabel}</span>
+            </DropdownMenuItem>
+            {own && (
+              <>
+                <DropdownMenuItem
+                  disabled={action.pending}
+                  onSelect={() => {
+                    movingFocus.current = true;
+                    onEdit();
+                  }}
+                >
+                  <Pencil />
+                  <span className="sr-only">Edit message</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={action.pending} onSelect={() => setDeleting(true)}>
+                  <Trash2 className="text-destructive" />
+                  <span className="sr-only">Delete message</span>
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {joined && (
+          <ReactionPopover
+            message={message}
+            action={action}
+            onPick={() => setReacting(false)}
+            align="start"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const button = menu.current;
+              if (button && button.ownerDocument.activeElement === button.ownerDocument.body) {
+                button.focus();
+              }
+            }}
+          />
+        )}
+      </Popover>
       {own && (
         <Dialog
           open={deleting}

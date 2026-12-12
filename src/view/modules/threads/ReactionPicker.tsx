@@ -1,10 +1,8 @@
-import type { CustomEmojiPreview } from "@domain/thread";
-import { useConversationServices } from "@view/backend";
 import { Input } from "@view/components/ui/input";
 import { Search } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-import { findEmoji } from "./ComposerEmoji";
+import { useEmojiSearch } from "./useEmojiSearch";
 
 const quick = [
   { name: "+1", emoji: "👍" },
@@ -15,50 +13,13 @@ const quick = [
   { name: "smile", emoji: "😄" },
 ];
 const columns = quick.length;
-type PickerEmoji = CustomEmojiPreview & { emoji?: string };
 
 export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
-  const { reactionEmojis } = useConversationServices();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
-  const [custom, setCustom] = useState<{
-    term: string;
-    items: CustomEmojiPreview[];
-    failed?: boolean;
-  }>();
   const listId = useId();
   const viewport = useRef<HTMLDivElement>(null);
-  const term = query.trim().toLowerCase().replace(/^:|:$/g, "");
-  useEffect(() => {
-    let active = true;
-    const load = () => {
-      void reactionEmojis(term).then(
-        (items) => {
-          if (active) setCustom({ term, items });
-        },
-        () => {
-          if (active) setCustom({ term, items: [], failed: true });
-        },
-      );
-    };
-    const wait = term ? setTimeout(load, 150) : undefined;
-    if (!term) load();
-    return () => {
-      active = false;
-      clearTimeout(wait);
-    };
-  }, [reactionEmojis, term]);
-
-  const result = custom?.term === term ? custom : undefined;
-  const options = useMemo(() => {
-    const standard = findEmoji(term);
-    const first = term ? standard.filter(({ name }) => name === term) : quick;
-    const entries = new Map<string, PickerEmoji>();
-    for (const item of [...first, ...(result?.items ?? []), ...standard]) {
-      if (!entries.has(item.name)) entries.set(item.name, item);
-    }
-    return [...entries.values()];
-  }, [term, result]);
+  const { options, result } = useEmojiSearch(query, quick);
   const index = Math.max(
     0,
     options.findIndex(({ name }) => name === selected),

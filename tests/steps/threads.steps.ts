@@ -445,12 +445,18 @@ Then(
   },
 );
 
-When("I reopen the history page containing {string}", ({ page }, text: string) =>
-  page
-    .getByRole("group", { name: "Page history" })
-    .getByRole("option")
-    .filter({ hasText: text })
-    .click(),
+const frequentThreads = (page: Page) =>
+  page.getByRole("group", { name: "Most opened threads" }).getByRole("option");
+
+Then(
+  "the most opened threads show {string} before {string}",
+  async ({ page }, first: string, second: string) => {
+    await expect(frequentThreads(page)).toContainText([first, second]);
+  },
+);
+
+When("I reopen the thread containing {string}", ({ page }, text: string) =>
+  frequentThreads(page).filter({ hasText: text }).click(),
 );
 
 When("I type {string} in the command palette and press Tab", async ({ page }, query: string) => {
@@ -764,6 +770,34 @@ When("I mention {string} in a reply", async ({ page }, name: string) => {
   await page.getByRole("option", { name }).click();
   await reply.press("Enter");
 });
+
+Then("there is no new messages divider", async ({ page }) => {
+  await expect(page.getByRole("separator", { name: "New messages" })).toHaveCount(0);
+});
+
+Then("the new messages start at {string}", async ({ page }, text: string) => {
+  const divider = page.getByRole("main").getByRole("separator", { name: "New messages" });
+  await expect(divider.locator("xpath=following-sibling::*[1]")).toContainText(text);
+});
+
+Given("the window is short", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 380 });
+});
+
+Then(
+  "scrolling halfway up loads {string} without moving {string}",
+  async ({ page }, older: string, current: string) => {
+    const messages = page.getByRole("main").getByRole("listitem");
+    const reply = messages.filter({ hasText: current });
+    const top = await reply.evaluate((item) => {
+      const scroller = item.closest("ol")!.parentElement!;
+      scroller.scrollTop = -Math.ceil((scroller.scrollHeight - scroller.clientHeight) / 2);
+      return item.getBoundingClientRect().top;
+    });
+    await expect(messages.filter({ hasText: older })).toBeVisible();
+    expect(await reply.evaluate((item) => item.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  },
+);
 
 Then("I see the message {string}", async ({ page }, text: string) => {
   await expect(
@@ -1710,4 +1744,61 @@ Then("I do not see the space {string}", async ({ page }, name: string) => {
 
 When("I show the settled threads", async ({ page }) => {
   await page.getByRole("button", { name: "Settled" }).click();
+});
+
+Then(
+  "I see the status {string} on a message from {string}",
+  async ({ page }, text: string, name: string) => {
+    const messages = page
+      .getByRole("main")
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name, exact: true }) });
+    await expect(messages.getByTitle(text).first()).toBeVisible();
+  },
+);
+
+When("I choose {string} on {string}", async ({ page }, action, text) => {
+  await messageMenu(page, text).click();
+  await page.getByRole("menuitem", { name: action, exact: true }).click();
+});
+When("I unsave {string} from Saved", async ({ page }, text) => {
+  const row = savedList(page).getByRole("listitem").filter({ hasText: text });
+  await row.getByRole("button", { name: "Unsave message" }).click();
+  await expect(row).toHaveCount(0);
+});
+When("I select {string} in Saved", async ({ page }, text) => {
+  await savedList(page).getByRole("button", { name: text }).click();
+});
+Then("Saved is empty", async ({ page }) => {
+  await expect(savedList(page).getByText("No saved messages.")).toBeVisible();
+});
+
+Then(
+  /^the first reaction on "([^"]+)" is (mine|from others) with emoji "([^"]+)"$/,
+  async ({ page }, text, owner, emoji) => {
+    const first = messageRow(page, text).getByLabel("Reactions").getByRole("button").first();
+    await expect(first).toHaveAccessibleName(new RegExp(`^:${emoji}:`));
+    await expect(first).toHaveAttribute("aria-pressed", String(owner === "mine"));
+  },
+);
+
+When("I select {string} in Spaces", async ({ page }, name) => {
+  const row = page.getByRole("navigation", { name: "Threads" }).getByRole("button", { name });
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+});
+
+When("I move the selection to {string}", async ({ page }, name) => {
+  await page.getByRole("menuitem", { name, exact: true }).click();
+});
+
+When("I search the emoji picker for {string} and pick {string}", async ({ page }, term, name) => {
+  const input = page.getByRole("combobox", { name: "Search emoji" });
+  await expect(input).toBeFocused();
+  await input.fill(term);
+  await expect(page.getByRole("option", { name, exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await input.press("Enter");
 });

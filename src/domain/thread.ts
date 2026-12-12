@@ -9,6 +9,7 @@ export type Message = {
   readonly id: string;
   readonly channelId?: string;
   readonly user: string;
+  readonly customStatus?: CustomStatus;
   /** Who posted it, to look them up by. */
   readonly username: string;
   /** The user's picture, as a data URI. */
@@ -144,6 +145,7 @@ export type Place = { readonly space: string; readonly settled: boolean };
 
 /** A Mattermost thread as the list shows it; its messages load when it is opened. */
 export type Thread = Place & {
+  readonly lastViewedAt?: number;
   readonly id: string;
   readonly channel: string;
   /** The channel's picture, as a data URI; only direct messages have one, the other user's. */
@@ -177,11 +179,14 @@ export type Category = {
 };
 
 export type ListedChannel = Channel & {
+  readonly lastViewedAt?: number;
   readonly mentions: number;
   readonly muted: boolean;
 };
 
 export type ChannelMute = { readonly channelId: string; readonly muted: boolean };
+
+export type FrequentThread = Pick<Thread, "id" | "channel" | "text" | "emojis">;
 
 /** One page of threads, newest first; pass `cursor` back for the next, absent on the last page. */
 export type ThreadPage = {
@@ -196,6 +201,8 @@ export type MessagePage = {
   readonly thread?: ThreadDetails;
 };
 
+export type SaveMessages = { ids: string[]; saved: boolean };
+
 export type SavedMessage = Pick<Message, "id" | "user" | "at" | "text" | "emojis"> & {
   readonly channel?: string;
 };
@@ -207,6 +214,7 @@ export type SavedMessagePage = {
 };
 
 export type ThreadDetails = {
+  readonly lastViewedAt?: number;
   readonly replies: number;
   /** The root can arrive alongside the page before it is part of the visible message list. */
   readonly rootText?: string;
