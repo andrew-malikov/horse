@@ -10,6 +10,7 @@ import { Button } from "./components/ui/button";
 import { SidebarProvider, SidebarTrigger, useSidebar } from "./components/ui/sidebar";
 import { AppActor, appMachine, pageName, selectedThread } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
+import { Calendar } from "./modules/calendar/Calendar";
 import { CommandPalette } from "./modules/palette/CommandPalette";
 import { ProfileMenu } from "./modules/profile/ProfileMenu";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
@@ -75,30 +76,26 @@ export function App({ backend }: { backend: Backend }) {
     >
       <LookUpMention.Provider value={backend.mention}>
         <ConversationServices.Provider value={backend}>
-          <Layout
-            search={backend.search}
-            searchValues={backend.searchValues}
-            savedMessages={backend.savedMessages}
-            meetingRoom={backend.meetingRoom}
-          />
+          <Layout backend={backend} />
         </ConversationServices.Provider>
       </LookUpMention.Provider>
     </AppActor.Provider>
   );
 }
 
-function Layout({
-  search,
-  searchValues,
-  savedMessages,
-  meetingRoom,
-}: Pick<Backend, "search" | "searchValues" | "savedMessages" | "meetingRoom">) {
+function Layout({ backend }: { backend: Backend }) {
+  const { search, searchValues, savedMessages, meetingRoom } = backend;
+  const [calendarHeader, setCalendarHeader] = useState<HTMLDivElement | null>(null);
+  const [calendarSidebar, setCalendarSidebar] = useState<HTMLDivElement | null>(null);
   const actor = AppActor.useActorRef();
   const page = AppActor.useSelector((s) => s.context.page);
+  const calendarPage = page?.kind === "calendar";
   const meetingPage = page?.kind === "meeting";
   const conversation = AppActor.useSelector(({ context }) =>
-    context.page?.kind === "meeting"
-      ? context.pageHistory.back.findLast((entry) => entry.kind !== "meeting")
+    context.page?.kind === "meeting" || context.page?.kind === "calendar"
+      ? context.pageHistory.back.findLast(
+          (entry) => entry.kind === "thread" || entry.kind === "channel",
+        )
       : context.page,
   );
   const conversationName = AppActor.useSelector(({ context }) =>
@@ -112,7 +109,7 @@ function Layout({
   );
   const replies = selected?.replies ?? details?.replies;
   const place = selected ?? details?.place;
-  const name = meetingPage ? page.name : conversationName;
+  const name = meetingPage || calendarPage ? page.name : conversationName;
   const unconfigured = AppActor.useSelector(
     (s) => !s.matches("booting") && !isConfigured(s.context.settings),
   );
@@ -150,9 +147,11 @@ function Layout({
       <main className="relative flex min-w-0 flex-1 flex-col">
         <MeetingProvider key={String(unconfigured)} meetingRoom={meetingRoom}>
           {/* Titlebar: macOS draws the window buttons over the left padding. */}
-          <header className="electrobun-webkit-app-region-drag flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
-            <span className="truncate">{name ?? "Horse"}</span>
-            {!meetingPage && replies !== undefined && (
+          <header className="electrobun-webkit-app-region-drag @container flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
+            <span className={calendarPage ? "truncate @max-[34rem]:sr-only" : "truncate"}>
+              {name ?? "Horse"}
+            </span>
+            {!calendarPage && !meetingPage && replies !== undefined && (
               <small className="text-muted-foreground ml-2 shrink-0 font-normal">
                 {replies + 1} messages
               </small>
@@ -161,16 +160,22 @@ function Layout({
               <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
                 <PageHistoryButtons />
                 {meetingPage && <MeetingHeaderControls id={page.id} />}
-                {!meetingPage && page && place && <SettleButton threadId={page.id} place={place} />}
+                {!calendarPage && !meetingPage && page && place && (
+                  <SettleButton threadId={page.id} place={place} />
+                )}
               </div>
             )}
+            {calendarPage && <div ref={setCalendarHeader} className="min-w-0 flex-1" />}
             <TitlebarActions />
           </header>
           {unconfigured ? (
             <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
           ) : (
             <>
-              <div className={meetingPage ? "hidden" : "contents"}>
+              {calendarPage && (
+                <Calendar backend={backend} header={calendarHeader} sidebar={calendarSidebar} />
+              )}
+              <div className={meetingPage || calendarPage ? "hidden" : "contents"}>
                 {conversation && conversationName ? (
                   <Conversation
                     id={conversation.id}
@@ -198,7 +203,7 @@ function Layout({
       </main>
       {!unconfigured && (
         <>
-          <Sidebar savedMessages={savedMessages} />
+          <Sidebar savedMessages={savedMessages} calendarRef={setCalendarSidebar} />
           {/* Pinned to the window corner so it stays put whether the sidebar is open or not. */}
           <SidebarTrigger className="absolute top-1.5 right-2 z-20" />
         </>

@@ -59,14 +59,13 @@ export function ProfileMenu() {
     >
       {/* Dims the conversation, the nearest positioned ancestor, while the menu is open. */}
       {open && <div className="absolute inset-0 z-10 bg-black/50" />}
-      {/* The open trigger becomes a tab of the menu. */}
       <DropdownMenuTrigger
         aria-label="Profile"
-        className="focus-visible:ring-ring/50 relative z-20 data-[state=open]:bg-popover data-[state=open]:border-border flex size-8 items-center justify-center rounded-md border border-transparent outline-none data-[state=open]:border-b-0 not-data-[state=open]:hover:bg-accent/50 focus-visible:ring-[3px] data-[state=open]:rounded-b-none"
+        className="focus-visible:ring-ring/50 relative z-20 flex size-8 items-center justify-center rounded-md outline-none focus-visible:ring-[3px]"
       >
         <StatusAvatar user={me} className="size-6 text-[10px]" dot="size-2 ring-background" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={0} className="w-64 rounded-tr-none">
+      <DropdownMenuContent align="end" className="w-64">
         {/* Who I am reads as a card; the groups below are set apart by space and a heading, not lines. */}
         <div className="bg-muted/50 rounded-sm">
           <div className="p-2 text-sm">

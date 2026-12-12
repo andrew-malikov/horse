@@ -1,5 +1,12 @@
 import { createContext, useContext } from "react";
 
+import type {
+  CalendarEvent,
+  CalendarRange,
+  Guest,
+  GuestSearch,
+  MeetingDraft,
+} from "@domain/calendar";
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   SearchResponse,
@@ -53,6 +60,9 @@ export type Backend = {
   readonly setChannelMuted: (params: ChannelMute) => Promise<void>;
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
+  readonly calendarEvents: (params: CalendarRange) => Promise<CalendarEvent[]>;
+  readonly calendarGuests: (params: GuestSearch) => Promise<Guest[]>;
+  readonly scheduleMeeting: (params: MeetingDraft) => Promise<void>;
   readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;

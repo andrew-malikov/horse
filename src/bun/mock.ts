@@ -1,3 +1,4 @@
+import type { CalendarEvent, CalendarRange, GuestSearch, MeetingDraft } from "@domain/calendar";
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import { parseMeetingLink } from "@domain/meeting";
 import {
@@ -290,7 +291,17 @@ export function mockBackend(
     customStatus: { emoji: "palm_tree", text: "On holiday" },
   };
 
+  const events: CalendarEvent[] = [];
   return {
+    calendarEvents: async ({ start, end }: CalendarRange) =>
+      events.filter((event) => event.start < end && event.end > start),
+    calendarGuests: async ({ query }: GuestSearch) =>
+      team
+        .filter((person) => person.name.toLowerCase().includes(query.toLowerCase()))
+        .map(({ name, username }) => ({ name, email: username + "@example.com" })),
+    scheduleMeeting: async ({ title, start, end }: MeetingDraft) => {
+      events.push({ id: crypto.randomUUID(), title, start, end });
+    },
     savedMessages: async (offset: number): Promise<SavedMessagePage> => {
       const id = offset === 0 ? "t1" : designReplyId;
       const thread = threads.find(({ messages }) => messages.some((post) => post.id === id))!;

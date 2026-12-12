@@ -1,3 +1,10 @@
+import type {
+  CalendarEvent,
+  CalendarRange,
+  Guest,
+  GuestSearch,
+  MeetingDraft,
+} from "@domain/calendar";
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import type {
   SearchResponse,
@@ -66,6 +73,9 @@ export type HorseRPC = {
       viewChannel: { params: { channelId: string }; response: void };
       /** A channel's newest top-level posts, or the ones before `cursor`; their replies load by `messages`. */
       posts: { params: { channelId: string; cursor?: string }; response: MessagePage };
+      calendarEvents: { params: CalendarRange; response: CalendarEvent[] };
+      calendarGuests: { params: GuestSearch; response: Guest[] };
+      scheduleMeeting: { params: MeetingDraft; response: void };
       savedMessages: { params: { offset: number }; response: SavedMessagePage };
       /** The thread's newest messages, or the ones before `cursor`. */
       messages: {

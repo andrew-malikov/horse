@@ -56,8 +56,16 @@ const headerClass = "sticky top-0 z-10 flex items-center gap-1 bg-inherit";
 const toggleClass =
   "text-sidebar-foreground flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2.5 text-sm font-semibold";
 
-export function Sidebar({ savedMessages }: Pick<Backend, "savedMessages">) {
-  const [list, setList] = useState<"spaces" | "channels" | "saved">("spaces");
+export function Sidebar({
+  savedMessages,
+  calendarRef,
+}: Pick<Backend, "savedMessages"> & {
+  calendarRef: (node: HTMLDivElement | null) => void;
+}) {
+  const { send } = AppActor.useActorRef();
+  const calendar = AppActor.useSelector((s) => s.context.page?.kind === "calendar");
+  const [previous, setList] = useState<"spaces" | "channels" | "saved">("spaces");
+  const list = calendar ? "calendar" : previous;
   const connected = AppActor.useSelector((s) => s.matches("ready") || s.matches("sending"));
   // The new space's name field shows on top of the list while true.
   const [creating, setCreating] = useState(false);
@@ -69,7 +77,13 @@ export function Sidebar({ savedMessages }: Pick<Backend, "savedMessages">) {
           type="single"
           value={list}
           // Pressing the shown list again would clear the value; keep it.
-          onValueChange={(value) => value && setList(value as typeof list)}
+          onValueChange={(value) => {
+            if (value === "calendar") send({ type: "openCalendar" });
+            else if (value === "spaces" || value === "channels" || value === "saved") {
+              setList(value);
+              if (calendar) send({ type: "leaveCalendar" });
+            }
+          }}
           aria-label="List"
           className="electrobun-webkit-app-region-no-drag bg-sidebar-accent flex rounded-md p-0.5 text-xs"
         >
@@ -81,6 +95,9 @@ export function Sidebar({ savedMessages }: Pick<Backend, "savedMessages">) {
           </ToggleGroup.Item>
           <ToggleGroup.Item value="saved" className={item}>
             Saved
+          </ToggleGroup.Item>
+          <ToggleGroup.Item value="calendar" disabled={!connected} className={item}>
+            Calendar
           </ToggleGroup.Item>
         </ToggleGroup.Root>
       </SidebarHeader>
@@ -102,6 +119,9 @@ export function Sidebar({ savedMessages }: Pick<Backend, "savedMessages">) {
         </div>
       )}
       <SidebarContent>
+        {calendar && (
+          <div ref={calendarRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
+        )}
         {list === "spaces" && (
           <ThreadList creating={creating} onCreated={() => setCreating(false)} />
         )}

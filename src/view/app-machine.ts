@@ -68,7 +68,7 @@ type Page =
       link?: ChatDestination;
     }
   | {
-      kind: "meeting";
+      kind: "meeting" | "calendar";
       id: string;
       name: string;
       link?: never;
@@ -140,6 +140,8 @@ const appSetup = setup({
     events: {} as
       | { type: "select"; threadId: string; link?: ChatDestination }
       | { type: "selectChannel"; channelId: string; link?: ChatDestination }
+      | { type: "openCalendar" }
+      | { type: "leaveCalendar" }
       | { type: "openMeeting"; id: string; name: string }
       | { type: "closeMeeting"; id: string }
       | { type: "go"; direction: keyof PageHistory; steps?: number }
@@ -385,7 +387,7 @@ const openPage = appSetup.enqueueActions(({ context, enqueue }) => {
   const page = context.page;
   if (!page) return;
   enqueue.stopChild("resolveDestination");
-  if (page.kind === "meeting") return;
+  if (page.kind === "meeting" || page.kind === "calendar") return;
   const { id, link } = page;
   const messages = context.messages[id];
   if (page.kind === "channel") {
@@ -440,6 +442,21 @@ export const appMachine = appSetup.createMachine({
   on: {
     select: { actions: ["selectPage", openPage] },
     selectChannel: { actions: ["selectPage", openPage] },
+    openCalendar: {
+      actions: [
+        assign(({ context }) =>
+          visitPage(context, { kind: "calendar", id: "calendar", name: "Calendar" }),
+        ),
+        openPage,
+      ],
+    },
+    leaveCalendar: {
+      guard: ({ context }) => context.page?.kind === "calendar",
+      actions: enqueueActions(({ context, enqueue }) => {
+        if (context.pageHistory.back.length) enqueue.raise({ type: "go", direction: "back" });
+        else enqueue.assign({ page: null });
+      }),
+    },
     openMeeting: {
       actions: [
         assign(({ context, event }) =>
@@ -775,7 +792,10 @@ export const appMachine = appSetup.createMachine({
     },
     postsChanged: {
       actions: enqueueActions(({ context, event, enqueue }) => {
-        const open = context.page?.id;
+        const open =
+          context.page?.kind === "channel" || context.page?.kind === "thread"
+            ? context.page.id
+            : undefined;
         const ids =
           event.ids ??
           new Set([open, ...Object.keys(context.messages), ...Object.keys(context.fetching)]);
@@ -836,6 +856,7 @@ export const appMachine = appSetup.createMachine({
       guard: ({ context, event }) =>
         context.page !== null &&
         context.page.kind !== "meeting" &&
+        context.page.kind !== "calendar" &&
         event.text.trim() !== "" &&
         !isPending(context.asks[event.messageId]),
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -950,6 +971,7 @@ export const appMachine = appSetup.createMachine({
           guard: ({ context, event }) =>
             context.page !== null &&
             context.page.kind !== "meeting" &&
+            context.page.kind !== "calendar" &&
             (event.scheduledAt === undefined || context.canSchedule) &&
             (event.text.trim() !== "" || (event.files?.length ?? 0) > 0),
           target: "sending",

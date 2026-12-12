@@ -1,4 +1,4 @@
-import { Hash, MessageSquare, Video } from "lucide-react";
+import { CalendarDays, Hash, MessageSquare, Video } from "lucide-react";
 
 import { AppActor, pageName, selectedThread } from "@view/app-machine";
 import { CommandGroup, CommandItem } from "@view/components/ui/command";
@@ -32,8 +32,12 @@ export function PaletteHistory({ onOpen }: { onOpen: () => void }) {
         const thread = selectedThread({ lists: context.lists, page });
         const preview = post?.text || post?.attachments?.[0] || thread?.text;
         const name = pageName(context, page) ?? (page.kind === "thread" ? "Thread" : "Channel");
-        const Icon =
-          page.kind === "meeting" ? Video : page.kind === "thread" ? MessageSquare : Hash;
+        const Icon = {
+          calendar: CalendarDays,
+          meeting: Video,
+          thread: MessageSquare,
+          channel: Hash,
+        }[page.kind];
         const value = `history:${direction}:${steps}`;
         return (
           <CommandItem

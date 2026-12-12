@@ -1,11 +1,19 @@
 import { ArrowRight, ChevronDown, Mic, MicOff, Video, VideoOff, Volume2 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "@view/components/ui/button";
+import { cn } from "@view/lib/tw";
 import { useMeetingDevices, usePreviewInput } from "./meeting-media";
 import type { MeetingOptions } from "./MeetingFrame";
 
-export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOptions) => void }) {
+export function MeetingSetup({
+  previewActions,
+  onConnect,
+}: {
+  previewActions?: ReactNode;
+  onConnect: (options: MeetingOptions) => void;
+}) {
+  const inSidebar = Boolean(previewActions);
   const camera = usePreviewInput("video");
   const microphone = usePreviewInput("audio");
   const devices = useMeetingDevices(camera.stream, microphone.stream);
@@ -14,11 +22,20 @@ export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOption
     devices.find((device) => device.kind === kind && device.deviceId === id)?.label;
 
   return (
-    <section aria-label="Prepare to join" className="@container">
+    <section
+      aria-label="Prepare to join"
+      className={cn(
+        "@container",
+        inSidebar ? "[--device-height:--spacing(8)]" : "[--device-height:--spacing(10)]",
+      )}
+    >
       <div
         role="group"
         aria-label="Video preview"
-        className="bg-muted relative flex aspect-video items-center justify-center overflow-hidden"
+        className={cn(
+          "bg-muted relative flex items-center justify-center overflow-hidden",
+          inSidebar ? "h-28" : "aspect-video",
+        )}
       >
         {camera.stream ? (
           <video
@@ -34,10 +51,13 @@ export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOption
           />
         ) : (
           <div
-            className="text-muted-foreground flex flex-col items-center gap-2 pb-9 text-sm"
+            className={cn(
+              "text-muted-foreground flex items-center gap-2 pb-9",
+              inSidebar ? "text-xs" : "flex-col text-sm",
+            )}
             role="status"
           >
-            <VideoOff aria-hidden="true" className="size-7" />
+            <VideoOff aria-hidden="true" className={inSidebar ? "size-4" : "size-7"} />
             {camera.waiting
               ? "Starting camera…"
               : camera.failed
@@ -45,10 +65,16 @@ export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOption
                 : "Camera is off"}
           </div>
         )}
+        {previewActions}
         <Button
           type="button"
           disabled={camera.waiting || microphone.waiting}
-          className="absolute bottom-2 left-1/2 h-11 -translate-x-1/2 shadow-xs @min-[16rem]:bottom-4 @min-[24rem]:bottom-6"
+          className={cn(
+            "absolute bottom-2 shadow-xs",
+            inSidebar
+              ? "right-2 h-8 px-3 text-xs"
+              : "left-1/2 h-11 -translate-x-1/2 @min-[16rem]:bottom-4 @min-[24rem]:bottom-6",
+          )}
           onClick={() =>
             onConnect({
               audioMuted: !microphone.stream,
@@ -67,7 +93,12 @@ export function MeetingSetup({ onConnect }: { onConnect: (options: MeetingOption
       <div
         role="group"
         aria-label="Meeting devices"
-        className="bg-muted/60 grid divide-y border-t @min-[24rem]:grid-cols-3 @min-[24rem]:divide-x @min-[24rem]:divide-y-0"
+        className={cn(
+          "bg-muted/60 grid border-t",
+          inSidebar
+            ? "grid-cols-3 divide-x [&_button]:w-8 [&_select]:cursor-pointer [&_select]:pe-5 [&_select]:text-[11px] [&_label>svg:last-child]:end-1"
+            : "divide-y @min-[24rem]:grid-cols-3 @min-[24rem]:divide-x @min-[24rem]:divide-y-0",
+        )}
       >
         <div role="group" aria-label="Microphone controls" className="flex min-w-0">
           <DeviceToggle label="Microphone" input={microphone} icon={Mic} offIcon={MicOff} />
@@ -125,7 +156,7 @@ function DeviceToggle({
       type="button"
       variant="ghost"
       size="icon"
-      className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground h-10 rounded-none border-e focus-visible:ring-inset"
+      className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground h-(--device-height) rounded-none border-e focus-visible:ring-inset"
       aria-label={label}
       aria-pressed={active}
       title={input.waiting ? `Cancel ${name} setup` : `Turn ${name} ${active ? "off" : "on"}`}
@@ -156,7 +187,13 @@ function DeviceSelect({
     (device) => device.kind === kind && device.deviceId && device.deviceId !== "default",
   );
   return (
-    <label className="text-muted-foreground relative block h-10 min-w-0 flex-1">
+    <label
+      title={
+        options.find((device) => device.deviceId === value)?.label ||
+        `Default ${label.toLowerCase()}`
+      }
+      className="text-muted-foreground relative block h-(--device-height) min-w-0 flex-1"
+    >
       {Icon && (
         <Icon
           aria-hidden="true"

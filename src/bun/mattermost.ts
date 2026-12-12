@@ -30,6 +30,7 @@ import type {
   ThreadPage,
 } from "@domain/thread";
 
+import { calendar } from "./calendar";
 import { cached } from "./cached";
 import { categorize } from "./categories";
 import { GatewaySessionError, gatewaySession } from "./cookie";
@@ -93,12 +94,13 @@ export async function connectMattermost(
     plainFetch,
   );
   routed = { origin: url, fetch: session.fetch };
+  const authenticatedRequest = (target: string, options: RequestInit) => {
+    const headers = new Headers(options.headers);
+    headers.set("Authorization", `Bearer ${token}`);
+    return session.fetch(target, { ...options, headers });
+  };
   const meetings = createMeetingRooms(url, {
-    request: (target, options) => {
-      const headers = new Headers(options.headers);
-      headers.set("Authorization", `Bearer ${token}`);
-      return session.fetch(target, { ...options, headers });
-    },
+    request: authenticatedRequest,
     connect: (target) => {
       const headers = new Headers(session.headers());
       const gatewayCookies = headers.get("Cookie");
@@ -621,6 +623,7 @@ export async function connectMattermost(
   };
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
+    ...calendar((path, options) => authenticatedRequest(url + path, options), me.email),
     meetingRoom: async (href: string) => {
       const meeting = parseMeetingLink(href);
       if (!meeting || !parseMeetingLink(`${url}/meet/${meeting.id}`))

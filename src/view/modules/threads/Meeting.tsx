@@ -105,7 +105,13 @@ export function MeetingSuggestions() {
   );
 }
 
-function MeetingSuggestion({ session }: { session: MeetingSession }) {
+function MeetingSuggestion({
+  session,
+  compact = false,
+}: {
+  session: MeetingSession;
+  compact?: boolean;
+}) {
   const { send } = AppActor.useActorRef();
   const [expanded, setExpanded] = useState(false);
   const { meeting, phase, participants, error } = session;
@@ -114,9 +120,18 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
   return (
     <section
       aria-label="Current meeting"
-      className="bg-muted/40 border-b first:rounded-t-[inherit]"
+      className={
+        compact
+          ? "bg-card overflow-hidden rounded-xl border"
+          : "bg-muted/40 border-b first:rounded-t-[inherit]"
+      }
     >
-      <div className="hover:bg-muted has-focus-visible:bg-muted flex items-center gap-1 rounded-t-[inherit] px-2">
+      <div
+        className={cn(
+          "hover:bg-muted has-focus-visible:bg-muted flex items-center rounded-t-[inherit]",
+          compact ? "px-1" : "gap-1 px-2",
+        )}
+      >
         <Button
           type="button"
           variant="ghost"
@@ -148,7 +163,7 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
           type="button"
           variant="ghost"
           size="icon"
-          className="text-muted-foreground size-11"
+          className={cn("text-muted-foreground", compact ? "size-8" : "size-11")}
           aria-label="Open meeting"
           title="Open meeting"
           onClick={() => {
@@ -158,8 +173,8 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
         >
           <Maximize2 aria-hidden="true" />
         </Button>
-        <OpenMeetingInBrowser href={meeting.href} />
-        <LeaveMeeting id={meeting.id} />
+        <OpenMeetingInBrowser href={meeting.href} className={compact ? "size-8" : undefined} />
+        <LeaveMeeting id={meeting.id} compact={compact} />
       </div>
       {hasDetails && expanded && (
         <div className="max-h-36 space-y-2 overflow-y-auto px-4 pt-2 pb-3 text-xs">
@@ -337,9 +352,14 @@ function RetryMeeting({ id }: { id: string }) {
   );
 }
 
-function OpenMeetingInBrowser({ href }: Pick<Meeting, "href">) {
+function OpenMeetingInBrowser({ href, className }: Pick<Meeting, "href"> & { className?: string }) {
   return (
-    <Button asChild variant="ghost" size="icon" className="text-muted-foreground size-11">
+    <Button
+      asChild
+      variant="ghost"
+      size="icon"
+      className={cn("text-muted-foreground size-11", className)}
+    >
       <a
         href={href}
         target="_blank"
@@ -381,7 +401,31 @@ export function MeetingLink({ meeting, label }: { meeting: Meeting; label?: Reac
   );
 }
 
-export function PendingMeetings() {
+export function CalendarMeetings() {
+  const selection = useContext(MeetingSelection);
+  const container = useRef<HTMLDivElement>(null);
+  const newest = selection?.pending[0];
+  useLayoutEffect(() => {
+    if (newest && container.current) container.current.scrollTop = 0;
+  }, [newest]);
+
+  if (!selection || (!newest && !selection.sessions.size)) return null;
+  return (
+    <div
+      ref={container}
+      role="region"
+      aria-label="Meetings"
+      className="flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto p-2 [&>*]:shrink-0"
+    >
+      {Array.from(selection.sessions, ([id, session]) => (
+        <MeetingSuggestion key={id} session={session} compact />
+      ))}
+      <PendingMeetings inSidebar />
+    </div>
+  );
+}
+
+export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) {
   const selection = useContext(MeetingSelection);
   const row = useRef<HTMLUListElement>(null);
   const firstMeeting = selection?.pending[0];
@@ -390,39 +434,58 @@ export function PendingMeetings() {
   }, [firstMeeting]);
 
   if (!selection || !firstMeeting) return null;
+  const actionClass = inSidebar ? "size-8" : "text-muted-foreground size-11";
   return (
     <ul
       ref={row}
       aria-label="Pending meetings"
-      tabIndex={selection.pending.length > 1 ? 0 : undefined}
-      className="mb-2 flex max-h-[50dvh] items-start gap-2 overflow-auto px-5"
+      tabIndex={!inSidebar && selection.pending.length > 1 ? 0 : undefined}
+      className={cn(
+        "flex gap-2",
+        inSidebar ? "flex-col" : "mb-2 max-h-[50dvh] items-start overflow-auto px-5",
+      )}
     >
       {selection.pending.map(({ id, href, title, source }) => (
         <li
           key={id}
-          className="bg-card flex min-w-0 shrink-0 basis-[min(100%,32rem)] flex-col overflow-hidden rounded-2xl border shadow-xs"
+          className={cn(
+            "bg-card flex min-w-0 shrink-0 flex-col overflow-hidden border shadow-xs",
+            inSidebar ? "rounded-xl" : "basis-[min(100%,32rem)] rounded-2xl",
+          )}
         >
-          <div className="flex min-w-0 items-center p-2">
+          <div className={cn("flex min-w-0 items-center", inSidebar ? "p-1" : "p-2")}>
             <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-sm">
               <Video aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">
-                  <span className="text-muted-foreground">Prepare to join · </span>
-                  {source && <span className="text-muted-foreground">{source.channel} · </span>}
-                  {source?.preview ?? title ?? "Chatzone Meet"}
-                </p>
-                {source?.preview && title && (
-                  <p className="text-muted-foreground truncate text-xs">{title}</p>
+                {inSidebar ? (
+                  <p className="truncate text-xs font-semibold" title={title}>
+                    {title ?? source?.preview ?? "Chatzone Meet"}
+                  </p>
+                ) : (
+                  <>
+                    <p className="truncate font-semibold">
+                      <span className="text-muted-foreground">Prepare to join · </span>
+                      {source && <span className="text-muted-foreground">{source.channel} · </span>}
+                      {source?.preview ?? title ?? "Chatzone Meet"}
+                    </p>
+                    {source?.preview && title && (
+                      <p className="text-muted-foreground truncate text-xs">{title}</p>
+                    )}
+                  </>
                 )}
               </div>
             </div>
-            <OpenMeetingInBrowser href={href} />
-            <CopyMeetingLink href={href} className="text-muted-foreground size-11" />
+            {!inSidebar && (
+              <>
+                <OpenMeetingInBrowser href={href} />
+                <CopyMeetingLink href={href} className={actionClass} />
+              </>
+            )}
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="text-muted-foreground size-11"
+              className={actionClass}
               aria-label="Dismiss meeting"
               title="Dismiss meeting"
               onClick={() => selection.dismiss(id)}
@@ -431,6 +494,14 @@ export function PendingMeetings() {
             </Button>
           </div>
           <MeetingSetup
+            previewActions={
+              inSidebar && (
+                <div className="bg-background/85 absolute bottom-2 left-2 flex rounded-lg backdrop-blur-sm">
+                  <OpenMeetingInBrowser href={href} className="size-8 text-foreground" />
+                  <CopyMeetingLink href={href} className="size-8" />
+                </div>
+              )
+            }
             onConnect={(options) => selection.connect({ id, href, title, source }, options)}
           />
         </li>

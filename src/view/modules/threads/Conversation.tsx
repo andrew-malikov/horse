@@ -208,6 +208,7 @@ function ReplyComposer({
   const findUsers = useCallback((term: string) => users(term, id), [users, id]);
   const ready = AppActor.useSelector((s) => s.matches("ready"));
   const canSchedule = AppActor.useSelector((s) => s.context.canSchedule);
+  const calendarOpen = AppActor.useSelector((s) => s.context.page?.kind === "calendar");
   const actor = AppActor.useActorRef();
   const label = inThread ? "Reply in thread" : "Reply";
   const reply = useRef<HTMLDivElement>(null);
@@ -222,7 +223,7 @@ function ReplyComposer({
   }, [edit]);
   return (
     <>
-      {showMeetings && <PendingMeetings />}
+      {showMeetings && !calendarOpen && <PendingMeetings />}
       <div ref={reply} className={edit ? "hidden" : "contents"}>
         <Composer
           id={id}
