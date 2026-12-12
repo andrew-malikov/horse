@@ -27,6 +27,8 @@ export type Preferences = {
   readonly collapsed: readonly string[];
   /** Names of collapsed channel categories. */
   readonly collapsedChannelCategories: readonly string[];
+  /** Local sidebar order for categories rearranged in Horse. */
+  readonly channelOrder: readonly { name: string; ids: readonly string[] }[];
   /** Ids of the spaces the list leaves out; never the guest space. */
   readonly hidden: readonly string[];
   /** Leaves out the spaces with no threads in the shown list. */

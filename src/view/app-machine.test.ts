@@ -65,6 +65,7 @@ const start = (
           debug: false,
           collapsed: [],
           collapsedChannelCategories: [],
+          channelOrder: [],
           hidden: [],
           hideEmpty: false,
           server: "s",

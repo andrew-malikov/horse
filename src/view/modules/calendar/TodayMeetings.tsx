@@ -21,6 +21,7 @@ export function TodayMeetings({
       key={result.start}
       day={result.start}
       storageKey={"horse.agenda." + account}
+      now={now.getTime()}
       events={events}
     />
   );
@@ -28,10 +29,12 @@ export function TodayMeetings({
 
 function MeetingBadge({
   day,
+  now,
   storageKey,
   events,
 }: {
   day: number;
+  now: number;
   storageKey: string;
   events: CalendarEvent[];
 }) {
@@ -50,6 +53,8 @@ function MeetingBadge({
 
   const count = events.length;
   if (!count) return null;
+  const upcoming = events.filter((event) => event.end > now);
+  const past = events.filter((event) => event.end <= now);
   const unread = events.some((event) => !seen.includes(event.id));
   return (
     <Popover onOpenChange={() => setSeen(events.map((event) => event.id))}>
@@ -72,17 +77,30 @@ function MeetingBadge({
       <PopoverContent
         align="end"
         aria-label="Today's meetings"
-        className="max-h-[min(70vh,32rem)] overflow-y-auto p-3 text-sm"
+        className="max-h-[min(70vh,32rem)] w-max max-w-[min(26rem,95vw)] space-y-3 overflow-y-auto p-3 text-sm"
       >
-        <h3 className="px-2 py-1 font-semibold">Today’s meetings</h3>
-        <ol className="divide-y">
-          {events.map((event) => (
-            <li key={event.id} className="p-2">
-              <AgendaItem event={event} />
-            </li>
-          ))}
-        </ol>
+        {upcoming.length > 0 && <MeetingList events={upcoming} />}
+        {past.length > 0 && (
+          <details className="space-y-2">
+            <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
+              Past meetings ({past.length})
+            </summary>
+            <MeetingList events={past} />
+          </details>
+        )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function MeetingList({ events }: { events: CalendarEvent[] }) {
+  return (
+    <ol className="space-y-3">
+      {events.map((event) => (
+        <li key={event.id}>
+          <AgendaItem event={event} compact />
+        </li>
+      ))}
+    </ol>
   );
 }

@@ -202,10 +202,20 @@ Then("the meeting badge is hidden", async ({ page }) => {
   await expect(badge(page)).toBeHidden();
 });
 
-Given("the clock is running", async ({ page }) => {
-  await page.clock.install();
+Given("the clock starts at 10:29", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 5, 15, 10, 29) });
 });
 
 When("a minute passes in chat", async ({ page }) => {
   await page.clock.fastForward(60_000);
+});
+
+Then("today's popover hides {string}", async ({ page }, title: string) => {
+  await expect(
+    page.getByRole("dialog", { name: "Today's meetings" }).getByText(title),
+  ).toBeHidden();
+});
+
+When("I toggle past meetings", async ({ page }) => {
+  await page.getByText("Past meetings (1)").click();
 });

@@ -401,6 +401,7 @@ export function openStore(path: string) {
       // Saved comma separated, as String() writes an array.
       collapsed: get("collapsed")?.split(",").filter(Boolean) ?? [],
       collapsedChannelCategories: JSON.parse(get("collapsedChannelCategories") ?? "[]"),
+      channelOrder: JSON.parse(get("channelOrder") ?? "[]"),
       hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
       hideEmpty: get("hideEmpty") === "true",
       server: get("server") ?? "",
@@ -410,7 +411,12 @@ export function openStore(path: string) {
     }),
     setPreferences: (preferences: Partial<Preferences>) => {
       for (const [key, value] of Object.entries(preferences))
-        set(key, key === "collapsedChannelCategories" ? JSON.stringify(value) : String(value));
+        set(
+          key,
+          key === "collapsedChannelCategories" || key === "channelOrder"
+            ? JSON.stringify(value)
+            : String(value),
+        );
     },
     setConnection: async ({ server, userAgent, token, session, antibot }: Connection) => {
       set("server", server);

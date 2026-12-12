@@ -1,6 +1,6 @@
 import type { Status } from "@domain/thread";
 import { useState } from "react";
-import { Circle, CircleCheck, CircleMinus, Clock, LogOut, X } from "lucide-react";
+import { Circle, CircleCheck, CircleMinus, Clock, LogIn, LogOut, X } from "lucide-react";
 
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
@@ -16,6 +16,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
+import type { SignIn } from "@view/modules/settings/useSignIn";
 import { StatusAvatar } from "@view/modules/threads/Avatar";
 import { formatUntil } from "@view/modules/threads/format";
 import { CustomStatusEmoji } from "@view/modules/threads/Markdown";
@@ -30,8 +31,8 @@ const dndFor: [string, (now: number) => number | undefined][] = [
   ["Tomorrow", (now) => new Date(now).setHours(24 + 9, 0, 0, 0)],
 ];
 
-/** The connected user's picture; opens their status and log out. */
-export function ProfileMenu() {
+/** The connected user's picture; opens status and account actions. */
+export function ProfileMenu({ signIn }: { signIn: SignIn }) {
   const me = AppActor.useSelector((s) => s.context.me);
   const { send } = AppActor.useActorRef();
   const [open, setOpen] = useState(false);
@@ -52,6 +53,7 @@ export function ProfileMenu() {
   // Reopening fetches the status anew: it changes on the server too.
   return (
     <DropdownMenu
+      open={open}
       onOpenChange={(next) => {
         setOpen(next);
         if (next) send({ type: "profile" });
@@ -68,9 +70,24 @@ export function ProfileMenu() {
       <DropdownMenuContent align="end" className="w-64">
         {/* Who I am reads as a card; the groups below are set apart by space and a heading, not lines. */}
         <div className="bg-muted/50 rounded-sm">
-          <div className="p-2 text-sm">
-            <p className="truncate font-semibold">{me.name}</p>
-            <p className="text-muted-foreground truncate">@{me.username}</p>
+          <div className="flex items-center gap-2 p-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold">{me.name}</p>
+              <p className="text-muted-foreground truncate">@{me.username}</p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Log In"
+              title={signIn.progress ?? "Log In"}
+              disabled={!!signIn.progress}
+              onClick={() => {
+                setOpen(false);
+                void signIn.start();
+              }}
+            >
+              <LogIn />
+            </Button>
           </div>
           {me.customStatus && (
             <div className="px-2 pb-2 text-sm">

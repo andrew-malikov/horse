@@ -76,7 +76,7 @@ Feature: Calendar
     Then the meeting has ended in Horse
 
   Scenario: Discover a new meeting without leaving chat
-    Given the clock is running
+    Given the clock starts at 10:29
     And the app is open
     And "Release planning" is on today's calendar
     When the window regains focus
@@ -88,6 +88,11 @@ Feature: Calendar
     Then the header flags a new meeting among 2 meetings
     When I open today's meeting badge
     Then today's popover lists "Design review" at "14:00 – 14:30"
+    And today's popover hides "Release planning"
+    When I toggle past meetings
+    Then today's popover lists "Release planning" at "10:00 – 10:30"
+    When I toggle past meetings
+    Then today's popover hides "Release planning"
     When I dismiss today's meetings
     Then the header shows 2 meetings without a new meeting alert
     When I show the "Calendar" list

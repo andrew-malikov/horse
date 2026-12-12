@@ -193,6 +193,11 @@ export type Category = {
 };
 
 export type ListedChannel = Channel & {
+  readonly slug?: string;
+  readonly kind?: string;
+  readonly team?: string;
+  readonly header?: string;
+  readonly purpose?: string;
   readonly lastViewedAt?: number;
   readonly mentions: number;
   readonly muted: boolean;

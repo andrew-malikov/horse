@@ -302,6 +302,7 @@ export function mockBackend(
     debug: false,
     collapsed: [],
     collapsedChannelCategories: [],
+    channelOrder: [],
     hidden: [],
     hideEmpty: false,
     server: "",
@@ -493,6 +494,8 @@ export function mockBackend(
         channels: threads.map(({ channel, messages, unread, replyMentions }) => ({
           id: channel,
           name: channel,
+          slug: channel === "design" ? "design-team" : channel,
+          kind: "Public channel",
           lastAt: messages.at(-1)?.at ?? 0,
           mentions: (channelMentions[channel] ?? 0) + (unread ? (replyMentions ?? 0) : 0),
           muted: mutedChannels.has(channel),

@@ -83,6 +83,7 @@ const defaults: Settings = {
   debug: false,
   collapsed: [],
   collapsedChannelCategories: [],
+  channelOrder: [],
   hidden: [],
   hideEmpty: false,
   server: "",

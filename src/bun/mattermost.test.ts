@@ -29,7 +29,7 @@ it("keeps the server's saved-post order and continues past a short page", async 
         case "/api/v4/users/me/teams":
           return json([]);
         case "/api/v4/channels/chat":
-          return json({ id: "chat", name: "chat", type: "O" });
+          return json({ id: "chat", name: "chat", display_name: "Team Chat", type: "O" });
         case "/api/v4/users/me/preferences":
           return json(
             hasFlags ? Array.from({ length: 31 }, () => ({ category: "flagged_post" })) : null,
@@ -74,7 +74,7 @@ it("keeps the server's saved-post order and continues past a short page", async 
     close = client.close;
     const page = await client.savedMessages(0);
     expect(page.messages.map(({ id }) => id)).toEqual(["reply", "old"]);
-    expect(page.messages[0]).toMatchObject({ channel: "chat", text: "Saved reply" });
+    expect(page.messages[0]).toMatchObject({ channel: "Team Chat", text: "Saved reply" });
     expect(page.nextOffset).toBe(30);
     expect(await client.savedMessages(page.nextOffset!)).toEqual({
       messages: [],

@@ -26,3 +26,11 @@ Feature: My profile from the titlebar
     And I choose "Log Out" in my profile
     And I click "Open Settings"
     Then I see the settings "Mattermost"
+
+  Scenario: Logging back in to the saved server
+    Given the app is open
+    When I open my profile
+    And I choose "Log Out" in my profile
+    And I click "Log In"
+    And I open my profile
+    Then my profile shows "Me Myself"

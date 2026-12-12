@@ -3,9 +3,9 @@ import { useState, type ReactNode } from "react";
 
 import { defaultUserAgent, type Theme } from "@domain/settings";
 import { AppActor } from "@view/app-machine";
-import type { Backend } from "@view/backend";
+import type { SignIn } from "./useSignIn";
 import { Button } from "@view/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@view/components/ui/dialog";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "@view/components/ui/sheet";
 import { Input } from "@view/components/ui/input";
 import {
   Select,
@@ -29,38 +29,45 @@ export function SettingsDialog({
   section: sectionId,
   onSection,
 }: {
-  signIn: Backend["signIn"];
+  signIn: SignIn;
   /** The open section, or `null` when closed. */
   section: SettingsSection | null;
   onSection: (section: SettingsSection | null) => void;
 }) {
   const [manual, setManual] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
-  const [loginError, setLoginError] = useState("");
+  const busy = !!signIn.progress;
   const settings = AppActor.useSelector((s) => s.context.settings);
   const username = AppActor.useSelector((s) => s.matches("ready") && s.context.me?.username);
-  const connecting = AppActor.useSelector((s) => s.matches("connecting"));
   const error = AppActor.useSelector((s) => s.context.error);
   const { send } = AppActor.useActorRef();
-  const section = sections.find((s) => s.id === sectionId) ?? sections[0];
+  const [closingSection, setClosingSection] = useState<(typeof sections)[number]>(sections[0]);
+  const section = sections.find((s) => s.id === sectionId) ?? closingSection;
 
   return (
-    <Dialog open={sectionId !== null} onOpenChange={(open) => !open && onSection(null)}>
-      <DialogContent
+    <Sheet
+      open={sectionId !== null}
+      onOpenChange={(open) => {
+        if (open) return;
+        setClosingSection(section);
+        onSection(null);
+      }}
+    >
+      <SheetContent
+        side="top"
         showCloseButton={false}
         aria-describedby={undefined}
-        className="flex h-[calc(100%-4rem)] w-[calc(100%-4rem)] max-w-none gap-0 overflow-hidden p-0 sm:max-w-none"
+        className="max-h-[85vh] flex-row gap-0 overflow-hidden rounded-b-xl"
       >
         <nav
           aria-label="Settings sections"
-          className="bg-sidebar flex w-56 shrink-0 flex-col gap-1 border-r p-2"
+          className="bg-sidebar flex w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2 pt-10"
         >
           {sections.map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
               variant="ghost"
-              aria-current={id === sectionId}
-              className={cn("justify-start", id === sectionId && "bg-accent")}
+              aria-current={id === section.id}
+              className={cn("justify-start", id === section.id && "bg-accent")}
               onClick={() => onSection(id)}
             >
               <Icon />
@@ -69,15 +76,20 @@ export function SettingsDialog({
           ))}
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center border-b px-4">
-            <DialogTitle className="text-sm font-normal">
+          <header className="electrobun-webkit-app-region-drag flex h-12 shrink-0 items-center border-b px-4">
+            <SheetTitle className="text-sm font-normal">
               <span className="text-muted-foreground">Settings /</span> {section.label}
-            </DialogTitle>
-            <DialogClose asChild>
-              <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Close">
+            </SheetTitle>
+            <SheetClose asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="electrobun-webkit-app-region-no-drag ml-auto"
+                aria-label="Close"
+              >
                 <X />
               </Button>
-            </DialogClose>
+            </SheetClose>
           </header>
           <div className="flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-2xl flex-col gap-3 p-8">
@@ -126,19 +138,11 @@ export function SettingsDialog({
                     event.preventDefault();
                     const form = new FormData(event.currentTarget);
                     const field = (name: string) => String(form.get(name)).trim();
-                    setLoginError("");
                     if (!manual) {
-                      setSigningIn(true);
-                      try {
-                        const connection = await signIn(field("server"));
-                        if (connection) send({ type: "connect", connection });
-                      } catch (cause) {
-                        setLoginError(String(cause));
-                      } finally {
-                        setSigningIn(false);
-                      }
+                      await signIn.start(field("server"));
                       return;
                     }
+                    signIn.clearError();
                     send({
                       type: "connect",
                       connection: {
@@ -167,8 +171,8 @@ export function SettingsDialog({
                         type="url"
                         required
                         placeholder="https://chat.example.com"
-                        disabled={signingIn || connecting}
-                        defaultValue={settings.server || "https://chatzone.o3t.ru"}
+                        disabled={busy}
+                        defaultValue={signIn.server}
                         className="w-72"
                       />
                     </Row>
@@ -225,25 +229,19 @@ export function SettingsDialog({
                       <Button
                         type="button"
                         variant="ghost"
-                        disabled={signingIn || connecting}
+                        disabled={busy}
                         onClick={() => {
                           setManual(!manual);
-                          setLoginError("");
+                          signIn.clearError();
                         }}
                       >
                         {manual ? "Use server sign-in" : "Use a token"}
                       </Button>
                       <p role="status" className="text-destructive flex-1 text-xs">
-                        {!connecting && !signingIn && (loginError || error)}
+                        {!busy && (signIn.error || error)}
                       </p>
-                      <Button type="submit" disabled={connecting || signingIn}>
-                        {signingIn
-                          ? "Waiting for sign-in…"
-                          : connecting
-                            ? "Connecting…"
-                            : manual
-                              ? "Connect"
-                              : "Sign in"}
+                      <Button type="submit" disabled={busy}>
+                        {signIn.progress ?? (manual ? "Connect" : "Sign in")}
                       </Button>
                     </div>
                   </Card>
@@ -252,8 +250,8 @@ export function SettingsDialog({
             </div>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
 

@@ -66,7 +66,7 @@ export function ChannelPinPicker({
             return (
               <CommandItem
                 key={channel.id}
-                value={`${channel.name} ${channel.id}`}
+                value={`${channel.name} ${channel.slug ?? ""} ${channel.id}`}
                 disabled={here}
                 onSelect={() => onPick(channel.id)}
               >

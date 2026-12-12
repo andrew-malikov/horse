@@ -2,7 +2,6 @@ import { Archive, ArchiveRestore, ChevronLeft, ChevronRight } from "lucide-react
 import { type CSSProperties, useEffect, useState } from "react";
 import { fromCallback, fromPromise } from "xstate";
 
-import { isConfigured } from "@domain/settings";
 import { parseChatLink, type Place } from "@domain/thread";
 
 import { Alert, AlertDescription } from "./components/ui/alert";
@@ -18,6 +17,7 @@ import { CommandPalette } from "./modules/palette/CommandPalette";
 import { ProfileMenu } from "./modules/profile/ProfileMenu";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
+import { useSignIn } from "./modules/settings/useSignIn";
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
 import { MeetingHeaderControls, MeetingProvider, MeetingSurfaces } from "./modules/threads/Meeting";
@@ -144,10 +144,12 @@ function Layout({ backend }: { backend: Backend }) {
       page ? JSON.stringify({ kind: page.kind, id: page.id, name }) : null,
     );
   }, [account, page, name]);
-  const unconfigured = AppActor.useSelector(
-    (s) => !s.matches("booting") && !isConfigured(s.context.settings),
+  const signIn = useSignIn(backend.signIn);
+  const showConnectPrompt = AppActor.useSelector(
+    (s) => !s.context.me && (s.matches("ready") || s.matches("offline") || !!s.context.error),
   );
-  const error = AppActor.useSelector((s) => s.context.error);
+  const appError = AppActor.useSelector((s) => s.context.error);
+  const error = signIn.error || appError;
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   useTheme(AppActor.useSelector((s) => s.context.settings.theme));
 
@@ -181,7 +183,7 @@ function Layout({ backend }: { backend: Backend }) {
       {bot.modal}
       <SavedPostsProvider backend={backend} account={account}>
         <main className="relative flex min-w-0 flex-1 flex-col">
-          <MeetingProvider key={String(unconfigured)} meetingRoom={meetingRoom}>
+          <MeetingProvider key={String(showConnectPrompt)} meetingRoom={meetingRoom}>
             {/* Titlebar: macOS draws the window buttons over the left padding. */}
             <header className="electrobun-webkit-app-region-drag @container flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
               {channelId && name ? (
@@ -208,7 +210,7 @@ function Layout({ backend }: { backend: Backend }) {
                   {replies + 1} messages
                 </small>
               )}
-              {!unconfigured && (
+              {!showConnectPrompt && (
                 <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
                   <PageHistoryButtons />
                   {meetingPage && <MeetingHeaderControls id={page.id} />}
@@ -227,10 +229,11 @@ function Layout({ backend }: { backend: Backend }) {
                     calendarEvents={backend.calendarEvents}
                   />
                 )}
+                <ProfileMenu signIn={signIn} />
               </TitlebarActions>
             </header>
-            {unconfigured ? (
-              <ConnectPrompt onSettings={() => setSettingsSection("mattermost")} />
+            {showConnectPrompt ? (
+              <ConnectPrompt signIn={signIn} onSettings={() => setSettingsSection("mattermost")} />
             ) : (
               <>
                 {calendarPage && account && (
@@ -269,7 +272,7 @@ function Layout({ backend }: { backend: Backend }) {
             </Alert>
           )}
         </main>
-        {!unconfigured && (
+        {!showConnectPrompt && (
           <>
             <Sidebar savedMessages={savedMessages} calendarRef={setCalendarSidebar} />
             {/* Pinned to the window corner so it stays put whether the sidebar is open or not. */}
@@ -282,11 +285,7 @@ function Layout({ backend }: { backend: Backend }) {
           searchValues={searchValues}
           onSettings={() => setSettingsSection("appearance")}
         />
-        <SettingsDialog
-          signIn={backend.signIn}
-          section={settingsSection}
-          onSection={setSettingsSection}
-        />
+        <SettingsDialog signIn={signIn} section={settingsSection} onSection={setSettingsSection} />
       </SavedPostsProvider>
     </SidebarProvider>
   );
@@ -333,7 +332,6 @@ function TitlebarActions({ children }: { children: React.ReactNode }) {
       className={`electrobun-webkit-app-region-no-drag ml-auto flex items-center gap-1 ${open ? "mr-2" : "mr-10"}`}
     >
       {children}
-      <ProfileMenu />
     </div>
   );
 }

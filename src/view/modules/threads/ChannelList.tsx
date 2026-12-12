@@ -1,5 +1,5 @@
 import { BellOff, ChevronRight, Ellipsis, Search, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type DragEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { Category, ListedChannel } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
@@ -23,11 +23,20 @@ import {
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
+import { ChannelDetails } from "./ChannelDetails";
+import { arrangeChannels, moveChannel } from "./channel-order";
 
+const channelDrag = "application/x-horse-channel";
 const mentionLabel = (count: number) => `${count} unread ${count === 1 ? "mention" : "mentions"}`;
 
 export function ChannelList() {
-  const categories = AppActor.useSelector((s) => s.context.channels);
+  const source = AppActor.useSelector((s) => s.context.channels);
+  const order = AppActor.useSelector((s) => s.context.settings.channelOrder);
+  const categories = useMemo(() => source && arrangeChannels(source, order), [source, order]);
+  const [pane, setPane] = useState<HTMLElement | null>(null);
+  const [detailsId, setDetailsId] = useState<string>();
+  const details =
+    detailsId && categories?.flatMap((c) => c.channels).find((ch) => ch.id === detailsId);
   const needsChannels = AppActor.useSelector((s) => s.context.me !== null && !s.context.channels);
   const { send } = AppActor.useActorRef();
   const [query, setQuery] = useState("");
@@ -40,13 +49,21 @@ export function ChannelList() {
   const term = query.trim().toLowerCase();
   const shown = term
     ? categories?.flatMap(({ name, channels }) => {
-        const matches = channels.filter((channel) => channel.name.toLowerCase().includes(term));
+        const matches = channels.filter((channel) =>
+          [channel.name, channel.slug, channel.id].some((value) =>
+            value?.toLowerCase().includes(term),
+          ),
+        );
         return matches.length ? [{ name, channels: matches }] : [];
       })
     : categories;
 
   return (
-    <nav aria-label="Channels" className="flex min-h-0 flex-1 flex-col">
+    <nav
+      ref={setPane}
+      aria-label="Channels"
+      className="flex min-h-0 flex-1 flex-col [contain:paint]"
+    >
       <div className="relative mx-2 mt-1 mb-2">
         <Search
           aria-hidden="true"
@@ -84,7 +101,17 @@ export function ChannelList() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {shown?.map((category) => (
-          <ChannelCategory key={category.name} category={category} filtering={Boolean(term)} />
+          <ChannelCategory
+            key={category.name}
+            category={category}
+            filtering={Boolean(term)}
+            onDetails={setDetailsId}
+            onMove={(id, index) => {
+              const next = moveChannel(categories ?? [], order, id, category.name, index);
+              if (next !== order)
+                send({ type: "preferences", preferences: { channelOrder: next } });
+            }}
+          />
         ))}
         {shown?.length === 0 && (
           <p role="status" className="text-muted-foreground px-3 py-4 text-sm">
@@ -92,6 +119,13 @@ export function ChannelList() {
           </p>
         )}
       </div>
+      {pane && details && (
+        <ChannelDetails
+          channel={details}
+          container={pane}
+          onClose={() => setDetailsId(undefined)}
+        />
+      )}
     </nav>
   );
 }
@@ -99,22 +133,57 @@ export function ChannelList() {
 function ChannelCategory({
   category: { name, channels },
   filtering,
+  onDetails,
+  onMove,
 }: {
   category: Category;
   filtering: boolean;
+  onDetails: (id: string) => void;
+  onMove: (id: string, index: number) => void;
 }) {
   const id = useId();
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsedChannelCategories);
   const { send } = AppActor.useActorRef();
+  const [gap, setGap] = useState<number>();
+  function dragOver(event: DragEvent) {
+    if (filtering || !event.dataTransfer.types.includes(channelDrag)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rows = event.currentTarget.querySelectorAll("li");
+    const next = Array.from(rows).findIndex((row) => {
+      const { top, height } = row.getBoundingClientRect();
+      return event.clientY < top + height / 2;
+    });
+    setGap(next < 0 ? channels.length : next);
+  }
   const open = filtering || !collapsed.includes(name);
   const mentions = open ? 0 : channels.reduce((total, channel) => total + channel.mentions, 0);
 
   return (
-    <SidebarGroup role="group" aria-label={name} className="p-0">
+    <SidebarGroup
+      role="group"
+      aria-label={name}
+      className="p-0"
+      onDragOver={dragOver}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setGap(undefined);
+      }}
+      onDragEnd={() => setGap(undefined)}
+      onDrop={(event) => {
+        if (gap === undefined) return;
+        event.preventDefault();
+        setGap(undefined);
+        onMove(event.dataTransfer.getData(channelDrag), gap);
+      }}
+    >
       {filtering ? (
         <SidebarGroupLabel className="pl-3 uppercase">{name}</SidebarGroupLabel>
       ) : (
-        <SidebarGroupLabel asChild className="hover:bg-sidebar-accent h-8 gap-1.5 px-2 uppercase">
+        <SidebarGroupLabel
+          asChild
+          className="hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent h-8 gap-1.5 px-2 uppercase"
+          data-active={gap !== undefined && (!open || !channels.length)}
+        >
           <button
             type="button"
             aria-label={name}
@@ -146,8 +215,23 @@ function ChannelCategory({
       <div id={id} hidden={!open}>
         {open && (
           <SidebarMenu>
-            {channels.map((channel) => (
-              <ChannelRow key={channel.id} channel={channel} />
+            {channels.map((channel, index) => (
+              <SidebarMenuItem
+                key={channel.id}
+                className={cn(
+                  gap === index &&
+                    "before:absolute before:inset-x-0 before:-top-0.5 before:h-0.5 before:bg-primary",
+                  gap === channels.length &&
+                    index === gap - 1 &&
+                    "after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:bg-primary",
+                )}
+              >
+                <ChannelRow
+                  channel={channel}
+                  draggable={!filtering}
+                  onDetails={() => onDetails(channel.id)}
+                />
+              </SidebarMenuItem>
             ))}
           </SidebarMenu>
         )}
@@ -156,7 +240,15 @@ function ChannelCategory({
   );
 }
 
-function ChannelRow({ channel }: { channel: ListedChannel }) {
+function ChannelRow({
+  channel,
+  draggable,
+  onDetails,
+}: {
+  channel: ListedChannel;
+  draggable: boolean;
+  onDetails: () => void;
+}) {
   const id = useId();
   const active = AppActor.useSelector(
     ({ context: { page } }) => page?.kind === "channel" && page.id === channel.id,
@@ -166,8 +258,13 @@ function ChannelRow({ channel }: { channel: ListedChannel }) {
   const hasStatus = muted || mentions > 0;
 
   return (
-    <SidebarMenuItem>
+    <>
       <SidebarMenuButton
+        draggable={draggable}
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData(channelDrag, channel.id);
+        }}
         isActive={active}
         aria-label={name}
         aria-describedby={hasStatus ? id : undefined}
@@ -197,6 +294,7 @@ function ChannelRow({ channel }: { channel: ListedChannel }) {
           </SidebarMenuAction>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={onDetails}>Channel details</DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => send({ type: "setChannelMuted", channelId: channel.id, muted: !muted })}
           >
@@ -204,7 +302,7 @@ function ChannelRow({ channel }: { channel: ListedChannel }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </SidebarMenuItem>
+    </>
   );
 }
 

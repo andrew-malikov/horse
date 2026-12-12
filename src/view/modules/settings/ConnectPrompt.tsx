@@ -1,9 +1,10 @@
-import { ArrowRight, Server } from "lucide-react";
+import { LogIn, Server } from "lucide-react";
 
 import { Button } from "@view/components/ui/button";
 
-/** Shown instead of threads until a Mattermost server is set up. */
-export function ConnectPrompt({ onSettings }: { onSettings: () => void }) {
+import type { SignIn } from "./useSignIn";
+
+export function ConnectPrompt({ signIn, onSettings }: { signIn: SignIn; onSettings: () => void }) {
   return (
     <section
       aria-labelledby="connect-title"
@@ -17,17 +18,22 @@ export function ConnectPrompt({ onSettings }: { onSettings: () => void }) {
           Connect to Mattermost
         </h1>
         <p className="text-muted-foreground text-sm text-balance">
-          Enter your server address in Settings, then sign in with your organization’s account.
+          Log in to <strong className="break-all">{signIn.server}</strong> with your organization’s
+          account. Open Settings to change servers or use a token.
         </p>
       </div>
-      <Button onClick={onSettings}>
-        Open Settings
-        <ArrowRight />
-      </Button>
+      <div className="flex items-center gap-2">
+        <Button disabled={!!signIn.progress} onClick={() => signIn.start()}>
+          <LogIn />
+          {signIn.progress ?? "Log In"}
+        </Button>
+        <Button variant="outline" onClick={onSettings}>
+          Open Settings
+        </Button>
+      </div>
       <p className="text-muted-foreground text-xs">
-        or press{" "}
-        <kbd className="bg-muted rounded border px-1.5 py-0.5 font-mono text-[11px]">⇧</kbd> twice
-        anytime
+        Press <kbd className="bg-muted rounded border px-1.5 py-0.5 font-mono text-[11px]">⇧</kbd>{" "}
+        twice to find Settings anytime.
       </p>
     </section>
   );

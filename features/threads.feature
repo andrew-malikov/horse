@@ -38,6 +38,24 @@ Feature: Read and reply in threads
     When I show the "Channels" list
     Then I see the channel "design"
 
+  Scenario: Rearranging channels survives a reload
+    Given the app is open
+    When I show the "Channels" list
+    And I drag the channel "agents" above "town-square"
+    Then "agents" appears before "town-square" in the channel list
+    When I drag the channel "alice" above "town-square"
+    And I reload the app
+    And I show the "Channels" list
+    Then "agents" appears before "alice" in the channel list
+    And "alice" appears before "town-square" in the channel list
+
+  Scenario: Channel details show identifiers behind a readable name
+    Given the app is open
+    When I show the "Channels" list
+    And I filter channels for "design-team"
+    And I run the channel action "Channel details" for "design"
+    Then the sidebar shows channel ID "design" and URL name "design-team"
+
   Scenario: Reopening the app resumes a thread
     Given the app is open
     When I open the thread "Thread list on the right"

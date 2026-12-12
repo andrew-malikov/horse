@@ -1389,6 +1389,34 @@ const channelList = (page: Page) => page.getByRole("navigation", { name: "Channe
 const channelRow = (page: Page, name: string) =>
   channelList(page).getByRole("button", { name, exact: true });
 
+When(
+  "I drag the channel {string} above {string}",
+  async ({ page }, name: string, target: string) => {
+    await channelRow(page, name).dragTo(channelRow(page, target), {
+      targetPosition: { x: 80, y: 5 },
+    });
+  },
+);
+
+Then(
+  "{string} appears before {string} in the channel list",
+  async ({ page }, first: string, second: string) => {
+    await expect(channelRow(page, first).or(channelRow(page, second))).toContainText([
+      first,
+      second,
+    ]);
+  },
+);
+
+Then(
+  "the sidebar shows channel ID {string} and URL name {string}",
+  async ({ page }, id: string, slug: string) => {
+    const details = channelList(page).getByRole("dialog");
+    await expect(details.getByText(id, { exact: true }).and(details.locator("dd"))).toBeVisible();
+    await expect(details.getByText(slug, { exact: true })).toBeVisible();
+  },
+);
+
 Then("I see the channel {string}", async ({ page }, name: string) => {
   await expect(channelRow(page, name)).toBeVisible();
 });

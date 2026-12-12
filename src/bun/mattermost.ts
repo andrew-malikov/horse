@@ -48,6 +48,13 @@ import { createMeetingRooms } from "./meeting-room";
 import type { Filed, openStore, Stored } from "./store";
 
 const pageSize = 30;
+const channelKinds = {
+  O: "Public channel",
+  P: "Private channel",
+  D: "Direct message",
+  G: "Group message",
+  threads: "Threads",
+};
 
 /** The zone the user's clock follows; the server sends the flag as a boolean or a string. */
 const timeZone = (zone: UserProfile["timezone"]) =>
@@ -193,9 +200,7 @@ export async function connectMattermost(
   // A direct message channel is named after both user ids; it shows as the other user.
   const otherUser = (name: string) => name.split("__").find((userId) => userId !== me.id) ?? me.id;
   const describe = async ({ type, name, display_name }: ServerChannel) => {
-    // A group message channel is named by a hash; its display name lists the members.
-    if (type === "G") return { channel: display_name };
-    if (type !== "D") return { channel: name };
+    if (type !== "D") return { channel: display_name?.trim() || name };
     const other = otherUser(name);
     return { channel: await username(other), avatar: await avatar(other) };
   };
@@ -920,6 +925,11 @@ export async function connectMattermost(
         unique.map(async (item) => {
           const member = byChannel.get(item.id);
           return Object.assign(await toChannel(item), {
+            slug: item.type === "O" || item.type === "P" ? item.name : undefined,
+            kind: channelKinds[item.type],
+            team: teamNames.get(item.team_id),
+            header: item.header,
+            purpose: item.purpose,
             lastViewedAt: member?.last_viewed_at,
             mentions:
               (member?.mention_count_root ?? member?.mention_count ?? 0) + (replies[item.id] ?? 0),
