@@ -1,3 +1,4 @@
+import { Checkbox } from "@view/components/ui/checkbox";
 import {
   Sidebar as SidebarRoot,
   useSidebar,
@@ -9,6 +10,7 @@ import {
 } from "@view/components/ui/sidebar";
 import {
   Archive,
+  Sparkles,
   ChevronRight,
   Ellipsis,
   Eye,
@@ -20,6 +22,8 @@ import {
 import { ToggleGroup } from "radix-ui";
 import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { isChatZone } from "@domain/settings";
+import { webmail } from "../MailView";
 import { type Channel, guest, type Space } from "@domain/thread";
 import { channelActivity, spaceActivity } from "@view/inbox";
 import { AppActor } from "@view/app-machine";
@@ -141,6 +145,8 @@ export function Sidebar({
   useEffect(() => {
     if (needsChannels) send({ type: "channels" });
   }, [needsChannels, send]);
+  const mail = AppActor.useSelector((s) => s.context.page?.kind === "mail");
+  const hasMail = AppActor.useSelector((s) => isChatZone(s.context.settings.server));
   const calendar = AppActor.useSelector((s) => s.context.page?.kind === "calendar");
   const meeting = AppActor.useSelector((s) =>
     s.context.page?.kind === "meeting" ? s.context.page.id : undefined,
@@ -160,6 +166,7 @@ export function Sidebar({
   useEffect(() => {
     if (meeting) revealSidebar();
   }, [meeting]);
+  const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
   const [selection, select] = useState<SpaceSelection | null>(null);
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
@@ -179,14 +186,14 @@ export function Sidebar({
       send({ type: "spaces", change: { type: "pin", channelId, spaceId: space } });
     select(null);
   };
-  const list = calendar ? "calendar" : meet ? "meet" : previous;
+  const list = mail ? "mail" : calendar ? "calendar" : meet ? "meet" : previous;
   const connected = AppActor.useSelector((s) => s.matches("ready"));
   // The new space's name field shows on top of the list while true.
   const [creating, setCreating] = useState(false);
   return (
     <SidebarRoot side="right" className="absolute h-full">
       {/* Keeps the window draggable from the sidebar's top edge, level with the titlebar. */}
-      <SidebarHeader className="electrobun-webkit-app-region-drag min-h-10 shrink-0 flex-row items-center justify-center py-1">
+      <SidebarHeader className="electrobun-webkit-app-region-drag min-h-10 shrink-0 flex-row items-center justify-start py-1">
         <ToggleGroup.Root
           type="single"
           value={list}
@@ -195,14 +202,18 @@ export function Sidebar({
             if (!value) return;
             select(null);
             setMeet(value === "meet");
-            if (value === "calendar") send({ type: "openCalendar" });
+            if (value === "mail") send({ type: "openMail" });
+            else if (value === "calendar") send({ type: "openCalendar" });
             else {
               if (value === "spaces" || value === "channels" || value === "saved") setList(value);
-              if (calendar) send({ type: "leaveCalendar" });
+              if (calendar || mail) send({ type: "leaveWorkspace" });
             }
           }}
           aria-label="List"
-          className="electrobun-webkit-app-region-no-drag bg-sidebar-accent flex max-w-full rounded-md p-0.5 text-xs"
+          className={cn(
+            "electrobun-webkit-app-region-no-drag bg-sidebar-accent flex max-w-full rounded-md p-0.5 text-xs",
+            hasMail && "text-[11px]",
+          )}
         >
           <ActivityTab value="spaces" {...spaceActivity(counts)} />
           <ActivityTab value="channels" {...channelActivity(channels)} />
@@ -215,6 +226,11 @@ export function Sidebar({
           <ToggleGroup.Item value="meet" disabled={!connected} className={item}>
             Meetings
           </ToggleGroup.Item>
+          {hasMail && (
+            <ToggleGroup.Item value="mail" disabled={!connected} className={item}>
+              Email
+            </ToggleGroup.Item>
+          )}
         </ToggleGroup.Root>
       </SidebarHeader>
       {/* The toolbar for the shown list. */}
@@ -261,6 +277,22 @@ export function Sidebar({
               <SquareCheck />
             </Button>
             <SpaceRules spaceRules={backend.spaceRules} disabled={!connected} />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="AI routing"
+              aria-pressed={aiRouting}
+              disabled={!connected}
+              title={
+                aiRouting
+                  ? "Disable AI routing"
+                  : "Enable AI routing · Configure in Settings → Providers"
+              }
+              className="aria-pressed:bg-sidebar-accent aria-pressed:text-primary"
+              onClick={() => send({ type: "preferences", preferences: { aiRouting: !aiRouting } })}
+            >
+              <Sparkles />
+            </Button>
             <SpacesMenu />
             <SettledToggle />
           </div>
@@ -270,6 +302,23 @@ export function Sidebar({
           <MeetSidebar>
             <TodayCalendar backend={backend} />
           </MeetSidebar>
+        )}
+        {mail && (
+          <section aria-label="Work email" className="space-y-2 p-3 text-sm">
+            <h2 className="font-semibold">Outlook</h2>
+            <p className="text-muted-foreground">
+              Sign in with your work account in Outlook. Horse keeps this sign-in separate from
+              ChatZone.
+            </p>
+            <a
+              className="underline underline-offset-4"
+              href={webmail}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open in browser
+            </a>
+          </section>
         )}
         {calendar && (
           <div ref={calendarRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
@@ -650,7 +699,18 @@ function SpaceList({
                     </div>
                     <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
                       <MessageSquare className="size-3.5" />
-                      {replies} {replies === 1 ? "reply" : "replies"}
+                      <span className="shrink-0">
+                        {replies} {replies === 1 ? "reply" : "replies"}
+                      </span>
+                      {thread.tags?.map((tag) => (
+                        <span
+                          key={tag}
+                          title={tag}
+                          className="truncate rounded bg-primary/10 px-1.5 text-primary"
+                        >
+                          {tag}
+                        </span>
+                      ))}
                     </div>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -694,6 +754,8 @@ function SpaceMenu({
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const { send } = AppActor.useActorRef();
   const move = (target: string) => send({ type: "spaces", change: { type: "move", id, target } });
+  const details = AppActor.useSelector((s) => s.context.spaces.find((space) => space.id === id));
+  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [pinning, setPinning] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -729,6 +791,9 @@ function SpaceMenu({
               >
                 Hide
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setEditing(true)}>
+                Description & AI…
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setDeleting(true)}>Delete</DropdownMenuItem>
             </>
@@ -747,6 +812,68 @@ function SpaceMenu({
           }}
         />
       )}
+      <Dialog open={editing} onOpenChange={setEditing}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogTitle>{name}</DialogTitle>
+          <DialogDescription>
+            Describe which threads belong here. AI routing skips spaces without a description.
+          </DialogDescription>
+          <form
+            className="grid gap-4 text-sm"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              send({
+                type: "spaces",
+                change: {
+                  type: "describe",
+                  id,
+                  description: String(data.get("description")).trim(),
+                  tags: [
+                    ...new Set(
+                      String(data.get("tags"))
+                        .split(",")
+                        .map((tag) => tag.trim())
+                        .filter(Boolean),
+                    ),
+                  ],
+                  aiEnabled: data.has("ai"),
+                },
+              });
+              setEditing(false);
+            }}
+          >
+            <textarea
+              className="min-h-24 rounded-md border bg-transparent p-2"
+              aria-label="Space description"
+              name="description"
+              placeholder="e.g. On-call handoffs and supply incidents"
+              defaultValue={details?.description}
+            />
+            <label className="grid gap-1">
+              Tags
+              <input
+                className="rounded-md border bg-transparent p-2"
+                name="tags"
+                placeholder="Comma-separated tags"
+                defaultValue={details?.tags?.join(", ")}
+              />
+            </label>
+            <label className="flex items-center gap-2">
+              <Checkbox name="ai" defaultChecked={details?.aiEnabled} />
+              Include in AI routing
+            </label>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="ghost">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       <Dialog open={deleting} onOpenChange={setDeleting}>
         <DialogContent showCloseButton={false} className="sm:max-w-sm">
           <DialogTitle>Delete {name}?</DialogTitle>

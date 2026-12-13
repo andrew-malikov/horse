@@ -1,3 +1,4 @@
+import { Checkbox } from "@view/components/ui/checkbox";
 import type { DialogElement } from "@mattermost/types/integrations";
 import { createContext, type ReactNode, useEffect, useState } from "react";
 import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
@@ -199,10 +200,8 @@ function Field({
   const { name, type, subtype, placeholder, optional, options, multiselect } = field;
   if (type === "bool")
     return (
-      <input
-        className="size-4"
+      <Checkbox
         name={name}
-        type="checkbox"
         disabled={disabled}
         value="true"
         defaultChecked={field.default === "true"}

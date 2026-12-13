@@ -52,6 +52,7 @@ import type {
 
 /** What the view needs from the host; Electrobun in the app, Playwright in tests. */
 export type Backend = {
+  readonly installAdapter?: (provider: "codex" | "claude") => Promise<void>;
   readonly settings: () => Promise<Settings>;
   readonly setPreferences: (preferences: Partial<Preferences>) => Promise<void>;
   readonly signIn: (server: string) => Promise<Connection | null>;
@@ -119,6 +120,7 @@ export type Update =
   | { type: "synced"; threads: Thread[]; removed: string[] }
   | { type: "online"; online: boolean }
   | { type: "notification"; notification: MessageNotification }
+  | { type: "spacesChanged" }
   | { type: "channelsChanged" };
 
 export const ConversationServices = createContext<Pick<

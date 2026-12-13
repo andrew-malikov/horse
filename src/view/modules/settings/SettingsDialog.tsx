@@ -1,4 +1,8 @@
-import { Bell, Bug, Palette, Server, X } from "lucide-react";
+import { Row } from "./Row";
+import { Checkbox } from "@view/components/ui/checkbox";
+import { Providers } from "./Providers";
+import type { Backend } from "@view/backend";
+import { Bot, Plug, Bell, Bug, Palette, Server, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { defaultUserAgent, type Theme } from "@domain/settings";
@@ -21,16 +25,20 @@ const sections = [
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "mattermost", label: "Mattermost", icon: Server },
+  { id: "providers", label: "Providers", icon: Bot },
+  { id: "mcp", label: "MCP", icon: Plug },
   { id: "advanced", label: "Advanced", icon: Bug },
 ] as const;
 
 export type SettingsSection = (typeof sections)[number]["id"];
 
 export function SettingsDialog({
+  backend,
   signIn,
   section: sectionId,
   onSection,
 }: {
+  backend: Backend;
   signIn: SignIn;
   /** The open section, or `null` when closed. */
   section: SettingsSection | null;
@@ -57,253 +65,299 @@ export function SettingsDialog({
       }}
     >
       <SheetContent
-        side="top"
+        side="bottom"
         showCloseButton={false}
         aria-describedby={undefined}
-        className="max-h-[85vh] flex-row gap-0 overflow-hidden rounded-b-xl"
+        className="mx-auto h-[80vh] max-w-4xl flex-row gap-0 overflow-hidden rounded-t-xl border-x"
       >
         <nav
           aria-label="Settings sections"
-          className="bg-sidebar flex w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2 pt-10"
+          className="bg-sidebar flex w-14 sm:w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2"
         >
           {sections.map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
               variant="ghost"
               aria-current={id === section.id}
-              className={cn("justify-start", id === section.id && "bg-accent")}
+              title={label}
+              className={cn("px-0 sm:justify-start sm:px-3", id === section.id && "bg-accent")}
               onClick={() => onSection(id)}
             >
               <Icon />
-              {label}
+              <span className="sr-only sm:not-sr-only">{label}</span>
             </Button>
           ))}
         </nav>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="electrobun-webkit-app-region-drag flex h-12 shrink-0 items-center border-b px-4">
-            <SheetTitle className="text-sm font-normal">
-              <span className="text-muted-foreground">Settings /</span> {section.label}
-            </SheetTitle>
-            <SheetClose asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="electrobun-webkit-app-region-no-drag ml-auto"
-                aria-label="Close"
-              >
-                <X />
-              </Button>
-            </SheetClose>
-          </header>
-          <div className="flex-1 overflow-y-auto">
-            <div className="mx-auto flex max-w-2xl flex-col gap-3 p-8">
-              <h2 className="font-semibold">{section.label}</h2>
-              {section.id === "appearance" ? (
-                <Card>
-                  <Row id="theme" title="Theme" description="How Horse looks on this device.">
-                    <Select
-                      value={settings.theme}
-                      onValueChange={(theme) =>
-                        send({ type: "preferences", preferences: { theme: theme as Theme } })
-                      }
-                    >
-                      <SelectTrigger id="theme" className="w-40">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="system">System</SelectItem>
-                        <SelectItem value="light">Light</SelectItem>
-                        <SelectItem value="dark">Dark</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Row>
-                </Card>
-              ) : section.id === "notifications" ? (
-                <Card>
-                  <Row
-                    id="sounds"
-                    title="Message sounds"
-                    description="Each sender has a distinct chime for direct messages, mentions and followed replies."
-                  >
-                    <Button variant="outline" size="sm" onClick={() => chime(crypto.randomUUID())}>
-                      Preview
-                    </Button>
-                    <input
-                      id="sounds"
-                      type="checkbox"
-                      checked={settings.sounds}
-                      onChange={(event) =>
-                        send({ type: "preferences", preferences: { sounds: event.target.checked } })
-                      }
-                      className="accent-primary size-4"
-                    />
-                  </Row>
-                </Card>
-              ) : section.id === "advanced" ? (
-                <Card>
-                  <Row
-                    id="debug"
-                    title="Debug logging"
-                    description="Also log every request and server event, to find out what went wrong."
-                  >
-                    <input
-                      id="debug"
-                      type="checkbox"
-                      checked={settings.debug}
-                      onChange={(event) =>
-                        send({ type: "preferences", preferences: { debug: event.target.checked } })
-                      }
-                      className="accent-primary size-4"
-                    />
-                  </Row>
-                </Card>
-              ) : (
-                <form
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    const form = new FormData(event.currentTarget);
-                    const field = (name: string) => String(form.get(name)).trim();
-                    if (!manual) {
-                      await signIn.start(field("server"));
-                      return;
+        <SheetTitle className="sr-only">Settings / {section.label}</SheetTitle>
+        <div key={section.id} className="@container min-w-0 flex-1 overflow-y-auto px-4 sm:px-6">
+          <div className="flex flex-col gap-4 pt-3 pb-8">
+            {section.id === "appearance" ? (
+              <Card>
+                <Row id="theme" title="Theme" description="How Horse looks on this device.">
+                  <Select
+                    value={settings.theme}
+                    onValueChange={(theme) =>
+                      send({ type: "preferences", preferences: { theme: theme as Theme } })
                     }
-                    signIn.clearError();
-                    send({
-                      type: "connect",
-                      connection: {
-                        server: field("server"),
-                        token: field("token"),
-                        session: field("session"),
-                        antibot: field("antibot"),
-                        userAgent: field("userAgent"),
-                      },
-                    });
-                  }}
+                  >
+                    <SelectTrigger id="theme" className="w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="system">System</SelectItem>
+                      <SelectItem value="light">Light</SelectItem>
+                      <SelectItem value="dark">Dark</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Row>
+              </Card>
+            ) : section.id === "notifications" ? (
+              <Card>
+                <Row
+                  id="sounds"
+                  title="Message sounds"
+                  description="Each sender has a distinct chime for direct messages, mentions and followed replies."
                 >
-                  <Card>
-                    <Row
-                      id="server"
-                      title="Server"
-                      description={
-                        username && settings.token && !error
-                          ? `Signed in as @${username} on ${settings.server}`
-                          : "The address you open Mattermost at."
+                  <Button variant="outline" size="sm" onClick={() => chime(crypto.randomUUID())}>
+                    Preview
+                  </Button>
+                  <Checkbox
+                    id="sounds"
+                    checked={settings.sounds}
+                    onCheckedChange={(checked) =>
+                      send({ type: "preferences", preferences: { sounds: checked === true } })
+                    }
+                  />
+                </Row>
+              </Card>
+            ) : section.id === "providers" ? (
+              <Providers backend={backend} />
+            ) : section.id === "mcp" ? (
+              <>
+                <Card>
+                  <Row
+                    id="channelMcp"
+                    title="Channel categories"
+                    description="Let local agents list joined channels and create or rearrange Mattermost sidebar categories."
+                  >
+                    <Checkbox
+                      id="channelMcp"
+                      checked={!!settings.channelMcp}
+                      onCheckedChange={(checked) =>
+                        send({
+                          type: "preferences",
+                          preferences: { channelMcp: checked === true },
+                        })
                       }
-                    >
-                      <Input
-                        id="server"
-                        name="server"
-                        type="url"
-                        required
-                        placeholder="https://chat.example.com"
-                        disabled={busy}
-                        defaultValue={signIn.server}
-                        className="w-72"
-                      />
-                    </Row>
-                    {manual ? (
-                      <>
-                        {/* Keep saved credentials out of a form that can target another server. */}
-                        <Row
-                          id="token"
-                          title="Token"
-                          description="The MMAUTHTOKEN cookie of a signed-in browser session. Kept in the system keychain, as are the cookies below."
-                        >
-                          <Input
-                            id="token"
-                            name="token"
-                            type="password"
-                            required
-                            className="w-72"
-                          />
-                        </Row>
-                        <Row
-                          id="session"
-                          title="Gateway session"
-                          description="The __Secure-ETC cookie, if a gateway guards the server."
-                        >
-                          <Input id="session" name="session" type="password" className="w-72" />
-                        </Row>
-                        <Row
-                          id="antibot"
-                          title="Antibot pass"
-                          description="The abt_data cookie, if a gateway guards the server."
-                        >
-                          <Input id="antibot" name="antibot" type="password" className="w-72" />
-                        </Row>
-                        <Row
-                          id="userAgent"
-                          title="User-Agent"
-                          description="Must match the browser the cookies came from. Leave empty for Chrome."
-                        >
-                          <Input
-                            id="userAgent"
-                            name="userAgent"
-                            placeholder={defaultUserAgent}
-                            className="w-72"
-                          />
-                        </Row>
-                      </>
-                    ) : (
-                      <div className="p-4 text-sm text-muted-foreground">
-                        Choose OpenID Connect (OIDC) or another sign-in method in the server window.
-                        Horse saves your session in the system keychain.
-                      </div>
-                    )}
-                    <div className="flex items-center gap-4 p-4">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => {
-                          setManual(!manual);
-                          signIn.clearError();
-                        }}
+                    />
+                  </Row>
+                  <Row
+                    id="spaceMcp"
+                    title="Spaces and threads"
+                    description="Let local agents read followed thread previews and joined channels, move and tag threads, edit space descriptions and tags, and pin channels."
+                  >
+                    <Checkbox
+                      id="spaceMcp"
+                      checked={!!settings.spaceMcp}
+                      onCheckedChange={(checked) =>
+                        send({ type: "preferences", preferences: { spaceMcp: checked === true } })
+                      }
+                    />
+                  </Row>
+                </Card>
+                <p className="text-sm text-muted-foreground">
+                  Any local process with access to this socket can use the enabled tools for the
+                  signed-in account. Keep Horse running and reconnect your agent after changing
+                  access.
+                </p>
+                {settings.mcpPath && (
+                  <>
+                    <h3 className="font-medium">Connect a local agent</h3>
+                    <p className="text-sm">
+                      Run the command for your agent in Terminal, then start a new session.
+                    </p>
+                    {["codex", "claude"].map((cli) => (
+                      <code
+                        key={cli}
+                        className="select-text break-all rounded-lg bg-muted p-3 text-xs"
                       >
-                        {manual ? "Use server sign-in" : "Use a token"}
-                      </Button>
-                      <p role="status" className="text-destructive flex-1 text-xs">
-                        {!busy && (signIn.error || error)}
-                      </p>
-                      <Button type="submit" disabled={busy}>
-                        {signIn.progress ?? (manual ? "Connect" : "Sign in")}
-                      </Button>
+                        {cli} mcp add horse -- /usr/bin/nc -U &apos;
+                        {settings.mcpPath?.replaceAll("'", "'\\''")}&apos;
+                      </code>
+                    ))}
+                    <p className="text-sm">For other stdio clients, use this configuration.</p>
+                    <pre className="select-text overflow-auto rounded-lg bg-muted p-3 text-xs">
+                      {JSON.stringify(
+                        {
+                          mcpServers: {
+                            horse: { command: "/usr/bin/nc", args: ["-U", settings.mcpPath] },
+                          },
+                        },
+                        null,
+                        2,
+                      )}
+                    </pre>
+                  </>
+                )}
+              </>
+            ) : section.id === "advanced" ? (
+              <Card>
+                <Row
+                  id="debug"
+                  title="Debug logging"
+                  description="Also log every request and server event, to find out what went wrong."
+                >
+                  <Checkbox
+                    id="debug"
+                    checked={settings.debug}
+                    onCheckedChange={(checked) =>
+                      send({ type: "preferences", preferences: { debug: checked === true } })
+                    }
+                  />
+                </Row>
+              </Card>
+            ) : (
+              <form
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  const field = (name: string) => String(form.get(name)).trim();
+                  if (!manual) {
+                    await signIn.start(field("server"));
+                    return;
+                  }
+                  signIn.clearError();
+                  send({
+                    type: "connect",
+                    connection: {
+                      server: field("server"),
+                      token: field("token"),
+                      session: field("session"),
+                      antibot: field("antibot"),
+                      userAgent: field("userAgent"),
+                    },
+                  });
+                }}
+              >
+                <Card>
+                  <Row
+                    id="server"
+                    title="Server"
+                    description={
+                      username && settings.token && !error
+                        ? `Signed in as @${username} on ${settings.server}`
+                        : "The address you open Mattermost at."
+                    }
+                  >
+                    <Input
+                      id="server"
+                      name="server"
+                      type="url"
+                      required
+                      placeholder="https://chat.example.com"
+                      disabled={busy}
+                      defaultValue={signIn.server}
+                      className="h-8 w-full @lg:w-60"
+                    />
+                  </Row>
+                  {manual ? (
+                    <>
+                      {/* Keep saved credentials out of a form that can target another server. */}
+                      <Row
+                        id="token"
+                        title="Token"
+                        description="The MMAUTHTOKEN cookie of a signed-in browser session. Kept in the system keychain, as are the cookies below."
+                      >
+                        <Input
+                          id="token"
+                          name="token"
+                          type="password"
+                          required
+                          className="h-8 w-full @lg:w-60"
+                        />
+                      </Row>
+                      <Row
+                        id="session"
+                        title="Gateway session"
+                        description="The __Secure-ETC cookie, if a gateway guards the server."
+                      >
+                        <Input
+                          id="session"
+                          name="session"
+                          type="password"
+                          className="h-8 w-full @lg:w-60"
+                        />
+                      </Row>
+                      <Row
+                        id="antibot"
+                        title="Antibot pass"
+                        description="The abt_data cookie, if a gateway guards the server."
+                      >
+                        <Input
+                          id="antibot"
+                          name="antibot"
+                          type="password"
+                          className="h-8 w-full @lg:w-60"
+                        />
+                      </Row>
+                      <Row
+                        id="userAgent"
+                        title="User-Agent"
+                        description="Must match the browser the cookies came from. Leave empty for Chrome."
+                      >
+                        <Input
+                          id="userAgent"
+                          name="userAgent"
+                          placeholder={defaultUserAgent}
+                          className="h-8 w-full @lg:w-60"
+                        />
+                      </Row>
+                    </>
+                  ) : (
+                    <div className="py-4 text-sm text-muted-foreground">
+                      Choose OpenID Connect (OIDC) or another sign-in method in the server window.
+                      Horse saves your session in the system keychain.
                     </div>
-                  </Card>
-                </form>
-              )}
-            </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 py-4">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setManual(!manual);
+                        signIn.clearError();
+                      }}
+                    >
+                      {manual ? "Use server sign-in" : "Use a token"}
+                    </Button>
+                    <p role="status" className="text-destructive flex-1 text-xs">
+                      {!busy && (signIn.error || error)}
+                    </p>
+                    <Button type="submit" disabled={busy}>
+                      {signIn.progress ?? (manual ? "Connect" : "Sign in")}
+                    </Button>
+                  </div>
+                </Card>
+              </form>
+            )}
           </div>
         </div>
+        <SheetClose asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="mt-3 mr-2 text-muted-foreground"
+            aria-label="Close"
+          >
+            <X />
+          </Button>
+        </SheetClose>
       </SheetContent>
     </Sheet>
   );
 }
 
 function Card({ children }: { children: ReactNode }) {
-  return <div className="bg-card divide-y rounded-xl border">{children}</div>;
-}
-
-function Row({
-  id,
-  title,
-  description,
-  children,
-}: {
-  id: string;
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-4 p-4">
-      <div className="flex-1">
-        <label htmlFor={id} className="text-sm font-medium">
-          {title}
-        </label>
-        <p className="text-muted-foreground text-xs">{description}</p>
-      </div>
-      {children}
-    </div>
-  );
+  return <div className="divide-y divide-border/60">{children}</div>;
 }

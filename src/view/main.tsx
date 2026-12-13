@@ -28,6 +28,7 @@ const rpc = Electroview.defineRPC<HorseRPC>({
       synced: (update) => notify({ type: "synced", ...update }),
       online: (online) => notify({ type: "online", online }),
       notification: (notification) => notify({ type: "notification", notification }),
+      spacesChanged: () => notify({ type: "spacesChanged" }),
       channelsChanged: () => notify({ type: "channelsChanged" }),
     },
   },
@@ -66,6 +67,7 @@ if (isPip) {
 const app = (
   <App
     backend={{
+      installAdapter: (provider) => rpc.request.installAdapter(provider),
       settings: () => rpc.request.settings(),
       setPreferences: (preferences) => rpc.request.setPreferences(preferences),
       signIn: (server) => rpc.request.signIn(server),

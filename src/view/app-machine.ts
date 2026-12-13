@@ -102,14 +102,15 @@ const appSetup = setup({
       | { type: "select"; threadId: string; name?: string; link?: ChatDestination }
       | { type: "selectChannel"; channelId: string; link?: ChatDestination }
       | { type: "openCalendar"; appointment?: Pick<CalendarEvent, "id" | "start"> }
-      | { type: "leaveCalendar" }
+      | { type: "openMail" }
+      | { type: "leaveWorkspace" }
       | { type: "openMeeting"; id: string; name: string }
       | { type: "closeMeeting"; id: string }
       | { type: "go"; direction: keyof PageHistory }
       | { type: "openLink"; href: string }
       | { type: "openSearchResult"; result: SearchTarget }
       | { type: "more"; space: string }
-      | { type: "spaces"; change: SpaceChange }
+      | { type: "spaces"; change?: SpaceChange }
       | { type: "settled" }
       | { type: "place"; threadId: string; place: Place }
       | { type: "channels" }
@@ -326,7 +327,7 @@ const openPage = appSetup.enqueueActions(({ context, enqueue }) => {
   const page = context.page;
   if (!page) return;
   enqueue.stopChild("resolveDestination");
-  if (page.kind === "meeting" || page.kind === "calendar") return;
+  if (page.kind !== "thread" && page.kind !== "channel") return;
   const { id, link } = page;
   const messages = context.messages[id];
   if (page.kind === "channel") {
@@ -402,11 +403,26 @@ export const appMachine = appSetup.createMachine({
         openPage,
       ],
     },
-    leaveCalendar: {
-      guard: ({ context }) => context.page?.kind === "calendar",
+    openMail: {
+      actions: [
+        assign(({ context }) => visitPage(context, { kind: "mail", id: "mail", name: "Email" })),
+        openPage,
+      ],
+    },
+    leaveWorkspace: {
+      guard: ({ context }) => context.page?.kind === "calendar" || context.page?.kind === "mail",
       actions: enqueueActions(({ context, enqueue }) => {
-        if (context.pageHistory.back.length) enqueue.raise({ type: "go", direction: "back" });
-        else enqueue.assign({ page: null });
+        const back = context.pageHistory.back;
+        const index = back.findLastIndex(
+          (page) => page.kind !== "calendar" && page.kind !== "mail",
+        );
+        if (index < 0) enqueue.assign({ page: null });
+        else {
+          enqueue.assign({
+            pageHistory: { ...context.pageHistory, back: back.slice(0, index + 1) },
+          });
+          enqueue.raise({ type: "go", direction: "back" });
+        }
       }),
     },
     openMeeting: {
@@ -635,6 +651,7 @@ export const appMachine = appSetup.createMachine({
         assign({ error: ({ event }) => String(event.error) }),
       ],
     },
+    spacesChanged: { actions: enqueueActions(({ enqueue }) => enqueue.raise({ type: "spaces" })) },
     spaces: {
       actions: enqueueActions(({ event, enqueue }) =>
         enqueue.spawnChild("spaces", {
@@ -869,8 +886,7 @@ export const appMachine = appSetup.createMachine({
     ask: {
       guard: ({ context, event }) =>
         context.page !== null &&
-        context.page.kind !== "meeting" &&
-        context.page.kind !== "calendar" &&
+        (context.page.kind === "thread" || context.page.kind === "channel") &&
         event.text.trim() !== "" &&
         !isPending(context.asks[event.messageId]),
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -988,8 +1004,7 @@ export const appMachine = appSetup.createMachine({
               // Files alone make a post too.
               guard: ({ context, event }) =>
                 context.page !== null &&
-                context.page.kind !== "meeting" &&
-                context.page.kind !== "calendar" &&
+                (context.page.kind === "thread" || context.page.kind === "channel") &&
                 (event.scheduledAt === undefined || context.canSchedule) &&
                 (event.text.trim() !== "" || (event.files?.length ?? 0) > 0),
               target: "sending",

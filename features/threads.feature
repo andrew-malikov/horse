@@ -1046,3 +1046,22 @@ Feature: Read and reply in threads
     Then the space "Guest" appears above "Imbox"
     When I move the space "Guest" down
     Then the space "Imbox" appears above "Guest"
+
+  Scenario: Pausing AI routing keeps the space and model choices
+    Given the app is open
+    When I include "Imbox" in AI routing for "Incoming requests"
+    And I press Shift twice
+    And I run the command "Settings"
+    And I click "Providers"
+    And I select the routing model "sonnet" for "Claude"
+    And I toggle AI routing
+    And I reload the app
+    Then AI routing is enabled
+    When I toggle AI routing
+    And I reload the app
+    Then AI routing is disabled
+    And "Imbox" still accepts AI routing for "Incoming requests"
+    When I press Shift twice
+    And I run the command "Settings"
+    And I click "Providers"
+    Then the routing model is "sonnet" for "Claude"

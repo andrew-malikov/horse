@@ -56,6 +56,7 @@ export type PipRPC = {
 export type HorseRPC = {
   bun: {
     requests: {
+      installAdapter: { params: "codex" | "claude"; response: void };
       settings: { params: void; response: Settings };
       setPreferences: { params: Partial<Preferences>; response: void };
       signIn: { params: string; response: Connection | null };
@@ -144,6 +145,7 @@ export type HorseRPC = {
       synced: { threads: Thread[]; removed: string[] };
       online: boolean;
       notification: MessageNotification;
+      spacesChanged: undefined;
       channelsChanged: undefined;
       pipVisible: boolean;
     };

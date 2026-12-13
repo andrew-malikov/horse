@@ -428,6 +428,17 @@ export function mockBackend(
       if (change?.type === "move") moveSpace(spaces, change.id, change.target);
       if (change?.type === "add")
         spaces = [{ id: crypto.randomUUID(), name: change.name }, ...spaces];
+      if (change?.type === "describe")
+        spaces = spaces.map((s) =>
+          s.id === change.id
+            ? {
+                ...s,
+                description: change.description,
+                tags: change.tags ?? s.tags,
+                aiEnabled: change.aiEnabled,
+              }
+            : s,
+        );
       if (change?.type === "rename")
         spaces = spaces.map((s) => (s.id === change.id ? { ...s, name: change.name } : s));
       if (change?.type === "delete") {
@@ -443,13 +454,13 @@ export function mockBackend(
           pins.set(change.channelId, change.spaceId);
         else throw new Error("The destination space no longer exists");
       }
-      return spaces.map(({ id, name }) => ({
-        id,
-        name,
-        pinnedChannelIds: [...pins].flatMap(([channelId, space]) =>
-          space === id ? [channelId] : [],
-        ),
-      }));
+      return spaces.map((item) =>
+        Object.assign({}, item, {
+          pinnedChannelIds: [...pins].flatMap(([channelId, space]) =>
+            space === item.id ? [channelId] : [],
+          ),
+        }),
+      );
     },
     counts: async (): Promise<SpaceCounts> => {
       const counts: Record<

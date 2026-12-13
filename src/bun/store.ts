@@ -30,6 +30,7 @@ type Cookies = Pick<Connection, "token" | "session" | "antibot">;
 const noCookies: Cookies = { token: "", session: "", antibot: "" };
 
 const pageSize = 30;
+type MentionListener = (row: Filed, unmatched: boolean) => void;
 
 /** A server thread as Horse keeps it: `data` is the server's own JSON, read back as is. */
 export type Stored = {
@@ -39,7 +40,12 @@ export type Stored = {
   readonly data: string;
 };
 /** A stored thread, where the user filed it, and whether they have seen its latest post. */
-export type Filed = Place & { readonly data: string; readonly unread: boolean };
+export type Filed = Place & {
+  readonly customTags?: string[];
+  readonly tags?: string[];
+  readonly data: string;
+  readonly unread: boolean;
+};
 /**
  * How far back a team's threads are stored: every thread updated at `at` or later is.
  * `before` continues paging the server, null once all are stored; `synced` is when it was last caught up.
@@ -108,6 +114,20 @@ export function openStore(path: string) {
       position integer not null,
       primary key (owner, id)
     )`);
+    for (const [table, column] of [
+      ["spaces", "description text"],
+      ["spaces", "aiEnabled integer"],
+      ["spaces", "tags text"],
+      ["threads", "customTags text"],
+      ["threads", "tags text"],
+    ] as const) {
+      if (
+        !db
+          .query("select 1 from pragma_table_info(?) where name = ?")
+          .get(table, column.split(" ")[0]!)
+      )
+        db.run(`alter table ${table} add column ${column}`);
+    }
     db.run(`create table if not exists channel_pins (
       owner text not null,
       channel_id text not null,
@@ -141,7 +161,26 @@ export function openStore(path: string) {
   const set = (key: string, value: string) =>
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
 
+  const provider = () =>
+    get("aiProvider") === "claude" ? ("claude" as const) : ("codex" as const);
+  if (get("aiModels") === undefined && get("aiModel"))
+    set("aiModels", JSON.stringify({ [provider()]: get("aiModel") }));
+  const models = (): NonNullable<Preferences["aiModels"]> => JSON.parse(get("aiModels") ?? "{}");
+  const codexRuntime = () => ({
+    codexPath: get("codexPath") ?? "",
+    codexHome: get("codexHome") ?? "",
+  });
+  const routing = () => {
+    const aiProvider = provider();
+    return {
+      aiRouting: get("aiRouting") === "true",
+      aiProvider,
+      ...(aiProvider === "codex" && codexRuntime()),
+      aiModel: models()[aiProvider] ?? "",
+    };
+  };
   return {
+    routing,
     notificationHistory: ({ owner, history }: HistoryRequest): NotificationHistory => {
       const key = "notifications:" + owner;
       const saved = history ?? JSON.parse(get(key) ?? "null") ?? emptyHistory;
@@ -196,6 +235,12 @@ export function openStore(path: string) {
         .map(({ id }) => id);
     },
     settings: async (): Promise<Settings> => ({
+      aiRouting: get("aiRouting") === "true",
+      aiProvider: provider(),
+      aiModels: models(),
+      ...codexRuntime(),
+      spaceMcp: get("spaceMcp") === "true",
+      channelMcp: get("channelMcp") === "true",
       theme: (get("theme") as Theme | undefined) ?? "dark",
       sounds: get("sounds") !== "false",
       debug: get("debug") === "true",
@@ -214,7 +259,7 @@ export function openStore(path: string) {
       for (const [key, value] of Object.entries(preferences))
         set(
           key,
-          key === "collapsedChannelCategories" || key === "channelOrder"
+          key === "collapsedChannelCategories" || key === "channelOrder" || key === "aiModels"
             ? JSON.stringify(value)
             : String(value),
         );
@@ -226,11 +271,11 @@ export function openStore(path: string) {
       set("server", server);
       set("userAgent", userAgent);
     },
-    account: (owner: string) => accountStore(db, owner),
+    account: (owner: string, onMention?: MentionListener) => accountStore(db, owner, onMention),
   };
 }
 
-function accountStore(db: Database, owner: string) {
+function accountStore(db: Database, owner: string, onMention?: MentionListener) {
   db.transaction(() => {
     if (db.query("select 1 from spaces where owner = ?").get(owner)) return;
     defaultSpaces.forEach(({ id, name }, position) =>
@@ -252,9 +297,18 @@ function accountStore(db: Database, owner: string) {
   // The server's view of the thread: unread until the user views its latest post.
   const isUnread =
     "json_extract(data, '$.last_viewed_at') < coalesce(json_extract(data, '$.last_reply_at'), last_at)";
-  const columns = `data, space, settled, ${isUnread} as unread`;
-  type Row = { data: string; space: string; settled: number; unread: number };
-  const filed = ({ data, space, settled, unread }: Row): Filed => ({
+  const columns = `customTags, tags, data, space, settled, ${isUnread} as unread`;
+  type Row = {
+    customTags: string | null;
+    tags: string | null;
+    data: string;
+    space: string;
+    settled: number;
+    unread: number;
+  };
+  const filed = ({ customTags, tags, data, space, settled, unread }: Row): Filed => ({
+    ...(customTags && { customTags: JSON.parse(customTags) }),
+    ...(tags && { tags: JSON.parse(tags) }),
     data,
     space,
     settled: settled === 1,
@@ -287,16 +341,24 @@ function accountStore(db: Database, owner: string) {
 
   // A thread that got a new message comes back from wherever the user settled it.
   const saveThread = ({ id, lastAt, data, mention }: Stored) => {
-    const destination =
-      mention && spaceRules().find((rule) => rule.channelIds.includes(mention.channelId))?.spaceId;
+    const previous =
+      mention &&
+      db
+        .query<{ count: number }, [string, string]>(
+          "select coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
+        )
+        .get(owner, id);
+    const fresh = !!mention && JSON.parse(data).unread_mentions > (previous?.count ?? 0);
+    const destination = fresh
+      ? spaceRules().find((rule) => rule.channelIds.includes(mention.channelId))?.spaceId
+      : undefined;
     // Replaying an unread thread must not undo a manual move.
-    return filed(
+    const row = filed(
       db
         .query<Row, [string, string, number, string, string | null]>(
           `insert into threads (id, owner, last_at, data, space) values (?, ?, ?, ?, coalesce(?5, 'guest'))
            on conflict (owner, id) do update set
-             space = case when threads.space = 'guest' and ?5 is not null and
-               json_extract(excluded.data, '$.unread_mentions') > coalesce(json_extract(data, '$.unread_mentions'), 0)
+             space = case when threads.space = 'guest' and ?5 is not null
                then excluded.space else space end,
              settled = settled and excluded.last_at <= last_at,
              last_at = excluded.last_at,
@@ -305,6 +367,9 @@ function accountStore(db: Database, owner: string) {
         )
         .get(id, owner, lastAt, data, destination ?? null)!,
     );
+    // Backfill tags on older caches without routing an already-seen mention.
+    if (mention && (fresh || !row.tags)) onMention?.(row, fresh && !destination);
+    return row;
   };
   const horizon = (teamId: string) =>
     db
@@ -330,6 +395,17 @@ function accountStore(db: Database, owner: string) {
       db.run(
         "insert into spaces (owner, id, name, position) values (?, ?, ?, (select coalesce(min(position), 0) - 1 from spaces where owner = ?1))",
         [owner, crypto.randomUUID(), named(change.name)],
+      );
+    if (change?.type === "describe" && change.id !== guest)
+      db.run(
+        "update spaces set description=?,aiEnabled=?,tags=coalesce(?,tags) where owner=? and id=?",
+        [
+          change.description.trim(),
+          Number(change.aiEnabled),
+          change.tags ? JSON.stringify(change.tags) : null,
+          owner,
+          change.id,
+        ],
       );
     if (change?.type === "rename")
       db.run("update spaces set name = ? where owner = ? and id = ?", [
@@ -366,8 +442,8 @@ function accountStore(db: Database, owner: string) {
       }
     }
     const listed = db
-      .query<Space, [string]>(
-        "select id, name from spaces where owner = ? order by position, rowid",
+      .query<Omit<Space, "tags"> & { tags: string | null }, [string]>(
+        "select id, name, description, aiEnabled, tags from spaces where owner = ? order by position, rowid",
       )
       .all(owner);
     if (change?.type === "move") {
@@ -382,7 +458,10 @@ function accountStore(db: Database, owner: string) {
         "select channel_id, space_id from channel_pins where owner = ? order by rowid",
       )
       .all(owner);
-    return listed.map(({ id, name }) => ({
+    return listed.map(({ id, name, description, aiEnabled, tags }) => ({
+      tags: tags ? (JSON.parse(tags) as string[]) : undefined,
+      description: description || undefined,
+      aiEnabled: aiEnabled ? true : undefined,
       id,
       name,
       pinnedChannelIds: pins.filter((pin) => pin.space_id === id).map((pin) => pin.channel_id),
@@ -391,6 +470,35 @@ function accountStore(db: Database, owner: string) {
 
   return {
     spaceRules,
+    editThreads: db.transaction(
+      (edits: { threadId: string; spaceId?: string; fromSpaceId?: string; tags?: string[] }[]) => {
+        const rows = new Map<string, Filed>();
+        const update = db.query<Row, [string | null, string | null, string, string, string | null]>(
+          `update threads set space=coalesce(?1,space), customTags=coalesce(?2,customTags)
+         where owner=?3 and id=?4 and (?5 is null or space=?5)
+         and (?1 is null or exists (select 1 from spaces where owner=?3 and id=?1))
+         returning ${columns}`,
+        );
+        for (const { threadId, spaceId, fromSpaceId, tags } of edits) {
+          if (rows.has(threadId)) throw new Error("Duplicate thread " + threadId);
+          const row = update.get(
+            spaceId ?? null,
+            tags ? JSON.stringify(tags) : null,
+            owner,
+            threadId,
+            fromSpaceId ?? null,
+          );
+          if (!row)
+            throw new Error(
+              "Unknown destination, missing thread or changed source for " + threadId,
+            );
+          rows.set(threadId, filed(row));
+        }
+        return rows;
+      },
+    ),
+    tag: (id: string, tags: string[]) =>
+      db.run("update threads set tags=? where owner=? and id=?", [JSON.stringify(tags), owner, id]),
     saveThread,
     horizon,
     setHorizon,
@@ -489,7 +597,7 @@ function accountStore(db: Database, owner: string) {
      */
     threads: async (
       teamIds: readonly string[],
-      { space, settled, cursor }: Place & { cursor?: string },
+      { space, settled, cursor, limit = pageSize }: Place & { cursor?: string; limit?: number },
       older: Older,
       onRouted?: (rows: Map<string, Filed>) => Promise<void>,
     ): Promise<{ threads: Filed[]; cursor?: string }> => {
@@ -520,13 +628,13 @@ function accountStore(db: Database, owner: string) {
              where owner = ? and space = ? and settled = ? and last_at >= ? and (last_at, id) < (?, ?)
              order by last_at desc, id desc limit ?`,
           )
-          .all(owner, space, settled ? 1 : 0, floor, after.at, after.id, pageSize);
+          .all(owner, space, settled ? 1 : 0, floor, after.at, after.id, limit);
         const last = rows.at(-1);
-        if (rows.length === pageSize || !edge)
+        if (rows.length === limit || !edge)
           return {
             threads: rows.map(filed),
             cursor:
-              rows.length === pageSize && last
+              rows.length === limit && last
                 ? JSON.stringify({ at: last.last_at, id: last.id })
                 : undefined,
           };

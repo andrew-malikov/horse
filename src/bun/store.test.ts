@@ -411,3 +411,38 @@ it("moves a space across its neighbors and remembers the order per account", () 
       .map((s) => s.name),
   ).toEqual(["Imbox", "Guest"]);
 });
+
+it("keeps routing preferences, descriptions and mention tags without rerouting on restart", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const database = openStore(path);
+  const prefs = {
+    aiRouting: true,
+    aiProvider: "claude",
+    aiModels: { claude: "sonnet", codex: "mini" },
+  } as const;
+  database.setPreferences(prefs);
+  const account = database.account("me");
+  account.spaces({ type: "describe", id: "imbox", description: "  On call  ", aiEnabled: true });
+  const thread = {
+    id: "t",
+    lastAt: 10,
+    data: JSON.stringify({ unread_mentions: 1 }),
+    mention: { channelId: "ops" },
+  };
+  account.saveThread(thread);
+  account.tag("t", ["@ops"]);
+  const reopened = openStore(path);
+  expect(reopened.routing()).toEqual({ aiRouting: true, aiProvider: "claude", aiModel: "sonnet" });
+  reopened.setPreferences({ aiProvider: "codex" });
+  expect(reopened.routing().aiModel).toBe("mini");
+  const fresh: string[] = [];
+  const mine = reopened.account("me", (row, route) => {
+    if (route) fresh.push(row.space);
+  });
+  expect(mine.spaces()[0]).toMatchObject({ description: "On call", aiEnabled: true });
+  expect(reopened.account("other").spaces()[0]?.description).toBeUndefined();
+  expect(mine.saveThread(thread).tags).toEqual(["@ops"]);
+  expect(fresh).toEqual([]);
+  mine.saveThread({ ...thread, data: JSON.stringify({ unread_mentions: 2 }) });
+  expect(fresh).toEqual(["guest"]);
+});

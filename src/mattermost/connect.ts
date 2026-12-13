@@ -38,6 +38,8 @@ import type { BotDialog, DialogAnswer } from "@domain/bot";
 import { botDialogs } from "./bot-dialogs";
 import { calendar } from "./calendar";
 import { cached } from "./cached";
+import { destinations, mentionReader, routingPrompt, type Classify } from "./routing";
+import { organizer } from "./organize";
 import { categorize } from "./categories";
 import { postText } from "./attachments";
 import { searchMattermost, suggestSearchValues } from "./search";
@@ -66,6 +68,7 @@ const timeZone = (zone: UserProfile["timezone"]) =>
     : zone?.manualTimezone) || undefined;
 
 type Host = {
+  classify?: Classify;
   socket: (url: string, headers: HeadersInit) => WebSocket;
 
   escapeHTML: (text: string) => string;
@@ -76,7 +79,7 @@ type Host = {
  * current over the websocket.
  */
 export async function connectMattermost(
-  { socket: openSocket, escapeHTML }: Host,
+  { socket: openSocket, escapeHTML, classify }: Host,
   connection: Connection,
   database: ReturnType<typeof openStore>,
   onThread: (thread: Thread) => void,
@@ -128,7 +131,15 @@ export async function connectMattermost(
   };
   const channel = cached((id) => client.getChannel(id));
   const owner = JSON.stringify([url, me.id]);
-  const store = database.account(owner);
+  const addressedPosts = new Map<string, Post>();
+  let routing = Promise.resolve();
+  let pending = Promise.resolve();
+  const store = database.account(owner, (snapshot, unmatched) => {
+    const enabled = unmatched && database.routing().aiRouting;
+    pending = pending
+      .then(() => handleMention(snapshot, enabled))
+      .catch((error) => log.error("mattermost", "mention routing", { error }));
+  });
   const channelOf = cached(async (id) => describe(await channel(id)));
   const {
     toMessage,
@@ -200,7 +211,7 @@ export async function connectMattermost(
 
   const toThread = async (
     { id, post, reply_count, last_reply_at, last_viewed_at }: UserThreadWithPost,
-    { space, settled, unread }: Place & { unread: boolean },
+    { space, settled, unread, tags, customTags }: Filed,
   ): Promise<Thread> => {
     channels.set(id, post.channel_id);
     return {
@@ -208,6 +219,7 @@ export async function connectMattermost(
       space,
       settled,
       unread,
+      tags: customTags ? [...new Set([...(tags ?? []), ...customTags])] : tags,
       lastViewedAt: last_viewed_at,
       ...(await channelOf(post.channel_id)),
       text: postText(post),
@@ -254,6 +266,8 @@ export async function connectMattermost(
       !closed &&
       row?.data === filed.data &&
       row.space === filed.space &&
+      JSON.stringify(row.tags) === JSON.stringify(filed.tags) &&
+      JSON.stringify(row.customTags) === JSON.stringify(filed.customTags) &&
       row.settled === filed.settled
     );
   };
@@ -266,6 +280,61 @@ export async function connectMattermost(
     const thread = await toThread(raw, filed);
     if (current(thread.id, filed)) onThread(thread);
   };
+  const readMention = mentionReader(client, me);
+  async function handleMention(initial: Filed, enabled: boolean) {
+    if (closed) return;
+    const raw: UserThreadWithPost = JSON.parse(initial.data);
+    const { id } = raw;
+    const live = addressedPosts.get(id);
+    addressedPosts.delete(id);
+    const { tags, text } = await readMention(raw, live);
+    const row = store.thread(id);
+    if (closed || !row) return;
+    const latest: UserThreadWithPost = JSON.parse(row.data);
+    if (latest.unread_mentions > raw.unread_mentions) return;
+    store.tag(id, tags);
+    if (tags.length || row.tags?.length) {
+      await publishThread(latest, store.thread(id)!);
+    }
+    if (enabled && initial.space === guest && !initial.settled) {
+      routing = routing
+        .then(() => routeMention(raw, text))
+        .catch((error) => log.error("mattermost", "AI routing", { error }));
+    }
+  }
+  async function routeMention(raw: UserThreadWithPost, text: string) {
+    const { id, post: root } = raw;
+    const config = () => {
+      const settings = database.routing();
+      const now = store.thread(id);
+      if (
+        closed ||
+        !settings.aiRouting ||
+        now?.space !== "guest" ||
+        now.settled ||
+        JSON.parse(now.data).unread_mentions !== raw.unread_mentions ||
+        store.spaceRules().some((r) => r.channelIds.includes(root.channel_id))
+      )
+        return;
+      const spaces = destinations(store.spaces());
+      if (spaces.length) return { ...settings, spaces };
+    };
+    const route = config();
+    if (!classify || !route) return;
+    const { channel: channelName } = await channelOf(root.channel_id);
+    if (JSON.stringify(config()) !== JSON.stringify(route)) return;
+    const choice = await classify(
+      route,
+      routingPrompt(route.spaces, channelName, root.message, text),
+    );
+    if (
+      !route.spaces.some((s) => s.id === choice) ||
+      JSON.stringify(config()) !== JSON.stringify(route)
+    )
+      return;
+    const moved = store.place(id, { space: choice, settled: false })!;
+    await publishThread(JSON.parse(moved.data), moved);
+  }
   const publishRows = async (rows: Map<string, Filed>, removed = new Set<string>()) => {
     const threads = await Promise.all(
       [...rows].map(async ([id, filed]) => {
@@ -400,6 +469,10 @@ export async function connectMattermost(
         const addressed =
           directMessage ||
           (data.mentions && (JSON.parse(data.mentions) as string[]).includes(me.id));
+        if (addressed && !directMessage && post.user_id !== me.id) {
+          addressedPosts.set(post.root_id || post.id, post);
+          if (addressedPosts.size > 100) addressedPosts.delete(addressedPosts.keys().next().value!);
+        }
         if (addressed || !post.root_id) updates.channelsChanged();
         if (!visiblePost(post)) return;
         const followed = post.root_id && store.thread(post.root_id);
@@ -521,6 +594,22 @@ export async function connectMattermost(
     ((await client.getUserPreferences(me.id)) ?? [])
       .filter(({ category }) => category === "flagged_post")
       .map(({ name }) => name);
+  const threadRows = (query: Place & { cursor?: string; limit?: number }) =>
+    store.threads(
+      teamIds,
+      query,
+      async (teamId, before) => {
+        const { threads } = await client.getUserThreads(me.id, teamId, {
+          before,
+          perPage: pageSize,
+        });
+        return {
+          threads: threads.map(stored),
+          before: threads.length === pageSize ? threads.at(-1)!.id : null,
+        };
+      },
+      publishRows,
+    );
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
     online: () => updates.online,
@@ -687,21 +776,7 @@ export async function connectMattermost(
     },
     /** A page of the threads filed at the place, newest first. */
     threads: async (query: Place & { cursor?: string }): Promise<ThreadPage> => {
-      const page = await store.threads(
-        teamIds,
-        query,
-        async (teamId, before) => {
-          const { threads } = await client.getUserThreads(me.id, teamId, {
-            before,
-            perPage: pageSize,
-          });
-          return {
-            threads: threads.map(stored),
-            before: threads.length === pageSize ? threads.at(-1)!.id : null,
-          };
-        },
-        publishRows,
-      );
+      const page = await threadRows(query);
       return {
         threads: await Promise.all(page.threads.map((t) => toThread(JSON.parse(t.data), t))),
         cursor: page.cursor,
@@ -784,6 +859,42 @@ export async function connectMattermost(
       );
       return results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
     },
+    joinedChannels: async () =>
+      (await myChannels()).map(({ id, name, display_name }) => ({
+        id,
+        name,
+        displayName: display_name,
+      })),
+    recentThreads: async (query: Place & { cursor?: string; limit: number }) => {
+      const page = await threadRows(query);
+      return {
+        cursor: page.cursor,
+        threads: await Promise.all(
+          page.threads.map(async ({ data, tags, customTags, unread, space, settled }) => {
+            const { id, post, reply_count, last_reply_at }: UserThreadWithPost = JSON.parse(data);
+            return {
+              id,
+              space,
+              settled,
+              unread,
+              channelId: post.channel_id,
+              channel: (await channelOf(post.channel_id)).channel,
+              text: postText(post).slice(0, 1000),
+              replies: reply_count,
+              lastAt: Math.max(last_reply_at, post.create_at),
+              tags: customTags ?? [],
+              mentionTags: tags ?? [],
+            };
+          }),
+        ),
+      };
+    },
+    editThreads: async (edits: Parameters<typeof store.editThreads>[0]) => {
+      const rows = store.editThreads(edits);
+      await publishRows(rows);
+      return [...rows.keys()];
+    },
+    organizer: organizer(client, me.id, teams, () => updates.channelsChanged()),
     spaceRules: (rules?: SpaceRule[]) => store.spaceRules(rules),
     spaces: (change?: SpaceChange) => store.spaces(change),
     /** Files the thread at the place. */

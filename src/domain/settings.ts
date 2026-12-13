@@ -19,8 +19,23 @@ export type Connection = {
 /** Horse can only reach Mattermost with both. */
 export const isConfigured = ({ server, token }: Connection) => server !== "" && token !== "";
 
+export function isChatZone(server: string) {
+  const url = URL.parse(server);
+  return (
+    url?.protocol === "https:" &&
+    ["chatzone.o3t.ru", "chatzone.o3.ru", "chatzone.o3team.ru"].includes(url.host)
+  );
+}
+
 /** Choices that apply as soon as they change. */
 export type Preferences = {
+  readonly spaceMcp?: boolean;
+  readonly channelMcp?: boolean;
+  readonly aiRouting?: boolean;
+  readonly aiProvider?: "codex" | "claude";
+  readonly codexPath?: string;
+  readonly codexHome?: string;
+  readonly aiModels?: Partial<Record<"codex" | "claude", string>>;
   readonly theme: Theme;
   readonly sounds: boolean;
   readonly debug: boolean;
@@ -36,4 +51,8 @@ export type Preferences = {
   readonly hideEmpty: boolean;
 };
 
-export type Settings = Connection & Preferences;
+export type Settings = Connection &
+  Preferences & {
+    readonly mcpPath?: string;
+    readonly adapters?: { codex: boolean; claude: boolean };
+  };

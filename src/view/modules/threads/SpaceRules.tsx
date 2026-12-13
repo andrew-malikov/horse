@@ -62,6 +62,7 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
   const channels = new Map(
     categories?.flatMap((group) => group.channels.map((channel) => [channel.id, channel] as const)),
   );
+  const settings = AppActor.useSelector((s) => s.context.settings);
   const [rules, setRules] = useState<(SpaceRule & { key: string })[]>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -96,9 +97,18 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
         disabled={saving}
         className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm"
       >
-        {!rules.length && (
-          <p className="text-muted-foreground">No rules yet. New threads go to Guest.</p>
-        )}
+        <div className="space-y-2 border-b pb-4">
+          <h3 className="font-medium">AI routing · {settings.aiRouting ? "On" : "Off"}</h3>
+          <p className="text-muted-foreground">
+            Use the sparkles button in Spaces to toggle. Unmatched mentions send the channel, root
+            post, mention and opted-in space descriptions to your ACP provider. Configure each space
+            under Description & AI.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Choose your provider and model in Settings → Providers.
+          </p>
+        </div>
+        {!rules.length && <p className="text-muted-foreground">No channel rules yet.</p>}
         {rules.map((rule, index) => {
           const { channelIds, spaceId } = rule;
           const overlaps = channelIds.flatMap((id) => {

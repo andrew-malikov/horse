@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,6 +9,8 @@ import { Updater } from "electrobun/main/updater";
 import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/events";
 import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
+import { installAdapter, installedAdapters } from "./acp";
+import { channelServer, serveChannels, spaceTools } from "./mcp";
 import { connections } from "./connection";
 import type { Question } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
@@ -53,6 +56,22 @@ const {
   ),
 );
 
+const mcpDirectory = join(homedir(), ".horse", channel);
+let stopMcp: (() => void) | undefined;
+let channelMcp = !!settings.channelMcp;
+let spaceMcp = !!settings.spaceMcp;
+function enableMcp() {
+  stopMcp?.();
+  stopMcp = undefined;
+  if (channelMcp || spaceMcp)
+    stopMcp = serveChannels(mcpDirectory, () => {
+      const server = channelServer(channelMcp ? mattermost : undefined);
+      if (spaceMcp) spaceTools(server, mattermost, () => rpc.send.spacesChanged(undefined));
+      return server;
+    });
+}
+enableMcp();
+
 // shortcut: no agent yet, it echoes the question; wire the agent harness here.
 const agent = async ({ text }: Question) => `You asked "${text}". A real agent would answer here.`;
 
@@ -80,9 +99,19 @@ const logged = <T extends Record<string, (...args: never[]) => unknown>>(handler
 const rpc = BrowserView.defineRPC<HorseRPC>({
   handlers: {
     requests: logged({
-      settings: store.settings,
+      installAdapter,
+      settings: async () => ({
+        mcpPath: join(mcpDirectory, "mcp.sock"),
+        ...(await store.settings()),
+        adapters: installedAdapters(),
+      }),
       setPreferences: (preferences) => {
         store.setPreferences(preferences);
+        if (preferences.channelMcp !== undefined || preferences.spaceMcp !== undefined) {
+          channelMcp = preferences.channelMcp ?? channelMcp;
+          spaceMcp = preferences.spaceMcp ?? spaceMcp;
+          enableMcp();
+        }
         if (preferences.debug !== undefined) setDebug(preferences.debug);
       },
       signIn: async (server) => {
@@ -180,6 +209,7 @@ function beforeQuit(event: ElectrobunEvent<unknown, { allow: boolean }>) {
   event.response = { allow: false };
   if (shutdown === "leaving") return;
   shutdown = "leaving";
+  stopMcp?.();
   void rpc.request
     .leaveMeetings(undefined, { maxRequestTime: 2500 })
     .catch((error) => {

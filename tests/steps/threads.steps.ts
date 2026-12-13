@@ -2414,3 +2414,76 @@ When("I move the space {string} down", async ({ page }, name: string) => {
     .click();
   await page.getByRole("menuitem", { name: "Move down" }).click();
 });
+
+Given("I am connected to ChatZone", ({ page }) =>
+  open(page, mockBackend({ server: "https://chatzone.o3t.ru", token: "mock" })),
+);
+
+Then("I can open my work inbox in the browser", async ({ page }) => {
+  await expect(
+    page.getByRole("main").getByRole("link", { name: "Open Outlook in browser" }),
+  ).toHaveAttribute("href", "https://owa.ozon.ru/owa/#path=/mail");
+});
+
+Then("the work email mode is unavailable", async ({ page }) => {
+  await expect(page.getByRole("radio", { name: "Calendar" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Email" })).toHaveCount(0);
+});
+
+async function openSpaceDescription(page: Page, name: string) {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: name + " actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Description & AI…" }).click();
+  return page.getByRole("dialog", { name });
+}
+
+When(
+  "I include {string} in AI routing for {string}",
+  async ({ page }, name: string, description: string) => {
+    const dialog = await openSpaceDescription(page, name);
+    await dialog.getByLabel("Space description").fill(description);
+    await dialog.getByLabel("Include in AI routing").check();
+    await dialog.getByRole("button", { name: "Save" }).click();
+  },
+);
+Then(
+  "{string} still accepts AI routing for {string}",
+  async ({ page }, name: string, description: string) => {
+    const dialog = await openSpaceDescription(page, name);
+    await expect(dialog.getByLabel("Space description")).toHaveValue(description);
+    await expect(dialog.getByLabel("Include in AI routing")).toBeChecked();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  },
+);
+When(
+  "I select the routing model {string} for {string}",
+  async ({ page }, model: string, provider: string) => {
+    const dialog = page.getByRole("dialog", { name: "Settings / Providers" });
+    await dialog.getByRole("button", { name: new RegExp("^" + provider) }).click();
+    const use = dialog.getByRole("button", { name: "Use for routing" });
+    if (await use.isVisible()) await use.click();
+    await dialog.getByLabel("Model").fill(model);
+    await dialog.getByRole("button", { name: "Close" }).click();
+  },
+);
+Then(
+  "the routing model is {string} for {string}",
+  async ({ page }, model: string, provider: string) => {
+    const dialog = page.getByRole("dialog", { name: "Settings / Providers" });
+    await expect(dialog.getByRole("button", { name: new RegExp("^" + provider) })).toContainText(
+      "Used for routing",
+    );
+    await expect(dialog.getByLabel("Model")).toHaveValue(model);
+  },
+);
+When("I toggle AI routing", async ({ page }) => {
+  await page.getByRole("button", { name: "AI routing" }).click();
+});
+Then(/^AI routing is (enabled|disabled)$/, async ({ page }, state: string) => {
+  await expect(page.getByRole("button", { name: "AI routing" })).toHaveAttribute(
+    "aria-pressed",
+    String(state === "enabled"),
+  );
+});

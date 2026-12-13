@@ -17,10 +17,12 @@
     "release": "electrobun prepare && vp build && electrobun build --env=stable"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "^2.15.0",
     "@effect/platform-node": "4.1.5",
     "@lexical/react": "^0.54.0",
     "@mattermost/client": "^11.9.0",
     "@mattermost/types": "^11.9.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@xstate/react": "^6.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -38,7 +40,8 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.7.1",
-    "xstate": "^5.33.4"
+    "xstate": "^5.33.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@effect/vitest": "4.1.5",

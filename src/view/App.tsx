@@ -15,6 +15,7 @@ import { type Backend, ConversationServices, fetchConversation } from "./backend
 import { accountKey, lastPage, remember } from "./preferences";
 import { BotPrompt, useBotForm } from "./modules/threads/BotDialogs";
 import { TodayMeetings } from "./modules/calendar/TodayMeetings";
+import { MailView } from "./modules/MailView";
 import { Calendar } from "./modules/calendar/Calendar";
 import { CommandPalette } from "./modules/palette/CommandPalette";
 import { ProfileMenu } from "./modules/profile/ProfileMenu";
@@ -136,9 +137,10 @@ function Layout({ backend }: { backend: Backend }) {
     s.matches("ready") && s.context.me ? accountKey(s.context.settings.server, s.context.me) : null,
   );
   const calendarPage = page?.kind === "calendar";
+  const mailPage = page?.kind === "mail";
   const meetingPage = page?.kind === "meeting";
   const conversation = AppActor.useSelector(({ context }) =>
-    context.page?.kind === "meeting" || context.page?.kind === "calendar"
+    context.page && context.page.kind !== "thread" && context.page.kind !== "channel"
       ? context.pageHistory.back.findLast(
           (entry) => entry.kind === "thread" || entry.kind === "channel",
         )
@@ -161,14 +163,15 @@ function Layout({ backend }: { backend: Backend }) {
   const bot = useBotForm(backend, account, page?.kind === "channel" ? page.id : channelId);
   const replies = selected?.replies ?? details?.replies;
   const place = selected ?? details?.place;
-  const name = meetingPage || calendarPage ? page.name : conversationName;
+  const showConversation = !calendarPage && !meetingPage && !mailPage;
+  const name = !showConversation ? page.name : conversationName;
   useEffect(() => {
-    if (!account || page?.kind === "meeting") return;
+    if (!account || page?.kind === "meeting" || mailPage) return;
     remember(
       "horse.page." + account,
       page ? JSON.stringify({ kind: page.kind, id: page.id, name }) : null,
     );
-  }, [account, page, name]);
+  }, [account, page, name, mailPage]);
   const signIn = useSignIn(backend.signIn);
   const showConnectPrompt = AppActor.useSelector(
     (s) =>
@@ -239,7 +242,7 @@ function Layout({ backend }: { backend: Backend }) {
                     {name ?? "Horse"}
                   </span>
                 )}
-                {!calendarPage && !meetingPage && replies !== undefined && (
+                {showConversation && replies !== undefined && (
                   <small className="text-muted-foreground ml-2 shrink-0 font-normal">
                     {replies + 1} messages
                   </small>
@@ -248,7 +251,7 @@ function Layout({ backend }: { backend: Backend }) {
                   <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
                     <PageHistoryButtons />
                     {meetingPage && <MeetingHeaderControls id={page.id} />}
-                    {!calendarPage && !meetingPage && page && place && (
+                    {showConversation && page && place && (
                       <SettleButton threadId={page.id} place={place} />
                     )}
                     {page?.kind === "thread" && <ThreadBookmark id={page.id} />}
@@ -266,7 +269,7 @@ function Layout({ backend }: { backend: Backend }) {
                 <div className="electrobun-webkit-app-region-no-drag mr-2 ml-auto flex items-center gap-1">
                   {account && (
                     <TodayMeetings
-                      hidden={calendarPage || meetingPage}
+                      hidden={!showConversation}
                       key={account}
                       account={account}
                       calendarEvents={backend.calendarEvents}
@@ -292,7 +295,8 @@ function Layout({ backend }: { backend: Backend }) {
                       sidebar={calendarSidebar}
                     />
                   )}
-                  <div className={meetingPage || calendarPage ? "hidden" : "contents"}>
+                  {account && <MailView key={account} active={mailPage} />}
+                  <div className={showConversation ? "contents" : "hidden"}>
                     {conversation && conversationName ? (
                       <BotPrompt value={bot.prompt}>
                         <Conversation
@@ -335,7 +339,12 @@ function Layout({ backend }: { backend: Backend }) {
           searchValues={searchValues}
           onSettings={() => setSettingsSection("appearance")}
         />
-        <SettingsDialog signIn={signIn} section={settingsSection} onSection={setSettingsSection} />
+        <SettingsDialog
+          backend={backend}
+          signIn={signIn}
+          section={settingsSection}
+          onSection={setSettingsSection}
+        />
       </SavedPostsProvider>
     </SidebarProvider>
   );

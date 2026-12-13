@@ -145,6 +145,9 @@ export type Question = {
 export type Space = {
   readonly id: string;
   readonly name: string;
+  readonly description?: string;
+  readonly tags?: readonly string[];
+  readonly aiEnabled?: boolean;
   readonly pinnedChannelIds?: readonly string[];
 };
 
@@ -156,6 +159,13 @@ export const guest = "guest";
 
 /** An edit to the user's spaces; a new space goes on top. */
 export type SpaceChange =
+  | {
+      type: "describe";
+      id: string;
+      description: string;
+      aiEnabled: boolean;
+      tags?: readonly string[];
+    }
   | { readonly type: "move"; readonly id: string; readonly target: string }
   | { readonly type: "add"; readonly name: string }
   | { readonly type: "rename"; readonly id: string; readonly name: string }
@@ -163,7 +173,7 @@ export type SpaceChange =
   | { readonly type: "pin"; readonly channelId: string; readonly spaceId: string | null };
 
 /** Move a space into the target's position, shifting the intervening spaces. */
-export function moveSpace(spaces: Space[], id: string, target: string) {
+export function moveSpace<T extends { id: string }>(spaces: T[], id: string, target: string) {
   const from = spaces.findIndex((space) => space.id === id);
   const to = spaces.findIndex((space) => space.id === target);
   if (from < 0 || to < 0 || from === to) return;
@@ -182,6 +192,7 @@ export type Place = { readonly space: string; readonly settled: boolean };
 
 /** A Mattermost thread as the list shows it; its messages load when it is opened. */
 export type Thread = Place & {
+  readonly tags?: readonly string[];
   readonly lastViewedAt?: number;
   readonly id: string;
   readonly channel: string;

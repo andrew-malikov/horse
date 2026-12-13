@@ -22,7 +22,7 @@ export type Page =
       anchor?: Anchor | null;
     }
   | {
-      kind: "meeting" | "calendar";
+      kind: "meeting" | "calendar" | "mail";
       id: string;
       name: string;
       link?: never;

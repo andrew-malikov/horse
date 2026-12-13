@@ -1,3 +1,4 @@
+import { isChatZone } from "@domain/settings";
 import type { Group } from "@mattermost/types/groups";
 import { type Client4, ClientError } from "@mattermost/client";
 import type { UserProfile, UserStatus } from "@mattermost/types/users";
@@ -37,9 +38,7 @@ export function directory(
       link?: string;
     };
   };
-  const chatZone = ["chatzone.o3t.ru", "chatzone.o3.ru", "chatzone.o3team.ru"].includes(
-    new URL(url).hostname,
-  );
+  const chatZone = isChatZone(url);
   async function onVacation(id: string) {
     const response = await authenticatedRequest(url + "/api/v5/users/extended", {
       method: "POST",
