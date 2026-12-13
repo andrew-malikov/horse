@@ -1,11 +1,11 @@
 import { AtSign, Bell, CalendarPlus, MessageCircle, MessagesSquare, Settings } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AppActor } from "./app-machine";
 import { Button } from "./components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover";
 import { SidebarTrigger } from "./components/ui/sidebar";
 import { MeetingPipToggle } from "./modules/threads/Meeting";
-import { noticeId, type Notice } from "./notifications";
+import { noticeId, type Notice } from "@domain/notifications";
 
 export function BottomBar({ sidebar, onSettings }: { sidebar: boolean; onSettings: () => void }) {
   return (
@@ -85,14 +85,18 @@ function Notifications() {
   const { send } = AppActor.useActorRef();
   const items = AppActor.useSelector((s) => s.context.notices);
   const [open, setOpen] = useState(false);
-  const [seen, setSeen] = useState<Notice>();
-  const unread = !open && items.length > 0 && items[0] !== seen;
+  useEffect(() => {
+    if (!items.length) return;
+    const timer = setInterval(() => send({ type: "expireNotifications" }), 60_000);
+    return () => clearInterval(timer);
+  }, [items.length, send]);
+  const unread = AppActor.useSelector((s) => s.context.notificationsUnread) && !open;
   return (
     <Popover
       open={open}
       onOpenChange={(value) => {
         setOpen(value);
-        if (!value) setSeen(items[0]);
+        if (!value) send({ type: "notificationsSeen" });
       }}
     >
       <PopoverTrigger asChild>
@@ -134,44 +138,45 @@ function Notifications() {
           </p>
         )}
         <ol className="max-h-[min(65vh,28rem)] divide-y overflow-y-auto">
-          {items.map((item) => {
-            const Icon = icons[item.kind];
-            return (
-              <li key={noticeId(item)}>
-                <button
-                  type="button"
-                  className="hover:bg-accent focus-visible:bg-accent flex w-full gap-3 px-4 py-3 text-left text-sm outline-none"
-                  onClick={() => {
-                    setOpen(false);
-                    setSeen(items[0]);
-                    if (item.kind === "meeting")
-                      send({
-                        type: "openCalendar",
-                        appointment: { id: item.event.id, start: item.event.start },
-                      });
-                    else
-                      send({
-                        type: "openSearchResult",
-                        result: { kind: "message", id: item.postId },
-                      });
-                  }}
-                >
-                  <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{heading(item)}</span>
-                    <span className="text-muted-foreground line-clamp-2 wrap-anywhere">
-                      {item.kind === "meeting"
-                        ? item.event.title + " · " + date.format(item.event.start)
-                        : item.text}
+          {open &&
+            items.map((item) => {
+              const Icon = icons[item.kind];
+              return (
+                <li key={noticeId(item)}>
+                  <button
+                    type="button"
+                    className="hover:bg-accent focus-visible:bg-accent flex w-full gap-3 px-4 py-3 text-left text-sm outline-none"
+                    onClick={() => {
+                      setOpen(false);
+                      send({ type: "notificationsSeen" });
+                      if (item.kind === "meeting")
+                        send({
+                          type: "openCalendar",
+                          appointment: { id: item.event.id, start: item.event.start },
+                        });
+                      else
+                        send({
+                          type: "openSearchResult",
+                          result: { kind: "message", id: item.postId },
+                        });
+                    }}
+                  >
+                    <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{heading(item)}</span>
+                      <span className="text-muted-foreground line-clamp-2 wrap-anywhere">
+                        {item.kind === "meeting"
+                          ? item.event.title + " · " + date.format(item.event.start)
+                          : item.text}
+                      </span>
+                      <time className="text-muted-foreground mt-1 block text-xs">
+                        {date.format(item.at)}
+                      </time>
                     </span>
-                    <time className="text-muted-foreground mt-1 block text-xs">
-                      {date.format(item.at)}
-                    </time>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+                  </button>
+                </li>
+              );
+            })}
         </ol>
       </PopoverContent>
     </Popover>

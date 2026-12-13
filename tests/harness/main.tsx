@@ -2,16 +2,20 @@ import "@view/index.css";
 
 import { createRoot } from "react-dom/client";
 
+import { leaveMeetings } from "../../src/jitsi/conference";
 import { App } from "@view/App";
 import { MeetingPip } from "@view/modules/threads/MeetingPip";
 
 import type { Backend, Update } from "@view/backend";
+
+window.leaveMeetings = leaveMeetings;
 
 type Host = Omit<Backend, "subscribe">;
 
 // Playwright exposes the mock host through `page.exposeFunction`, one `horse<Name>` per call.
 declare global {
   interface Window {
+    leaveMeetings: typeof leaveMeetings;
     horseSettings: Host["settings"];
     horseSetPreferences: Host["setPreferences"];
     horseSignIn: Host["signIn"];
@@ -21,7 +25,7 @@ declare global {
     horseRead: Host["read"];
     horseMe: Host["me"];
     horseSetStatus: Host["setStatus"];
-    horseClearCustomStatus: Host["clearCustomStatus"];
+    horseSetCustomStatus: Host["setCustomStatus"];
     horseLogout: Host["logout"];
     horseSpaceRules: Host["spaceRules"];
     horseSpaces: Host["spaces"];
@@ -40,6 +44,8 @@ declare global {
     horseSavedMessages: Host["savedMessages"];
     horseMessages: Host["messages"];
     horseResolveLink: Host["resolveLink"];
+    horseRequestScreenAccess: Host["requestScreenAccess"];
+    horseMeetingAction: Host["meetingAction"];
     horseMeetingRoom: Host["meetingRoom"];
     horseSearch: Host["search"];
     horseSearchValues: Host["searchValues"];
@@ -52,9 +58,11 @@ declare global {
     horsePostAction: Host["postAction"];
     horseReactionEmojis: Host["reactionEmojis"];
     horseDownload: Host["download"];
+    horseNotificationHistory: Host["notificationHistory"];
     horseDraft: Host["draft"];
     horseAsk: Host["ask"];
     horseUsers: Host["users"];
+    horseMentionPeople: Host["mentionPeople"];
     horseMention: Host["mention"];
   }
 }
@@ -71,7 +79,7 @@ const app = (
       read: (p) => window.horseRead(p),
       me: () => window.horseMe(),
       setStatus: (p) => window.horseSetStatus(p),
-      clearCustomStatus: () => window.horseClearCustomStatus(),
+      setCustomStatus: (p) => window.horseSetCustomStatus(p),
       logout: () => window.horseLogout(),
       spaceRules: (rules) => window.horseSpaceRules(rules),
       spaces: (change) => window.horseSpaces(change),
@@ -95,6 +103,8 @@ const app = (
         window.addEventListener("horse:pip", visible);
         return () => window.removeEventListener("horse:pip", visible);
       },
+      requestScreenAccess: () => window.horseRequestScreenAccess(),
+      meetingAction: (action) => window.horseMeetingAction(action),
       meetingRoom: (href) => window.horseMeetingRoom(href),
       search: (query) => window.horseSearch(query),
       searchValues: (query) => window.horseSearchValues(query),
@@ -110,9 +120,11 @@ const app = (
       },
       reactionEmojis: (term) => window.horseReactionEmojis(term),
       download: (p) => window.horseDownload(p),
+      notificationHistory: (p) => window.horseNotificationHistory(p),
       draft: (p) => window.horseDraft(p),
       ask: (q) => window.horseAsk(q),
       users: (term, id) => window.horseUsers(term, id),
+      mentionPeople: (handles) => window.horseMentionPeople(handles),
       mention: (handle) => window.horseMention(handle),
       subscribe: (listener) => {
         const receive = (event: Event) => listener((event as CustomEvent<Update>).detail);
@@ -124,5 +136,5 @@ const app = (
 );
 
 createRoot(document.getElementById("root")!).render(
-  location.hash === "#pip" ? <MeetingPip /> : app,
+  location.hash === "#pip" ? <MeetingPip onClose={() => window.close()} /> : app,
 );

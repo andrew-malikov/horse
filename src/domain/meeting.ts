@@ -1,3 +1,5 @@
+import type { Upload } from "./thread";
+
 const roomId = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
 const chatRoom = new RegExp(`^/(?:meet|meetzone)/(${roomId})/?$`, "i");
 const standaloneRoom = new RegExp(`^/(?:_auth/)?(${roomId})/?$`, "i");
@@ -29,3 +31,28 @@ export function parseMeetingLink(href: unknown): Meeting | undefined {
   const id = route.exec(url.pathname)?.[1];
   if (id) return { id: id.toLowerCase(), href: url.href };
 }
+
+export const meetingPreviewSize = { width: 384, height: 216 };
+
+export type MeetingRoom = {
+  server: string;
+  token: string;
+  chat?: { channel: string; thread?: string; name?: string };
+  guestsUntil?: number;
+  moderator: boolean;
+};
+
+export type MeetingAction =
+  | { type: "guests"; href: string; token: string }
+  | { type: "invite"; href: string; userId: string }
+  | { type: "chat"; channel: string; thread?: string; text?: string; files?: Upload[] };
+
+export type MeetingMessage = {
+  id: string;
+  name: string;
+  text: string;
+  at: number;
+  avatar?: string;
+  files?: { id: string; name: string }[];
+};
+export type MeetingResult = { guestsUntil?: number; messages?: MeetingMessage[] };

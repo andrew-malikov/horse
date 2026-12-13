@@ -29,3 +29,19 @@ Feature: Notification center
     Then picture-in-picture is disabled and the sidebar is out of view
     When I click "Settings"
     Then I see the settings "Appearance"
+
+  Scenario: Notification history remembers new activity, viewing and clearing
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And Dave mentions me in the design thread
+    And I reload the app
+    And I click "Notifications, new activity"
+    And I click "Dave mentioned you"
+    Then the message "Feels odd at first" has focus
+    When I reload the app
+    Then the notification bell has no new activity
+    When I click "Notifications"
+    And I click "Clear all"
+    And I reload the app
+    And I click "Notifications"
+    Then the notification center is empty

@@ -6,7 +6,7 @@ import { BrowserView } from "electrobun/main/browser-view";
 import { BrowserWindow } from "electrobun/main/browser-window";
 import { Updater } from "electrobun/main/updater";
 import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/events";
-import { openExternal, paths, quit } from "electrobun/main/utils";
+import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
 import { connections } from "./connection";
 import type { Question } from "@domain/thread";
@@ -100,7 +100,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         return client.me();
       },
       setStatus: async (params) => (await mattermost()).setStatus(params),
-      clearCustomStatus: async () => (await mattermost()).clearCustomStatus(),
+      setCustomStatus: async (p) => (await mattermost()).setCustomStatus(p),
       // Forgets the login here only: it is the browser's, so revoking it would sign that out too.
       logout,
       spaceRules: async (rules) => (await mattermost()).spaceRules(rules),
@@ -119,6 +119,12 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       setSaved: async (params) => (await mattermost()).setSaved(params),
       savedMessages: async ({ offset }) => (await mattermost()).savedMessages(offset),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
+      requestScreenAccess: async () => {
+        if (screenCapture.hasAccess() || screenCapture.requestAccess()) return true;
+        screenCapture.openSettings();
+        return false;
+      },
+      meetingAction: async (action) => (await mattermost()).meetingAction(action),
       meetingRoom: async (href) => (await mattermost()).meetingRoom(href),
       resolveLink: async (href) => (await mattermost()).resolveLink(href),
       search: async (query) => (await mattermost()).search(query),
@@ -133,12 +139,15 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       reactionEmojis: async (term) => (await mattermost()).reactionEmojis(term),
       download: async ({ id, name }) =>
         saveDownload(paths.downloads, name, await (await mattermost()).download(id)),
+      notificationHistory: store.notificationHistory,
       draft: store.draft,
       ask: async (question) => (await mattermost()).ask(question, agent),
       users: async ({ term, id }) => (await mattermost()).users(term, id),
+      mentionPeople: async ({ handles }) => (await mattermost()).mentionPeople(handles),
       mention: async ({ handle }) => (await mattermost()).mention(handle),
     }),
     messages: {
+      activateWindow: () => main.activate(),
       meetingPip: (active) => setMeetingPip(active),
       resume,
     },
@@ -163,6 +172,26 @@ electrobunEventEmitter.on(
     if (typeof detail === "object") openExternal(detail.url);
   },
 );
+
+// Keep the renderer alive until every call leaves or the RPC times out.
+let shutdown: "running" | "leaving" | "ready" = "running";
+function beforeQuit(event: ElectrobunEvent<unknown, { allow: boolean }>) {
+  if (shutdown === "ready") return;
+  event.response = { allow: false };
+  if (shutdown === "leaving") return;
+  shutdown = "leaving";
+  void rpc.request
+    .leaveMeetings(undefined, { maxRequestTime: 2500 })
+    .catch((error) => {
+      log.warn("main", "Could not finish leaving meetings", { error: String(error) });
+    })
+    .finally(() => {
+      shutdown = "ready";
+      quit();
+    });
+}
+electrobunEventEmitter.on("before-quit", beforeQuit);
+main.on("will-close", (event) => beforeQuit(event as ElectrobunEvent<unknown, { allow: boolean }>));
 
 const quitPressed = doublePress(1000);
 ApplicationMenu.setApplicationMenu([

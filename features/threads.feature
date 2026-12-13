@@ -85,6 +85,18 @@ Feature: Read and reply in threads
     Then the "Channels" category is collapsed with 2 unread mentions
     And I do not see the channel "design"
 
+  Scenario: The sidebar totals follow reads across lists
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    Then the "Spaces" tab reports "1 mention, 2 unread threads"
+    And the "Channels" tab reports "2 mentions, 1 unread channel"
+    When I show the "Channels" list
+    And I open the channel "design"
+    Then the "Channels" tab reports "1 mention, 1 unread channel"
+    When I click "3 replies"
+    Then the "Channels" tab reports ""
+    And the "Spaces" tab reports "1 unread thread"
+
   Scenario: Muting a channel preserves its mention badge
     Given the app is open
     When I show the "Channels" list
@@ -147,6 +159,44 @@ Feature: Read and reply in threads
     When I open the unread meeting chat
     Then the meeting chat opens with a browser link in the header
 
+  Scenario: Selecting Meetings opens the active call
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    Then the composer shows the collapsed meeting
+    When I show the "Meetings" list
+    Then I can use chat alongside the full meeting
+    When I show the "Channels" list
+    And I show the "Meetings" list
+    Then the full meeting still has its previous state
+
+  Scenario: Invite a teammate and create a breakout room in an empty meeting
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I open the full meeting
+    Then I can invite someone when the other participant leaves
+    And I can create a breakout room
+
+  Scenario: Meeting devices and picture-in-picture survive a reload
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I choose a microphone before joining and disable picture-in-picture
+    And I connect to "Release planning"
+    And I open the full meeting
+    And I adjust my devices during the call
+    Then my meeting preferences are restored after reloading
+
+  Scenario: Manage the meeting from Horse
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I open the full meeting
+    Then I can raise my hand, react and send a meeting message
+    And I get instructions when screen recording is blocked
+    And I can share and stop sharing my screen
+    And I can switch layouts and control recording and summaries
+
   Scenario: A running meeting moves between the composer and page history
     Given the conversation has a MeetZone post and a pasted meeting link
     When I draft the reply "Notes to keep"
@@ -166,12 +216,33 @@ Feature: Read and reply in threads
     Then the meeting has ended in Horse
     And the reply draft contains "Notes to keep"
 
+  Scenario: The floating meeting shows my camera while I share my screen
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect with my camera on to "Release planning"
+    And I open the full meeting
+    Then I can share and stop sharing from the floating camera preview
+
   Scenario: The floating meeting follows the speaker while Horse is in the background
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"
     And I connect to "Release planning"
     Then the composer shows the collapsed meeting
     And the floating meeting follows a speaker without video
+
+  Scenario: Closing Horse leaves all connected meetings
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    Then only "Release planning" is still connected
+    And I prepare to join "Pasted meeting"
+    And I connect to "Pasted meeting"
+    Then I am in both "Release planning" and "Pasted meeting"
+    When I open the full meeting "Pasted meeting"
+    Then the Meetings sidebar offers only "Release planning" alongside the call
+    When I open the full meeting "Release planning"
+    Then the Meetings sidebar offers only "Pasted meeting" alongside the call
+    And closing Horse disconnects both meetings
 
   Scenario: Two meetings stay connected while switching between them
     Given the conversation has a MeetZone post and a pasted meeting link
@@ -220,12 +291,13 @@ Feature: Read and reply in threads
       | MeetZone closes the room before joining    | MeetZone closed the meeting before you joined.       |
       | MeetZone signaling fails before joining   | Horse could not connect to MeetZone’s signaling server. |
 
-  Scenario: A meeting falls back when the newer client stalls
-    Given the newer Chatzone Meet client does not load
+  Scenario: A stalled conference offers a retry
+    Given the conference stalls
     When I prepare to join "Release planning"
     And I connect to "Release planning"
-    And the newer meeting client times out
-    Then the composer shows the collapsed meeting
+    And the conference times out
+    And I expand the meeting suggestion
+    Then the meeting suggests retrying "MeetZone took too long to respond."
 
   Scenario: Page history goes back and forward across threads, channels, and message links
     Given the app is open
@@ -819,6 +891,12 @@ Feature: Read and reply in threads
     Then I see the scheduling confirmation
     And the reply draft is empty
 
+  Scenario: Only people get avatars in mentions
+    Given the app is open
+    When I reply "Can @Alice and @release_team take a look?"
+    Then the mention "@Alice" shows a profile picture
+    And the mention "@release_team" has no avatar
+
   Scenario: Clicking a mention shows who it is
     Given the app is open
     Then I see the status "Holidays December 7-13th" on a message from "carol"
@@ -959,3 +1037,12 @@ Feature: Read and reply in threads
     And the clipboard rejects writes
     And I copy the code in the message "Here's the layout"
     Then the code copy status is "Copy failed"
+
+  Scenario: Rearranging spaces survives a reload
+    Given the app is open
+    When I drag the space "Guest" onto "Imbox"
+    Then the space "Guest" appears above "Imbox"
+    When I reload the app
+    Then the space "Guest" appears above "Imbox"
+    When I move the space "Guest" down
+    Then the space "Imbox" appears above "Guest"

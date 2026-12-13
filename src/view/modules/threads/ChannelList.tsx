@@ -1,5 +1,5 @@
 import { BellOff, ChevronRight, Ellipsis, Search, X } from "lucide-react";
-import { type DragEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type DragEvent, useId, useMemo, useRef, useState } from "react";
 
 import type { Category, ListedChannel } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
@@ -37,14 +37,9 @@ export function ChannelList() {
   const [detailsId, setDetailsId] = useState<string>();
   const details =
     detailsId && categories?.flatMap((c) => c.channels).find((ch) => ch.id === detailsId);
-  const needsChannels = AppActor.useSelector((s) => s.context.me !== null && !s.context.channels);
   const { send } = AppActor.useActorRef();
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (needsChannels) send({ type: "channels" });
-  }, [needsChannels, send]);
 
   const term = query.trim().toLowerCase();
   const shown = term
@@ -255,7 +250,8 @@ function ChannelRow({
   );
   const { send } = AppActor.useActorRef();
   const { name, avatar, mentions, muted } = channel;
-  const hasStatus = muted || mentions > 0;
+  const unread = !!channel.unread && !muted;
+  const hasStatus = muted || mentions > 0 || unread;
 
   return (
     <>
@@ -273,7 +269,7 @@ function ChannelRow({
         className={cn(
           "h-8 gap-2 rounded-lg pl-3",
           muted && mentions === 0 && "text-muted-foreground",
-          mentions > 0 && "font-semibold data-[active=true]:font-semibold",
+          (mentions > 0 || unread) && "font-semibold data-[active=true]:font-semibold",
         )}
       >
         <Avatar name={name} src={avatar} className="size-[18px] text-[10px]" />
@@ -284,7 +280,7 @@ function ChannelRow({
       {hasStatus && (
         <span id={id} className="sr-only">
           {muted && "Muted. "}
-          {mentions > 0 && mentionLabel(mentions)}
+          {mentions > 0 ? mentionLabel(mentions) : unread && "Unread"}
         </span>
       )}
       <DropdownMenu modal={false}>

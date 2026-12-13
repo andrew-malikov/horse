@@ -1,4 +1,4 @@
-import type { Category, ChatDestination, Thread, ThreadDetails } from "@domain/thread";
+import type { Category, ChatDestination, SpaceCounts, Thread, ThreadDetails } from "@domain/thread";
 import type { Fetch } from "./messages";
 
 type List = {
@@ -172,4 +172,27 @@ export function removeThreads(
       forward: keep(context.pageHistory.forward),
     },
   };
+}
+
+export function spaceActivity(counts: SpaceCounts) {
+  let unread = 0;
+  let mentions = 0;
+  for (const count of Object.values(counts)) {
+    if (!count) continue;
+    unread += count.unread;
+    mentions += count.mentions ?? 0;
+  }
+  return { unread, mentions };
+}
+
+export function channelActivity(categories: readonly Category[] = []) {
+  let unread = 0;
+  let mentions = 0;
+  for (const { channels } of categories) {
+    for (const channel of channels) {
+      if (channel.mentions || (channel.unread && !channel.muted)) unread++;
+      mentions += channel.mentions;
+    }
+  }
+  return { unread, mentions };
 }

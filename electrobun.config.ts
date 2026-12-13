@@ -11,9 +11,13 @@ export default {
     copy: {
       "dist/index.html": "views/mainview/index.html",
       "dist/assets": "views/mainview/assets",
+      "node_modules/lib-jitsi-meet/LICENSE": "views/mainview/lib-jitsi-meet.LICENSE",
+      "node_modules/lib-jitsi-meet/dist/umd/lib-jitsi-meet.min.js.LICENSE.txt":
+        "views/mainview/assets/lib-jitsi-meet.min.js.LICENSE.txt",
       "src/view/fonts/inter-OFL.txt": "views/mainview/inter-OFL.txt",
     },
     mac: {
+      ...(process.env.HORSE_LOCAL_INSTALL && { bundleMode: "expanded", createDmg: false }),
       codesign: Boolean(process.env.ELECTROBUN_DEVELOPER_ID),
       bundleCEF: true,
       defaultRenderer: "cef",

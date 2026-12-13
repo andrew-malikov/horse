@@ -1,5 +1,5 @@
 import { parseMeetingLink } from "@domain/meeting";
-import { quoteForLink, type CustomStatus, type Quote } from "@domain/thread";
+import { quoteForLink, type CustomStatus, type MentionUser, type Quote } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { ConversationServices } from "@view/backend";
 import { Button } from "@view/components/ui/button";
@@ -30,6 +30,7 @@ import remarkGfm from "remark-gfm";
 import { Avatar } from "./Avatar";
 import { CodeBlock } from "./CodeBlock";
 import { MeetingLink } from "./Meeting";
+import { mentionPerson } from "./mention-people";
 import { QuickLook } from "./QuickLook";
 
 // Mattermost, unlike CommonMark, turns a single newline into a line break.
@@ -108,9 +109,33 @@ const span = ({ node: _node, ...props }: ExtraProps & ComponentProps<"span">) =>
 };
 
 function Mention({ handle }: { handle: string }) {
+  const lookup = useContext(ConversationServices)?.mentionPeople;
+  const [person, setPerson] = useState<MentionUser>();
+  useEffect(() => {
+    if (!lookup) return;
+    let active = true;
+    void mentionPerson(lookup, handle).then(
+      (user) => {
+        if (active) setPerson(user);
+      },
+      () => {
+        // A failed lookup leaves the handle clickable.
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [lookup, handle]);
   return (
     <QuickLook handle={handle}>
       <button type="button" className="bg-primary/15 text-primary rounded px-1 hover:underline">
+        {person && person.username.toLowerCase() === handle.toLowerCase() && (
+          <Avatar
+            name={person.name}
+            src={person.avatar}
+            className="mr-1 inline-flex size-4 rounded-sm align-[-0.2em] text-[9px]"
+          />
+        )}
         @{handle}
       </button>
     </QuickLook>
@@ -145,7 +170,7 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   if (meeting) {
     const label = children === href ? undefined : children;
     const title = typeof label === "string" ? label.trim() || undefined : undefined;
-    return <MeetingLink meeting={{ ...meeting, title }} label={label} />;
+    return <MeetingLink inline meeting={{ ...meeting, title }} label={label} />;
   }
 
   // Directory links can arrive with the same handle in the label and the profile URL.

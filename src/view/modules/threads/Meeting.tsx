@@ -13,7 +13,6 @@ import {
   PhoneOff,
   PictureInPicture2,
   Pin,
-  Signal,
   Video,
   X,
 } from "lucide-react";
@@ -29,18 +28,18 @@ import {
   type ReactNode,
 } from "react";
 
+import { preference, remember } from "@view/preferences";
 import type { Meeting } from "@domain/meeting";
 import { AppActor } from "@view/app-machine";
 import { type Backend, useConversationServices } from "@view/backend";
 import { CopyButton } from "./CopyButton";
 import { Button } from "@view/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
+import { MeetingLink as CopyMeetingLink, MeetingConnectionInfo } from "./MeetingPanels";
 import { cn } from "@view/lib/tw";
 
-import { MeetingFrame } from "./MeetingFrame";
+import { MeetingStage } from "./MeetingStage";
 import {
   meetingStatus,
-  type ConnectionStats,
   type MeetingSession,
   type MeetingSourceInfo,
   type PendingMeeting,
@@ -61,6 +60,8 @@ export function MeetingSource({
 }
 
 type MeetingSelection = ReturnType<typeof useMeetingSessions> & {
+  sidebar: HTMLDivElement | null;
+  setSidebar: (node: HTMLDivElement | null) => void;
   pipEnabled: boolean;
   setPipEnabled: (enabled: boolean) => void;
   pending: readonly PendingMeeting[];
@@ -73,15 +74,21 @@ export function MeetingProvider({
   children,
   meetingRoom,
 }: Pick<Backend, "meetingRoom"> & { children: ReactNode }) {
+  const [sidebar, setSidebar] = useState<HTMLDivElement | null>(null);
   const [pending, setPending] = useState<PendingMeeting[]>([]);
-  const [pipEnabled, setPipEnabled] = useState(true);
+  const [pipEnabled, setPipEnabled] = useState(() => preference("horse.meeting.pip") !== "false");
   const session = useMeetingSessions(meetingRoom);
   const { send } = AppActor.useActorRef();
   const dismiss = (id: string) => setPending((items) => items.filter((item) => item.id !== id));
   const selection: MeetingSelection = {
     ...session,
+    sidebar,
+    setSidebar,
     pipEnabled,
-    setPipEnabled,
+    setPipEnabled(enabled) {
+      setPipEnabled(enabled);
+      remember("horse.meeting.pip", String(enabled));
+    },
     pending,
     prepare: (meeting, source) => {
       const running = session.sessions.get(meeting.id);
@@ -107,6 +114,39 @@ export function MeetingProvider({
   return <MeetingSelection value={selection}>{children}</MeetingSelection>;
 }
 
+export function MeetSidebar({ children }: { children: ReactNode }) {
+  const selection = useContext(MeetingSelection);
+  const visibleId = AppActor.useSelector((s) =>
+    s.context.page?.kind === "meeting" ? s.context.page.id : undefined,
+  );
+  const id = visibleId ?? selection?.pinnedId;
+  const meeting = id ? selection?.sessions.get(id)?.meeting : undefined;
+  const { send } = AppActor.useActorRef();
+  useLayoutEffect(() => {
+    if (meeting && !visibleId)
+      send({ type: "openMeeting", id: meeting.id, name: meetingName(meeting) });
+  }, [meeting, visibleId, send]);
+
+  if (meeting)
+    return (
+      <>
+        <div
+          ref={selection?.setSidebar}
+          role="region"
+          aria-label="Meeting controls"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        />
+        <CalendarMeetings exclude={meeting.id} />
+      </>
+    );
+  return (
+    <>
+      <CalendarMeetings />
+      {children}
+    </>
+  );
+}
+
 export function MeetingPipToggle() {
   const selection = useContext(MeetingSelection);
   if (!selection) return null;
@@ -116,7 +156,7 @@ export function MeetingPipToggle() {
       type="button"
       variant="ghost"
       size="icon-sm"
-      className="size-7 aria-pressed:text-teal-600 dark:aria-pressed:text-teal-400 aria-[pressed=false]:text-muted-foreground"
+      className="size-7 aria-pressed:text-blue-600 dark:aria-pressed:text-blue-400 aria-[pressed=false]:text-muted-foreground"
       aria-label="Picture-in-picture"
       aria-pressed={pipEnabled}
       title={pipEnabled ? "Disable picture-in-picture" : "Enable picture-in-picture"}
@@ -389,7 +429,7 @@ export function MeetingHeaderControls({ id }: { id: string }) {
   const { send } = AppActor.useActorRef();
   const session = selection?.sessions.get(id);
   if (!session) return null;
-  const { phase, connectionStats } = session;
+
   return (
     <>
       <Button
@@ -403,7 +443,18 @@ export function MeetingHeaderControls({ id }: { id: string }) {
         <Minimize2 aria-hidden="true" />
       </Button>
       <OpenMeetingInBrowser href={session.meeting.href} className="size-8" />
+      <CopyMeetingLink compact href={session.meeting.href} />
       <LeaveMeeting id={id} compact />
+    </>
+  );
+}
+
+export function MeetingHeaderStatus({ id }: { id: string }) {
+  const session = useContext(MeetingSelection)?.sessions.get(id);
+  if (!session) return null;
+  const { phase, connectionStats } = session;
+  return (
+    <>
       <span role="status" className="text-muted-foreground ms-2 text-xs font-normal">
         {meetingStatus(phase)}
       </span>
@@ -412,50 +463,13 @@ export function MeetingHeaderControls({ id }: { id: string }) {
   );
 }
 
-function MeetingConnectionInfo({ stats }: { stats?: ConnectionStats }) {
-  const metrics = [
-    { label: "Quality", value: stats?.quality, unit: "%" },
-    { label: "Round-trip time", value: stats?.latencyMs, unit: " ms" },
-    { label: "Packet loss", value: stats?.packetLossPercent, unit: "%" },
-    { label: "Download", value: stats?.downloadKbps, unit: " kbps" },
-    { label: "Upload", value: stats?.uploadKbps, unit: " kbps" },
-  ];
-  const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Connection info"
-          className="ms-2"
-        >
-          <Signal aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent aria-label="Connection info" align="start" className="w-60 p-3 text-xs">
-        <h2 className="font-semibold">Connection info</h2>
-        {metrics.some(({ value }) => value !== undefined) ? (
-          <dl className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 tabular-nums">
-            {metrics.map(({ label, value, unit }) =>
-              value === undefined ? null : (
-                <div key={label} className="contents">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="text-right">{number.format(value) + unit}</dd>
-                </div>
-              ),
-            )}
-          </dl>
-        ) : (
-          <p className="text-muted-foreground mt-2">Waiting for connection measurements…</p>
-        )}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-export function MeetingSurfaces({ visibleId }: { visibleId?: string }) {
+export function MeetingSurfaces({
+  visibleId,
+  header,
+}: {
+  visibleId?: string;
+  header: HTMLDivElement | null;
+}) {
   const selection = useContext(MeetingSelection);
   const pin = selection?.pin;
   const visiblePhase = visibleId ? selection?.sessions.get(visibleId)?.phase : undefined;
@@ -477,6 +491,8 @@ export function MeetingSurfaces({ visibleId }: { visibleId?: string }) {
   return Array.from(selection?.sessions ?? [], ([id, session]) => (
     <MeetingSurface
       key={id}
+      sidebar={id === (visibleId ?? selection?.pinnedId) ? (selection?.sidebar ?? null) : null}
+      header={id === visibleId ? header : null}
       visible={id === visibleId}
       pip={floating && active && pinned === session}
       session={session}
@@ -485,34 +501,39 @@ export function MeetingSurfaces({ visibleId }: { visibleId?: string }) {
 }
 
 function MeetingSurface({
+  sidebar,
+  header,
   visible,
   pip,
   session,
 }: {
+  sidebar: HTMLDivElement | null;
+  header: HTMLDivElement | null;
   visible: boolean;
   pip: boolean;
   session: MeetingSession;
 }) {
   const selection = useContext(MeetingSelection);
   if (!selection) return null;
-  const { attempt, frameUrl, error, meeting } = session;
+  const { attempt, room, error, meeting } = session;
   return (
     <section
       aria-label="Meeting"
       inert={!visible}
       className={cn(
-        "bg-background relative flex min-h-0 flex-1 flex-col border-t",
+        "bg-background relative flex min-h-0 flex-1 flex-col",
         !visible && "pointer-events-none invisible absolute inset-0",
       )}
     >
-      {frameUrl ? (
+      {room ? (
         <div className="min-h-0 flex-1">
-          <MeetingFrame
+          <MeetingStage
             key={attempt}
             pip={pip ? session : undefined}
-            activity={session.activity}
-            src={frameUrl}
-            attempt={attempt}
+            session={session}
+            room={room}
+            header={header}
+            sidebar={sidebar}
             onEvent={(event) => selection.receive(meeting.id, attempt, event)}
           />
         </div>
@@ -595,10 +616,12 @@ export function MeetingLink({
   meeting,
   label,
   compact,
+  inline,
 }: {
   meeting: Meeting;
   label?: ReactNode;
   compact?: boolean;
+  inline?: boolean;
 }) {
   const selection = useContext(MeetingSelection);
   const source = useContext(MeetingOrigin);
@@ -608,14 +631,20 @@ export function MeetingLink({
       className={
         compact
           ? "inline-flex"
-          : "bg-card inline-flex max-w-full items-center rounded-lg border align-middle"
+          : cn(
+              "bg-card inline-flex max-w-full items-center border",
+              inline ? "h-lh rounded-md align-top" : "rounded-lg align-middle",
+            )
       }
     >
       <Button
         asChild
         variant="ghost"
-        size={compact ? "icon" : "default"}
-        className={compact ? undefined : "min-w-0 shrink justify-start rounded-e-none"}
+        size={compact ? "icon" : inline ? "xs" : "default"}
+        className={cn(
+          !compact && "min-w-0 shrink justify-start rounded-e-none",
+          inline && "h-full",
+        )}
       >
         <a
           aria-label={compact ? "Join meeting" : undefined}
@@ -642,13 +671,17 @@ export function MeetingLink({
       <CopyButton
         label="Copy meeting link"
         value={href}
-        className={compact ? "text-muted-foreground" : "rounded-s-none border-s"}
+        size={inline ? "icon-xs" : "icon"}
+        className={cn(
+          compact ? "text-muted-foreground" : "rounded-s-none border-s",
+          inline && "h-full",
+        )}
       />
     </span>
   );
 }
 
-export function CalendarMeetings() {
+export function CalendarMeetings({ exclude }: { exclude?: string }) {
   const selection = useContext(MeetingSelection);
   const container = useRef<HTMLDivElement>(null);
   const newest = selection?.pending[0];
@@ -656,7 +689,9 @@ export function CalendarMeetings() {
     if (newest && container.current) container.current.scrollTop = 0;
   }, [newest]);
 
-  if (!selection || (!newest && !selection.sessions.size)) return null;
+  if (!selection) return null;
+  const sessions = Array.from(selection.sessions).filter(([id]) => id !== exclude);
+  if (!newest && !sessions.length) return null;
   return (
     <div
       ref={container}
@@ -664,7 +699,7 @@ export function CalendarMeetings() {
       aria-label="Meetings"
       className="flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto p-2 [&>*]:shrink-0"
     >
-      {Array.from(selection.sessions, ([id, session]) => (
+      {sessions.map(([id, session]) => (
         <MeetingSuggestion key={id} session={session} compact />
       ))}
       <PendingMeetings inSidebar />

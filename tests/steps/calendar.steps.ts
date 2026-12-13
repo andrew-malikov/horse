@@ -220,3 +220,27 @@ Then("today's popover hides {string}", async ({ page }, title: string) => {
 When("I toggle past meetings", async ({ page }) => {
   await page.getByText("Past meetings (1)").click();
 });
+
+Then("the Meetings sidebar confirms the scheduled time", async ({ page }) => {
+  await expect(page.getByRole("status").filter({ hasText: "Scheduled for" })).toBeVisible();
+});
+
+When("I open {string} on today's timeline", async ({ page }, title: string) => {
+  await page
+    .getByRole("region", { name: "Today's calendar" })
+    .getByRole("button", { name: title })
+    .click();
+});
+
+Then("I can join {string} from its details", async ({ page }, title: string) => {
+  const details = page.getByRole("dialog", { name: title });
+  await expect(details.getByRole("link", { name: "Join meeting" })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+When("I choose {string} on today's timeline with the keyboard", async ({ page }, time: string) => {
+  await page
+    .getByRole("region", { name: "Today's calendar" })
+    .getByRole("button", { name: new RegExp(` at ${time}$`) })
+    .press("Enter");
+});

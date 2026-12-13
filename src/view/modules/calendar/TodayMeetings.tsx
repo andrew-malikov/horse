@@ -66,8 +66,8 @@ function MeetingBadge({
   }, [storageKey, day, seen]);
 
   const count = events.length;
-  if (!count) return null;
   const upcoming = events.filter((event) => event.end > now);
+  if (!upcoming.length) return null;
   const past = events.filter((event) => event.end <= now);
   const unread = events.some((event) => !seen.includes(event.id));
   return (
@@ -93,7 +93,7 @@ function MeetingBadge({
         aria-label="Today's meetings"
         className="max-h-[min(70vh,32rem)] w-[min(26rem,95vw)] divide-y overflow-y-auto p-0 text-sm"
       >
-        {upcoming.length > 0 && <MeetingList events={upcoming} />}
+        <MeetingList events={upcoming} />
         {past.length > 0 && (
           <details className="group divide-y">
             <summary className="text-muted-foreground hover:text-foreground hover:bg-accent flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-medium [&::-webkit-details-marker]:hidden">

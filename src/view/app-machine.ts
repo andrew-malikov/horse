@@ -1,5 +1,5 @@
 import type { CalendarEvent } from "@domain/calendar";
-import { addNotice } from "./notifications";
+import { addNotice, emptyHistory, recentHistory } from "@domain/notifications";
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
 import type { SearchTarget } from "@domain/search";
 import {
@@ -10,6 +10,7 @@ import {
   type Message,
   type MessagePage,
   type Place,
+  type CustomStatus,
   type Profile,
   type Reply,
   type Status,
@@ -94,7 +95,9 @@ const appSetup = setup({
     },
     events: {} as
       | { type: "meetingScheduled"; event: CalendarEvent }
+      | { type: "expireNotifications" }
       | { type: "clearNotifications" }
+      | { type: "notificationsSeen" }
       | { type: "resumePage" }
       | { type: "select"; threadId: string; name?: string; link?: ChatDestination }
       | { type: "selectChannel"; channelId: string; link?: ChatDestination }
@@ -117,7 +120,7 @@ const appSetup = setup({
       | { type: "position"; id: string; anchor: Anchor | null }
       | { type: "profile" }
       | { type: "status"; status: Status; dndUntil?: number }
-      | { type: "clearCustomStatus" }
+      | { type: "setCustomStatus"; status?: CustomStatus }
       | { type: "logout" }
       /** Loads the conversation, a thread or a channel, or its next older page. */
       | MessageRequest
@@ -182,6 +185,7 @@ const appSetup = setup({
   },
   actions: {
     chime: (_args, _params: { senderId: string }) => {},
+    saveNotifications: (_args, _params: undefined) => {},
     recordThreadOpen: (_args, _params: { id: string }) => {},
     selectPage: assign(({ context, event }) => {
       assertEvent(event, ["select", "selectChannel"]);
@@ -283,7 +287,7 @@ const appSetup = setup({
     setStatus: fromPromise<Profile, { status: Status; dndUntil?: number }>(async () => {
       throw new Error("No backend");
     }),
-    clearCustomStatus: fromPromise<Profile>(async () => {
+    setCustomStatus: fromPromise<Profile, { status?: CustomStatus }>(async () => {
       throw new Error("No backend");
     }),
     logout: fromPromise<void>(async () => {}),
@@ -609,11 +613,14 @@ export const appMachine = appSetup.createMachine({
         });
       }),
     },
-    clearCustomStatus: {
-      actions: enqueueActions(({ enqueue }) => {
+    setCustomStatus: {
+      actions: enqueueActions(({ event, enqueue }) => {
         enqueue.stopChild(profileRead);
         enqueue.stopChild(profileWrite);
-        enqueue.spawnChild("clearCustomStatus", { id: profileWrite });
+        enqueue.spawnChild("setCustomStatus", {
+          id: profileWrite,
+          input: { status: event.status },
+        });
       }),
     },
     "xstate.done.actor.profile.*": {
@@ -758,11 +765,29 @@ export const appMachine = appSetup.createMachine({
       actions: [assign(({ context, event }) => fileThread(context, event.thread)), "open", "count"],
     },
     online: { actions: assign({ online: ({ event }) => event.online }) },
-    clearNotifications: { actions: assign({ notices: [] }) },
+    expireNotifications: {
+      actions: enqueueActions(({ context, enqueue }) => {
+        const { notices, notificationsUnread } = recentHistory(context);
+        if (notices === context.notices) return;
+        enqueue.assign({ notices, notificationsUnread });
+        enqueue("saveNotifications");
+      }),
+    },
+    clearNotifications: { actions: [assign(emptyHistory), "saveNotifications"] },
+    notificationsSeen: {
+      guard: ({ context }) => context.notificationsUnread,
+      actions: [assign({ notificationsUnread: false }), "saveNotifications"],
+    },
     meetingScheduled: {
-      actions: assign({
-        notices: ({ context, event }) =>
-          addNotice(context.notices, { kind: "meeting", event: event.event, at: Date.now() }),
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        const notices = addNotice(context.notices, {
+          kind: "meeting",
+          event: event.event,
+          at: Date.now(),
+        });
+        if (notices === context.notices) return;
+        enqueue.assign({ notices, notificationsUnread: true });
+        enqueue("saveNotifications");
       }),
     },
     notification: {
@@ -771,7 +796,8 @@ export const appMachine = appSetup.createMachine({
         const { settings, me, focused, page, notices } = context;
         const next = addNotice(notices, notification);
         if (next === notices) return;
-        enqueue.assign({ notices: next });
+        enqueue.assign({ notices: next, notificationsUnread: true });
+        enqueue("saveNotifications");
         if (
           settings.sounds &&
           me?.status !== "dnd" &&

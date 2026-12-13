@@ -1,3 +1,5 @@
+import { type HistoryRequest, type NotificationHistory } from "@domain/notifications";
+import type { MeetingAction, MeetingResult, MeetingRoom } from "@domain/meeting";
 import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
 import type {
   CalendarEvent,
@@ -26,6 +28,7 @@ import type {
   MessagePage,
   Place,
   PostAction,
+  CustomStatus,
   Profile,
   Quote,
   Reply,
@@ -44,6 +47,11 @@ import type {
   ChannelMute,
   ChatDestination,
 } from "@domain/thread";
+
+export type PipRPC = {
+  bun: { requests: {}; messages: { dismiss: undefined } };
+  webview: { requests: {}; messages: {} };
+};
 
 export type HorseRPC = {
   bun: {
@@ -66,7 +74,7 @@ export type HorseRPC = {
         params: { status: Status; dndUntil?: number };
         response: Profile;
       };
-      clearCustomStatus: { params: void; response: Profile };
+      setCustomStatus: { params: { status?: CustomStatus }; response: Profile };
       /** Forgets the login and disconnects. */
       logout: { params: void; response: void };
       /** Applies the change, if any; answers with every space in order. */
@@ -94,7 +102,9 @@ export type HorseRPC = {
         response: MessagePage;
       };
       resolveLink: { params: string; response: ChatDestination };
-      meetingRoom: { params: string; response: string };
+      meetingRoom: { params: string; response: MeetingRoom };
+      requestScreenAccess: { params: void; response: boolean };
+      meetingAction: { params: MeetingAction; response: MeetingResult };
       search: { params: string; response: SearchResponse };
       searchValues: { params: SearchValueQuery; response: SearchSuggestion[] };
       openSearchResult: { params: SearchTarget; response: ChatDestination };
@@ -108,6 +118,7 @@ export type HorseRPC = {
       postAction: { params: PostAction; response: void };
       reactionEmojis: { params: string; response: CustomEmojiPreview[] };
       download: { params: FileDownload; response: string };
+      notificationHistory: { params: HistoryRequest; response: NotificationHistory };
       draft: { params: DraftRequest; response: SavedDraft | null };
       ask: { params: Question; response: string };
       /** Users whose name or username starts with the term, for @mentions; the conversation's channel members first. */
@@ -115,13 +126,14 @@ export type HorseRPC = {
         params: { term: string; id: string };
         response: MentionUser[];
       };
+      mentionPeople: { params: { handles: string[] }; response: MentionUser[] };
       /** Current details for a person or group by @handle. */
       mention: { params: { handle: string }; response: MentionTarget };
     };
-    messages: { meetingPip: boolean; resume: undefined };
+    messages: { activateWindow: undefined; meetingPip: boolean; resume: undefined };
   };
   webview: {
-    requests: {};
+    requests: { leaveMeetings: { params: void; response: void } };
     messages: {
       /** A thread changed or appeared on the server. */
       thread: Thread;

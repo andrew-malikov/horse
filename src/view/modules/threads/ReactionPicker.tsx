@@ -14,7 +14,7 @@ const quick = [
 ];
 const columns = quick.length;
 
-export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
+export function ReactionPicker({ onPick }: { onPick: (name: string, src?: string) => void }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
   const listId = useId();
@@ -60,7 +60,7 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
               return;
             if (event.key === "Enter" && active) {
               event.preventDefault();
-              onPick(active);
+              onPick(active, options[index]?.src);
               return;
             }
             const { selectionStart, selectionEnd, value } = event.currentTarget;
@@ -93,7 +93,7 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
               className="aria-selected:bg-accent aria-selected:text-accent-foreground flex h-11 min-w-0 cursor-pointer items-center justify-center rounded-lg text-xl"
               onMouseDown={(event) => event.preventDefault()}
               onPointerMove={() => setSelected(name)}
-              onClick={() => onPick(name)}
+              onClick={() => onPick(name, src)}
             >
               {src ? (
                 <img src={src} alt="" className="size-6 object-contain" />

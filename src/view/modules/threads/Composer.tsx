@@ -49,6 +49,7 @@ type ComposerProps = {
   canSchedule: boolean;
   users: FindUsers;
   showMeeting?: boolean;
+  allowFiles?: boolean;
   onSend: (
     text: string,
     files: Upload[],
@@ -85,6 +86,7 @@ export function Composer({ id, ...props }: ComposerProps) {
       disabled={props.disabled}
       users={props.users}
       showMeeting={props.showMeeting}
+      allowFiles={props.allowFiles}
       reply={{
         ...draft.reply,
         destination: props.destination,
@@ -146,9 +148,13 @@ function MessageInput({
   disabled,
   users,
   showMeeting,
+  allowFiles = true,
   reply,
   edit,
-}: Pick<ComposerProps, "label" | "placeholder" | "disabled" | "users" | "showMeeting"> &
+}: Pick<
+  ComposerProps,
+  "label" | "placeholder" | "disabled" | "users" | "showMeeting" | "allowFiles"
+> &
   ({ reply: ReplyInput; edit?: undefined } | { edit: EditInput; reply?: undefined })) {
   const draft = reply?.draft ?? emptyDraft;
   const { files, fileError, scheduledAt } = draft;
@@ -160,7 +166,7 @@ function MessageInput({
   const picker = useRef<HTMLInputElement>(null);
   const [suggestionSlot, setSuggestionSlot] = useState<HTMLDivElement | null>(null);
   const attachFiles = (picked: File[]) => {
-    if (!disabled) return reply?.attachFiles(picked);
+    if (allowFiles && !disabled) return reply?.attachFiles(picked);
   };
   const submit: Submit = (text, at) => {
     if (disabled) return false;
@@ -202,7 +208,7 @@ function MessageInput({
         onDragOverCapture={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
-          event.dataTransfer.dropEffect = reply && !disabled ? "copy" : "none";
+          event.dataTransfer.dropEffect = reply && allowFiles && !disabled ? "copy" : "none";
         }}
         onDropCapture={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
@@ -326,6 +332,7 @@ function MessageInput({
           box={suggestionSlot}
           disabled={disabled}
           attachments={
+            allowFiles &&
             reply && (
               <Button
                 variant="ghost"

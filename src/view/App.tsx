@@ -23,7 +23,12 @@ import { type SettingsSection, SettingsDialog } from "./modules/settings/Setting
 import { useSignIn } from "./modules/settings/useSignIn";
 import { useTheme } from "./modules/settings/theme";
 import { Conversation } from "./modules/threads/Conversation";
-import { MeetingHeaderControls, MeetingProvider, MeetingSurfaces } from "./modules/threads/Meeting";
+import {
+  MeetingHeaderControls,
+  MeetingHeaderStatus,
+  MeetingProvider,
+  MeetingSurfaces,
+} from "./modules/threads/Meeting";
 import { SavedPostsProvider, ThreadBookmark } from "./modules/threads/SavedPosts";
 import { Sidebar } from "./modules/threads/ThreadList";
 import { LookUpMention } from "./modules/threads/QuickLook";
@@ -34,6 +39,16 @@ export function App({ backend }: { backend: Backend }) {
       logic={appMachine.provide({
         actions: {
           chime: (_, { senderId }) => chime(senderId),
+          saveNotifications: ({ context }) => {
+            const { me, settings, notices, notificationsUnread } = context;
+            if (me)
+              void backend
+                .notificationHistory({
+                  owner: accountKey(settings.server, me),
+                  history: { notices, notificationsUnread },
+                })
+                .catch(console.error);
+          },
           recordThreadOpen: (_, { id }) => {
             void backend.recordThreadOpen(id).catch(() => {});
           },
@@ -53,13 +68,15 @@ export function App({ backend }: { backend: Backend }) {
               backend.spaces(),
               backend.canSchedule().catch(() => false),
             ]);
+            const owner = accountKey(server, me);
             return {
+              ...(await backend.notificationHistory({ owner })),
               asks,
               counts,
               me,
               spaces,
               canSchedule,
-              page: lastPage(accountKey(server, me)),
+              page: lastPage(owner),
             };
           }),
           threads: fromPromise(({ input }) => backend.threads(input)),
@@ -69,7 +86,7 @@ export function App({ backend }: { backend: Backend }) {
           counts: fromPromise(() => backend.counts()),
           me: fromPromise(() => backend.me()),
           setStatus: fromPromise(({ input }) => backend.setStatus(input)),
-          clearCustomStatus: fromPromise(() => backend.clearCustomStatus()),
+          setCustomStatus: fromPromise(({ input }) => backend.setCustomStatus(input)),
           logout: fromPromise(() => backend.logout()),
           channels: fromPromise(() => backend.channels()),
           setChannelMuted: fromPromise(({ input }) => backend.setChannelMuted(input)),
@@ -109,7 +126,8 @@ export function App({ backend }: { backend: Backend }) {
 }
 
 function Layout({ backend }: { backend: Backend }) {
-  const { search, searchValues, savedMessages, meetingRoom } = backend;
+  const { search, searchValues, meetingRoom } = backend;
+  const [meetingHeader, setMeetingHeader] = useState<HTMLDivElement | null>(null);
   const [calendarHeader, setCalendarHeader] = useState<HTMLDivElement | null>(null);
   const [calendarSidebar, setCalendarSidebar] = useState<HTMLDivElement | null>(null);
   const actor = AppActor.useActorRef();
@@ -191,7 +209,9 @@ function Layout({ backend }: { backend: Backend }) {
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
             <main className="relative flex min-w-0 flex-1 flex-col">
               {/* Titlebar: macOS draws the window buttons over the left padding. */}
-              <header className="electrobun-webkit-app-region-drag @container flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
+              <header
+                className={`electrobun-webkit-app-region-drag @container flex shrink-0 items-center pl-20 text-sm font-semibold select-none ${meetingPage ? "min-h-10 flex-wrap" : "h-10"}`}
+              >
                 {channelId && name ? (
                   <button
                     type="button"
@@ -207,7 +227,15 @@ function Layout({ backend }: { backend: Backend }) {
                     {name}
                   </button>
                 ) : (
-                  <span className={calendarPage ? "truncate @max-[34rem]:sr-only" : "truncate"}>
+                  <span
+                    className={
+                      calendarPage
+                        ? "truncate @max-[34rem]:sr-only"
+                        : meetingPage
+                          ? "truncate max-w-[calc(100cqw-35rem)] @max-[40rem]:sr-only"
+                          : "truncate"
+                    }
+                  >
                     {name ?? "Horse"}
                   </span>
                 )}
@@ -226,6 +254,14 @@ function Layout({ backend }: { backend: Backend }) {
                     {page?.kind === "thread" && <ThreadBookmark id={page.id} />}
                   </div>
                 )}
+                {meetingPage && (
+                  <div
+                    ref={setMeetingHeader}
+                    role="group"
+                    aria-label="Call actions"
+                    className="electrobun-webkit-app-region-no-drag mx-2 flex shrink-0 flex-wrap items-center gap-1 @max-[40rem]:order-last @max-[40rem]:mx-0 @max-[40rem]:basis-full @max-[40rem]:justify-center"
+                  />
+                )}
                 {calendarPage && <div ref={setCalendarHeader} className="min-w-0 flex-1" />}
                 <div className="electrobun-webkit-app-region-no-drag mr-2 ml-auto flex items-center gap-1">
                   {account && (
@@ -236,6 +272,7 @@ function Layout({ backend }: { backend: Backend }) {
                       calendarEvents={backend.calendarEvents}
                     />
                   )}
+                  {meetingPage && <MeetingHeaderStatus id={page.id} />}
                   <ProfileMenu signIn={signIn} />
                 </div>
               </header>
@@ -273,7 +310,10 @@ function Layout({ backend }: { backend: Backend }) {
                       <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
                     )}
                   </div>
-                  <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
+                  <MeetingSurfaces
+                    header={meetingHeader}
+                    visibleId={meetingPage ? page.id : undefined}
+                  />
                 </>
               )}
               {error && (
@@ -282,13 +322,7 @@ function Layout({ backend }: { backend: Backend }) {
                 </Alert>
               )}
             </main>
-            {!showConnectPrompt && (
-              <Sidebar
-                spaceRules={backend.spaceRules}
-                savedMessages={savedMessages}
-                calendarRef={setCalendarSidebar}
-              />
-            )}
+            {!showConnectPrompt && <Sidebar backend={backend} calendarRef={setCalendarSidebar} />}
           </div>
           <BottomBar
             sidebar={!showConnectPrompt}

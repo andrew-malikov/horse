@@ -41,3 +41,25 @@ Feature: My profile from the titlebar
     Then my profile does not show "On holiday"
     When I press Escape
     Then focus returns to "Profile"
+
+  Scenario: Setting and editing a custom status leaves availability alone
+    Given the app is open
+    When I open my profile
+    And I clear my custom status
+    And I choose "Set custom status" in my profile
+    And I save "Writing" with the "pencil2" emoji for one hour
+    Then my profile shows "Writing"
+    And my profile shows "Until"
+    When I choose "Edit custom status" in my profile
+    And I change my status message from "Writing" to "Reviewing"
+    Then my profile shows "Reviewing"
+    And my profile shows "Until"
+    And my status is "Online"
+
+  Scenario: Dismissing the inline editor keeps my existing status
+    Given the app is open
+    When I open my profile
+    And I choose "Edit custom status" in my profile
+    And I press Escape
+    Then my profile shows "On holiday"
+    And my status is "Online"

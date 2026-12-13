@@ -1,10 +1,10 @@
-import type { Notice } from "./notifications";
+import { emptyHistory, type NotificationHistory } from "@domain/notifications";
 import type { Connection, Settings } from "@domain/settings";
 import type { Ask, Category, Profile, Space, SpaceCounts } from "@domain/thread";
 import { emptyPageHistory, type Lists, type Page, type PageHistory } from "./inbox";
 import type { MessageState } from "./messages";
 
-export type Loaded = {
+export type Loaded = NotificationHistory & {
   page?: Page | null;
   asks: Record<string, Ask[]>;
   counts: SpaceCounts;
@@ -13,26 +13,26 @@ export type Loaded = {
   canSchedule: boolean;
 };
 
-export type Account = MessageState & {
-  notices: readonly Notice[];
-  online: boolean;
-  settings: Settings;
-  /** The connected user; null until loaded. */
-  me: Profile | null;
-  /** The user's spaces, in order. */
-  spaces: Space[];
-  lists: Lists;
-  counts: SpaceCounts;
-  /** Every channel the user is in; undefined until the list is first shown. */
-  channels: Category[] | undefined;
-  page: Page | null;
-  pageHistory: PageHistory;
-  replyErrors: Record<string, { message: string; scheduledAt?: number } | undefined>;
-  canSchedule: boolean;
-  connectionError: string | null;
-  /** The user's private conversation with the agent about each message, keyed by message id. */
-  asks: Record<string, readonly Ask[]>;
-};
+export type Account = MessageState &
+  NotificationHistory & {
+    online: boolean;
+    settings: Settings;
+    /** The connected user; null until loaded. */
+    me: Profile | null;
+    /** The user's spaces, in order. */
+    spaces: Space[];
+    lists: Lists;
+    counts: SpaceCounts;
+    /** Every channel the user is in; undefined until the list is first shown. */
+    channels: Category[] | undefined;
+    page: Page | null;
+    pageHistory: PageHistory;
+    replyErrors: Record<string, { message: string; scheduledAt?: number } | undefined>;
+    canSchedule: boolean;
+    connectionError: string | null;
+    /** The user's private conversation with the agent about each message, keyed by message id. */
+    asks: Record<string, readonly Ask[]>;
+  };
 
 export const defaults: Settings = {
   theme: "dark",
@@ -66,7 +66,7 @@ const emptyInbox = {
 export const emptyAccount = {
   ...emptyInbox,
   online: false,
-  notices: [],
+  ...emptyHistory,
   replyErrors: {},
   me: null,
   canSchedule: false,
@@ -78,6 +78,8 @@ export const emptyAccount = {
 export function loadedAccount(loaded: Loaded) {
   return {
     ...emptyInbox,
+    notices: loaded.notices,
+    notificationsUnread: loaded.notificationsUnread,
     counts: loaded.counts,
     spaces: loaded.spaces,
     me: loaded.me,

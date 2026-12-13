@@ -1,10 +1,19 @@
-import { ArrowRight, ChevronDown, Mic, MicOff, Video, VideoOff, Volume2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
-import { useMeetingDevices, usePreviewInput } from "./meeting-media";
-import type { MeetingOptions } from "./MeetingFrame";
+import { useDeviceSelection, useMeetingDevices, usePreviewInput } from "./meeting-media";
+import type { MeetingOptions } from "./meeting-session";
 
 export function MeetingSetup({
   inSidebar,
@@ -15,13 +24,9 @@ export function MeetingSetup({
   previewActions: ReactNode;
   onConnect: (options: MeetingOptions) => void;
 }) {
-  const camera = usePreviewInput("video");
-  const microphone = usePreviewInput("audio");
-  const devices = useMeetingDevices(camera.stream, microphone.stream);
-  const [speaker, setSpeaker] = useState("");
-  const labelOf = (kind: MediaDeviceKind, id: string) =>
-    devices.find((device) => device.kind === kind && device.deviceId === id)?.label;
-
+  const { selected, select } = useDeviceSelection();
+  const camera = usePreviewInput("video", selected.videoInput);
+  const microphone = usePreviewInput("audio", selected.audioInput);
   return (
     <section
       aria-label="Prepare to join"
@@ -80,62 +85,100 @@ export function MeetingSetup({
             onConnect({
               audioMuted: !microphone.stream,
               videoMuted: !camera.stream,
-              devices: {
-                audioInput: labelOf("audioinput", microphone.deviceId),
-                audioOutput: labelOf("audiooutput", speaker),
-                videoInput: labelOf("videoinput", camera.deviceId),
-              },
+              devices: selected,
             })
           }
         >
           Connect <ArrowRight aria-hidden="true" />
         </Button>
       </div>
-      <div
-        role="group"
-        aria-label="Meeting devices"
+      <MeetingDevices
+        selected={selected}
+        microphone={{ ...microphone, active: Boolean(microphone.stream) }}
+        camera={{ ...camera, active: Boolean(camera.stream) }}
+        onSelect={(key, id) => {
+          if (key === "audioInput") microphone.reset();
+          if (key === "videoInput") camera.reset();
+          select(key, id);
+        }}
         className={cn(
-          "bg-muted/60 grid border-t",
+          "bg-muted/60 border-t",
           inSidebar
             ? "grid-cols-3 divide-x [&_button]:w-8 [&_select]:cursor-pointer [&_select]:pe-5 [&_select]:text-[11px] [&_label>svg:last-child]:end-1"
             : "divide-y @min-[24rem]:grid-cols-3 @min-[24rem]:divide-x @min-[24rem]:divide-y-0",
         )}
-      >
-        <div role="group" aria-label="Microphone controls" className="flex min-w-0">
-          <DeviceToggle label="Microphone" input={microphone} icon={Mic} offIcon={MicOff} />
-          <DeviceSelect
-            label="Microphone"
-            kind="audioinput"
-            devices={devices}
-            value={microphone.deviceId}
-            onChange={microphone.select}
-          />
-        </div>
-        <DeviceSelect
-          label="Speaker"
-          kind="audiooutput"
-          icon={Volume2}
-          devices={devices}
-          value={speaker}
-          onChange={setSpeaker}
-        />
-        <div role="group" aria-label="Camera controls" className="flex min-w-0">
-          <DeviceToggle label="Camera" input={camera} icon={Video} offIcon={VideoOff} />
-          <DeviceSelect
-            label="Camera"
-            kind="videoinput"
-            devices={devices}
-            value={camera.deviceId}
-            onChange={camera.select}
-          />
-        </div>
-      </div>
+      />
       {microphone.failed && (
         <p role="status" className="text-muted-foreground border-t px-3 py-2 text-xs">
           Microphone unavailable
         </p>
       )}
     </section>
+  );
+}
+
+type DeviceControl = {
+  active: boolean;
+  available: boolean;
+  waiting?: boolean;
+  stream?: MediaStream;
+  toggle: () => void;
+};
+
+export function MeetingDevices({
+  selected,
+  onSelect,
+  microphone,
+  camera,
+  speaker,
+  className,
+}: {
+  selected: MeetingOptions["devices"];
+  onSelect: (key: keyof MeetingOptions["devices"], id: string) => void;
+  microphone: DeviceControl;
+  camera: DeviceControl;
+  speaker?: DeviceControl;
+  className: string;
+}) {
+  const devices = useMeetingDevices(camera.stream, microphone.stream);
+  return (
+    <div role="group" aria-label="Meeting devices" className={cn("grid", className)}>
+      <div role="group" aria-label="Microphone controls" className="flex min-w-0">
+        <DeviceToggle label="Microphone" input={microphone} icon={Mic} offIcon={MicOff} />
+        <DeviceSelect
+          label="Microphone"
+          kind="audioinput"
+          devices={devices}
+          value={selected.audioInput ?? ""}
+          disabled={!microphone.available}
+          onChange={(id) => onSelect("audioInput", id)}
+        />
+      </div>
+      <div role="group" aria-label="Speaker controls" className="flex min-w-0">
+        {speaker && (
+          <DeviceToggle label="Speaker" input={speaker} icon={Volume2} offIcon={VolumeX} />
+        )}
+        <DeviceSelect
+          label="Speaker"
+          kind="audiooutput"
+          icon={speaker ? undefined : Volume2}
+          devices={devices}
+          value={selected.audioOutput ?? ""}
+          onChange={(id) => onSelect("audioOutput", id)}
+        />
+      </div>
+      <div role="group" aria-label="Camera controls" className="flex min-w-0">
+        <DeviceToggle label="Camera" input={camera} icon={Video} offIcon={VideoOff} />
+        <DeviceSelect
+          label="Camera"
+          kind="videoinput"
+          devices={devices}
+          value={selected.videoInput ?? ""}
+          disabled={!camera.available}
+          onChange={(id) => onSelect("videoInput", id)}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -146,11 +189,11 @@ function DeviceToggle({
   offIcon: OffIcon,
 }: {
   label: string;
-  input: ReturnType<typeof usePreviewInput>;
+  input: DeviceControl;
   icon: typeof Mic;
   offIcon: typeof Mic;
 }) {
-  const active = Boolean(input.stream);
+  const { active } = input;
   const name = label.toLowerCase();
   return (
     <Button
@@ -173,6 +216,7 @@ function DeviceSelect({
   label,
   kind,
   icon: Icon,
+  disabled,
   devices,
   value,
   onChange,
@@ -180,6 +224,7 @@ function DeviceSelect({
   label: string;
   kind: MediaDeviceKind;
   icon?: typeof Mic;
+  disabled?: boolean;
   devices: readonly MediaDeviceInfo[];
   value: string;
   onChange: (id: string) => void;
@@ -187,12 +232,14 @@ function DeviceSelect({
   const options = devices.filter(
     (device) => device.kind === kind && device.deviceId && device.deviceId !== "default",
   );
+  const current = options.find((device) => device.deviceId === value);
+  const unavailable = value && !current;
+  const fallback = unavailable
+    ? `Saved ${label.toLowerCase()} unavailable`
+    : `Default ${label.toLowerCase()}`;
   return (
     <label
-      title={
-        options.find((device) => device.deviceId === value)?.label ||
-        `Default ${label.toLowerCase()}`
-      }
+      title={current?.label || fallback}
       className="text-muted-foreground relative block h-(--device-height) min-w-0 flex-1"
     >
       {Icon && (
@@ -204,10 +251,16 @@ function DeviceSelect({
       <span className="sr-only">{label} device</span>
       <select
         className={`text-foreground hover:bg-accent/50 focus-visible:ring-ring size-full appearance-none truncate bg-transparent pe-6 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset ${Icon ? "ps-8" : "ps-2"}`}
+        disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
       >
         <option value="">Default {label.toLowerCase()}</option>
+        {unavailable && (
+          <option value={value} disabled>
+            {fallback}
+          </option>
+        )}
         {options.map(({ deviceId, label: name }, index) => (
           <option key={deviceId} value={deviceId}>
             {name || `${label} ${index + 1}`}

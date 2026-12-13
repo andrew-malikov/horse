@@ -4,7 +4,8 @@ import { Electroview } from "electrobun/view";
 import { lazy } from "react";
 import { createRoot } from "react-dom/client";
 
-import type { HorseRPC } from "@shared/rpc";
+import { leaveMeetings } from "../jitsi/conference";
+import type { HorseRPC, PipRPC } from "@shared/rpc";
 import type { Update } from "./backend";
 import { MeetingPip } from "./modules/threads/MeetingPip";
 
@@ -17,7 +18,7 @@ const notify = (update: Update) => listeners.forEach((listener) => listener(upda
 
 const rpc = Electroview.defineRPC<HorseRPC>({
   handlers: {
-    requests: {},
+    requests: { leaveMeetings },
     messages: {
       pipVisible: (visible) => pipVisible?.(visible),
       thread: (thread) => notify({ type: "thread", thread }),
@@ -34,9 +35,15 @@ const rpc = Electroview.defineRPC<HorseRPC>({
   maxRequestTime: Infinity,
 });
 
-if (isPip) document.body.classList.add("bg-transparent");
-else {
+const root = createRoot(document.getElementById("root")!);
+if (isPip) {
+  document.body.classList.add("bg-transparent");
+  const preview = Electroview.defineRPC<PipRPC>({ handlers: { requests: {}, messages: {} } });
+  new Electroview({ rpc: preview });
+  root.render(<MeetingPip onClose={() => preview.send.dismiss(undefined)} />);
+} else {
   new Electroview({ rpc });
+  window.addEventListener("pagehide", leaveMeetings);
   let lastCheck = Date.now();
   let lastResume = 0;
   const resume = () => {
@@ -68,7 +75,7 @@ const app = (
       read: (params) => rpc.request.read(params),
       me: () => rpc.request.me(),
       setStatus: (p) => rpc.request.setStatus(p),
-      clearCustomStatus: () => rpc.request.clearCustomStatus(),
+      setCustomStatus: (p) => rpc.request.setCustomStatus(p),
       logout: () => rpc.request.logout(),
       spaceRules: (rules) => rpc.request.spaceRules(rules),
       spaces: (change) => rpc.request.spaces(change),
@@ -87,6 +94,7 @@ const app = (
       savedMessages: (offset) => rpc.request.savedMessages({ offset }),
       messages: (params) => rpc.request.messages(params),
       resolveLink: (href) => rpc.request.resolveLink(href),
+      activateWindow: () => rpc.send.activateWindow(undefined),
       meetingPip: (onVisibility) => {
         pipVisible = onVisibility;
         rpc.send.meetingPip(true);
@@ -95,6 +103,8 @@ const app = (
           rpc.send.meetingPip(false);
         };
       },
+      requestScreenAccess: () => rpc.request.requestScreenAccess(),
+      meetingAction: (action) => rpc.request.meetingAction(action),
       meetingRoom: (href) => rpc.request.meetingRoom(href),
       search: (query) => rpc.request.search(query),
       searchValues: (query) => rpc.request.searchValues(query),
@@ -107,9 +117,11 @@ const app = (
       postAction: (params) => rpc.request.postAction(params),
       reactionEmojis: (term) => rpc.request.reactionEmojis(term),
       download: (params) => rpc.request.download(params),
+      notificationHistory: (params) => rpc.request.notificationHistory(params),
       draft: (params) => rpc.request.draft(params),
       ask: (question) => rpc.request.ask(question),
       users: (term, id) => rpc.request.users({ term, id }),
+      mentionPeople: (handles) => rpc.request.mentionPeople({ handles }),
       mention: (handle) => rpc.request.mention({ handle }),
       subscribe: (listener) => {
         listeners.add(listener);
@@ -119,4 +131,4 @@ const app = (
   />
 );
 
-createRoot(document.getElementById("root")!).render(isPip ? <MeetingPip /> : app);
+if (!isPip) root.render(app);

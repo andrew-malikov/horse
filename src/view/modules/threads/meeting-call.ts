@@ -1,0 +1,146 @@
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
+import type { Upload } from "@domain/thread";
+import { ConferenceCall, reactions } from "../../../jitsi/conference";
+import type { MeetingRoom, MeetingMessage } from "@domain/meeting";
+import { useConversationServices } from "@view/backend";
+import { chime } from "@view/chime";
+import type { MeetingSession, MeetingEvent } from "./meeting-session";
+
+export function useCall(
+  session: MeetingSession,
+  room: MeetingRoom,
+  visible: boolean,
+  onEvent: (event: MeetingEvent) => void,
+) {
+  const { meetingAction, requestScreenAccess } = useConversationServices();
+  const [call, setCall] = useState<ConferenceCall>();
+  const [, refresh] = useReducer((n) => n + 1, 0);
+  const [error, setError] = useState("");
+  const [panel, setPanel] = useState<"chat" | "people" | undefined>("chat");
+  const [sounds, setSounds] = useState(true);
+  const [reaction, setReaction] = useState("");
+  const [messages, setMessages] = useState<MeetingMessage[]>([]);
+  const [guestsUntil, setGuestsUntil] = useState(room.guestsUntil);
+  const { activity } = session;
+  const reading = visible && panel === "chat";
+  const notify = useEffectEvent(onEvent);
+  const append = useEffectEvent((message: MeetingMessage) => {
+    setMessages((list) => [...list.slice(-99), message]);
+    if (!reading && message.name !== "You") activity.setUnread(activity.snapshot().unread + 1);
+  });
+  const react = useEffectEvent((name: string, emoji: string) => {
+    setReaction(name + "  " + emoji);
+    if (sounds) chime("reaction" + emoji);
+  });
+  const start = useEffectEvent(() => {
+    const next = new ConferenceCall(session, room, {
+      requestScreenAccess,
+      notify,
+      changed: refresh,
+      error: setError,
+      message: append,
+      chat: () => setPanel("chat"),
+      reaction: (name, key) => react(name, reactions[key]),
+    });
+    void next.start().then(() => setCall(next));
+    return () => {
+      void next.close().catch(() => {});
+    };
+  });
+  useEffect(() => start(), []);
+  useEffect(() => {
+    if (reading) activity.setUnread(0);
+  }, [reading, activity]);
+  useEffect(() => {
+    if (!error || !visible) return;
+    const timer = setTimeout(() => setError(""), 6000);
+    return () => clearTimeout(timer);
+  }, [error, visible]);
+  useEffect(() => {
+    if (!reaction) return;
+    const timer = setTimeout(() => setReaction(""), 2400);
+    return () => clearTimeout(timer);
+  }, [reaction]);
+  useEffect(() => {
+    if (!guestsUntil || guestsUntil === Number.MAX_SAFE_INTEGER) return;
+    const timer = setTimeout(
+      () => setGuestsUntil(undefined),
+      Math.max(0, guestsUntil - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [guestsUntil]);
+
+  const seen = useRef<string | undefined>(undefined);
+  const updates = useRef(0);
+  const receive = useEffectEvent((list: MeetingMessage[]) => {
+    const last = seen.current;
+    if (last !== undefined && !reading) {
+      const index = list.findIndex((message) => message.id === last);
+      if (list.length > index + 1)
+        activity.setUnread(activity.snapshot().unread + list.length - index - 1);
+    }
+    seen.current = list.at(-1)?.id ?? "";
+    setMessages(list);
+  });
+  useEffect(() => {
+    const chat = room.chat;
+    if (!chat || session.phase !== "joined") return;
+    const { channel, thread } = chat;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      const version = updates.current;
+      try {
+        const result = await meetingAction({
+          type: "chat",
+          channel,
+          thread,
+        });
+        if (!closed && version === updates.current && result.messages) receive(result.messages);
+      } catch {
+        if (!closed) setError("Could not refresh the meeting chat.");
+      }
+      if (!closed) timer = setTimeout(poll, 4000);
+    }
+    void poll();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  }, [room.chat, meetingAction, session.phase]);
+
+  async function send(text: string, files: Upload[]) {
+    if (!room.chat) {
+      call?.send(text);
+      return;
+    }
+    const result = await meetingAction({ type: "chat", ...room.chat, text, files });
+    updates.current++;
+    for (const message of result.messages ?? []) {
+      seen.current = message.id;
+      setMessages((list) => (list.some((m) => m.id === message.id) ? list : [...list, message]));
+    }
+  }
+  async function guests() {
+    const result = await meetingAction({
+      type: "guests",
+      href: session.meeting.href,
+      token: room.token,
+    });
+    setGuestsUntil(result.guestsUntil);
+  }
+  return {
+    call,
+    error,
+    setError,
+    panel,
+    setPanel,
+    sounds,
+    setSounds,
+    reaction,
+    messages,
+    send,
+    guests,
+    guestsUntil,
+  };
+}

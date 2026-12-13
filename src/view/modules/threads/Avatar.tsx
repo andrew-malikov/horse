@@ -37,6 +37,10 @@ const statusColor: Record<Status, string> = {
   offline: "bg-popover border-2 border-muted-foreground",
 };
 
+export function StatusDot({ status, className }: { status: Status; className: string }) {
+  return <span aria-hidden className={cn("rounded-full", statusColor[status], className)} />;
+}
+
 /** The user's picture with their status as a dot on its corner; screen readers get the status elsewhere. */
 export function StatusAvatar({
   user,
@@ -50,12 +54,9 @@ export function StatusAvatar({
   return (
     <span className="relative inline-flex">
       <Avatar name={user.name} src={user.avatar} className={className} />
-      <span
-        className={cn(
-          "absolute -right-0.5 -bottom-0.5 rounded-full ring-2",
-          statusColor[user.status],
-          dot,
-        )}
+      <StatusDot
+        status={user.status}
+        className={cn("absolute -right-0.5 -bottom-0.5 ring-2", dot)}
       />
     </span>
   );

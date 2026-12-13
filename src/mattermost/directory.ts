@@ -8,6 +8,19 @@ import { log } from "../log";
 export const fullName = ({ first_name, last_name, username }: UserProfile) =>
   [first_name, last_name].filter(Boolean).join(" ") || username;
 
+export async function userStatus(client: Client4, id: string): Promise<UserStatus> {
+  try {
+    return await client.getStatus(id);
+  } catch (error) {
+    if (
+      error instanceof ClientError &&
+      error.server_error_id === "app.status.get.missing.app_error"
+    )
+      return { user_id: id, status: "offline" };
+    throw error;
+  }
+}
+
 export function directory(
   client: Client4,
   url: string,
@@ -61,7 +74,7 @@ export function directory(
     });
     if (user) {
       const [status, vacation] = await Promise.all([
-        client.getStatus(user.id),
+        userStatus(client, user.id),
         chatZone && !user.is_bot ? onVacation(user.id).catch(() => undefined) : undefined,
       ]);
       return { ...(await toProfile(user, status, false)), onVacation: vacation };

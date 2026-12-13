@@ -1,7 +1,27 @@
 import { useEffect, useState } from "react";
 
-export function usePreviewInput(kind: "audio" | "video") {
-  const [deviceId, setDeviceId] = useState("");
+import { preference, remember } from "@view/preferences";
+import type { MeetingOptions } from "./meeting-session";
+
+type Devices = MeetingOptions["devices"];
+
+export function useDeviceSelection(initial?: Devices) {
+  const [selected, setSelected] = useState<Devices>(
+    () =>
+      initial ?? {
+        audioInput: preference("horse.meeting.audioInput") || undefined,
+        audioOutput: preference("horse.meeting.audioOutput") || undefined,
+        videoInput: preference("horse.meeting.videoInput") || undefined,
+      },
+  );
+  function select(key: keyof Devices, id: string) {
+    setSelected((current) => ({ ...current, [key]: id || undefined }));
+    remember("horse.meeting." + key, id || null);
+  }
+  return { selected, select };
+}
+
+export function usePreviewInput(kind: "audio" | "video", deviceId?: string) {
   const [enabled, setEnabled] = useState(false);
   const [stream, setStream] = useState<MediaStream>();
   const [failed, setFailed] = useState(false);
@@ -53,12 +73,9 @@ export function usePreviewInput(kind: "audio" | "video") {
       setStream(undefined);
       setEnabled((current) => !current);
     },
-    deviceId,
-    select: (id: string) => {
-      if (id === deviceId) return;
+    reset: () => {
       setFailed(false);
       setStream(undefined);
-      setDeviceId(id);
     },
   };
 }

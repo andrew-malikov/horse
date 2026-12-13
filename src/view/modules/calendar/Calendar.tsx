@@ -10,8 +10,16 @@ import { ToggleGroup } from "radix-ui";
 import { type RefObject, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { dayLayout, dayOf, eventsOn, monday, type CalendarRange } from "@domain/calendar";
+import {
+  dayLayout,
+  dayOf,
+  eventsOn,
+  monday,
+  type CalendarEvent,
+  type CalendarRange,
+} from "@domain/calendar";
 import type { Backend } from "@view/backend";
+import { Popover, PopoverTrigger, PopoverContent } from "@view/components/ui/popover";
 import { Button } from "@view/components/ui/button";
 import { preference, remember } from "@view/preferences";
 import { cn } from "@view/lib/tw";
@@ -84,7 +92,7 @@ function TimeSlots({
           aria-label={`Schedule ${fullDay.format(day)} at ${label}`}
           aria-keyshortcuts="ArrowUp ArrowDown Enter"
           className={cn(
-            "group flex min-h-0 touch-none items-center px-1.5 outline-none select-none focus-visible:ring-1 focus-visible:ring-inset",
+            "min-h-0 touch-none outline-none select-none focus-visible:ring-1 focus-visible:ring-inset",
             !visible && "hover:bg-accent focus-visible:bg-accent",
             (minutes + slotMinutes) % 60 === 0 && "border-b",
           )}
@@ -131,21 +139,12 @@ function TimeSlots({
               });
             }
           }}
-        >
-          {!visible && (
-            <span
-              aria-hidden="true"
-              className="invisible text-[10px] tabular-nums group-hover:visible group-focus-visible:visible"
-            >
-              {label}
-            </span>
-          )}
-        </button>
+        />
       ))}
       {visible && (
         <div
           ref={range ? selection : undefined}
-          className="pointer-events-none absolute inset-x-px z-2 truncate rounded-sm border-l-2 border-sky-500 bg-sky-200/90 px-1 text-[11px] leading-4 text-sky-950 tabular-nums ring-1 ring-sky-500 ring-inset dark:bg-sky-900/95 dark:text-sky-50"
+          className="pointer-events-none absolute inset-x-px z-2 truncate rounded-sm border-l-2 border-blue-500 bg-blue-200/90 px-1 text-[11px] leading-4 text-blue-950 tabular-nums ring-1 ring-blue-500 ring-inset dark:bg-blue-900/95 dark:text-blue-50"
           style={{
             top: dayPercent(minuteOfDay(visible.start)),
             bottom: dayPercent(1440 - minuteOfDay(visible.end)),
@@ -189,7 +188,6 @@ export function Calendar({
   header: HTMLDivElement | null;
   sidebar: HTMLDivElement | null;
 }) {
-  const selection = useRef<HTMLDivElement>(null);
   const weekKey = "horse.week." + account;
   const [workWeek, setWorkWeek] = useState(() => preference(weekKey) === "work");
   const [date, setDate] = useState(() => {
@@ -197,7 +195,6 @@ export function Calendar({
     return workWeek && weekend(today) ? monday(today) : today;
   });
   const [selected, setSelected] = useState<string>();
-  const [schedule, setSchedule] = useState<Schedule>();
   const scroller = useRef<HTMLDivElement>(null);
   const selectedItem = useRef<HTMLElement>(null);
   const first = monday(new Date(date.getFullYear(), date.getMonth(), 1));
@@ -233,7 +230,11 @@ export function Calendar({
   useLayoutEffect(() => {
     if (selectedId) selectedItem.current?.scrollIntoView({ block: "nearest" });
   }, [selectedId]);
-  const grid = { gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` };
+  const grid = { gridTemplateColumns: columnsFor(days) };
+  const { scheduleButton, dialog, gridProps } = useScheduling(backend, date, now, (day) => {
+    select(day);
+    refresh();
+  });
 
   return (
     <section
@@ -290,24 +291,7 @@ export function Calendar({
                 </ToggleGroup.Item>
               </ToggleGroup.Root>
             </div>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Schedule a meeting"
-              title="Schedule a meeting"
-              className="electrobun-webkit-app-region-no-drag"
-              onClick={({ currentTarget }) => {
-                const initial = dayOf(date);
-                initial.setHours(+date === +today ? now.getHours() + 1 : 9);
-                setSchedule({
-                  start: +initial,
-                  end: +initial + 30 * 60_000,
-                  trigger: currentTarget,
-                });
-              }}
-            >
-              <CalendarPlus />
-            </Button>
+            {scheduleButton}
           </div>,
           header,
         )}
@@ -371,81 +355,15 @@ export function Calendar({
                 </button>
               ))}
             </div>
-            <div className="grid" style={grid}>
-              <div
-                aria-hidden="true"
-                className="text-muted-foreground text-right text-[11px] tabular-nums"
-              >
-                {hours.map((hour) => (
-                  <div key={hour} className="h-16 -translate-y-2 pr-2">
-                    {hour > 0 && String(hour).padStart(2, "0") + ":00"}
-                  </div>
-                ))}
-              </div>
-              {days.map((day) => (
-                <div
-                  key={+day}
-                  className={cn(
-                    "relative grid auto-rows-fr overflow-hidden border-l",
-                    +day === +date && "bg-muted/35",
-                  )}
-                >
-                  <TimeSlots
-                    day={day}
-                    selection={selection}
-                    range={schedule?.day === +day ? schedule : undefined}
-                    onSchedule={(draft) => {
-                      select(day);
-                      setSchedule(draft);
-                    }}
-                  />
-                  {dayLayout(events, day).map(({ event, top, bottom, column, columns }) => (
-                    <button
-                      key={event.id}
-                      title={event.title + " · " + timeRange(event)}
-                      aria-pressed={selected === event.id}
-                      className={cn(
-                        "@container absolute flex flex-col overflow-hidden rounded-sm border-l-2 border-sky-500 bg-sky-100 px-1.5 text-left text-xs leading-[15px] text-sky-950 hover:brightness-95 aria-pressed:ring-2 aria-pressed:ring-sky-500 aria-pressed:ring-inset dark:bg-sky-950 dark:text-sky-100",
-                        bottom - top < 30 ? "justify-center" : "pt-px",
-                        event.cancelled && "line-through opacity-60",
-                      )}
-                      style={{
-                        top: dayPercent(top),
-                        height: `calc(${dayPercent(bottom - top)} - 1px)`,
-                        left: `calc(${(column * 100) / columns}% + 1px)`,
-                        width: `calc(${100 / columns}% - 2px)`,
-                      }}
-                      onClick={() => select(day, event.id)}
-                    >
-                      <span
-                        className={cn(
-                          "w-full shrink-0 font-medium",
-                          bottom - top >= 45 ? "line-clamp-2 wrap-anywhere" : "truncate",
-                        )}
-                      >
-                        {event.title}
-                      </span>
-                      {bottom - top >= 30 && (
-                        <span className="w-full truncate text-[11px] opacity-75">
-                          {time.format(event.start)}
-                          <span className="hidden @min-[5rem]:inline">
-                            {" "}
-                            – {time.format(event.end)}
-                          </span>
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                  {+day === +today && (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 border-t border-red-500 before:absolute before:-top-1 before:size-2 before:rounded-full before:bg-red-500"
-                      style={{ top: dayPercent(now.getHours() * 60 + now.getMinutes()) }}
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
+            <TimeGrid
+              days={days}
+              now={now}
+              date={date}
+              events={events}
+              selected={selected}
+              select={select}
+              {...gridProps}
+            />
           </div>
         </div>
       </div>
@@ -517,21 +435,205 @@ export function Calendar({
           </>,
           sidebar,
         )}
-      {schedule && (
-        <ScheduleMeeting
-          anchor={schedule.day === undefined ? { current: schedule.trigger } : selection}
-          fromGrid={schedule.day !== undefined}
-          initial={schedule}
-          backend={backend}
-          returnFocus={() => schedule.trigger.focus({ preventScroll: true })}
-          onClose={() => setSchedule(undefined)}
-          onScheduled={(day) => {
-            select(day);
-            setSchedule(undefined);
-            refresh();
-          }}
-        />
+      {dialog}
+    </section>
+  );
+}
+
+type CalendarBackend = Pick<Backend, "calendarEvents" | "calendarGuests" | "scheduleMeeting">;
+
+function useScheduling(
+  backend: CalendarBackend,
+  date: Date,
+  now: Date,
+  onScheduled: (day: Date) => void,
+) {
+  const selection = useRef<HTMLDivElement>(null);
+  const [schedule, setSchedule] = useState<Schedule>();
+  const today = dayOf(now);
+  const scheduleButton = (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label="Schedule a meeting"
+      title="Schedule a meeting"
+      className="electrobun-webkit-app-region-no-drag"
+      onClick={({ currentTarget }) => {
+        const initial = dayOf(date);
+        initial.setHours(+date === +today ? now.getHours() + 1 : 9);
+        setSchedule({
+          start: +initial,
+          end: +initial + 30 * 60_000,
+          trigger: currentTarget,
+        });
+      }}
+    >
+      <CalendarPlus />
+    </Button>
+  );
+  const dialog = schedule && (
+    <ScheduleMeeting
+      anchor={schedule.day === undefined ? { current: schedule.trigger } : selection}
+      fromGrid={schedule.day !== undefined}
+      initial={schedule}
+      backend={backend}
+      returnFocus={() => schedule.trigger.focus({ preventScroll: true })}
+      onClose={() => setSchedule(undefined)}
+      onScheduled={(day) => {
+        onScheduled(day);
+        setSchedule(undefined);
+      }}
+    />
+  );
+  return { scheduleButton, dialog, gridProps: { selection, schedule, setSchedule } };
+}
+
+const columnsFor = (days: Date[]) => `3.5rem repeat(${days.length}, minmax(0, 1fr))`;
+
+function TimeGrid({
+  days,
+  now,
+  date,
+  selected,
+  select,
+  events,
+  selection,
+  schedule,
+  setSchedule,
+}: {
+  days: Date[];
+  now: Date;
+  date?: Date;
+  selected?: string;
+  select?: (day: Date, id?: string) => void;
+  events: CalendarEvent[];
+} & ReturnType<typeof useScheduling>["gridProps"]) {
+  const today = dayOf(now);
+  return (
+    <div className="grid" style={{ gridTemplateColumns: columnsFor(days) }}>
+      <div aria-hidden="true" className="text-muted-foreground text-right text-[11px] tabular-nums">
+        {hours.map((hour) => (
+          <div key={hour} className="h-16 -translate-y-2 pr-2">
+            {hour > 0 && String(hour).padStart(2, "0") + ":00"}
+          </div>
+        ))}
+      </div>
+      {days.map((day) => (
+        <div
+          key={+day}
+          className={cn(
+            "relative grid auto-rows-fr overflow-hidden border-l",
+            date && +day === +date && "bg-muted/35",
+          )}
+        >
+          <TimeSlots
+            day={day}
+            selection={selection}
+            range={schedule?.day === +day ? schedule : undefined}
+            onSchedule={(draft) => {
+              select?.(day);
+              setSchedule(draft);
+            }}
+          />
+          {dayLayout(events, day).map(({ event, top, bottom, column, columns }) => {
+            const block = (
+              <button
+                key={event.id}
+                title={event.title + " · " + timeRange(event)}
+                disabled={!select && event.cancelled}
+                aria-pressed={select ? selected === event.id : undefined}
+                className={cn(
+                  "@container absolute flex flex-col overflow-hidden rounded-sm border-l-2 border-blue-500 bg-blue-100 px-1.5 text-left text-xs leading-[15px] text-blue-950 hover:brightness-95 aria-pressed:ring-2 aria-pressed:ring-blue-500 aria-pressed:ring-inset dark:bg-blue-950 dark:text-blue-100",
+                  bottom - top < 30 ? "justify-center" : "pt-px",
+                  event.cancelled && "line-through opacity-60",
+                )}
+                style={{
+                  top: dayPercent(top),
+                  height: `calc(${dayPercent(bottom - top)} - 1px)`,
+                  left: `calc(${(column * 100) / columns}% + 1px)`,
+                  width: `calc(${100 / columns}% - 2px)`,
+                }}
+                onClick={() => select?.(day, event.id)}
+              >
+                <span
+                  className={cn(
+                    "w-full shrink-0 font-medium",
+                    bottom - top >= 45 ? "line-clamp-2 wrap-anywhere" : "truncate",
+                  )}
+                >
+                  {event.title}
+                </span>
+                {bottom - top >= 30 && (
+                  <span className="w-full truncate text-[11px] opacity-75">
+                    {time.format(event.start)}
+                    <span className="hidden @min-[5rem]:inline"> – {time.format(event.end)}</span>
+                  </span>
+                )}
+              </button>
+            );
+            if (select || event.cancelled) return block;
+            return (
+              <Popover key={event.id}>
+                <PopoverTrigger asChild>{block}</PopoverTrigger>
+                <PopoverContent side="left" aria-label={event.title} className="text-sm">
+                  <AgendaItem event={event} />
+                </PopoverContent>
+              </Popover>
+            );
+          })}
+          {+day === +today && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 border-t border-red-500 before:absolute before:-top-1 before:size-2 before:rounded-full before:bg-red-500"
+              style={{ top: dayPercent(now.getHours() * 60 + now.getMinutes()) }}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function TodayCalendar({ backend }: { backend: CalendarBackend }) {
+  const { result, now, refresh } = useEvents(backend.calendarEvents);
+  const today = dayOf(now);
+  const [scheduled, setScheduled] = useState<Date>();
+  const { scheduleButton, dialog, gridProps } = useScheduling(backend, today, now, (day) => {
+    setScheduled(day);
+    refresh();
+  });
+  const scroller = useRef<HTMLDivElement>(null);
+  const dayStart = +today;
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const target = scheduled && +dayOf(scheduled) === dayStart ? scheduled : new Date();
+    node.scrollTop =
+      (target.getHours() + target.getMinutes() / 60) * 64 - Math.min(128, node.clientHeight / 3);
+  }, [dayStart, scheduled]);
+  return (
+    <section aria-label="Today's calendar" className="flex min-h-0 flex-1 flex-col">
+      <header className="flex items-center justify-between border-b px-3 py-2">
+        <h2 className="text-sm font-medium">{fullDay.format(today)}</h2>
+        {scheduleButton}
+      </header>
+      {scheduled && (
+        <p role="status" className="px-3 py-2 text-xs">
+          Scheduled for {scheduled.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+        </p>
       )}
+      {result?.error && (
+        <div role="alert" className="text-destructive px-3 py-2 text-xs">
+          {result.error}{" "}
+          <Button size="xs" variant="outline" onClick={refresh}>
+            Retry
+          </Button>
+        </div>
+      )}
+      <div ref={scroller} aria-busy={!result} className="min-h-0 flex-1 overflow-auto">
+        <TimeGrid days={[today]} now={now} events={result?.events ?? []} {...gridProps} />
+      </div>
+      {dialog}
     </section>
   );
 }

@@ -39,3 +39,28 @@ When("I clear my custom status with the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitemcheckbox", { name: "Online" })).toBeFocused();
 });
+
+When(
+  "I save {string} with the {string} emoji for one hour",
+  async ({ page }, text: string, emoji: string) => {
+    const message = page.getByRole("menu").getByLabel("Status message");
+    await expect(message).toBeFocused();
+    await message.pressSequentially(text);
+    await page.getByRole("button", { name: "Choose status emoji" }).click();
+    await page.getByRole("combobox", { name: "Search emoji" }).fill(emoji);
+    await page.getByRole("option", { name: emoji, exact: true }).click();
+    await page.getByRole("combobox", { name: "Clear after" }).click();
+    await page.getByRole("option", { name: "1 hour" }).click();
+    await page.getByRole("menu").getByRole("button", { name: "Save" }).click();
+  },
+);
+
+When(
+  "I change my status message from {string} to {string}",
+  async ({ page }, before: string, after: string) => {
+    const input = page.getByLabel("Status message");
+    await expect(input).toHaveValue(before);
+    await input.fill(after);
+    await input.press("Enter");
+  },
+);

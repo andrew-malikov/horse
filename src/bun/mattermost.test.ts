@@ -101,7 +101,8 @@ it("reports unavailable previews and resolves links on the connected server", as
   const longer = "c".repeat(27);
   const requested: string[] = [];
   let available = false;
-  const socket = Promise.withResolvers<(event: string) => void>();
+  const socket = Promise.withResolvers<(event: string, post?: unknown) => void>();
+  const delivered = Promise.withResolvers<import("@domain/thread").Message>();
   let changed = Promise.withResolvers<string[]>();
   const user = { id: "me", username: "me" };
   const meeting = "https://chatzone.o3t.ru/meet/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -113,6 +114,21 @@ it("reports unavailable previews and resolves links on the connected server", as
     type: "",
     message: "Available now",
     create_at: 10,
+  };
+  const addition = {
+    ...reply,
+    id: "added",
+    type: "system_add_to_channel",
+    user_id: "unavailable",
+    message: "@me added to the channel by @alex.",
+    create_at: 11,
+  };
+  const departure = {
+    ...addition,
+    id: "left",
+    root_id: "",
+    type: "system_leave_channel",
+    message: "@alex left the channel.",
   };
   const json = (data: unknown, status = 200) =>
     Response.json(data, { status, headers: { "Content-Type": "application/json" } });
@@ -136,8 +152,9 @@ it("reports unavailable previews and resolves links on the connected server", as
           return json({ id: "chat", name: "chat", type: "O" });
         case "/api/v4/channels/source/posts":
           return json({
-            order: ["quote", "meeting"],
+            order: ["left", "quote", "meeting"],
             posts: {
+              left: departure,
               quote: {
                 id: "quote",
                 channel_id: "source",
@@ -164,8 +181,9 @@ it("reports unavailable previews and resolves links on the connected server", as
           return available ? json(reply) : new Response("<h1>Not found</h1>", { status: 404 });
         case "/api/v4/posts/root/thread":
           return json({
-            order: [longer, "root"],
+            order: ["added", longer, "root"],
             posts: {
+              added: addition,
               root: {
                 ...reply,
                 id: "root",
@@ -186,8 +204,8 @@ it("reports unavailable previews and resolves links on the connected server", as
       open(ws) {
         let seq = 0;
         ws.send(JSON.stringify({ event: "hello", seq: seq++, data: { connection_id: "fixture" } }));
-        socket.resolve((event) => {
-          ws.send(JSON.stringify({ event, seq: seq++, data: { post: JSON.stringify(reply) } }));
+        socket.resolve((event, post = reply) => {
+          ws.send(JSON.stringify({ event, seq: seq++, data: { post: JSON.stringify(post) } }));
         });
       },
       message() {},
@@ -201,7 +219,7 @@ it("reports unavailable previews and resolves links on the connected server", as
       { server: origin, token: "local-fixture", session: "", antibot: "", userAgent: "" },
       openStore(":memory:"),
       noop,
-      noop,
+      (_, message) => delivered.resolve(message),
       (ids) => {
         if (ids) changed.resolve(ids);
       },
@@ -211,6 +229,11 @@ it("reports unavailable previews and resolves links on the connected server", as
     );
     close = client.close;
     const { messages } = await client.posts("source");
+    expect(messages.find((m) => m.id === "left")).toMatchObject({
+      user: "System",
+      text: departure.message,
+      systemType: departure.type,
+    });
     expect(requested.sort()).toEqual([forbidden, missing, longer]);
     expect(messages.find(({ id }) => id === "meeting")?.meeting).toEqual({
       href: meeting,
@@ -249,7 +272,8 @@ it("reports unavailable previews and resolves links on the connected server", as
       messageId: longer,
     });
     const page = await client.messages("root");
-    expect(page.messages.map(({ id }) => id)).toEqual([longer]);
+    expect(page.messages.map(({ id }) => id)).toEqual([longer, "added"]);
+    expect(page.messages[1]).toMatchObject({ user: "System", text: addition.message });
     expect(page.thread?.replies).toBe(8);
     expect(page.thread?.rootText).toBe("The original post");
     expect(page.thread?.place).toBeUndefined();
@@ -277,6 +301,13 @@ it("reports unavailable previews and resolves links on the connected server", as
     notify("post_deleted");
     expect(await changed.promise).toContain("source");
     expect(await preview()).toMatchObject({ unavailable: "not-found" });
+
+    notify("posted", { ...addition, id: "live" });
+    expect(await delivered.promise).toMatchObject({
+      id: "live",
+      user: "System",
+      text: addition.message,
+    });
   } finally {
     close?.();
     void server.stop(true);
@@ -399,7 +430,7 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     expect(connectivity).toEqual([true, false, true, false, true]);
     expect(client.online()).toBe(true);
     expect(changes.at(-1)?.space).toBe("imbox");
-    expect(store.counts().imbox).toEqual({ open: 1, settled: 0, unread: 1 });
+    expect(store.counts().imbox).toEqual({ open: 1, settled: 0, unread: 1, mentions: 1 });
     expect(store.threadMentions()).toEqual({ chat: 1 });
 
     // Another device received a reply during sleep, but the socket stayed open.
@@ -538,6 +569,48 @@ it("routes a private bot menu and its dialog back through the originating DM", a
       submission: { name: "Support" },
     });
     expect(result.errors?.name).toBe("Already exists");
+  } finally {
+    client.close();
+    void server.stop(true);
+  }
+});
+
+it("loads a mentioned user as offline when Mattermost has no status entry", async () => {
+  const json = (data: unknown, init?: ResponseInit) =>
+    Response.json(data, { ...init, headers: { "Content-Type": "application/json" } });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/api/v4/users/me") return json({ id: "me" });
+      if (pathname === "/api/v4/users/me/teams") return json([]);
+      if (pathname === "/api/v4/users/username/alice") return json({ id: "a", username: "alice" });
+      if (pathname === "/api/v4/users/a/status")
+        return json(
+          {
+            id: "app.status.get.missing.app_error",
+            message: "No entry for that status exists.",
+            status_code: 404,
+          },
+          { status: 404 },
+        );
+      return json({ status_code: 404 }, { status: 404 });
+    },
+  });
+  const noop = () => {};
+  const client = await connectMattermost(
+    { server: server.url.origin, token: "fixture", session: "", antibot: "", userAgent: "" },
+    openStore(":memory:"),
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+  );
+  try {
+    expect(await client.mention("alice")).toMatchObject({ username: "alice", status: "offline" });
   } finally {
     client.close();
     void server.stop(true);

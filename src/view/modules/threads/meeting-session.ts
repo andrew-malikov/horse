@@ -1,11 +1,29 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-import type { Meeting } from "@domain/meeting";
+import type { Meeting, MeetingRoom } from "@domain/meeting";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 
 import { MeetingActivity } from "./meeting-activity";
-import { meetingFrameUrl, type MeetingEvent, type MeetingOptions } from "./MeetingFrame";
+
+export type MeetingOptions = {
+  audioMuted: boolean;
+  videoMuted: boolean;
+  devices: {
+    audioInput?: string;
+    audioOutput?: string;
+    videoInput?: string;
+  };
+};
+
+export type MeetingEvent =
+  | { name: "switching" | "ready" | "joined" | "left" | "load-timeout" | "connection-failed" }
+  | {
+      name: "participant-joined" | "participant-left" | "display-name-change";
+      id: string;
+      displayName?: string;
+    }
+  | ({ name: "connection-stats" } & ConnectionStats);
 
 export type MeetingSourceInfo = { channel: string; preview?: ReactNode };
 export type PendingMeeting = Meeting & { source?: MeetingSourceInfo };
@@ -21,7 +39,8 @@ export type MeetingSession = {
   options: MeetingOptions;
   attempt: number;
   phase: "connecting" | "waiting" | "joined" | "failed";
-  frameUrl?: string;
+  room?: MeetingRoom;
+  displayName?: string;
   error?: string;
   activity: MeetingActivity;
   participants: ReadonlyMap<string, string>;
@@ -33,18 +52,10 @@ function metric(value: unknown, max = Infinity) {
     return value;
 }
 
-function legacyMeetingUrl(src: string | undefined) {
-  if (!src) return;
-  const url = new URL(src);
-  if (!url.pathname.startsWith("/meet/")) return;
-  url.pathname = url.pathname.replace("/meet/", "/meetzone/");
-  return url.href;
-}
-
 export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
   const [sessions, setSessions] = useState<ReadonlyMap<string, MeetingSession>>(() => new Map());
   const [pinnedId, pin] = useState<string>();
-  // Iframe events and room requests can finish before React publishes the next render.
+  // Conference events and room requests can finish before React publishes the next render.
   const latest = useRef(sessions);
   const nextAttempt = useRef(0);
   const actor = AppActor.useActorRef();
@@ -98,7 +109,7 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
   };
 
   const fail = (id: string, attempt: number, error: string) =>
-    update(id, attempt, (call) => ({ ...call, phase: "failed", frameUrl: undefined, error }));
+    update(id, attempt, (call) => ({ ...call, phase: "failed", room: undefined, error }));
 
   const connect = (meeting: PendingMeeting, options: MeetingOptions) => {
     const { id } = meeting;
@@ -116,10 +127,11 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
       participants: new Map(),
     });
     void meetingRoom(meeting.href).then(
-      (roomUrl) =>
+      (room) =>
         update(id, attempt, (call) => ({
           ...call,
-          frameUrl: meetingFrameUrl(roomUrl, attempt, options, myName),
+          room,
+          displayName: myName,
         })),
       (error: unknown) =>
         fail(
@@ -135,49 +147,32 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
     const current = latest.current.get(id);
     if (current?.attempt !== attempt || current.phase === "failed") return;
     switch (event.name) {
-      case "video-conference-left":
-      case "video-ready-to-close":
+      case "left":
         if (current.phase === "joined") {
           leave(id);
         } else {
           fail(id, attempt, "MeetZone closed the meeting before you joined.");
         }
         break;
-      case "load-timeout": {
-        const url = legacyMeetingUrl(current.frameUrl);
-        if (url) {
-          const legacyAttempt = ++nextAttempt.current;
-          update(id, attempt, (call) => ({
-            ...call,
-            attempt: legacyAttempt,
-            activity: new MeetingActivity(call.options),
-            frameUrl: meetingFrameUrl(url, legacyAttempt, call.options, myName),
-            connectionStats: undefined,
-          }));
-        } else {
-          fail(id, attempt, "MeetZone took too long to respond.");
-        }
+      case "load-timeout":
+        fail(id, attempt, "MeetZone took too long to respond.");
         break;
-      }
-      case "error-occurred":
-        if (
-          event.error?.recoverable === false ||
-          (event.error?.isFatal === true && current.phase !== "joined")
-        )
-          fail(
-            id,
-            attempt,
-            event.error.type === "CONNECTION"
-              ? "Horse could not connect to MeetZone’s signaling server."
-              : "MeetZone could not connect to the room.",
-          );
+      case "connection-failed":
+        fail(id, attempt, "Horse could not connect to MeetZone’s signaling server.");
+        break;
+      case "switching":
+        update(id, attempt, (call) => ({
+          ...call,
+          participants: new Map(),
+          connectionStats: undefined,
+        }));
         break;
       case "ready":
         update(id, attempt, (call) =>
           call.phase === "connecting" ? { ...call, phase: "waiting" } : call,
         );
         break;
-      case "video-conference-joined":
+      case "joined":
         update(id, attempt, (call) => ({ ...call, phase: "joined" }));
         break;
       case "connection-stats": {
@@ -194,14 +189,13 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
       case "participant-joined":
       case "participant-left":
       case "display-name-change": {
-        const { id: participantId, name, displayName, displayname } = event;
-        if (typeof participantId !== "string") return;
+        const { id: participantId, name, displayName } = event;
         update(id, attempt, (call) => {
           const participants = new Map(call.participants);
-          const label = displayName ?? displayname;
+
           if (name === "participant-left") participants.delete(participantId);
           else if (name === "participant-joined" || participants.has(participantId))
-            participants.set(participantId, (typeof label === "string" && label) || "Guest");
+            participants.set(participantId, displayName || "Guest");
           return { ...call, participants };
         });
         break;

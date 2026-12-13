@@ -1,5 +1,5 @@
 import type { ChatDestination, Message } from "@domain/thread";
-import { ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
   Fragment,
   type ReactNode,
@@ -12,6 +12,7 @@ import {
 } from "react";
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
+import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { Button } from "@view/components/ui/button";
 import {
   Sheet,
@@ -23,7 +24,7 @@ import {
 import { cn } from "@view/lib/tw";
 
 import { Composer, EditComposer, type MessageEdit } from "./Composer";
-import { messageRows } from "./format";
+import { formatTime, messageRows, systemSummary } from "./format";
 import { MarkdownPreview } from "./Markdown";
 import { MeetingSource, PendingMeetings } from "./Meeting";
 import { MessageItem, type MessageItemProps } from "./MessageItem";
@@ -273,9 +274,9 @@ function MessageList({
   return (
     <ol ref={list} aria-label={label} className={cn("flex flex-col", className)}>
       {messageRows(messages ?? [], firstUnread).map(({ posts, imageOnly, grouped }) => {
-        const inImageRow = posts.length > 1;
+        const inImageRow = imageOnly && posts.length > 1;
         const spacing = grouped ? "mt-0.5" : "mt-3.5 first:mt-0";
-        const items = posts.map((m, index) => {
+        const renderItem = (m: Message, index: number) => {
           const item = (
             <ConversationItem
               key={m.id}
@@ -296,9 +297,11 @@ function MessageList({
           ) : (
             item
           );
-        });
-        const row = !imageOnly ? (
-          items[0]
+        };
+        const row = posts[0]!.systemType ? (
+          <SystemMessages posts={posts} className={spacing} />
+        ) : !imageOnly ? (
+          renderItem(posts[0]!, 0)
         ) : (
           <li key={posts[0]!.id} className={spacing}>
             <ol
@@ -309,7 +312,7 @@ function MessageList({
                 inImageRow && (grouped ? "ps-15.5" : "ps-5"),
               )}
             >
-              {items}
+              {posts.map(renderItem)}
             </ol>
           </li>
         );
@@ -347,6 +350,42 @@ function MessageList({
         </li>
       )}
     </ol>
+  );
+}
+
+function SystemMessages({ posts, className }: { posts: Message[]; className: string }) {
+  const first = posts[0]!;
+  const summary = systemSummary(first, posts.length);
+  return (
+    <li
+      data-message-id={first.id}
+      data-message-ids={posts.length > 1 ? posts.map((post) => post.id).join(" ") : undefined}
+      tabIndex={-1}
+      className={cn("ps-10.5", className)}
+    >
+      <Popover>
+        <PopoverTrigger className="text-muted-foreground hover:text-foreground data-[state=open]:text-foreground flex max-w-full items-center gap-1 rounded-sm py-0.5 text-left text-xs">
+          <span className="truncate">{summary}</span>
+          <ChevronDown aria-hidden className="size-3 shrink-0" />
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          aria-label="System activity"
+          className="max-h-[min(24rem,60vh)] w-[min(23rem,90vw)] overflow-y-auto overscroll-contain p-0"
+        >
+          <ol className="divide-y">
+            {posts.map((post) => (
+              <li key={post.id} className="px-3 py-2 text-sm">
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{post.text}</p>
+                <time className="text-muted-foreground text-xs tabular-nums">
+                  {formatTime(post.at)}
+                </time>
+              </li>
+            ))}
+          </ol>
+        </PopoverContent>
+      </Popover>
+    </li>
   );
 }
 

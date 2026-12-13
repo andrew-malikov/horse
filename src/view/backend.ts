@@ -1,3 +1,5 @@
+import { type HistoryRequest, type NotificationHistory } from "@domain/notifications";
+import type { MeetingAction, MeetingResult, MeetingRoom } from "@domain/meeting";
 import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
 import { createContext, useContext } from "react";
 
@@ -28,6 +30,7 @@ import type {
   MessagePage,
   Place,
   PostAction,
+  CustomStatus,
   Profile,
   Quote,
   Reply,
@@ -58,7 +61,7 @@ export type Backend = {
   readonly read: (params: { threadId: string; through: number }) => Promise<Thread | null>;
   readonly me: () => Promise<Profile>;
   readonly setStatus: (params: { status: Status; dndUntil?: number }) => Promise<Profile>;
-  readonly clearCustomStatus: () => Promise<Profile>;
+  readonly setCustomStatus: (params: { status?: CustomStatus }) => Promise<Profile>;
   readonly logout: () => Promise<void>;
   readonly spaceRules: (rules?: SpaceRule[]) => Promise<SpaceRule[]>;
   readonly spaces: (change?: SpaceChange) => Promise<Space[]>;
@@ -77,8 +80,11 @@ export type Backend = {
   readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;
+  readonly activateWindow?: () => void;
   readonly meetingPip?: (onVisibility: (visible: boolean) => void) => () => void;
-  readonly meetingRoom: (href: string) => Promise<string>;
+  readonly meetingRoom: (href: string) => Promise<MeetingRoom>;
+  readonly requestScreenAccess: () => Promise<boolean>;
+  readonly meetingAction: (action: MeetingAction) => Promise<MeetingResult>;
   readonly search: (query: string) => Promise<SearchResponse>;
   readonly searchValues: (query: SearchValueQuery) => Promise<SearchSuggestion[]>;
   readonly openSearchResult: (result: SearchTarget) => Promise<ChatDestination>;
@@ -91,11 +97,13 @@ export type Backend = {
   readonly postAction: (params: PostAction) => Promise<void>;
   readonly reactionEmojis: (term: string) => Promise<CustomEmojiPreview[]>;
   readonly download: (params: FileDownload) => Promise<string>;
+  readonly notificationHistory: (params: HistoryRequest) => Promise<NotificationHistory>;
   readonly draft: (params: DraftRequest) => Promise<SavedDraft | null>;
   /** Resolves with the agent's answer, which may take minutes. */
   readonly ask: (question: Question) => Promise<string>;
   /** Users whose name or username starts with the term, for @mentions; members of the channel of conversation `id` first. */
   readonly users: (term: string, id: string) => Promise<MentionUser[]>;
+  readonly mentionPeople: (handles: string[]) => Promise<MentionUser[]>;
   /** Current details for a person or group by @handle. */
   readonly mention: (handle: string) => Promise<MentionTarget>;
   /** Hears threads and posts changing on the server; returns the unsubscribe. */
@@ -116,11 +124,15 @@ export type Update =
 export const ConversationServices = createContext<Pick<
   Backend,
   | "searchValues"
+  | "activateWindow"
   | "meetingPip"
+  | "requestScreenAccess"
+  | "meetingAction"
   | "postAction"
   | "reactionEmojis"
   | "download"
   | "draft"
+  | "mentionPeople"
   | "users"
   | "retryQuote"
 > | null>(null);

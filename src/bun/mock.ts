@@ -1,3 +1,9 @@
+import {
+  emptyHistory,
+  recentHistory,
+  type HistoryRequest,
+  type NotificationHistory,
+} from "@domain/notifications";
 import type { CalendarEvent, CalendarRange, GuestSearch, MeetingDraft } from "@domain/calendar";
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import { parseMeetingLink } from "@domain/meeting";
@@ -20,6 +26,7 @@ import {
   type MessagePage,
   type Place,
   type PostAction,
+  type CustomStatus,
   type Profile,
   type SaveMessages,
   type SavedMessagePage,
@@ -34,6 +41,7 @@ import {
   type ThreadPage,
   type Upload,
   defaultSpaces,
+  moveSpace,
   guest,
   parseChatLink,
   quoteForLink,
@@ -296,6 +304,7 @@ export function mockBackend(
   const mutedChannels = new Set<string>();
   const opens = new Map<string, number>();
   const saved = new Set(["t1", designReplyId]);
+  const histories = new Map<string, NotificationHistory>();
   const drafts = new Map<string, SavedDraft>();
   const placeOf = (id: string) => places[id] ?? { space: guest, settled: false };
 
@@ -406,7 +415,8 @@ export function mockBackend(
     me: async () => profile,
     setStatus: async ({ status, dndUntil }: { status: Status; dndUntil?: number }) =>
       (profile = { ...profile, status, dndUntil }),
-    clearCustomStatus: async () => (profile = { ...profile, customStatus: undefined }),
+    setCustomStatus: async ({ status }: { status?: CustomStatus }) =>
+      (profile = { ...profile, customStatus: status }),
     logout: async () => {
       settings = { ...settings, token: "", session: "", antibot: "" };
     },
@@ -415,6 +425,7 @@ export function mockBackend(
       return rules;
     },
     spaces: async (change?: SpaceChange) => {
+      if (change?.type === "move") moveSpace(spaces, change.id, change.target);
       if (change?.type === "add")
         spaces = [{ id: crypto.randomUUID(), name: change.name }, ...spaces];
       if (change?.type === "rename")
@@ -441,14 +452,20 @@ export function mockBackend(
       }));
     },
     counts: async (): Promise<SpaceCounts> => {
-      const counts: Record<string, { open: number; settled: number; unread: number }> = {};
+      const counts: Record<
+        string,
+        { open: number; settled: number; unread: number; mentions: number }
+      > = {};
       for (const t of threads) {
         const { space, settled } = placeOf(t.id);
-        const count = (counts[space] ??= { open: 0, settled: 0, unread: 0 });
+        const count = (counts[space] ??= { open: 0, settled: 0, unread: 0, mentions: 0 });
         if (settled) count.settled++;
         else {
           count.open++;
-          if (t.unread) count.unread++;
+          if (t.unread) {
+            count.unread++;
+            count.mentions += t.replyMentions ?? 0;
+          }
         }
       }
       return counts;
@@ -505,6 +522,7 @@ export function mockBackend(
           slug: channel === "design" ? "design-team" : channel,
           kind: "Public channel",
           lastAt: messages.at(-1)?.at ?? 0,
+          unread: !!channelMentions[channel],
           mentions: (channelMentions[channel] ?? 0) + (unread ? (replyMentions ?? 0) : 0),
           muted: mutedChannels.has(channel),
         })),
@@ -538,6 +556,11 @@ export function mockBackend(
       delete channelMentions[channelId];
     },
     asks: async () => ({}),
+    notificationHistory: async ({ owner, history }: HistoryRequest) => {
+      const recent = recentHistory(history ?? histories.get(owner) ?? emptyHistory);
+      histories.set(owner, recent);
+      return recent;
+    },
     draft: async ({ owner, id, patch }: DraftRequest) => {
       const key = JSON.stringify([owner, id]);
       const before = drafts.get(key);
@@ -594,8 +617,10 @@ export function mockBackend(
     meetingRoom: async (href: string) => {
       const meeting = parseMeetingLink(href);
       if (!meeting) throw new Error("Invalid MeetZone link.");
-      return `https://meetzone.o3.ru/meet/${meeting.id}?jwt=meeting.room.fixture`;
+      return { server: "https://chatzone.o3t.ru", token: "meeting.room.fixture", moderator: true };
     },
+    requestScreenAccess: async () => true,
+    meetingAction: async () => ({ messages: [] }),
     resolveLink: async (href: string): Promise<ChatDestination> => {
       const link = parseChatLink(href, settings.server);
       if (!link) throw new Error("Expected a link to this Mattermost server.");
@@ -709,6 +734,8 @@ export function mockBackend(
           part.toLowerCase().startsWith(term.toLowerCase()),
         ),
       ),
+    mentionPeople: async (handles: string[]) =>
+      team.filter((user) => handles.includes(user.username)),
     mention: async (handle: string): Promise<MentionTarget> => {
       if (handle === "release_duty")
         return {

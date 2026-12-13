@@ -20,10 +20,18 @@ description = "Build Horse and install it into ~/Applications"
 depends = ["setup"]
 run = '''
 set -eu
-bun run release
+HORSE_LOCAL_INSTALL=1 bun run release
+app=build/stable-macos-arm64/Horse.app
+# Sign the runnable bundle, including its CEF helpers, so macOS sees Horse as the requester.
+if [ -z "${ELECTROBUN_DEVELOPER_ID:-}" ]; then
+  for bundle in "$app"/Contents/Frameworks/*.app "$app"/Contents/Frameworks/*.framework "$app"; do
+    codesign --force --sign - "$bundle"
+  done
+fi
+codesign --verify --deep --strict "$app"
 mkdir -p "$HOME/Applications"
 # Replace the bundle rather than merging into an older one.
 rm -rf "$HOME/Applications/Horse.app"
-ditto build/stable-macos-arm64/Horse.app "$HOME/Applications/Horse.app"
+ditto "$app" "$HOME/Applications/Horse.app"
 echo "Installed ~/Applications/Horse.app"
 '''

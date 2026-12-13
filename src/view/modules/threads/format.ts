@@ -22,11 +22,27 @@ export const formatAge = (at: number, now = Date.now()) => {
 export const hue = (name: string) =>
   [...name].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) % 360, 0);
 
-/** Same author within a few minutes of the previous message, so it joins that message's group. */
+/** System events group by type alone. Chat messages group by author for five minutes. */
 export const continues = (prev: Message | undefined, m: Message) =>
-  prev !== undefined && prev.user === m.user && m.at - prev.at < 5 * 60_000;
+  prev !== undefined &&
+  prev.systemType === m.systemType &&
+  (m.systemType !== undefined || (prev.user === m.user && m.at - prev.at < 5 * 60_000));
 
-/** Consecutive single-image posts can share a row while keeping their own message controls. */
+const systemActions: Record<string, string> = {
+  system_leave_channel: "left the channel",
+  system_join_channel: "joined the channel",
+  system_add_to_channel: "were added to the channel",
+  system_remove_from_channel: "were removed from the channel",
+  system_add_to_team: "were added to the team",
+};
+
+export function systemSummary(first: Message, count: number) {
+  if (count === 1) return first.text;
+  const action = systemActions[first.systemType!];
+  return action ? `${count} people ${action}` : `${count} system updates`;
+}
+
+/** Consecutive system events or single-image posts can share a row while keeping their own message controls. */
 export function messageRows(messages: readonly Message[], firstUnread?: string) {
   const rows: { posts: Message[]; imageOnly: boolean; grouped: boolean }[] = [];
   let previous: Message | undefined;
@@ -39,7 +55,12 @@ export function messageRows(messages: readonly Message[], firstUnread?: string) 
       message.files?.length === 1 &&
       message.files[0]?.src !== undefined;
     const row = rows.at(-1);
-    if (imageOnly && row?.imageOnly && grouped && previous?.username === message.username) {
+    if (
+      row &&
+      grouped &&
+      (message.systemType ||
+        (imageOnly && row.imageOnly && previous?.username === message.username))
+    ) {
       row.posts.push(message);
     } else {
       rows.push({ posts: [message], imageOnly, grouped });

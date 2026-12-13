@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { legacyMeetingConnectionStats } from "@jitsi/chatzone-meet";
+import { meetingFixture } from "./meeting-fixture";
 import { mockBackend } from "@bun/mock";
 import type { Backend } from "@view/backend";
 
@@ -36,6 +36,8 @@ const pendingMeetings = (page: Page) => page.getByRole("list", { name: "Pending 
 const meetingRow = (page: Page, title: string) =>
   pendingMeetings(page).getByRole("listitem").filter({ hasText: title });
 const currentMeeting = (page: Page) => page.getByRole("region", { name: "Current meeting" });
+const callActions = (page: Page) => page.getByRole("group", { name: "Call actions" });
+const meetSidebar = (page: Page) => page.getByRole("region", { name: "Meeting controls" });
 const meetingPage = (page: Page) => page.getByRole("region", { name: "Meeting", exact: true });
 
 Given("the conversation has a MeetZone post and a pasted meeting link", ({ page }) =>
@@ -45,7 +47,7 @@ Given("the conversation has a MeetZone post and a pasted meeting link", ({ page 
 Given("MeetZone closes the room before joining", ({ page }) => openMeetings(page, "closed"));
 Given("MeetZone signaling fails before joining", ({ page }) => openMeetings(page, "signaling"));
 Given("MeetZone refuses the pasted meeting once", ({ page }) => openMeetings(page, "refused"));
-Given("the newer Chatzone Meet client does not load", async ({ page }) => {
+Given("the conference stalls", async ({ page }) => {
   await page.clock.install();
   await openMeetings(page, "unavailable");
 });
@@ -59,77 +61,18 @@ async function openMeetings(
   await page
     .context()
     .route("https://chatzone.o3t.ru/**", (route) => route.fulfill({ body: "Meeting fixture" }));
-  await page.context().route("https://meetzone.o3.ru/**", (route) => {
-    const legacy = new URL(route.request().url()).pathname.startsWith("/meetzone/");
-    if (failure === "unavailable" && !legacy)
-      return route.fulfill({ body: "New meeting unavailable" });
-    return route.fulfill({
-      contentType: "text/html",
-      body: `
-        ${legacyMeetingConnectionStats}
-        <button id="hangup">Hang up in Jitsi</button>
-        <input aria-label="Meeting fixture state">
-        <script>
-          const scope = 'jitsi_meet_external_api_' +
-            new URLSearchParams(location.hash.slice(1)).get('jitsi_meet_external_api_id');
-          const send = (method, params) =>
-            parent.postMessage(JSON.stringify({postis: true, scope, method, params}), '*');
-          const notify = (name, data) => send('message', {type: 'event', data: {name, ...data}});
-          const muted = {audio: true, video: true};
-          const canvas = document.createElement("canvas");
-          const track = canvas.captureStream(15).getVideoTracks()[0];
-          const camera = {isVideoTrack: () => true, getVideoType: () => "camera",
-            isMuted: () => false, getTrack: () => track};
-          const room = {getParticipantById: id => ({getTracks: () => id === "alice" ? [camera] : []})};
-          window.APP = {conference: {_room: room}};
-          setInterval(() => canvas.getContext("2d").fillRect(0, 0, 30, 30), 100);
-          window.addEventListener("fixture-speaker", () => {
-            notify("participant-joined", {id: "bob", displayName: "Bob Smith"});
-            notify("audio-level", {id: "bob", level: 0.8});
-          });
-          window.addEventListener('message', ({data}) => {
-            if (data?.scope === scope && data.command === 'volume')
-              document.body.dataset.volume = data.value;
-            if (typeof data !== 'string') return;
-            const command = JSON.parse(data).params?.data?.name;
-            if (command === 'toggle-audio' || command === 'toggle-video') {
-              const device = command.slice(7);
-              muted[device] = !muted[device];
-              notify(device + '-mute-status-changed', {muted: muted[device]});
-            }
-            if (command === 'toggle-chat') {
-              document.body.dataset.chat = 'open';
-              notify('chat-updated', {unreadCount: 0, isOpen: true});
-            }
-          });
-          const ready = setInterval(() => send('__ready__', 'fixture handshake'), 20);
-          window.addEventListener('message', ({data}) => {
-            const response = JSON.parse(data);
-            if (response.method !== '__ready__' || response.scope !== scope) return;
-            clearInterval(ready);
-            notify('ready');
-            const failure = ${JSON.stringify(!legacy && (failure === "closed" || failure === "signaling") ? failure : undefined)};
-            if (failure) {
-              if (failure === 'signaling')
-                notify('error-occurred', {error: {type: 'CONNECTION', isFatal: true}});
-              notify('video-conference-left');
-              notify('video-ready-to-close');
-            } else {
-              notify('video-conference-joined');
-              notify('participant-joined', {id: 'alice', displayName: 'Alice Liddell'});
-              notify('audio-level', {id: 'alice', level: 0.7});
-              notify('chat-updated', {unreadCount: 3, isOpen: false});
-              notify('connection-stats', {quality: 95, latencyMs: 24, packetLossPercent: 0});
-            }
-          }, {once: true});
-          document.querySelector('#hangup').onclick = () => notify('video-conference-left');
-        </script>`,
-    });
-  });
+  await meetingFixture(page, failure);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.addInitScript(() => {
     const media = navigator.mediaDevices;
+    media.enumerateDevices = async () =>
+      [
+        { kind: "audioinput", deviceId: "mic", label: "Desk mic" },
+        { kind: "audiooutput", deviceId: "headphones", label: "Headphones" },
+        { kind: "videoinput", deviceId: "webcam", label: "Webcam" },
+      ] as MediaDeviceInfo[];
     Object.defineProperty(media, "getUserMedia", {
+      writable: true,
       value: async () => {
         const stream = document.createElement("canvas").captureStream(1);
         const track = stream.getVideoTracks()[0]!;
@@ -145,6 +88,18 @@ async function openMeetings(
   });
   await open(page, {
     ...backend,
+    users: async (term) =>
+      (await backend.users(term)).map(({ name, username, avatar }) => ({
+        name,
+        username,
+        avatar,
+        id: username,
+      })),
+    meetingAction: async (action) => {
+      if (action.type === "invite" && (action.userId !== "alice" || action.href !== meetingUrl))
+        throw new Error("Unexpected invitation");
+      return {};
+    },
     meetingRoom: async (href) => {
       if (failure === "refused" && href === pastedMeetingUrl && ++pastedAttempts === 1)
         throw new Error("This meeting is unavailable.");
@@ -202,7 +157,7 @@ When("I copy the pasted meeting link", async ({ page }) => {
 When("I prepare to join {string}", async ({ page }, title: string) => {
   const link = page.getByRole("link", { name: title, exact: true });
   const pages = page.context().pages();
-  const frames = page.locator('iframe[title="Meeting video"]');
+  const frames = page.locator('[role="group"][aria-label="Meeting video"]');
   const frameCount = await frames.count();
   await link.click();
   const meeting = meetingRow(page, title);
@@ -234,7 +189,7 @@ When("I open the meeting {string} in the browser", async ({ page }, title: strin
   await expect(popup).toHaveURL(meetingUrl);
   await expect(popup.getByText("Meeting fixture")).toBeVisible();
   await popup.close();
-  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(0);
+  await expect(page.locator('[role="group"][aria-label="Meeting video"]')).toHaveCount(0);
 });
 
 Then("I can scroll horizontally between pending meetings", async ({ page }) => {
@@ -324,30 +279,56 @@ When("I connect to {string}", async ({ page }, title: string) => {
   await meetingRow(page, title).getByRole("button", { name: "Connect" }).click();
 });
 
-When("the newer meeting client times out", async ({ page }) => {
-  await expect(page.locator('iframe[title="Meeting video"]')).toHaveAttribute("src", /\/meet\//);
-  await page.clock.fastForward(26_000);
-  await expect(page.locator('iframe[title="Meeting video"]')).toHaveAttribute(
-    "src",
-    /\/meetzone\//,
-  );
+When("I choose a microphone before joining and disable picture-in-picture", async ({ page }) => {
+  await meetingRow(page, "Release planning").getByLabel("Microphone device").selectOption("mic");
+  await page.getByRole("button", { name: "Picture-in-picture", pressed: true }).click();
+});
+
+When("I adjust my devices during the call", async ({ page }) => {
+  await callActions(page).getByRole("button", { name: "Meeting devices" }).click();
+  const devices = page.getByRole("group", { name: "Meeting devices" });
+  await expect(devices.getByLabel("Microphone device")).toHaveValue("mic");
+  await devices.getByLabel("Speaker device").selectOption("headphones");
+  await devices.getByLabel("Camera device").selectOption("webcam");
+  await devices.getByRole("button", { name: "Microphone", pressed: false }).click();
+  await devices.getByRole("button", { name: "Camera", pressed: false }).click();
+  await devices.getByRole("button", { name: "Speaker", pressed: true }).click();
+  await expect(page.locator("video[data-fixture-audio]")).toHaveJSProperty("volume", 0);
+  await page.keyboard.press("Escape");
+  await expect(
+    callActions(page).getByRole("button", { name: "Mute microphone", exact: true }),
+  ).toBeVisible();
+  await expect(callActions(page).getByRole("button", { name: "Turn off camera" })).toBeVisible();
+});
+
+Then("my meeting preferences are restored after reloading", async ({ page }) => {
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Picture-in-picture", pressed: false }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Release planning", exact: true }).click();
+  const row = meetingRow(page, "Release planning");
+  await expect(row.getByLabel("Microphone device")).toHaveValue("mic");
+  await expect(row.getByLabel("Speaker device")).toHaveValue("headphones");
+  await expect(row.getByLabel("Camera device")).toHaveValue("webcam");
+  await expect(row.getByRole("button", { name: "Camera", pressed: false })).toBeVisible();
+});
+
+When("the conference times out", async ({ page }) => {
+  await expect(currentMeeting(page).getByRole("status")).toContainText("Waiting to join");
+  await page.clock.fastForward(26000);
 });
 
 When("I connect with my camera on to {string}", async ({ page }, title: string) => {
   const row = meetingRow(page, title);
   await row.getByRole("button", { name: "Camera", exact: true }).click();
   await expect(row.getByLabel("Camera preview")).toBeVisible();
-  const join = page.waitForRequest((request) =>
-    request.url().startsWith("https://meetzone.o3.ru/"),
-  );
   await row.getByRole("button", { name: "Connect" }).click();
-  const url = new URL((await join).url());
-  expect(url.pathname).toBe(`/meet/${meetingId}`);
-  expect(url.searchParams.get("jwt")).toBe("meeting.room.fixture");
   await expect(page.locator("html")).toHaveAttribute("data-preview-track", "ended");
-  const frame = page.locator('iframe[title="Meeting video"]');
-  await expect(frame).toHaveAttribute("src", /config\.startWithVideoMuted=false/);
-  await expect(frame).toHaveAttribute("src", /config\.startWithAudioMuted=true/);
+  await expect(currentMeeting(page).getByRole("button", { name: "Turn off camera" })).toBeVisible();
+  await expect(
+    currentMeeting(page).getByRole("button", { name: "Unmute microphone" }),
+  ).toBeVisible();
 });
 
 Then("the composer shows the collapsed meeting", async ({ page }) => {
@@ -361,12 +342,12 @@ Then("I can adjust the meeting volume while Alice speaks", async ({ page }) => {
   const row = currentMeeting(page);
   await expect(row.getByText("Alice Liddell speaking")).toBeVisible();
   await row.getByRole("slider", { name: "Meeting volume" }).fill("35");
-  const body = page.frameLocator('iframe[title="Meeting video"]').locator("body");
-  await expect(body).toHaveAttribute("data-volume", "0.35");
+  const audio = page.locator("video[data-fixture-audio]");
+  await expect(audio).toHaveJSProperty("volume", 0.35);
   await row.getByRole("button", { name: "Mute meeting sound" }).click();
-  await expect(body).toHaveAttribute("data-volume", "0");
+  await expect(audio).toHaveJSProperty("volume", 0);
   await row.getByRole("button", { name: "Restore meeting sound" }).click();
-  await expect(body).toHaveAttribute("data-volume", "0.35");
+  await expect(audio).toHaveJSProperty("volume", 0.35);
 });
 
 Then("I can toggle my microphone and camera from the suggestion", async ({ page }) => {
@@ -387,13 +368,150 @@ When("I open the unread meeting chat", async ({ page }) => {
 
 Then("the meeting chat opens with a browser link in the header", async ({ page }) => {
   await expect(meetingPage(page)).toBeVisible();
-  await expect(page.frameLocator('iframe[title="Meeting video"]').locator("body")).toHaveAttribute(
-    "data-chat",
-    "open",
-  );
+  await expect(meetSidebar(page).getByText("Hello 3")).toBeVisible();
   await expect(
     page.locator("main > header").getByRole("link", { name: "Open in browser" }),
   ).toHaveAttribute("href", meetingUrl);
+});
+
+Then("I can use chat alongside the full meeting", async ({ page }) => {
+  await expect(meetingPage(page)).toBeVisible();
+  await expect(meetSidebar(page).getByText("Hello 3")).toBeVisible();
+  await meetSidebar(page)
+    .getByRole("textbox", { name: "Meeting message" })
+    .fill("Same running call");
+});
+
+Then("I can invite someone when the other participant leaves", async ({ page }) => {
+  const stage = meetingPage(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-alone")));
+  await expect(stage.getByText("Invite someone to join you")).toBeVisible();
+  await meetSidebar(page).getByRole("button", { name: "Participants", exact: true }).click();
+  await meetSidebar(page).getByRole("button", { name: "Invite participants" }).click();
+  await meetSidebar(page).getByRole("textbox", { name: "Find people to invite" }).fill("alice");
+  await meetSidebar(page).getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(meetSidebar(page).getByRole("button", { name: "Sent", exact: true })).toBeVisible();
+});
+Then("I can create a breakout room", async ({ page }) => {
+  const stage = meetingPage(page);
+  await meetSidebar(page).getByRole("button", { name: "Create room" }).click();
+  await meetSidebar(page).getByRole("textbox", { name: "Room name" }).fill("Design");
+  await meetSidebar(page).getByRole("button", { name: "Create", exact: true }).click();
+  await expect(meetSidebar(page).getByText("Design (0)")).toBeVisible();
+  await callActions(page).getByRole("button", { name: "Unmute microphone" }).click();
+  await callActions(page).getByRole("button", { name: "Turn on camera" }).click();
+  await callActions(page).getByRole("button", { name: "Share screen" }).click();
+  await expect(stage.getByText("You · Screen")).toBeVisible();
+  await meetSidebar(page).getByRole("button", { name: "Join Design" }).click();
+  await expect(meetSidebar(page).getByText("Design (1)")).toBeVisible();
+  await expect(
+    callActions(page).getByRole("button", { name: "Mute microphone", exact: true }),
+  ).toBeEnabled();
+  await expect(callActions(page).getByRole("button", { name: "Turn off camera" })).toBeEnabled();
+  await expect(stage.getByText("You · Screen")).toBeHidden();
+  await meetSidebar(page).getByRole("button", { name: "Join Main" }).click();
+  await expect(meetSidebar(page).getByText("Main (2)")).toBeVisible();
+});
+
+Then("I can raise my hand, react and send a meeting message", async ({ page }) => {
+  const stage = meetingPage(page);
+  await callActions(page).getByRole("button", { name: "Raise hand" }).click();
+  await callActions(page).getByRole("button", { name: "Lower hand" }).click();
+  await callActions(page).getByRole("button", { name: "React", exact: true }).click();
+  await page.getByRole("button", { name: "clap" }).click();
+  await expect(stage.getByRole("status")).toContainText("👏");
+  await page.keyboard.press("Escape");
+  await expect(
+    meetSidebar(page).getByRole("button", { name: "Meeting chat", pressed: true }),
+  ).toBeVisible();
+  await meetSidebar(page).getByRole("textbox", { name: "Meeting message" }).fill("Back in five");
+  await meetSidebar(page).getByRole("button", { name: "Send", exact: true }).click();
+  await expect(meetSidebar(page).getByText("Back in five")).toBeVisible();
+  await meetSidebar(page).getByRole("button", { name: "Close panel" }).click();
+});
+Then(
+  "the Meetings sidebar offers only {string} alongside the call",
+  async ({ page }, name: string) => {
+    const meetings = page.getByRole("region", { name: "Meetings", exact: true });
+    const other = meetings.getByRole("region", { name: "Current meeting" });
+    await expect(other).toHaveCount(1);
+    await expect(other).toContainText(name);
+    await expect(other.getByRole("button", { name: "Open meeting" })).toBeInViewport();
+  },
+);
+
+Then("closing Horse disconnects both meetings", async ({ page }) => {
+  const disconnected = await page.evaluate(async () => {
+    const rooms: string[] = [];
+    window.addEventListener("fixture-disconnect", (event) =>
+      rooms.push((event as CustomEvent).detail),
+    );
+    await Promise.all([window.leaveMeetings(), window.leaveMeetings()]);
+    return rooms.sort();
+  });
+  expect(disconnected).toEqual([meetingId, "ffffffff-aaaa-4bbb-8ccc-dddddddddddd"]);
+});
+
+Then("I get instructions when screen recording is blocked", async ({ page }) => {
+  const stage = meetingPage(page);
+  await page.evaluate(() => {
+    const capture = navigator.mediaDevices.getDisplayMedia;
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      navigator.mediaDevices.getDisplayMedia = capture;
+      throw new DOMException("Screen recording blocked", "NotAllowedError");
+    };
+    const request = window.horseRequestScreenAccess;
+    window.horseRequestScreenAccess = async () => {
+      window.horseRequestScreenAccess = request;
+      return false;
+    };
+  });
+  await callActions(page).getByRole("button", { name: "Share screen" }).click();
+  await expect(stage.getByText(/Check Horse.*Screen Recording/)).toBeVisible();
+  await expect(stage.getByText("You · Screen")).toBeHidden();
+  await stage.getByRole("button", { name: "Dismiss error" }).click();
+});
+
+Then("I can share and stop sharing my screen", async ({ page }) => {
+  await page.evaluate(() => {
+    window.horseRequestScreenAccess = async () => false;
+  });
+  const stage = meetingPage(page);
+  await callActions(page).getByRole("button", { name: "Share screen" }).click();
+  await expect(stage.getByText("You · Screen")).toBeVisible();
+  await callActions(page).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(stage.getByText("You · Screen")).toBeHidden();
+});
+Then("I can switch layouts and control recording and summaries", async ({ page }) => {
+  const choose = async (name: string) => {
+    await callActions(page).getByRole("button", { name: "Meeting options" }).click();
+    await page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
+  };
+  const stage = meetingPage(page);
+  await stage.getByRole("button", { name: "Alice Liddell connection details" }).click();
+  await expect(page.getByRole("dialog").getByText("48 ms")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await meetSidebar(page).getByRole("button", { name: "Participants", exact: true }).click();
+  const slider = meetSidebar(page).getByRole("slider", { name: "Alice Liddell volume" });
+  await slider.press("End");
+  await slider.press("ArrowLeft");
+  const audio = stage.locator("[data-fixture-audio]");
+  await expect(audio).toHaveJSProperty("volume", 0.99);
+  await meetSidebar(page).getByRole("button", { name: "Close panel" }).click();
+  await stage.getByRole("button", { name: "Mute Alice Liddell for me", exact: true }).click();
+  await expect(audio).toHaveJSProperty("volume", 0);
+  await stage.getByRole("button", { name: "Unmute Alice Liddell for me" }).click();
+  await expect(audio).toHaveJSProperty("volume", 0.99);
+  await choose("Speaker view");
+  await choose("Grid view");
+  await choose("Meeting summary");
+  await expect(meetingPage(page).getByText("Transcribing")).toBeVisible();
+  await choose("Stop summary");
+  await expect(meetingPage(page).getByText("Transcribing")).toBeHidden();
+  await choose("Record meeting");
+  await expect(meetingPage(page).getByText(/Recording/)).toBeVisible();
+  await stage.getByRole("button", { name: "Stop recording" }).click();
+  await expect(meetingPage(page).getByText(/Recording/)).toBeHidden();
 });
 
 When("I expand the meeting suggestion", async ({ page }) => {
@@ -423,7 +541,7 @@ Then("only {string} appears in picture-in-picture", async ({ page }, title: stri
   await expect(currentMeeting(page).filter({ hasText: title }).getByRole("status")).toContainText(
     "In meeting",
   );
-  await expect(page.locator('iframe[title="Meeting video"]:visible')).toHaveCount(0);
+  await expect(page.locator('[role="group"][aria-label="Meeting video"]:visible')).toHaveCount(0);
   const pip = await page.context().newPage();
   await pip.goto("/#pip");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
@@ -449,15 +567,57 @@ Then("only {string} appears in picture-in-picture", async ({ page }, title: stri
   }
 });
 
+Then("I can share and stop sharing from the floating camera preview", async ({ page }) => {
+  await expect(callActions(page).getByRole("button", { name: "Share screen" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-alone")));
+  const popup = page.waitForEvent("popup");
+  await page.evaluate(() => {
+    window.open("/#pip");
+  });
+  const pip = await popup;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+  await expect(pip.getByText("You", { exact: true })).toBeVisible();
+  await pip.getByRole("button", { name: "Share screen" }).click();
+  await expect(meetingPage(page).getByText("You · Screen")).toBeVisible();
+  await expect
+    .poll(() =>
+      pip
+        .locator("canvas")
+        .evaluate(
+          (el: HTMLCanvasElement) => el.getContext("2d")!.getImageData(100, 100, 1, 1).data[1],
+        ),
+    )
+    .toBeGreaterThan(150);
+  await pip.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(meetingPage(page).getByText("You · Screen")).toBeHidden();
+  await page.evaluate(() => {
+    const capture = navigator.mediaDevices.getDisplayMedia;
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      navigator.mediaDevices.getDisplayMedia = capture;
+      throw new DOMException("Activation required", "InvalidStateError");
+    };
+  });
+  await pip.getByRole("button", { name: "Share screen" }).click();
+  await page.getByRole("button", { name: "Choose screen" }).click();
+  await expect(meetingPage(page).getByText("You · Screen")).toBeVisible();
+  await pip.getByRole("button", { name: "Turn off camera" }).click();
+  await expect(pip.locator("canvas")).toBeHidden();
+  await Promise.all([
+    pip.waitForEvent("close"),
+    pip.getByRole("button", { name: "Close picture-in-picture" }).click(),
+  ]);
+  await expect(callActions(page).getByRole("button", { name: "Stop sharing" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Picture-in-picture", pressed: true }),
+  ).toBeVisible();
+});
+
 Then("the floating meeting follows a speaker without video", async ({ page }) => {
   const pip = await page.context().newPage();
   await pip.goto("/#pip");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
   await expect(pip.locator("canvas")).toBeVisible();
-  await page
-    .frameLocator("iframe")
-    .locator("body")
-    .evaluate(() => window.dispatchEvent(new Event("fixture-speaker")));
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-speaker")));
   await expect(pip.getByText("Bob Smith")).toBeVisible();
   await expect(pip.getByText("BS", { exact: true })).toBeVisible();
   await expect(pip.locator("canvas")).toBeHidden();
@@ -488,20 +648,22 @@ Then("I am in both {string} and {string}", async ({ page }, first: string, secon
       ),
     ),
   );
-  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(2);
+  await expect(page.locator('[role="group"][aria-label="Meeting video"]')).toHaveCount(2);
 });
 
 Then("only {string} is still connected", async ({ page }, title: string) => {
   await expect(currentMeeting(page)).toHaveCount(1);
   await expect(currentMeeting(page)).toContainText(title);
   await expect(currentMeeting(page).getByRole("status")).toHaveText("In meeting · 2 participants");
-  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(1);
+  await expect(page.locator('[role="group"][aria-label="Meeting video"]')).toHaveCount(1);
 });
 
 When("I mark the full meeting as open", async ({ page }) => {
-  await meetingPage(page)
-    .frameLocator("iframe")
-    .getByRole("textbox", { name: "Meeting fixture state" })
+  await expect(
+    meetSidebar(page).getByRole("button", { name: "Meeting chat", pressed: true }),
+  ).toBeVisible();
+  await meetSidebar(page)
+    .getByRole("textbox", { name: "Meeting message" })
     .fill("Same running call");
 });
 
@@ -516,23 +678,18 @@ Then("the full meeting still has its previous state", ({ page }) =>
 );
 
 async function expectPreviousMeetingState(page: Page) {
-  await expect(
-    meetingPage(page)
-      .frameLocator("iframe")
-      .getByRole("textbox", { name: "Meeting fixture state" }),
-  ).toHaveValue("Same running call");
+  await expect(meetSidebar(page).getByRole("textbox", { name: "Meeting message" })).toHaveText(
+    "Same running call",
+  );
 }
 
 When("I hang up in the meeting", async ({ page }) => {
-  await meetingPage(page)
-    .frameLocator("iframe")
-    .getByRole("button", { name: "Hang up in Jitsi" })
-    .click();
+  await page.locator("main > header").getByRole("button", { name: "Leave meeting" }).click();
 });
 
 Then("the meeting has ended in Horse", async ({ page }) => {
   await expect(currentMeeting(page)).toBeHidden();
-  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(0);
+  await expect(page.locator('[role="group"][aria-label="Meeting video"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Go forward" })).toBeDisabled();
 });
 
@@ -541,7 +698,7 @@ Then("the meeting suggests retrying {string}", async ({ page }, message: string)
   await expect(
     currentMeeting(page).getByRole("button", { name: "Retry connection" }),
   ).toBeVisible();
-  await expect(page.locator('iframe[title="Meeting video"]')).toHaveCount(0);
+  await expect(page.locator('[role="group"][aria-label="Meeting video"]')).toHaveCount(0);
 });
 
 Then("the composer shows a meeting connection failure", async ({ page }) => {
@@ -1429,6 +1586,12 @@ Then("the agent conversation shows {string}", async ({ page }, question: string)
   await expect(page.getByRole("region", { name: /Agent on/ })).toContainText(question);
 });
 
+Then("the {string} tab reports {string}", async ({ page }, name: string, description: string) => {
+  await expect(page.getByRole("radio", { name, exact: true })).toHaveAccessibleDescription(
+    description,
+  );
+});
+
 When("I show the {string} list", async ({ page }, name: string) => {
   await page.getByRole("radio", { name }).click();
 });
@@ -1769,6 +1932,17 @@ When("I pick {string} from my emoji favorites", async ({ page }, name: string) =
 When("I copy the {word} from the card", async ({ page }, field: string) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: "Copy " + field, exact: true }).click();
+});
+
+Then("the mention {string} shows a profile picture", async ({ page }, mention: string) => {
+  const handle = page.locator("main").getByRole("button", { name: mention, exact: true });
+  await expect(handle.locator("img")).toBeVisible();
+});
+
+Then("the mention {string} has no avatar", async ({ page }, mention: string) => {
+  const handle = page.locator("main").getByRole("button", { name: mention, exact: true });
+  await expect(handle).toHaveText(mention);
+  await expect(handle.locator("img")).toHaveCount(0);
 });
 
 When("I click the mention {string}", async ({ page }, mention: string) => {
@@ -2202,4 +2376,41 @@ Then("picture-in-picture is disabled and the sidebar is out of view", async ({ p
     "false",
   );
   await expect(page.getByRole("radio", { name: "Spaces", exact: true })).not.toBeInViewport();
+});
+
+When("I drag the space {string} onto {string}", async ({ page }, from: string, to: string) => {
+  const header = (name: string) =>
+    space(page, name).getByRole("button", { name: new RegExp(name + " [0-9]") });
+  await header(from).dragTo(header(to));
+});
+
+Then(
+  "the space {string} appears above {string}",
+  async ({ page }, first: string, second: string) => {
+    await expect(space(page, first)).toBeVisible();
+    await expect(space(page, second)).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await space(page, first).boundingBox())!.y <
+          (await space(page, second).boundingBox())!.y,
+      )
+      .toBe(true);
+  },
+);
+
+Then("the notification bell has no new activity", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+});
+
+Then("the notification center is empty", async ({ page }) => {
+  await expect(page.getByText("No notifications yet")).toBeVisible();
+});
+
+When("I move the space {string} down", async ({ page }, name: string) => {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: name + " actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Move down" }).click();
 });

@@ -1,3 +1,9 @@
+import {
+  emptyHistory,
+  recentHistory,
+  type HistoryRequest,
+  type NotificationHistory,
+} from "@domain/notifications";
 import { Database } from "bun:sqlite";
 import { secrets } from "bun";
 
@@ -6,6 +12,7 @@ import {
   type Ask,
   type DraftRequest,
   defaultSpaces,
+  moveSpace,
   guest,
   type Place,
   type Question,
@@ -135,6 +142,13 @@ export function openStore(path: string) {
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
 
   return {
+    notificationHistory: ({ owner, history }: HistoryRequest): NotificationHistory => {
+      const key = "notifications:" + owner;
+      const saved = history ?? JSON.parse(get(key) ?? "null") ?? emptyHistory;
+      const recent = recentHistory(saved);
+      if (history || recent !== saved) set(key, JSON.stringify(recent));
+      return recent;
+    },
     draft: db.transaction(({ owner, id, patch }: DraftRequest): SavedDraft | null => {
       if (patch === undefined) {
         const row = db
@@ -356,6 +370,13 @@ function accountStore(db: Database, owner: string) {
         "select id, name from spaces where owner = ? order by position, rowid",
       )
       .all(owner);
+    if (change?.type === "move") {
+      moveSpace(listed, change.id, change.target);
+      db.transaction(() => {
+        const update = db.query("update spaces set position = ? where owner = ? and id = ?");
+        listed.forEach(({ id }, position) => update.run(position, owner, id));
+      })();
+    }
     const pins = db
       .query<{ channel_id: string; space_id: string }, [string]>(
         "select channel_id, space_id from channel_pins where owner = ? order by rowid",
@@ -423,15 +444,28 @@ function accountStore(db: Database, owner: string) {
     counts: (): SpaceCounts =>
       Object.fromEntries(
         db
-          .query<{ space: string; open: number; settled: number; unread: number }, [string]>(
+          .query<
+            {
+              space: string;
+              open: number;
+              settled: number;
+              unread: number;
+              mentions: number | null;
+            },
+            [string]
+          >(
             `select space,
                     count(case when settled = 0 then 1 end) as open,
                     count(case when settled = 1 then 1 end) as settled,
-                    count(case when settled = 0 and ${isUnread} then 1 end) as unread
+                    count(case when settled = 0 and ${isUnread} then 1 end) as unread,
+                    sum(case when settled = 0 and ${isUnread} then json_extract(data, '$.unread_mentions') end) as mentions
              from threads where owner = ? group by space`,
           )
           .all(owner)
-          .map(({ space, ...count }) => [space, count]),
+          .map(({ space, mentions, ...count }) => [
+            space,
+            mentions ? { ...count, mentions } : count,
+          ]),
       ),
     /** Unread mentions in replies, which Mattermost tracks separately from channel root posts. */
     threadMentions: (): Readonly<Record<string, number>> =>

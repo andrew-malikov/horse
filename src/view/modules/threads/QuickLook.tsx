@@ -4,6 +4,7 @@ import { type ReactNode, createContext, useContext, useRef, useState } from "rea
 
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 
+import { StatusDot } from "./Avatar";
 import { CopyButton } from "./CopyButton";
 import { formatLocalTime, formatUntil } from "./format";
 import { CustomStatusEmoji } from "./Markdown";
@@ -74,7 +75,8 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
             <div className="min-w-0">
               <p className="truncate text-base font-semibold">{details.name}</p>
               <Handle name={details.username} />
-              <p className="text-muted-foreground mt-1 text-xs">
+              <p className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs">
+                <StatusDot status={details.status} className="size-2 shrink-0" />
                 {statusName[details.status]}
                 {details.status === "dnd" &&
                   details.dndUntil &&

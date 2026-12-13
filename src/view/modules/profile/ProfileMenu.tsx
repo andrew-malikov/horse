@@ -1,6 +1,16 @@
 import type { Status } from "@domain/thread";
 import { useRef, useState } from "react";
-import { Circle, CircleCheck, CircleMinus, Clock, LogIn, LogOut, X } from "lucide-react";
+import {
+  Circle,
+  CircleCheck,
+  CircleMinus,
+  Clock,
+  LogIn,
+  LogOut,
+  Pencil,
+  Smile,
+  X,
+} from "lucide-react";
 
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
@@ -21,6 +31,8 @@ import { StatusAvatar } from "@view/modules/threads/Avatar";
 import { formatUntil } from "@view/modules/threads/format";
 import { CustomStatusEmoji } from "@view/modules/threads/Markdown";
 
+import { CustomStatusForm } from "./CustomStatusForm";
+
 const hour = 3_600_000;
 /** How long Do Not Disturb lasts, from now; undefined until changed. */
 const dndFor: [string, (now: number) => number | undefined][] = [
@@ -36,9 +48,18 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
   const me = AppActor.useSelector((s) => s.context.me);
   const { send } = AppActor.useActorRef();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const online = useRef<HTMLDivElement>(null);
   if (!me) return null;
 
+  const editStatus = (event: Event) => {
+    event.preventDefault();
+    setEditing(true);
+  };
+  const closeEditor = () => {
+    setEditing(false);
+    online.current?.focus();
+  };
   const status = (props: { status: Status; dndUntil?: number }) =>
     send({ type: "status", ...props });
   const statusItem = (value: Status, label: string, Icon: typeof Circle) => (
@@ -59,6 +80,7 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
       onOpenChange={(next) => {
         setOpen(next);
         if (next) send({ type: "profile" });
+        else setEditing(false);
       }}
     >
       {/* Dims the conversation, the nearest positioned ancestor, while the menu is open. */}
@@ -69,7 +91,15 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
       >
         <StatusAvatar user={me} className="size-6 text-[10px]" dot="size-2 ring-background" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
+      <DropdownMenuContent
+        onEscapeKeyDown={(event) => {
+          if (!editing) return;
+          event.preventDefault();
+          closeEditor();
+        }}
+        align="end"
+        className="w-64"
+      >
         {/* Who I am reads as a card; the groups below are set apart by space and a heading, not lines. */}
         <div className="bg-muted/50 rounded-sm">
           <div className="flex items-center gap-2 p-2 text-sm">
@@ -92,7 +122,8 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
               </Button>
             </DropdownMenuItem>
           </div>
-          {me.customStatus && (
+          {editing && <CustomStatusForm current={me.customStatus} onClose={closeEditor} />}
+          {!editing && me.customStatus && (
             <div className="px-2 pb-2 text-sm">
               <div className="flex items-center gap-2">
                 {me.customStatus.emoji && (
@@ -106,11 +137,16 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
                   onSelect={(event) => {
                     event.preventDefault();
                     online.current?.focus();
-                    send({ type: "clearCustomStatus" });
+                    send({ type: "setCustomStatus" });
                   }}
                 >
                   <Button variant="ghost" size="icon-xs" aria-label="Clear status">
                     <X />
+                  </Button>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild onSelect={editStatus}>
+                  <Button variant="ghost" size="icon-xs" aria-label="Edit custom status">
+                    <Pencil />
                   </Button>
                 </DropdownMenuItem>
               </div>
@@ -124,6 +160,12 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
           )}
         </div>
         <DropdownMenuGroup className="mt-1">
+          {!editing && !me.customStatus && (
+            <DropdownMenuItem onSelect={editStatus}>
+              <Smile />
+              Set custom status
+            </DropdownMenuItem>
+          )}
           <DropdownMenuLabel>Status</DropdownMenuLabel>
           {statusItem("online", "Online", CircleCheck)}
           {statusItem("away", "Away", Clock)}

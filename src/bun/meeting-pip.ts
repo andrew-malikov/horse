@@ -1,6 +1,8 @@
+import { BrowserView } from "electrobun/main/browser-view";
 import { BrowserWindow } from "electrobun/main/browser-window";
 
-import { meetingPreviewSize } from "../jitsi/chatzone-meet";
+import type { PipRPC } from "@shared/rpc";
+import { meetingPreviewSize } from "@domain/meeting";
 
 export function meetingPip(main: BrowserWindow, visibility: (visible: boolean) => void) {
   let pip: BrowserWindow | undefined;
@@ -14,18 +16,25 @@ export function meetingPip(main: BrowserWindow, visibility: (visible: boolean) =
     visible = show;
     if (show) {
       if (!pip) {
-        const { x, y, width, height } = main.getFrame();
+        const frame = main.getFrame();
+        const size = {
+          width: Math.max(240, Math.min(meetingPreviewSize.width, frame.width)),
+          height: Math.max(135, Math.min(meetingPreviewSize.height, frame.height)),
+        };
         pip = new BrowserWindow({
           title: "Horse meeting",
+          rpc: BrowserView.defineRPC<PipRPC>({
+            handlers: { requests: {}, messages: { dismiss: () => pip?.close() } },
+          }),
           url: "views://mainview/index.html#pip",
           frame: {
-            x: x + Math.max(0, width - meetingPreviewSize.width - 24),
-            y: y + Math.max(0, height - meetingPreviewSize.height - 24),
-            ...meetingPreviewSize,
+            x: frame.x + Math.max(0, frame.width - size.width - 24),
+            y: frame.y + Math.max(0, frame.height - size.height - 24),
+            ...size,
           },
+          styleMask: { Resizable: false },
           titleBarStyle: "hidden",
           transparent: true,
-          styleMask: { Resizable: false },
           hidden: true,
           activate: false,
         });

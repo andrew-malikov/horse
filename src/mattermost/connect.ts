@@ -3,9 +3,10 @@ import type { ServerChannel } from "@mattermost/types/channels";
 import type { Post } from "@mattermost/types/posts";
 import type { Reaction } from "@mattermost/types/reactions";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
-import type { UserProfile, UserStatus } from "@mattermost/types/users";
+import { CustomStatusDuration, type UserProfile, type UserStatus } from "@mattermost/types/users";
 
-import { meetingToken, type CreateMeetingRooms } from "../jitsi/room";
+import { parseMeetingLink, type MeetingAction } from "@domain/meeting";
+import { openRoom, enableGuests } from "../jitsi/room";
 import type { SearchTarget, SearchValueQuery } from "@domain/search";
 import type { Connection } from "@domain/settings";
 import { guest, parseChatLink, parsePermalink } from "@domain/thread";
@@ -20,8 +21,10 @@ import type {
   MessagePage,
   Place,
   PostAction,
+  CustomStatus,
   Profile,
   Reply,
+  Upload,
   SaveMessages,
   SavedMessagePage,
   SpaceRule,
@@ -42,10 +45,10 @@ import { fetchImage } from "./image";
 import { log } from "../log";
 import type { Filed, openStore, Stored } from "../bun/store";
 
-import { postReader } from "./posts";
+import { isSystemPost, postReader, visiblePost } from "./posts";
 import { liveUpdates } from "./live-updates";
 import { createClient, plainFetch } from "./session";
-import { directory, fullName } from "./directory";
+import { directory, fullName, userStatus } from "./directory";
 
 const pageSize = 30;
 const channelKinds = {
@@ -64,7 +67,7 @@ const timeZone = (zone: UserProfile["timezone"]) =>
 
 type Host = {
   socket: (url: string, headers: HeadersInit) => WebSocket;
-  createMeetingRooms: CreateMeetingRooms;
+
   escapeHTML: (text: string) => string;
 };
 
@@ -73,7 +76,7 @@ type Host = {
  * current over the websocket.
  */
 export async function connectMattermost(
-  { socket: openSocket, createMeetingRooms, escapeHTML }: Host,
+  { socket: openSocket, escapeHTML }: Host,
   connection: Connection,
   database: ReturnType<typeof openStore>,
   onThread: (thread: Thread) => void,
@@ -88,17 +91,6 @@ export async function connectMattermost(
 ) {
   const { token, session: etc, antibot } = connection;
   const { url, client, session, authenticatedRequest } = createClient(connection, onSession);
-  const meetings = createMeetingRooms(url, {
-    request: authenticatedRequest,
-    connect: (target) => {
-      const headers = new Headers(session.headers());
-      const gatewayCookies = headers.get("Cookie");
-      headers.set("Cookie", [gatewayCookies, `MMAUTHTOKEN=${token}`].filter(Boolean).join("; "));
-      headers.set("Origin", url);
-      return openSocket(target, headers);
-    },
-  });
-
   const me = await client.getMe();
   if (typeof me?.id !== "string" || !me.id)
     throw new Error("Mattermost could not verify this session.");
@@ -112,7 +104,17 @@ export async function connectMattermost(
       log.error("mattermost", "avatar", { error });
       return undefined;
     });
+  async function uploadFiles(channel_id: string, uploads: readonly Upload[]) {
+    const form = new FormData();
+    form.append("channel_id", channel_id);
+    const blobs = await Promise.all(
+      uploads.map(async ({ data }) => (await plainFetch(data)).blob()),
+    );
+    blobs.forEach((blob, i) => form.append("files", blob, uploads[i]!.name));
+    return uploads.length > 0 ? (await client.uploadFile(form)).file_infos : [];
+  }
   const toMentionUser = async (user: UserProfile): Promise<MentionUser> => ({
+    id: user.id,
     name: fullName(user),
     username: user.username,
     avatar: await avatar(user.id),
@@ -162,7 +164,7 @@ export async function connectMattermost(
   };
   // Fetched afresh each time: the status changes on the server, by other clients and by itself.
   const profile = async () =>
-    toProfile(...(await Promise.all([client.getMe(), client.getStatus(me.id)])));
+    toProfile(...(await Promise.all([client.getMe(), userStatus(client, me.id)])));
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
   // Ids of the channels whose posts show by channel: direct and group messages listed, and any opened.
@@ -398,11 +400,17 @@ export async function connectMattermost(
         const addressed =
           directMessage ||
           (data.mentions && (JSON.parse(data.mentions) as string[]).includes(me.id));
-        if (addressed) updates.channelsChanged();
-        if (post.type.startsWith("system_")) return;
+        if (addressed || !post.root_id) updates.channelsChanged();
+        if (!visiblePost(post)) return;
         const followed = post.root_id && store.thread(post.root_id);
         // A mention can arrive before the channel has ever been opened.
-        if (onNotification && post.user_id && post.user_id !== me.id && (addressed || followed)) {
+        if (
+          onNotification &&
+          !isSystemPost(post) &&
+          post.user_id &&
+          post.user_id !== me.id &&
+          (addressed || followed)
+        ) {
           void muted(post.channel_id)
             .then(async (silent) => {
               if (silent || closed) return;
@@ -521,9 +529,73 @@ export async function connectMattermost(
     ask: store.ask,
     ...calendar((path, options) => authenticatedRequest(url + path, options), me.email, escapeHTML),
     meetingRoom: async (href: string) => {
-      const roomToken = await meetingToken(url, href, authenticatedRequest);
+      const room = await openRoom(url, href, authenticatedRequest, session.fetch);
+      if (room.chat)
+        room.chat.name = await channelOf(room.chat.channel).then(
+          (c) => c.channel,
+          () => undefined,
+        );
       if (closed) throw new Error("The ChatZone session has changed. Rejoin the meeting.");
-      return meetings.open(href, roomToken);
+      return room;
+    },
+    meetingAction: async (action: MeetingAction) => {
+      if (action.type === "guests")
+        return enableGuests(url, action.href, action.token, session.fetch);
+      if (action.type === "invite") {
+        const meeting = parseMeetingLink(action.href);
+        if (!meeting) throw new Error("Invalid meeting link");
+        const dm = await client.createDirectChannel([me.id, action.userId]);
+        await client.createPost({ channel_id: dm.id, message: meeting.href });
+        searchMembership = undefined;
+        updates.channelsChanged();
+        return {};
+      }
+      const { channel: channelId, thread, text, files = [] } = action;
+      if (text || files.length) {
+        const uploaded = await uploadFiles(channelId, files);
+        const post = await client.createPost({
+          channel_id: channelId,
+          root_id: thread ?? "",
+          message: text ?? "",
+          file_ids: uploaded.map((file) => file.id),
+        });
+        return {
+          messages: [
+            {
+              id: post.id,
+              at: post.create_at,
+              name: fullName(me),
+              text: post.message,
+              files: uploaded.map(({ id, name }) => ({ id, name })),
+            },
+          ],
+        };
+      }
+      const page = thread
+        ? await client.getPaginatedPostThread(thread, { direction: "up", perPage: 50 })
+        : await client.getPosts(channelId, 0, 50);
+      const posts = Object.values(page.posts)
+        .filter(
+          (p) =>
+            p.channel_id === channelId &&
+            !p.delete_at &&
+            (p.message || p.metadata?.files?.length) &&
+            (thread ? p.root_id === thread || p.id === thread : !p.root_id),
+        )
+        .sort((a, b) => a.create_at - b.create_at)
+        .slice(-50);
+      return {
+        messages: await Promise.all(
+          posts.map(async (p) => ({
+            id: p.id,
+            name: await username(p.user_id).catch(() => "Guest"),
+            text: p.message,
+            at: p.create_at,
+            avatar: await avatar(p.user_id),
+            files: p.metadata?.files?.map(({ id, name }) => ({ id, name })),
+          })),
+        ),
+      };
     },
     search: (query: string) =>
       searchMattermost(client, query, { joinedChannels, person: toMentionUser, teamNames }),
@@ -676,8 +748,19 @@ export async function connectMattermost(
       });
       return profile();
     },
-    clearCustomStatus: async () => {
-      await client.unsetCustomStatus();
+    setCustomStatus: async ({ status }: { status?: CustomStatus }) => {
+      if (status) {
+        await client.updateCustomStatus({
+          emoji: status.emoji,
+          text: status.text,
+          duration: status.until
+            ? CustomStatusDuration.DATE_AND_TIME
+            : CustomStatusDuration.DONT_CLEAR,
+          expires_at: status.until ? new Date(status.until).toISOString() : undefined,
+        });
+      } else {
+        await client.unsetCustomStatus();
+      }
       return profile();
     },
     counts: () => {
@@ -728,6 +811,10 @@ export async function connectMattermost(
             header: item.header,
             purpose: item.purpose,
             lastViewedAt: member?.last_viewed_at,
+            unread:
+              !!member &&
+              (item.total_msg_count_root ?? item.total_msg_count) >
+                (member.msg_count_root ?? member.msg_count),
             mentions:
               (member?.mention_count_root ?? member?.mention_count ?? 0) + (replies[item.id] ?? 0),
             muted: member?.notify_props?.mark_unread === "mention",
@@ -762,7 +849,7 @@ export async function connectMattermost(
       return {
         messages: await Promise.all(
           page
-            .filter((post) => !post.root_id && !post.type.startsWith("system_"))
+            .filter((post) => !post.root_id && visiblePost(post))
             .map(async (post) =>
               Object.assign(await toMessage(post), {
                 replies: post.reply_count,
@@ -820,9 +907,7 @@ export async function connectMattermost(
       // Mattermost repeats the root on every page. Only show it beside its actual first reply.
       const more = has_next && oldest;
       const messages = await Promise.all(
-        page
-          .filter((post) => !(more && post.id === threadId) && !post.type.startsWith("system_"))
-          .map(toMessage),
+        page.filter((post) => !(more && post.id === threadId) && visiblePost(post)).map(toMessage),
       );
       const filed = root && store.thread(threadId);
       return {
@@ -907,13 +992,7 @@ export async function connectMattermost(
       const top = direct.has(threadId);
       const channel_id = top ? threadId : channels.get(threadId);
       if (!channel_id) throw new Error(`No thread ${threadId}`);
-      const form = new FormData();
-      form.append("channel_id", channel_id);
-      const blobs = await Promise.all(
-        uploads.map(async ({ data }) => (await plainFetch(data)).blob()),
-      );
-      blobs.forEach((blob, i) => form.append("files", blob, uploads[i]!.name));
-      const uploaded = uploads.length > 0 ? (await client.uploadFile(form)).file_infos : [];
+      const uploaded = await uploadFiles(channel_id, uploads);
       const file_ids = uploaded.map(({ id }) => id);
       const post = { channel_id, root_id: top ? "" : threadId, message: text, file_ids };
       if (scheduledAt !== undefined) {
@@ -952,10 +1031,14 @@ export async function connectMattermost(
       );
       return Promise.all([...users, ...out_of_channel].map(toMentionUser));
     },
+    mentionPeople: async (handles: string[]) => {
+      const users = await client.getProfilesByUsernames(handles);
+      return Promise.all(users.filter((user) => !user.is_bot).map(toMentionUser));
+    },
     mention: directory(client, url, authenticatedRequest, toProfile),
     close: () => {
       closed = true;
-      meetings.close();
+
       updates.close();
     },
   };

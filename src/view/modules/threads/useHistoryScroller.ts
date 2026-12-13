@@ -72,7 +72,9 @@ export function useReadingPosition(
     const page = actor.getSnapshot().context.page;
     if (page?.kind !== "channel" && page?.kind !== "thread") return;
     const find = (messageId: string) =>
-      list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`);
+      list.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(messageId)}"], [data-message-ids~="${CSS.escape(messageId)}"]`,
+      );
     const remember = () => {
       if (!list.clientHeight) return;
       if (list.scrollTop >= -1) {

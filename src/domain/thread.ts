@@ -32,6 +32,7 @@ export type Message = {
   readonly edited?: boolean;
   /** Posted by a bot or an integration rather than a person. */
   readonly bot?: boolean;
+  readonly systemType?: string;
   readonly ephemeral?: boolean;
   /** Cards bots and integrations attach to the text, with markdown and optional actions. */
   readonly attachments?: readonly {
@@ -155,10 +156,19 @@ export const guest = "guest";
 
 /** An edit to the user's spaces; a new space goes on top. */
 export type SpaceChange =
+  | { readonly type: "move"; readonly id: string; readonly target: string }
   | { readonly type: "add"; readonly name: string }
   | { readonly type: "rename"; readonly id: string; readonly name: string }
   | { readonly type: "delete"; readonly id: string }
   | { readonly type: "pin"; readonly channelId: string; readonly spaceId: string | null };
+
+/** Move a space into the target's position, shifting the intervening spaces. */
+export function moveSpace(spaces: Space[], id: string, target: string) {
+  const from = spaces.findIndex((space) => space.id === id);
+  const to = spaces.findIndex((space) => space.id === target);
+  if (from < 0 || to < 0 || from === to) return;
+  spaces.splice(to, 0, ...spaces.splice(from, 1));
+}
 
 /** The spaces a new install starts with, in order. */
 export const defaultSpaces: readonly Space[] = [
@@ -193,6 +203,7 @@ export type SpaceCount = {
   readonly settled: number;
   /** Unread threads in the open list. */
   readonly unread: number;
+  readonly mentions?: number;
   /** The open count is a lower bound while older Guest threads are still on the server. */
   readonly openPartial?: boolean;
 };
@@ -212,6 +223,7 @@ export type ListedChannel = Channel & {
   readonly header?: string;
   readonly purpose?: string;
   readonly lastViewedAt?: number;
+  readonly unread?: boolean;
   readonly mentions: number;
   readonly muted: boolean;
 };
@@ -313,7 +325,7 @@ export type Profile = {
   readonly customStatus?: CustomStatus;
 };
 
-export type MentionUser = Pick<Profile, "name" | "username" | "avatar">;
+export type MentionUser = Pick<Profile, "id" | "name" | "username" | "avatar">;
 
 export type MentionTarget =
   | Profile

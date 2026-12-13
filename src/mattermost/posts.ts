@@ -12,6 +12,11 @@ import { postAttachments, permalinks, postText } from "./attachments";
 import { customEmojis } from "./emoji";
 import { customStatus } from "./status";
 
+export const isSystemPost = (post: Post) => post.type.startsWith("system_");
+
+export const visiblePost = (post: Post) =>
+  !isSystemPost(post) || (post.type !== "system_ephemeral" && !!postText(post).trim());
+
 export function postReader(
   client: Client4,
   url: string,
@@ -99,8 +104,19 @@ export function postReader(
     return shown && { ...shown, emojiSrc: shown.emoji ? await emojiImage(shown.emoji) : undefined };
   };
   const toMessage = async (post: Post): Promise<Message> => {
-    const author = await userById(post.user_id);
     postLocations.set(post.id, [post.channel_id, post.root_id || post.id]);
+    if (isSystemPost(post) && post.type !== "system_ephemeral") {
+      return {
+        id: post.id,
+        channelId: post.channel_id,
+        user: "System",
+        username: "",
+        systemType: post.type,
+        at: post.create_at,
+        text: postText(post),
+      };
+    }
+    const author = await userById(post.user_id);
     const type = post.props?.type || post.type;
     const meeting =
       type === "meeting" || type === "custom_jitsi" || type === "custom_meetzone_call"

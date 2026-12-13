@@ -29,7 +29,7 @@ export class MeetingActivity {
     };
   };
 
-  private send?: (command: "volume" | "chat" | "audio" | "video", value?: number) => void;
+  private send?: (command: "chat" | "audio" | "video") => void;
 
   attach(send: NonNullable<MeetingActivity["send"]>) {
     this.send = send;
@@ -63,13 +63,16 @@ export class MeetingActivity {
 
   setVolume(volume: number) {
     if (volume) this.previousVolume = volume;
-    this.send?.("volume", volume / 100);
     this.publish({ volume });
   }
 
   setUnread(count: unknown) {
     if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0)
       this.publish({ unread: count });
+  }
+
+  resetSpeaker() {
+    this.publish({ dominantSpeaker: undefined, lastSpeaker: undefined, speaker: undefined });
   }
 
   setDominantSpeaker(id: unknown) {

@@ -1,3 +1,4 @@
+import { emptyHistory } from "@domain/notifications";
 import { describe, expect, it, vi } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
@@ -93,6 +94,7 @@ const start = (
         load: fromPromise(async () => {
           beforeLoad();
           return {
+            ...emptyHistory,
             asks: {},
             counts: {},
             canSchedule: false as boolean,
@@ -140,7 +142,7 @@ describe("appMachine", () => {
           sender: "Kim",
           kind: "mention",
           text: "Hi",
-          at: 1,
+          at: Date.now(),
           conversationId,
           postId: String(++sequence),
         },

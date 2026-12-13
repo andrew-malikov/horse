@@ -1,5 +1,22 @@
 Feature: Calendar
 
+  Scenario: Schedule a meeting from Meetings without an active call
+    Given the app is open
+    When I show the "Meetings" list
+    And I click "Schedule a meeting"
+    Then the scheduling popover focuses the title
+    When I schedule "Design review" with "Alice Liddell"
+    Then the Meetings sidebar confirms the scheduled time
+
+  Scenario: Review a meeting and choose a free slot today
+    Given the app is open
+    And "Release planning" is on today's calendar
+    When I show the "Meetings" list
+    And I open "Release planning" on today's timeline
+    Then I can join "Release planning" from its details
+    When I choose "11:15" on today's timeline with the keyboard
+    Then the scheduling popover starts at "11:15" and ends at "11:30"
+
   Scenario: Reopening the app resumes the calendar in the chosen week mode
     Given the app is open
     When I show the "Calendar" list
@@ -74,6 +91,17 @@ Feature: Calendar
     And I open the full meeting
     And I hang up in the meeting
     Then the meeting has ended in Horse
+
+  Scenario: Hide the badge when today's last meeting ends
+    Given the clock starts at 10:29
+    And the app is open
+    And "Release planning" is on today's calendar
+    When the window regains focus
+    And I open today's meeting badge
+    Then today's popover lists "Release planning" at "10:00 – 10:30"
+    When I dismiss today's meetings
+    And a minute passes in chat
+    Then the meeting badge is hidden
 
   Scenario: Discover a new meeting without leaving chat
     Given the clock starts at 10:29

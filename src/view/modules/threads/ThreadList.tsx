@@ -1,5 +1,6 @@
 import {
   Sidebar as SidebarRoot,
+  useSidebar,
   SidebarContent,
   SidebarHeader,
   SidebarMenu,
@@ -17,9 +18,10 @@ import {
   SquareCheck,
 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { type Channel, guest, type Space } from "@domain/thread";
+import { channelActivity, spaceActivity } from "@view/inbox";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Badge } from "@view/components/ui/badge";
@@ -44,6 +46,8 @@ import {
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
+import { TodayCalendar } from "../calendar/Calendar";
+import { MeetSidebar } from "./Meeting";
 import { ChannelList } from "./ChannelList";
 import { ChannelPinPicker, PinnedChannel } from "./ChannelPins";
 import { formatAge } from "./format";
@@ -52,10 +56,10 @@ import { SpaceRules } from "./SpaceRules";
 import { SavedList } from "./SavedList";
 
 const item =
-  "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground rounded px-2 py-0.5";
+  "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground rounded px-1 py-0.5";
 
 const spaceDrag = "application/x-horse-space-item";
-function startDrag(event: DragEvent, kind: keyof SpaceSelection, id: string) {
+function startDrag(event: DragEvent, kind: keyof SpaceSelection | "space", id: string) {
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData(spaceDrag, `${kind}:${id}`);
 }
@@ -78,16 +82,84 @@ type SelectionProps = {
   toggleItem: (kind: keyof SpaceSelection, id: string) => void;
 };
 
+function ActivityTab({
+  value,
+  mentions,
+  unread,
+}: {
+  value: "spaces" | "channels";
+  mentions: number;
+  unread: number;
+}) {
+  const unit = value === "spaces" ? "thread" : "channel";
+  const name = value === "spaces" ? "Spaces" : "Channels";
+  const badge = mentions || (value === "spaces" ? unread : 0);
+  const label = [
+    mentions && `${mentions} mention${mentions === 1 ? "" : "s"}`,
+    unread && `${unread} unread ${unit}${unread === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <ToggleGroup.Item
+      value={value}
+      aria-label={name}
+      aria-description={label || undefined}
+      title={label || undefined}
+      className={`relative ${item}`}
+    >
+      {name}
+      {badge > 0 && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute -top-1.5 -right-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none tabular-nums",
+            mentions ? "bg-rose-600 text-white" : "bg-muted-foreground text-background",
+          )}
+        >
+          {badge > 99 ? "99+" : badge}
+        </span>
+      )}
+    </ToggleGroup.Item>
+  );
+}
+
 export function Sidebar({
-  spaceRules,
-  savedMessages,
+  backend,
   calendarRef,
-}: Pick<Backend, "savedMessages" | "spaceRules"> & {
+}: {
+  backend: Pick<
+    Backend,
+    "savedMessages" | "spaceRules" | "calendarEvents" | "calendarGuests" | "scheduleMeeting"
+  >;
   calendarRef: (node: HTMLDivElement | null) => void;
 }) {
   const { send } = AppActor.useActorRef();
+  const channels = AppActor.useSelector((s) => s.context.channels);
+  const counts = AppActor.useSelector((s) => s.context.counts);
+  const needsChannels = AppActor.useSelector((s) => s.context.me !== null && !s.context.channels);
+  useEffect(() => {
+    if (needsChannels) send({ type: "channels" });
+  }, [needsChannels, send]);
   const calendar = AppActor.useSelector((s) => s.context.page?.kind === "calendar");
+  const meeting = AppActor.useSelector((s) =>
+    s.context.page?.kind === "meeting" ? s.context.page.id : undefined,
+  );
+  const { open, openMobile, isMobile, setOpen, setOpenMobile } = useSidebar();
   const [previous, setList] = useState<"spaces" | "channels" | "saved">("spaces");
+  const [meet, setMeet] = useState(!!meeting);
+  const [lastMeeting, setLastMeeting] = useState(meeting);
+  if (meeting !== lastMeeting) {
+    setLastMeeting(meeting);
+    setMeet(!!meeting);
+  }
+  const revealSidebar = useEffectEvent(() => {
+    if (isMobile) setOpenMobile(true);
+    else setOpen(true);
+  });
+  useEffect(() => {
+    if (meeting) revealSidebar();
+  }, [meeting]);
   const [selection, select] = useState<SpaceSelection | null>(null);
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
@@ -107,40 +179,41 @@ export function Sidebar({
       send({ type: "spaces", change: { type: "pin", channelId, spaceId: space } });
     select(null);
   };
-  const list = calendar ? "calendar" : previous;
+  const list = calendar ? "calendar" : meet ? "meet" : previous;
   const connected = AppActor.useSelector((s) => s.matches("ready"));
   // The new space's name field shows on top of the list while true.
   const [creating, setCreating] = useState(false);
   return (
     <SidebarRoot side="right" className="absolute h-full">
       {/* Keeps the window draggable from the sidebar's top edge, level with the titlebar. */}
-      <SidebarHeader className="electrobun-webkit-app-region-drag h-10 shrink-0 flex-row items-center">
+      <SidebarHeader className="electrobun-webkit-app-region-drag min-h-10 shrink-0 flex-row items-center justify-center py-1">
         <ToggleGroup.Root
           type="single"
           value={list}
           // Pressing the shown list again would clear the value; keep it.
           onValueChange={(value) => {
-            if (value) select(null);
+            if (!value) return;
+            select(null);
+            setMeet(value === "meet");
             if (value === "calendar") send({ type: "openCalendar" });
-            else if (value === "spaces" || value === "channels" || value === "saved") {
-              setList(value);
+            else {
+              if (value === "spaces" || value === "channels" || value === "saved") setList(value);
               if (calendar) send({ type: "leaveCalendar" });
             }
           }}
           aria-label="List"
-          className="electrobun-webkit-app-region-no-drag bg-sidebar-accent flex rounded-md p-0.5 text-xs"
+          className="electrobun-webkit-app-region-no-drag bg-sidebar-accent flex max-w-full rounded-md p-0.5 text-xs"
         >
-          <ToggleGroup.Item value="spaces" className={item}>
-            Spaces
-          </ToggleGroup.Item>
-          <ToggleGroup.Item value="channels" className={item}>
-            Channels
-          </ToggleGroup.Item>
+          <ActivityTab value="spaces" {...spaceActivity(counts)} />
+          <ActivityTab value="channels" {...channelActivity(channels)} />
           <ToggleGroup.Item value="saved" className={item}>
             Saved
           </ToggleGroup.Item>
           <ToggleGroup.Item value="calendar" disabled={!connected} className={item}>
             Calendar
+          </ToggleGroup.Item>
+          <ToggleGroup.Item value="meet" disabled={!connected} className={item}>
+            Meetings
           </ToggleGroup.Item>
         </ToggleGroup.Root>
       </SidebarHeader>
@@ -169,7 +242,7 @@ export function Sidebar({
             </DropdownMenu>
           </div>
         ) : (
-          <div className="flex justify-between px-2">
+          <div className="flex px-2">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -178,23 +251,26 @@ export function Sidebar({
             >
               <Plus />
             </Button>
-            <div className="flex">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Select"
-                title="Select threads and pinned channels"
-                onClick={() => select({ threads: [], pins: [] })}
-              >
-                <SquareCheck />
-              </Button>
-              <SpaceRules spaceRules={spaceRules} disabled={!connected} />
-              <SpacesMenu />
-              <SettledToggle />
-            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Select"
+              title="Select threads and pinned channels"
+              onClick={() => select({ threads: [], pins: [] })}
+            >
+              <SquareCheck />
+            </Button>
+            <SpaceRules spaceRules={backend.spaceRules} disabled={!connected} />
+            <SpacesMenu />
+            <SettledToggle />
           </div>
         ))}
       <SidebarContent>
+        {list === "meet" && (isMobile ? openMobile : open) && (
+          <MeetSidebar>
+            <TodayCalendar backend={backend} />
+          </MeetSidebar>
+        )}
         {calendar && (
           <div ref={calendarRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
         )}
@@ -208,7 +284,7 @@ export function Sidebar({
           />
         )}
         {list === "channels" && <ChannelList />}
-        {list === "saved" && connected && <SavedList savedMessages={savedMessages} />}
+        {list === "saved" && connected && <SavedList savedMessages={backend.savedMessages} />}
       </SidebarContent>
     </SidebarRoot>
   );
@@ -293,13 +369,31 @@ function ThreadList({
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const categories = AppActor.useSelector((s) => s.context.channels);
   const { send } = AppActor.useActorRef();
-  const shown = spaces.filter((s) => !hidden.includes(s.id));
-  const hasPins = !settled && shown.some((space) => space.pinnedChannelIds?.length);
+  const lists = AppActor.useSelector((s) => s.context.lists);
+  const hideEmpty = AppActor.useSelector((s) => s.context.settings.hideEmpty);
+  const available = spaces.filter((s) => !hidden.includes(s.id));
+  const hasPins = !settled && available.some((space) => space.pinnedChannelIds?.length);
   const channels = new Map(
     categories?.flatMap((category) =>
       category.channels.map((channel) => [channel.id, channel] as const),
     ),
   );
+
+  const shown = available.flatMap((space) => {
+    const pinned = settled
+      ? []
+      : categories && space.pinnedChannelIds?.flatMap((id) => channels.get(id) ?? []);
+    const list = lists[space.id];
+    // A collapsed space isn't listed, so it isn't known to be empty and stays.
+    if (
+      hideEmpty &&
+      !list?.failed &&
+      list?.threads.length === 0 &&
+      !(pinned?.length ?? space.pinnedChannelIds?.length)
+    )
+      return [];
+    return [{ space, pinned }];
+  });
 
   useEffect(() => {
     if (hasPins && categories === undefined) send({ type: "channels" });
@@ -316,7 +410,7 @@ function ThreadList({
           }}
         />
       )}
-      {shown.map((space) => (
+      {shown.map(({ space, pinned }, index) => (
         <SpaceList
           key={space.id}
           space={space}
@@ -324,11 +418,9 @@ function ThreadList({
           move={move}
           toggleItem={toggleItem}
           settled={settled}
-          pinned={
-            settled
-              ? []
-              : categories && space.pinnedChannelIds?.flatMap((id) => channels.get(id) ?? [])
-          }
+          pinned={pinned}
+          above={shown[index - 1]?.space.id}
+          below={shown[index + 1]?.space.id}
         />
       ))}
     </nav>
@@ -362,25 +454,29 @@ function SpaceName({
   );
 }
 
+type Neighbors = { above?: string; below?: string };
+
 function SpaceList({
+  above,
+  below,
   space: { id: space, name, pinnedChannelIds },
   settled,
   pinned,
   selection,
   move,
   toggleItem,
-}: SelectionProps & {
-  space: Space;
-  settled: boolean;
-  pinned: Channel[] | undefined;
-}) {
+}: SelectionProps &
+  Neighbors & {
+    space: Space;
+    settled: boolean;
+    pinned: Channel[] | undefined;
+  }) {
   const list = AppActor.useSelector((s) => s.context.lists[space]);
   const count = AppActor.useSelector((s) => s.context.counts[space]);
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsed);
   const page = AppActor.useSelector((s) => s.context.page);
   const selectedId = page?.kind === "thread" ? page.id : null;
   const channelId = page?.kind === "channel" ? page.id : null;
-  const hideEmpty = AppActor.useSelector((s) => s.context.settings.hideEmpty);
   const { send } = AppActor.useActorRef();
   const [renaming, setRenaming] = useState(false);
   const [over, setOver] = useState(false);
@@ -412,14 +508,6 @@ function SpaceList({
     e.preventDefault();
     setOver(true);
   };
-  // A collapsed space isn't listed, so it isn't known to be empty and stays.
-  if (
-    hideEmpty &&
-    !list?.failed &&
-    list?.threads.length === 0 &&
-    !(pinned?.length ?? pinnedChannelIds?.length)
-  )
-    return null;
   return (
     <section
       aria-label={name}
@@ -430,6 +518,11 @@ function SpaceList({
       onDrop={(e) => {
         setOver(false);
         const [kind, id] = e.dataTransfer.getData(spaceDrag).split(":");
+        if (kind === "space" && id) {
+          e.preventDefault();
+          if (id !== space) send({ type: "spaces", change: { type: "move", id, target: space } });
+          return;
+        }
         if (!id || (kind !== "threads" && kind !== "pins")) return;
         e.preventDefault();
         if (selection) {
@@ -452,7 +545,14 @@ function SpaceList({
             }}
           />
         ) : (
-          <button type="button" aria-expanded={open} onClick={toggle} className={toggleClass}>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={toggle}
+            className={toggleClass}
+            draggable={!selection}
+            onDragStart={(event) => startDrag(event, "space", space)}
+          >
             <ChevronRight
               className={cn(
                 "text-muted-foreground size-4 shrink-0 transition-transform",
@@ -473,8 +573,10 @@ function SpaceList({
             )}
           </button>
         )}
-        {!selection && !renaming && (space !== guest || !settled) && (
+        {!selection && !renaming && (space !== guest || !settled || above || below) && (
           <SpaceMenu
+            above={above}
+            below={below}
             id={space}
             name={name}
             onRename={() => setRenaming(true)}
@@ -577,11 +679,13 @@ function SpaceList({
 }
 
 function SpaceMenu({
+  above,
+  below,
   id,
   name,
   onRename,
   onPin,
-}: {
+}: Neighbors & {
   id: string;
   name: string;
   onRename: () => void;
@@ -589,6 +693,7 @@ function SpaceMenu({
 }) {
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const { send } = AppActor.useActorRef();
+  const move = (target: string) => send({ type: "spaces", change: { type: "move", id, target } });
   const [deleting, setDeleting] = useState(false);
   const [pinning, setPinning] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -610,6 +715,8 @@ function SpaceMenu({
         </DropdownMenuTrigger>
         {/* Focus stays in the rename field rather than going back to this button. */}
         <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+          {above && <DropdownMenuItem onSelect={() => move(above)}>Move up</DropdownMenuItem>}
+          {below && <DropdownMenuItem onSelect={() => move(below)}>Move down</DropdownMenuItem>}
           {onPin && (
             <DropdownMenuItem onSelect={() => setPinning(true)}>Pin a channel…</DropdownMenuItem>
           )}

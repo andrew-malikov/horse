@@ -153,6 +153,7 @@ it("counts unread reply mentions per channel, including filed threads", () => {
     });
   }
   store.place("filed", { space: "imbox", settled: true });
+  expect(store.counts().guest?.mentions).toBe(2);
   expect(store.threadMentions()).toEqual({ design: 3, ops: 1 });
 
   store.read("open", 3);
@@ -362,4 +363,51 @@ it("archives ambiguous legacy data and keeps owned drafts, pins and rules", () =
   });
   expect(legacy.query("select synced from legacy_horizons").get()).toEqual({ synced: 20 });
   legacy.close();
+});
+
+it("restores and clears notification history per account", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const history = {
+    notificationsUnread: true,
+    notices: [
+      {
+        kind: "mention" as const,
+        postId: "p",
+        senderId: "kim",
+        sender: "Kim",
+        conversationId: "c",
+        text: "Hi",
+        at: Date.now(),
+      },
+    ],
+  };
+  openStore(path).notificationHistory({ owner: "first", history });
+  const reopened = openStore(path);
+  expect(reopened.notificationHistory({ owner: "first" })).toEqual(history);
+  expect(reopened.notificationHistory({ owner: "other" }).notices).toHaveLength(0);
+  reopened.notificationHistory({
+    owner: "first",
+    history: { notices: [], notificationsUnread: false },
+  });
+  expect(openStore(path).notificationHistory({ owner: "first" }).notices).toHaveLength(0);
+});
+
+it("moves a space across its neighbors and remembers the order per account", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const first = openStore(path).account("first");
+  const [work] = first.spaces({ type: "add", name: "Work" });
+  first.spaces({ type: "move", id: work!.id, target: "guest" });
+  const reopened = openStore(path);
+  expect(
+    reopened
+      .account("first")
+      .spaces()
+      .map((s) => s.name),
+  ).toEqual(["Imbox", "Guest", "Work"]);
+  expect(
+    reopened
+      .account("other")
+      .spaces()
+      .map((s) => s.name),
+  ).toEqual(["Imbox", "Guest"]);
 });

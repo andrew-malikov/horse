@@ -1,16 +1,4 @@
 import type { CalendarEvent, CalendarRange } from "@domain/calendar";
-import type { MessageNotification } from "@domain/thread";
-
-export type Notice = MessageNotification | { kind: "meeting"; event: CalendarEvent; at: number };
-
-export function noticeId(item: Notice) {
-  return item.kind === "meeting" ? "meeting:" + item.event.id : item.postId;
-}
-
-export function addNotice(items: readonly Notice[], item: Notice) {
-  if (items.some((other) => noticeId(other) === noticeId(item))) return items;
-  return [item, ...items].slice(0, 50);
-}
 
 // Ignore meetings that only appeared because the seven-day window advanced.
 export function newlyScheduled(
