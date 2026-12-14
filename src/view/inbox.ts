@@ -199,3 +199,11 @@ export function channelActivity(categories: readonly Category[] = []) {
   }
   return { unread, mentions };
 }
+
+export function recentChannels(categories: readonly Category[] = []) {
+  return categories
+    .flatMap((category) => category.channels)
+    .filter((channel) => (channel.lastInteractionAt ?? 0) > 0)
+    .sort((a, b) => b.lastInteractionAt! - a.lastInteractionAt!)
+    .slice(0, 7);
+}

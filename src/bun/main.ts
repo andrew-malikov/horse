@@ -9,7 +9,7 @@ import { Updater } from "electrobun/main/updater";
 import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/events";
 import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
-import { installAdapter, installedAdapters } from "./acp";
+import { installAdapter, installedAdapters, routingOptions } from "./acp";
 import { channelServer, serveChannels, spaceTools, statusTools } from "./mcp";
 import { connections } from "./connection";
 import type { Question } from "@domain/thread";
@@ -102,6 +102,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
   handlers: {
     requests: logged({
       installAdapter,
+      routingOptions: (model) => routingOptions({ ...store.routing(), aiModel: model }),
       settings: async () => ({
         mcpPath: join(mcpDirectory, "mcp.sock"),
         ...(await store.settings()),

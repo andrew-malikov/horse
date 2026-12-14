@@ -1,3 +1,8 @@
+export type RoutingOptions = {
+  models: { value: string; name: string }[];
+  efforts: { value: string; name: string }[];
+};
+
 export type Theme = "system" | "light" | "dark";
 
 /** Chrome's User-Agent on a Mac; a gateway may only accept the one of the browser its cookies came from. */
@@ -37,6 +42,7 @@ export type Preferences = {
   readonly aiProvider?: "codex" | "claude";
   readonly codexPath?: string;
   readonly codexHome?: string;
+  readonly aiEfforts?: Partial<Record<"codex" | "claude", string>>;
   readonly aiModels?: Partial<Record<"codex" | "claude", string>>;
   readonly theme: Theme;
   readonly sounds: boolean;
@@ -58,3 +64,6 @@ export type Settings = Connection &
     readonly mcpPath?: string;
     readonly adapters?: { codex: boolean; claude: boolean };
   };
+
+export const hasProvider = (settings: Settings) =>
+  !!settings.adapters?.[settings.aiProvider ?? "codex"];

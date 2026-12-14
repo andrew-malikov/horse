@@ -1,4 +1,10 @@
-import { client, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
+import type { RoutingOptions } from "@domain/settings";
+import {
+  type SessionConfigOption,
+  client,
+  ndJsonStream,
+  PROTOCOL_VERSION,
+} from "@agentclientprotocol/sdk";
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,7 +42,34 @@ function expandHome(path: string) {
   return path.replace(/^~(?=\/|$)/, homedir());
 }
 
-export const classify: Classify = async (runtime, prompt) => {
+type Runtime = Parameters<Classify>[0];
+
+function select(options: SessionConfigOption[], category: "model" | "thought_level") {
+  const option =
+    options.find((o) => o.category === category) ??
+    options.find((o) =>
+      category === "model"
+        ? o.id === "model"
+        : ["effort", "reasoning_effort", "reasoningEffort", "thought_level"].includes(o.id),
+    );
+  if (option?.type !== "select") return;
+  return {
+    id: option.id,
+    choices: option.options
+      .flatMap((item) => ("options" in item ? item.options : [item]))
+      .map(({ value, name }) => ({ value, name })),
+  };
+}
+
+export async function routingOptions(runtime: Runtime): Promise<RoutingOptions> {
+  const { models, efforts } = await session(runtime);
+  return { models, efforts };
+}
+
+export const classify: Classify = async (runtime, prompt) =>
+  (await session(runtime, prompt)).answer;
+
+async function session(runtime: Runtime, prompt?: string) {
   const { aiProvider: provider, aiModel: model } = runtime;
   const cwd = mkdtempSync(join(tmpdir(), "horse-route-"));
   const command = provider === "codex" ? "codex-acp" : "claude-agent-acp";
@@ -79,20 +112,41 @@ export const classify: Classify = async (runtime, prompt) => {
             cwd,
             mcpServers: [],
           });
+          const models = select(configOptions ?? [], "model");
+          let options = configOptions ?? [];
           if (model) {
-            const option = configOptions?.find((o) => o.category === "model" || o.id === "model");
-            if (!option) throw new Error("ACP adapter does not support model selection");
+            if (models?.choices.some((choice) => choice.value === model)) {
+              // A model change can replace the effort control and its allowed values.
+              options = (
+                await ctx.request("session/set_config_option", {
+                  sessionId,
+                  configId: models.id,
+                  value: model,
+                })
+              ).configOptions;
+            } else if (prompt !== undefined) {
+              throw new Error("Routing model unavailable: " + model);
+            } else {
+              return { models: models?.choices ?? [], efforts: [], answer: "" };
+            }
+          }
+          const effort = select(options, "thought_level");
+          const choices = { models: models?.choices ?? [], efforts: effort?.choices ?? [] };
+          if (prompt === undefined) return { ...choices, answer: "" };
+          if (runtime.aiEffort) {
+            if (!effort?.choices.some((choice) => choice.value === runtime.aiEffort))
+              throw new Error("Routing effort unavailable: " + runtime.aiEffort);
             await ctx.request("session/set_config_option", {
               sessionId,
-              configId: option.id,
-              value: model,
+              configId: effort.id,
+              value: runtime.aiEffort,
             });
           }
           const result = await ctx.request("session/prompt", {
             sessionId,
             prompt: [{ type: "text", text: prompt }],
           });
-          return result.stopReason === "end_turn" ? answer.trim() : "";
+          return { ...choices, answer: result.stopReason === "end_turn" ? answer.trim() : "" };
         });
     } finally {
       proc.stdin.end();
@@ -101,4 +155,4 @@ export const classify: Classify = async (runtime, prompt) => {
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
-};
+}

@@ -10,6 +10,7 @@ import {
 } from "@view/components/ui/sidebar";
 import {
   Archive,
+  Timer,
   Sparkles,
   ChevronRight,
   Ellipsis,
@@ -20,12 +21,12 @@ import {
   SquareCheck,
 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
-import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type DragEvent, useEffect, useEffectEvent, useState } from "react";
 
-import { isChatZone } from "@domain/settings";
+import { hasProvider, isChatZone } from "@domain/settings";
 import { webmail } from "../MailView";
-import { type Channel, guest, type Space } from "@domain/thread";
-import { channelActivity, spaceActivity } from "@view/inbox";
+import { guest, type Space } from "@domain/thread";
+import { channelActivity, recentChannels, spaceActivity } from "@view/inbox";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Badge } from "@view/components/ui/badge";
@@ -54,7 +55,6 @@ import { SpaceChoices } from "./ThreadSpace";
 import { TodayCalendar } from "../calendar/Calendar";
 import { MeetSidebar } from "./Meeting";
 import { ChannelList } from "./ChannelList";
-import { ChannelPinPicker, PinnedChannel } from "./ChannelPins";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
 import { SpaceRules } from "./SpaceRules";
@@ -64,7 +64,7 @@ const item =
   "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground rounded px-1 py-0.5";
 
 const spaceDrag = "application/x-horse-space-item";
-function startDrag(event: DragEvent, kind: keyof SpaceSelection | "space", id: string) {
+function startDrag(event: DragEvent, kind: "threads" | "space", id: string) {
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData(spaceDrag, `${kind}:${id}`);
 }
@@ -77,14 +77,11 @@ const headerClass = "sticky top-0 z-10 flex items-center gap-1 bg-inherit pt-1";
 const toggleClass =
   "text-sidebar-foreground flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2.5 text-sm font-semibold";
 
-type SpaceSelection = {
-  threads: string[];
-  pins: string[];
-};
+const recent = { id: "recent-channels", name: "Recent channels" };
 type SelectionProps = {
-  selection: SpaceSelection | null;
-  move: (space: string, items: SpaceSelection) => void;
-  toggleItem: (kind: keyof SpaceSelection, id: string) => void;
+  selection: string[] | null;
+  move: (space: string, items: string[]) => void;
+  toggleItem: (id: string) => void;
 };
 
 function ActivityTab({
@@ -135,7 +132,12 @@ export function Sidebar({
 }: {
   backend: Pick<
     Backend,
-    "savedMessages" | "spaceRules" | "calendarEvents" | "calendarGuests" | "scheduleMeeting"
+    | "savedMessages"
+    | "routingOptions"
+    | "spaceRules"
+    | "calendarEvents"
+    | "calendarGuests"
+    | "scheduleMeeting"
   >;
   calendarRef: (node: HTMLDivElement | null) => void;
 }) {
@@ -167,22 +169,19 @@ export function Sidebar({
   useEffect(() => {
     if (meeting) revealSidebar();
   }, [meeting]);
+  const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
+  const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
-  const [selection, select] = useState<SpaceSelection | null>(null);
+  const [selection, select] = useState<string[] | null>(null);
   const settled = AppActor.useSelector((s) => s.context.settled);
-  const toggleItem: SelectionProps["toggleItem"] = (kind, id) => {
-    if (!selection) return;
-    const ids = selection[kind];
-    select({
-      ...selection,
-      [kind]: ids.includes(id) ? ids.filter((entry) => entry !== id) : [...ids, id],
-    });
+  const toggleItem = (id: string) => {
+    if (selection)
+      select(
+        selection.includes(id) ? selection.filter((entry) => entry !== id) : [...selection, id],
+      );
   };
-  const move = (space: string, items: SpaceSelection) => {
-    for (const threadId of items.threads)
-      send({ type: "place", threadId, place: { space, settled } });
-    for (const channelId of items.pins)
-      send({ type: "spaces", change: { type: "pin", channelId, spaceId: space } });
+  const move = (space: string, items: string[]) => {
+    for (const threadId of items) send({ type: "place", threadId, place: { space, settled } });
     select(null);
   };
   const list = mail ? "mail" : calendar ? "calendar" : meet ? "meet" : previous;
@@ -241,8 +240,8 @@ export function Sidebar({
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button size="xs" disabled={!selection.threads.length && !selection.pins.length}>
-                  Move ({selection.threads.length + selection.pins.length})
+                <Button size="xs" disabled={!selection.length}>
+                  Move ({selection.length})
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
@@ -265,29 +264,50 @@ export function Sidebar({
               variant="ghost"
               size="icon-sm"
               aria-label="Select"
-              title="Select threads and pinned channels"
-              onClick={() => select({ threads: [], pins: [] })}
+              title="Select threads"
+              onClick={() => select([])}
             >
               <SquareCheck />
             </Button>
-            <SpaceRules spaceRules={backend.spaceRules} disabled={!connected} />
+            <SpaceRules
+              routingOptions={backend.routingOptions}
+              spaceRules={backend.spaceRules}
+              disabled={!connected}
+            />
+            {available && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="AI routing"
+                aria-pressed={aiRouting}
+                disabled={!connected}
+                title={
+                  aiRouting
+                    ? "Disable AI routing"
+                    : "Enable AI routing · Configure in Settings → Providers"
+                }
+                className="aria-pressed:bg-sidebar-accent aria-pressed:text-primary"
+                onClick={() =>
+                  send({ type: "preferences", preferences: { aiRouting: !aiRouting } })
+                }
+              >
+                <Sparkles />
+              </Button>
+            )}
+            <SpacesMenu />
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="AI routing"
-              aria-pressed={aiRouting}
-              disabled={!connected}
-              title={
-                aiRouting
-                  ? "Disable AI routing"
-                  : "Enable AI routing · Configure in Settings → Providers"
-              }
+              aria-label="Auto-settle after 30 days"
+              title="Auto-settle after 30 days"
+              aria-pressed={autoSettle}
               className="aria-pressed:bg-sidebar-accent aria-pressed:text-primary"
-              onClick={() => send({ type: "preferences", preferences: { aiRouting: !aiRouting } })}
+              onClick={() =>
+                send({ type: "preferences", preferences: { autoSettle: !autoSettle } })
+              }
             >
-              <Sparkles />
+              <Timer />
             </Button>
-            <SpacesMenu />
             <SettledToggle />
           </div>
         ))}
@@ -353,7 +373,7 @@ function SettledToggle() {
 /** Which spaces the list shows: each one but Guest by hand, or every empty one at once. */
 function SpacesMenu() {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
-  const { hidden, hideEmpty, autoSettle } = AppActor.useSelector((s) => s.context.settings);
+  const { hidden, hideEmpty } = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
   // Stays open, so several can be switched in a row.
   const keepOpen = (e: Event) => e.preventDefault();
@@ -367,7 +387,7 @@ function SpacesMenu() {
       <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Show</DropdownMenuLabel>
-          {spaces.map(({ id, name }) => (
+          {[recent, ...spaces].map(({ id, name }) => (
             <DropdownMenuCheckboxItem
               key={id}
               checked={!hidden.includes(id)}
@@ -394,14 +414,6 @@ function SpacesMenu() {
           >
             Hide empty spaces
           </DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem
-            checked={autoSettle !== false}
-            onCheckedChange={(checked) =>
-              send({ type: "preferences", preferences: { autoSettle: checked } })
-            }
-          >
-            Auto-settle after 30 days
-          </DropdownMenuCheckboxItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -418,37 +430,14 @@ function ThreadList({
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const settled = AppActor.useSelector((s) => s.context.settled);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
-  const categories = AppActor.useSelector((s) => s.context.channels);
   const { send } = AppActor.useActorRef();
   const lists = AppActor.useSelector((s) => s.context.lists);
   const hideEmpty = AppActor.useSelector((s) => s.context.settings.hideEmpty);
   const available = spaces.filter((s) => !hidden.includes(s.id));
-  const hasPins = !settled && available.some((space) => space.pinnedChannelIds?.length);
-  const channels = new Map(
-    categories?.flatMap((category) =>
-      category.channels.map((channel) => [channel.id, channel] as const),
-    ),
-  );
-
-  const shown = available.flatMap((space) => {
-    const pinned = settled
-      ? []
-      : categories && space.pinnedChannelIds?.flatMap((id) => channels.get(id) ?? []);
+  const shown = available.filter((space) => {
     const list = lists[space.id];
-    // A collapsed space isn't listed, so it isn't known to be empty and stays.
-    if (
-      hideEmpty &&
-      !list?.failed &&
-      list?.threads.length === 0 &&
-      !(pinned?.length ?? space.pinnedChannelIds?.length)
-    )
-      return [];
-    return [{ space, pinned }];
+    return !hideEmpty || list?.failed || list?.threads.length !== 0;
   });
-
-  useEffect(() => {
-    if (hasPins && categories === undefined) send({ type: "channels" });
-  }, [categories, hasPins, send]);
 
   return (
     <nav aria-label="Threads" className="flex flex-col gap-3 p-2">
@@ -461,7 +450,8 @@ function ThreadList({
           }}
         />
       )}
-      {shown.map(({ space, pinned }, index) => (
+      {!settled && !selection && !hidden.includes(recent.id) && <RecentChannels />}
+      {shown.map((space, index) => (
         <SpaceList
           key={space.id}
           space={space}
@@ -469,9 +459,8 @@ function ThreadList({
           move={move}
           toggleItem={toggleItem}
           settled={settled}
-          pinned={pinned}
-          above={shown[index - 1]?.space.id}
-          below={shown[index + 1]?.space.id}
+          above={shown[index - 1]?.id}
+          below={shown[index + 1]?.id}
         />
       ))}
     </nav>
@@ -507,46 +496,10 @@ function SpaceName({
 
 type Neighbors = { above?: string; below?: string };
 
-function SpaceList({
-  above,
-  below,
-  space: { id: space, name, pinnedChannelIds },
-  settled,
-  pinned,
-  selection,
-  move,
-  toggleItem,
-}: SelectionProps &
-  Neighbors & {
-    space: Space;
-    settled: boolean;
-    pinned: Channel[] | undefined;
-  }) {
-  const list = AppActor.useSelector((s) => s.context.lists[space]);
-  const count = AppActor.useSelector((s) => s.context.counts[space]);
+function useSpaceToggle(space: string) {
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsed);
-  const page = AppActor.useSelector((s) => s.context.page);
-  const selectedId = page?.kind === "thread" ? page.id : null;
-  const channelId = page?.kind === "channel" ? page.id : null;
   const { send } = AppActor.useActorRef();
-  const [renaming, setRenaming] = useState(false);
-  const [over, setOver] = useState(false);
   const open = !collapsed.includes(space);
-  const unread = count?.unread ?? 0;
-  const guestPage =
-    space === guest &&
-    list &&
-    (list.cursor !== undefined || (list.listing === null && list.threads.length > 0))
-      ? list
-      : undefined;
-  const total = settled
-    ? (count?.settled ?? 0)
-    : (guestPage?.threads.length ?? count?.open ?? 0) +
-      (pinned?.length ?? pinnedChannelIds?.length ?? 0);
-  const partial = !settled && (guestPage ? guestPage.cursor !== undefined : count?.openPartial);
-  const active =
-    list?.threads.some((thread) => thread.id === selectedId) ||
-    pinned?.some((channel) => channel.id === channelId);
   const toggle = () =>
     send({
       type: "preferences",
@@ -554,6 +507,84 @@ function SpaceList({
         collapsed: open ? [...collapsed, space] : collapsed.filter((c) => c !== space),
       },
     });
+  return [open, toggle] as const;
+}
+
+function RecentChannels() {
+  const categories = AppActor.useSelector((s) => s.context.channels);
+  const channels = recentChannels(categories);
+  const selected = AppActor.useSelector((s) =>
+    s.context.page?.kind === "channel" ? s.context.page.id : undefined,
+  );
+  const { send } = AppActor.useActorRef();
+  const [open, toggle] = useSpaceToggle(recent.id);
+  if (!channels.length) return null;
+  return (
+    <section
+      aria-label={recent.name}
+      className={cn(sectionClass, channels.some((c) => c.id === selected) && activeClass)}
+    >
+      <div className={headerClass}>
+        <button type="button" aria-expanded={open} onClick={toggle} className={toggleClass}>
+          <ChevronRight
+            className={cn(
+              "text-muted-foreground size-4 shrink-0 transition-transform",
+              open && "rotate-90",
+            )}
+          />
+          {recent.name}
+        </button>
+      </div>
+      {open && (
+        <SidebarMenu>
+          {channels.map((channel) => (
+            <SidebarMenuItem key={channel.id}>
+              <SidebarMenuButton
+                isActive={selected === channel.id}
+                aria-current={selected === channel.id}
+                onClick={() => send({ type: "selectChannel", channelId: channel.id })}
+              >
+                <span className="truncate">{channel.name}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
+      )}
+    </section>
+  );
+}
+
+function SpaceList({
+  above,
+  below,
+  space: { id: space, name },
+  settled,
+  selection,
+  move,
+  toggleItem,
+}: SelectionProps &
+  Neighbors & {
+    space: Space;
+    settled: boolean;
+  }) {
+  const list = AppActor.useSelector((s) => s.context.lists[space]);
+  const count = AppActor.useSelector((s) => s.context.counts[space]);
+  const [open, toggle] = useSpaceToggle(space);
+  const page = AppActor.useSelector((s) => s.context.page);
+  const selectedId = page?.kind === "thread" ? page.id : null;
+  const { send } = AppActor.useActorRef();
+  const [renaming, setRenaming] = useState(false);
+  const [over, setOver] = useState(false);
+  const unread = count?.unread ?? 0;
+  const guestPage =
+    space === guest &&
+    list &&
+    (list.cursor !== undefined || (list.listing === null && list.threads.length > 0))
+      ? list
+      : undefined;
+  const total = settled ? (count?.settled ?? 0) : (guestPage?.threads.length ?? count?.open ?? 0);
+  const partial = !settled && (guestPage ? guestPage.cursor !== undefined : count?.openPartial);
+  const active = list?.threads.some((thread) => thread.id === selectedId);
   const dragOver = (e: DragEvent) => {
     if (!e.dataTransfer.types.includes(spaceDrag)) return;
     e.preventDefault();
@@ -574,12 +605,12 @@ function SpaceList({
           if (id !== space) send({ type: "spaces", change: { type: "move", id, target: space } });
           return;
         }
-        if (!id || (kind !== "threads" && kind !== "pins")) return;
+        if (!id || kind !== "threads") return;
         e.preventDefault();
         if (selection) {
-          if (selection[kind].includes(id)) move(space, selection);
+          if (selection.includes(id)) move(space, selection);
         } else {
-          move(space, { threads: [], pins: [], [kind]: [id] });
+          move(space, [id]);
         }
       }}
       className={cn(
@@ -629,51 +660,22 @@ function SpaceList({
             )}
           </button>
         )}
-        {!selection && !renaming && (space !== guest || !settled || above || below) && (
+        {!selection && !renaming && (space !== guest || above || below) && (
           <SpaceMenu
             above={above}
             below={below}
             id={space}
             name={name}
             onRename={() => setRenaming(true)}
-            onPin={
-              settled
-                ? undefined
-                : (id) => {
-                    send({
-                      type: "spaces",
-                      change: { type: "pin", channelId: id, spaceId: space },
-                    });
-                    if (!open) toggle();
-                  }
-            }
           />
         )}
       </div>
-      {open && pinned && pinned.length > 0 && (
-        <SidebarMenu
-          aria-label="Pinned channels"
-          className={list?.threads.length ? "mb-1" : undefined}
-        >
-          {pinned.map((channel) => (
-            <PinnedChannel
-              threads={count?.pinnedUnread?.filter((t) => t.channelId === channel.id)}
-              selected={selection?.pins.includes(channel.id)}
-              onDragStart={(event) => startDrag(event, "pins", channel.id)}
-              onToggle={() => toggleItem("pins", channel.id)}
-              key={channel.id}
-              channel={channel}
-              active={channel.id === channelId}
-            />
-          ))}
-        </SidebarMenu>
-      )}
       {open && list && (
         <>
           <SidebarMenu>
             {list.threads.map((thread) => {
               const replies = thread.replies;
-              const checked = selection?.threads.includes(thread.id);
+              const checked = selection?.includes(thread.id);
               const Mark = checked ? SquareCheck : Square;
               return (
                 <SidebarMenuItem key={thread.id}>
@@ -685,7 +687,7 @@ function SpaceList({
                     aria-current={thread.id === selectedId}
                     onClick={() =>
                       selection
-                        ? toggleItem("threads", thread.id)
+                        ? toggleItem(thread.id)
                         : send({ type: "select", threadId: thread.id })
                     }
                     className="h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
@@ -755,12 +757,10 @@ function SpaceMenu({
   id,
   name,
   onRename,
-  onPin,
 }: Neighbors & {
   id: string;
   name: string;
   onRename: () => void;
-  onPin?: (channelId: string) => void;
 }) {
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const { send } = AppActor.useActorRef();
@@ -768,15 +768,13 @@ function SpaceMenu({
   const details = AppActor.useSelector((s) => s.context.spaces.find((space) => space.id === id));
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [pinning, setPinning] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
   return (
     <>
       {/* Not modal, so the dialog it opens isn't left behind the menu's pointer lock. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
-            ref={trigger}
             variant="ghost"
             size="icon-sm"
             aria-label={`${name} actions`}
@@ -790,9 +788,6 @@ function SpaceMenu({
         <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
           {above && <DropdownMenuItem onSelect={() => move(above)}>Move up</DropdownMenuItem>}
           {below && <DropdownMenuItem onSelect={() => move(below)}>Move down</DropdownMenuItem>}
-          {onPin && (
-            <DropdownMenuItem onSelect={() => setPinning(true)}>Pin a channel…</DropdownMenuItem>
-          )}
           {id !== guest && (
             <>
               <DropdownMenuItem
@@ -803,7 +798,7 @@ function SpaceMenu({
                 Hide
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setEditing(true)}>
-                Description & AI…
+                {available ? "Description & AI…" : "Description…"}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setDeleting(true)}>Delete</DropdownMenuItem>
@@ -811,23 +806,12 @@ function SpaceMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {pinning && onPin && (
-        <ChannelPinPicker
-          spaceId={id}
-          name={name}
-          onClose={() => setPinning(false)}
-          onRestoreFocus={() => trigger.current?.focus()}
-          onPick={(channelId) => {
-            onPin(channelId);
-            setPinning(false);
-          }}
-        />
-      )}
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent className="sm:max-w-sm">
           <DialogTitle>{name}</DialogTitle>
           <DialogDescription>
-            Describe which threads belong here. AI routing skips spaces without a description.
+            Describe which threads belong here.
+            {available && " AI routing skips spaces without a description."}
           </DialogDescription>
           <form
             className="grid gap-4 text-sm"
@@ -848,7 +832,7 @@ function SpaceMenu({
                         .filter(Boolean),
                     ),
                   ],
-                  aiEnabled: data.has("ai"),
+                  aiEnabled: available ? data.has("ai") : !!details?.aiEnabled,
                 },
               });
               setEditing(false);
@@ -870,10 +854,12 @@ function SpaceMenu({
                 defaultValue={details?.tags?.join(", ")}
               />
             </label>
-            <label className="flex items-center gap-2">
-              <Checkbox name="ai" defaultChecked={details?.aiEnabled} />
-              Include in AI routing
-            </label>
+            {available && (
+              <label className="flex items-center gap-2">
+                <Checkbox name="ai" defaultChecked={details?.aiEnabled} />
+                Include in AI routing
+              </label>
+            )}
             <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant="ghost">
@@ -889,8 +875,7 @@ function SpaceMenu({
         <DialogContent showCloseButton={false} className="sm:max-w-sm">
           <DialogTitle>Delete {name}?</DialogTitle>
           <DialogDescription>
-            Its threads move to Guest. Channel pins and rules that move threads to this space are
-            removed.
+            Its threads move to Guest. Rules that move threads to this space are removed.
           </DialogDescription>
           <DialogFooter>
             <DialogClose asChild>

@@ -167,7 +167,7 @@ export function SettingsDialog({
                   <Row
                     id="spaceMcp"
                     title="Spaces and threads"
-                    description="Let local agents read followed thread previews and joined channels, move, tag and settle threads, edit space descriptions and tags, and pin channels."
+                    description="Let local agents read followed thread previews and joined channels, move, tag and settle threads, and edit space descriptions and tags."
                   >
                     <Checkbox
                       id="spaceMcp"

@@ -478,7 +478,10 @@ export async function connectMattermost(
           addressedPosts.set(post.root_id || post.id, post);
           if (addressedPosts.size > 100) addressedPosts.delete(addressedPosts.keys().next().value!);
         }
-        if (addressed || !post.root_id) updates.channelsChanged();
+        const interaction =
+          post.user_id && !isSystemPost(post) && (post.user_id === me.id || addressed);
+        if (interaction) store.recordChannelInteraction(post.channel_id, post.create_at);
+        if (interaction || addressed || !post.root_id) updates.channelsChanged();
         if (!visiblePost(post)) return;
         const followed = post.root_id && store.thread(post.root_id);
         // A mention can arrive before the channel has ever been opened.
@@ -935,6 +938,7 @@ export async function connectMattermost(
       ]);
       const byChannel = new Map(memberships.flat().map((member) => [member.channel_id, member]));
       const replies = store.threadMentions();
+      const interactions = store.channelInteractions();
       const listed = await Promise.all(
         unique.map(async (item) => {
           const member = byChannel.get(item.id);
@@ -942,9 +946,11 @@ export async function connectMattermost(
             slug: item.type === "O" || item.type === "P" ? item.name : undefined,
             kind: channelKinds[item.type],
             team: teamNames.get(item.team_id),
+            teamSlug: teams.find((team) => team.id === item.team_id)?.name ?? teams[0]?.name,
             header: item.header,
             purpose: item.purpose,
             lastViewedAt: member?.last_viewed_at,
+            lastInteractionAt: interactions.get(item.id),
             unread:
               !!member &&
               (item.total_msg_count_root ?? item.total_msg_count) >

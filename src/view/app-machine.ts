@@ -128,6 +128,7 @@ const appSetup = setup({
       | MessageRequest
       | ReplyEvent
       | { type: "ask"; messageId: string; text: string }
+      | { type: "adapters"; adapters: Settings["adapters"] }
       | { type: "preferences"; preferences: Partial<Preferences> }
       | { type: "connect"; connection: Connection }
       | Update
@@ -212,13 +213,7 @@ const appSetup = setup({
         context.older[threadId] !== undefined &&
         !messages?.some((message) => message.id === link.messageId);
       if (!messages || seekingReply) enqueue.raise({ type: "older", id: threadId });
-      else if (
-        atLatest(page) &&
-        (selectedThread(context)?.unread ??
-          Object.values(context.counts).some((count) =>
-            count?.pinnedUnread?.some((t) => t.id === threadId),
-          ))
-      )
+      else if (atLatest(page) && selectedThread(context)?.unread)
         enqueue.raise({ type: "readThread", threadId });
     }),
     /** Lists every expanded space not listed yet. */
@@ -873,6 +868,11 @@ export const appMachine = appSetup.createMachine({
         enqueue.raise({ type: "channelsChanged" });
         enqueue("open");
       }),
+    },
+    adapters: {
+      actions: assign(({ context, event }) => ({
+        settings: { ...context.settings, adapters: event.adapters },
+      })),
     },
     preferences: {
       actions: enqueueActions(({ context, event, enqueue }) => {

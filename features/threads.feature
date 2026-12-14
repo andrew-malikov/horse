@@ -366,41 +366,20 @@ Feature: Read and reply in threads
     And the "Imbox" space lists the thread "Thread list on the right"
     And the "Imbox" space shows "1" items
 
-  Scenario: Moving threads and pinned channels together
+  Scenario: Moving multiple threads together
     Given the app is open
-    When I open the channel picker for the "Guest" space
-    And I choose "ci-bot" in the channel picker with the keyboard
-    And I open the channel picker for the "Guest" space
-    And I choose "alice" in the channel picker with the keyboard
-    And I click "Select"
+    When I click "Select"
     And I show more threads in the "Guest" space
     And I select "release notes" in Spaces
     And I click "Cancel"
     And I click "Select"
-    And I select "alice" in Spaces
-    And I select "ci-bot" in Spaces
     And I select "Thread list on the right" in Spaces
     And I select "Anyone looked at why" in Spaces
-    And I click "Move (4)"
+    And I click "Move (2)"
     And I choose the destination space "Imbox"
     Then the "Guest" space lists the thread "release notes"
-    And the "Imbox" space lists "alice"
-    And the "Imbox" space lists "ci-bot"
     And the "Imbox" space lists the thread "Thread list on the right"
     And the "Imbox" space lists the thread "Anyone looked at why"
-    And the "Guest" space does not list "ci-bot"
-
-  Scenario: Dragging a pinned channel moves the whole selection
-    Given the app is open
-    When I open the channel picker for the "Guest" space
-    And I choose "ci-bot" in the channel picker with the keyboard
-    And I click "Select"
-    And I select "ci-bot" in Spaces
-    And I select "Thread list on the right" in Spaces
-    And I drag the pinned channel "ci-bot" to the "Imbox" space
-    Then the "Imbox" space lists "ci-bot"
-    And the "Imbox" space lists the thread "Thread list on the right"
-    And the "Guest" space does not list "ci-bot"
 
   Scenario: Running a bot button
     Given the app is open
@@ -448,28 +427,18 @@ Feature: Read and reply in threads
     When I choose "Imbox" in the spaces menu
     Then I see the space "Imbox"
 
-  Scenario: Pinning a channel from a space keeps the conversation in Channels
+  Scenario: Returning to a channel I messaged from Spaces
     Given the app is open
-    Then I do not see the space "People"
-    And I do not see the space "Bots"
-    When I collapse the "Imbox" space
-    And I open the channel picker for the "Imbox" space
-    And I choose "ci-bot" in the channel picker with the keyboard
-    Then the "Imbox" space lists "ci-bot"
-    And the "Imbox" space shows "1" items
-    When I reload the app
-    Then the "Imbox" space lists "ci-bot"
-    When I open "ci-bot" from the "Imbox" space
-    Then I see the message "Nightly build failed"
-    When I open the channel picker for the "Guest" space
-    Then the picker offers to move "ci-bot" from "Imbox"
-    When I choose "ci-bot" in the channel picker with the keyboard
-    Then the "Guest" space lists "ci-bot"
-    And the "Imbox" space does not list "ci-bot"
-    When I unpin "ci-bot" from the "Guest" space
-    Then the "Guest" space does not list "ci-bot"
     When I show the "Channels" list
-    Then I see the channel "ci-bot"
+    And I open the channel "ci-bot"
+    Then I see the message "Nightly build failed"
+    When I reply "Investigating"
+    Then I see the message "Investigating"
+    When I open the channel "alice"
+    And I show the "Spaces" list
+    Then the "Recent channels" space lists "ci-bot"
+    When I open "ci-bot" from the "Recent channels" space
+    Then I see the message "Nightly build failed"
 
   Scenario: Renaming a space
     Given the app is open
@@ -600,16 +569,19 @@ Feature: Read and reply in threads
     Given the app is open
     When I open the thread "Thread list on the right"
     And I click the thread header button "Disable auto-settling for this thread"
-    And I choose "Auto-settle after 30 days" in the spaces menu
-    And I choose "Auto-settle after 30 days" in the spaces menu
+    And I click "Auto-settle after 30 days"
+    And I click "Auto-settle after 30 days"
     Then the thread header has an "Allow auto-settling after 30 days" button
 
-  Scenario: Open an unread thread from a pin in a different space
+  Scenario: Copy a link to a specific reply
     Given the app is open
-    When I open the channel picker for the "Imbox" space
-    And I choose "design" in the channel picker with the keyboard
-    And I open the unread thread "Thread list on the right" from the "design" pin
-    Then I see the message "Feels odd at first"
+    When I open the thread "Thread list on the right"
+    And I copy the link to the message "Feels odd at first"
+    Then the clipboard has "https://mock.example.com/team/pl/ffffffffffffffffffffffffff"
+
+  Scenario: Channel rules work without AI providers
+    Given the app is open without providers
+    Then I can edit channel rules without AI controls
 
   Scenario: A settled thread waits in the settled list
     Given the app is open

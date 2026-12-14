@@ -38,7 +38,6 @@ import {
   type SpaceRule,
   type SpaceChange,
   type SpaceCounts,
-  type SpaceCount,
   type Thread,
   type ThreadPage,
   type Upload,
@@ -301,7 +300,8 @@ export function mockBackend(
 
   let rules: SpaceRule[] = [];
   let spaces: Space[] = [...defaultSpaces];
-  const pins = new Map<string, string>();
+  const viewed = new Map<string, number>();
+  const interactions = new Map<string, number>();
   const places: Record<string, Place> = {};
   for (const { id } of threads) {
     if (id !== designThreadId || followDesign) places[id] = { space: guest, settled: false };
@@ -316,6 +316,7 @@ export function mockBackend(
   const placeOf = (id: string) => places[id] ?? { space: guest, settled: false };
 
   let settings: Settings = {
+    adapters: { codex: true, claude: true },
     theme: "dark",
     sounds: true,
     debug: false,
@@ -427,6 +428,10 @@ export function mockBackend(
     logout: async () => {
       settings = { ...settings, token: "", session: "", antibot: "" };
     },
+    routingOptions: async () => ({
+      models: [{ value: "sonnet", name: "Sonnet" }],
+      efforts: [],
+    }),
     spaceRules: async (next?: SpaceRule[]) => {
       if (next) rules = next;
       return rules;
@@ -453,21 +458,8 @@ export function mockBackend(
         spaces = spaces.filter((s) => s.id !== change.id);
         for (const [id, place] of Object.entries(places))
           if (place.space === change.id) places[id] = { ...place, space: guest };
-        for (const [channelId, space] of pins) if (space === change.id) pins.delete(channelId);
       }
-      if (change?.type === "pin") {
-        if (change.spaceId === null) pins.delete(change.channelId);
-        else if (spaces.some(({ id }) => id === change.spaceId))
-          pins.set(change.channelId, change.spaceId);
-        else throw new Error("The destination space no longer exists");
-      }
-      return spaces.map((item) =>
-        Object.assign({}, item, {
-          pinnedChannelIds: [...pins].flatMap(([channelId, space]) =>
-            space === item.id ? [channelId] : [],
-          ),
-        }),
-      );
+      return spaces;
     },
     counts: async (): Promise<SpaceCounts> => {
       const counts: Record<
@@ -477,7 +469,6 @@ export function mockBackend(
           settled: number;
           unread: number;
           mentions: number;
-          pinnedUnread?: SpaceCount["pinnedUnread"];
         }
       > = {};
       for (const t of trackedThreads()) {
@@ -491,15 +482,6 @@ export function mockBackend(
             count.mentions += t.replyMentions ?? 0;
           }
         }
-      }
-      for (const [channelId, space] of pins) {
-        const pin = (counts[space] ??= { open: 0, settled: 0, unread: 0, mentions: 0 });
-        pin.pinnedUnread = [
-          ...(pin.pinnedUnread ?? []),
-          ...threads
-            .filter((t) => t.channel === channelId && t.unread && !placeOf(t.id).settled)
-            .map((t) => ({ id: t.id, channelId, text: t.messages[0]?.text ?? "" })),
-        ];
       }
       return counts;
     },
@@ -558,6 +540,9 @@ export function mockBackend(
           name: channel,
           slug: channel === "design" ? "design-team" : channel,
           kind: "Public channel",
+          teamSlug: "team",
+          lastViewedAt: viewed.get(channel),
+          lastInteractionAt: interactions.get(channel),
           lastAt: messages.at(-1)?.at ?? 0,
           unread: !!channelMentions[channel],
           mentions: (channelMentions[channel] ?? 0) + (unread ? (replyMentions ?? 0) : 0),
@@ -568,6 +553,9 @@ export function mockBackend(
         name: "Direct Messages",
         channels: people.map(({ channel }) => ({
           ...channel,
+          teamSlug: "team",
+          lastViewedAt: viewed.get(channel.id),
+          lastInteractionAt: interactions.get(channel.id),
           direct: true,
           mentions: 0,
           muted: mutedChannels.has(channel.id),
@@ -590,6 +578,7 @@ export function mockBackend(
         .slice(0, 6)
         .flatMap(([id]) => threads.filter((t) => t.id === id).map((t) => summary(t, placeOf(id)))),
     viewChannel: async ({ channelId }: { channelId: string }) => {
+      viewed.set(channelId, Date.now());
       delete channelMentions[channelId];
     },
     asks: async () => ({}),
@@ -811,17 +800,21 @@ export function mockBackend(
       const posted = message("me", 0, text, { files: uploaded(files) });
       const person = people.find((p) => p.channel.id === threadId);
       if (person) {
+        interactions.set(threadId, posted.at);
         person.posts = [...person.posts, posted];
         return posted;
       }
       const inline = replies[threadId];
       if (inline) {
+        const dm = people.find((p) => p.posts.some((post) => post.id === threadId));
+        if (dm) interactions.set(dm.channel.id, posted.at);
         inline.push(posted);
         return posted;
       }
       const index = threads.findIndex((t) => t.id === threadId);
       const thread = threads[index];
       if (!thread) throw new Error(`No thread ${threadId}`);
+      interactions.set(thread.channel, posted.at);
       threads[index] = { ...thread, messages: [...thread.messages, posted] };
       return posted;
     },

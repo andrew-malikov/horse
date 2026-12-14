@@ -8,7 +8,7 @@ import type {
   GuestSearch,
   MeetingDraft,
 } from "@domain/calendar";
-import type { Connection, Preferences, Settings } from "@domain/settings";
+import type { Connection, Preferences, RoutingOptions, Settings } from "@domain/settings";
 import type {
   SearchResponse,
   SearchSuggestion,
@@ -57,6 +57,7 @@ export type PipRPC = {
 export type HorseRPC = {
   bun: {
     requests: {
+      routingOptions: { params: string; response: RoutingOptions };
       installAdapter: { params: "codex" | "claude"; response: void };
       settings: { params: void; response: Settings };
       setPreferences: { params: Partial<Preferences>; response: void };

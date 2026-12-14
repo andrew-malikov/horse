@@ -24,6 +24,7 @@ import {
   type SpaceCounts,
   type Upload,
 } from "@domain/thread";
+import { migrate } from "./migrations";
 
 // The session cookies live in the OS keychain, never in the database file.
 const cookiesKey = { service: "dev.horse.app", name: "mattermost-cookies" };
@@ -65,94 +66,12 @@ export type Older = (
 /** What Horse keeps across restarts: settings, the user's agent conversations, and the threads it filed. */
 export function openStore(path: string) {
   const db = new Database(path, { create: true, strict: true });
-  db.run("create table if not exists settings (key text primary key, value text not null)");
-  db.run(`create table if not exists drafts (
-    owner text not null,
-    id text not null,
-    state text,
-    files text,
-    primary key (owner, id)
-  )`);
-  // Old server-only caches, global spaces and questions have no reliable user identity.
-  // Keep them intact for recovery. Never give them to whoever happens to log in first.
-  db.transaction(() => {
-    for (const table of ["threads", "horizons", "spaces", "asks"]) {
-      const columns = db.query<{ name: string }, []>(`pragma table_info(${table})`).all();
-      if (columns.length && !columns.some((column) => column.name === "owner"))
-        db.run(`alter table ${table} rename to legacy_${table}`);
-    }
-    db.run(`create table if not exists asks (
-      id integer primary key,
-      owner text not null,
-      thread_id text not null,
-      message_id text not null,
-      question text not null,
-      answer text,
-      error text
-    )`);
-    db.run(`create table if not exists thread_opens (
-      owner text not null,
-      thread_id text not null,
-      opened_at integer not null
-    )`);
-    db.run("create index if not exists opens_by_time on thread_opens (opened_at)");
-    db.run(`create table if not exists threads (
-      id text not null,
-      owner text not null,
-      last_at integer not null,
-      space text not null default 'guest',
-      settled integer not null default 0,
-      data text not null,
-      primary key (owner, id)
-    )`);
-    db.run(
-      "create index if not exists account_threads_list on threads (owner, space, settled, last_at desc, id desc)",
-    );
-    db.run(`create table if not exists spaces (
-      owner text not null,
-      id text not null,
-      name text not null,
-      position integer not null,
-      primary key (owner, id)
-    )`);
-    for (const [table, column] of [
-      ["spaces", "description text"],
-      ["spaces", "aiEnabled integer"],
-      ["spaces", "tags text"],
-      ["threads", "keepOpen integer not null default 0"],
-      ["threads", "reopened_at integer"],
-      ["threads", "customTags text"],
-      ["threads", "tags text"],
-    ] as const) {
-      if (
-        !db
-          .query("select 1 from pragma_table_info(?) where name = ?")
-          .get(table, column.split(" ")[0]!)
-      )
-        db.run(`alter table ${table} add column ${column}`);
-    }
-    db.run(`create table if not exists channel_pins (
-      owner text not null,
-      channel_id text not null,
-      space_id text not null,
-      primary key (owner, channel_id)
-    )`);
-    db.run(`create table if not exists space_rules (
-      owner text not null,
-      position integer not null,
-      space_id text not null,
-      channels text not null,
-      primary key (owner, position)
-    )`);
-    db.run(`create table if not exists horizons (
-      owner text not null,
-      team_id text not null,
-      before text,
-      at integer not null,
-      synced integer not null,
-      primary key (owner, team_id)
-    )`);
-  })();
+  try {
+    migrate(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   // An agent run dies with the app; without this its question would look pending forever.
   db.run(
     "update asks set error = 'Horse quit before the agent answered' where answer is null and error is null",
@@ -166,9 +85,8 @@ export function openStore(path: string) {
 
   const provider = () =>
     get("aiProvider") === "claude" ? ("claude" as const) : ("codex" as const);
-  if (get("aiModels") === undefined && get("aiModel"))
-    set("aiModels", JSON.stringify({ [provider()]: get("aiModel") }));
   const models = (): NonNullable<Preferences["aiModels"]> => JSON.parse(get("aiModels") ?? "{}");
+  const efforts = (): NonNullable<Preferences["aiEfforts"]> => JSON.parse(get("aiEfforts") ?? "{}");
   const codexRuntime = () => ({
     codexPath: get("codexPath") ?? "",
     codexHome: get("codexHome") ?? "",
@@ -180,6 +98,7 @@ export function openStore(path: string) {
       aiProvider,
       ...(aiProvider === "codex" && codexRuntime()),
       aiModel: models()[aiProvider] ?? "",
+      aiEffort: efforts()[aiProvider],
     };
   };
   return {
@@ -241,6 +160,7 @@ export function openStore(path: string) {
       aiRouting: get("aiRouting") === "true",
       aiProvider: provider(),
       aiModels: models(),
+      aiEfforts: efforts(),
       ...codexRuntime(),
       statusMcp: get("statusMcp") === "true",
       spaceMcp: get("spaceMcp") === "true",
@@ -264,7 +184,10 @@ export function openStore(path: string) {
       for (const [key, value] of Object.entries(preferences))
         set(
           key,
-          key === "collapsedChannelCategories" || key === "channelOrder" || key === "aiModels"
+          key === "collapsedChannelCategories" ||
+            key === "channelOrder" ||
+            key === "aiModels" ||
+            key === "aiEfforts"
             ? JSON.stringify(value)
             : String(value),
         );
@@ -291,11 +214,10 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
         position,
       ]),
     );
-    // Pins and rules prove the destination id belonged to this account, but not its global name.
+    // Rules prove the destination id belonged to this account, but not its global name.
     db.run(
       `insert or ignore into spaces (owner, id, name, position)
-      select owner, space_id, 'Recovered space', 2 from channel_pins where owner = ?1
-      union select owner, space_id, 'Recovered space', 2 from space_rules where owner = ?1`,
+      select owner, space_id, 'Recovered space', 2 from space_rules where owner = ?1`,
       [owner],
     );
   })();
@@ -429,25 +351,8 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
           change.id,
         ]);
         db.run("delete from space_rules where owner = ? and space_id = ?", [owner, change.id]);
-        db.run("delete from channel_pins where owner = ? and space_id = ?", [owner, change.id]);
         db.run("delete from spaces where owner = ? and id = ?", [owner, change.id]);
       })();
-    if (change?.type === "pin") {
-      if (change.spaceId === null) {
-        db.run("delete from channel_pins where owner = ? and channel_id = ?", [
-          owner,
-          change.channelId,
-        ]);
-      } else {
-        const { changes } = db.run(
-          `insert into channel_pins (owner, channel_id, space_id)
-           select ?, ?, id from spaces where owner = ?1 and id = ?
-           on conflict (owner, channel_id) do update set space_id = excluded.space_id`,
-          [owner, change.channelId, change.spaceId],
-        );
-        if (changes === 0) throw new Error("The destination space no longer exists");
-      }
-    }
     const listed = db
       .query<Omit<Space, "tags"> & { tags: string | null }, [string]>(
         "select id, name, description, aiEnabled, tags from spaces where owner = ? order by position, rowid",
@@ -460,18 +365,12 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
         listed.forEach(({ id }, position) => update.run(position, owner, id));
       })();
     }
-    const pins = db
-      .query<{ channel_id: string; space_id: string }, [string]>(
-        "select channel_id, space_id from channel_pins where owner = ? order by rowid",
-      )
-      .all(owner);
     return listed.map(({ id, name, description, aiEnabled, tags }) => ({
       tags: tags ? (JSON.parse(tags) as string[]) : undefined,
       description: description || undefined,
       aiEnabled: aiEnabled ? true : undefined,
       id,
       name,
-      pinnedChannelIds: pins.filter((pin) => pin.space_id === id).map((pin) => pin.channel_id),
     }));
   };
 
@@ -617,22 +516,25 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
             mentions ? { ...count, mentions } : count,
           ]),
       );
-      const pins = db
-        .query<{ space: string; channelId: string; id: string; text: string }, [string]>(
-          `select p.space_id as space, p.channel_id as channelId, t.id,
-           coalesce(substr(json_extract(t.data, '$.post.message'),1,160), '') as text
-         from threads t join channel_pins p on p.owner=t.owner and p.channel_id=json_extract(t.data,'$.post.channel_id')
-         where t.owner=? and t.settled=0 and ${isUnread} order by t.last_at desc`,
-        )
-        .all(owner);
-      for (const [space, pinnedUnread] of Object.entries(
-        Object.groupBy(pins, (row) => row.space),
-      )) {
-        const count = counts[space] ?? { open: 0, settled: 0, unread: 0 };
-        counts[space] = { ...count, pinnedUnread };
-      }
       return counts;
     },
+    recordChannelInteraction: (channelId: string, at: number) => {
+      db.run(
+        `insert into recent_channels (owner, channel_id, last_interaction_at) values (?, ?, ?)
+         on conflict (owner, channel_id) do update set last_interaction_at = excluded.last_interaction_at
+         where excluded.last_interaction_at > recent_channels.last_interaction_at`,
+        [owner, channelId, at],
+      );
+    },
+    channelInteractions: () =>
+      new Map(
+        db
+          .query<{ channel_id: string; last_interaction_at: number }, [string]>(
+            "select channel_id, last_interaction_at from recent_channels where owner = ?",
+          )
+          .all(owner)
+          .map((row) => [row.channel_id, row.last_interaction_at]),
+      ),
     /** Unread mentions in replies, which Mattermost tracks separately from channel root posts. */
     threadMentions: (): Readonly<Record<string, number>> =>
       Object.fromEntries(

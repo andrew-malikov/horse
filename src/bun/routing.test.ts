@@ -63,6 +63,7 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
     aiRouting: true,
     aiProvider: "codex",
     aiModels: { codex: "mini" },
+    aiEfforts: { codex: "low" },
     codexHome: "~/work",
     codexPath: "/opt/bin/codex",
   });
@@ -97,6 +98,7 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
     expect(calls[0]![0]).toMatchObject({
       aiProvider: "codex",
       aiModel: "mini",
+      aiEffort: "low",
       codexHome: "~/work",
       codexPath: "/opt/bin/codex",
     });

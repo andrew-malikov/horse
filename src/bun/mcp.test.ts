@@ -144,15 +144,10 @@ it("routes 100 recent Guest threads over the local socket and rejects stale batc
     expect(page.threads[0]).toMatchObject({ id: "105", channel: "ops", text: "Handoff 105" });
     expect((await call("list_threads", { cursor: page.cursor })).threads).toHaveLength(5);
     await call("edit_space", { spaceId: "imbox", tags: ["ops"], description: "Handoffs" });
-    await call("pin_channel", { channelId: "ops", spaceId: "imbox" });
     expect((await call("list_spaces"))[0]).toMatchObject({
       description: "Handoffs",
       tags: ["ops"],
-      pinnedChannelIds: ["ops"],
     });
-    await expect(call("pin_channel", { channelId: "outside", spaceId: "imbox" })).rejects.toThrow(
-      "joined channel",
-    );
     store.tag("105", ["@oncall"]);
     const edits = page.threads.map(({ id }: { id: string }) => ({
       threadId: id,

@@ -1344,6 +1344,30 @@ const messageRow = (page: Page, text: string) =>
 const messageMenu = (page: Page, text: string) =>
   messageRow(page, text).getByRole("button", { name: "Message actions" });
 
+When("I copy the link to the message {string}", async ({ page }, text) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await messageMenu(page, text).click();
+  await page.getByRole("menuitem", { name: "Copy message link" }).click();
+});
+
+Given("the app is open without providers", async ({ page }) => {
+  const backend = mockBackend();
+  await open(page, {
+    ...backend,
+    settings: async () => ({
+      ...(await backend.settings()),
+      adapters: { codex: false, claude: false },
+    }),
+  });
+});
+
+Then("I can edit channel rules without AI controls", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "AI routing" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Space rules" }).click();
+  await expect(page.getByText("No channel rules yet.")).toBeVisible();
+  await expect(page.getByText(/AI routing/)).toHaveCount(0);
+});
+
 Then("the joined reply {string} hides its message menu button", async ({ page }, text: string) => {
   await expect(messageMenu(page, text)).toHaveCSS("opacity", "0");
 });
@@ -2029,54 +2053,8 @@ Then("I do not see the thread {string}", async ({ page }, text: string) => {
 });
 
 const space = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-const channelPicker = (page: Page) => page.getByRole("dialog", { name: /^Pin a channel to / });
-const channelOption = (page: Page, name: string) =>
-  channelPicker(page)
-    .getByRole("option")
-    .filter({ has: page.getByText(name, { exact: true }) });
-
-When("I open the channel picker for the {string} space", async ({ page }, name: string) => {
-  const actions = space(page, name).getByRole("button", { name: `${name} actions` });
-  await actions.focus();
-  await actions.press("Enter");
-  await page.getByRole("menuitem", { name: "Pin a channel…" }).click();
-});
-
-When(
-  "I choose {string} in the channel picker with the keyboard",
-  async ({ page }, name: string) => {
-    const search = channelPicker(page).getByRole("combobox");
-    await expect(search).toBeFocused();
-    await search.fill(name);
-    await expect(channelOption(page, name)).toHaveAttribute("aria-selected", "true");
-    await search.press("Enter");
-  },
-);
-
-Then("the picker offers to move {string} from {string}", async ({ page }, channel, source) => {
-  await expect(channelOption(page, channel)).toContainText(`Move pin here from ${source}`);
-});
-
 When("I open {string} from the {string} space", async ({ page }, channel, name) => {
   await space(page, name).getByRole("button", { name: channel, exact: true }).click();
-});
-
-When("I open the unread thread {string} from the {string} pin", async ({ page }, text, channel) => {
-  const pin = page
-    .getByRole("navigation", { name: "Threads" })
-    .getByRole("button", { name: channel, exact: true });
-  await expect(pin).toHaveAccessibleDescription("1 unread thread");
-  await pin.hover();
-  await page.getByRole("button", { name: `${channel} pin actions` }).click();
-  await page.getByRole("menuitem", { name: new RegExp(text) }).click();
-  await expect(pin).toHaveAccessibleDescription("");
-});
-
-When("I unpin {string} from the {string} space", async ({ page }, channel, name) => {
-  const item = space(page, name);
-  await item.getByRole("button", { name: channel, exact: true }).hover();
-  await item.getByRole("button", { name: `${channel} pin actions` }).click();
-  await page.getByRole("menuitem", { name: "Unpin" }).click();
 });
 
 When("I reload the app", async ({ page }) => {
@@ -2170,10 +2148,6 @@ Then("the {string} space lists {string}", async ({ page }, name: string, text: s
   await expect(space(page, name).getByRole("button", { name: text, exact: true })).toBeVisible();
 });
 
-Then("the {string} space does not list {string}", async ({ page }, name: string, text: string) => {
-  await expect(space(page, name).getByRole("button", { name: text, exact: true })).toHaveCount(0);
-});
-
 Then("I see the space {string}", async ({ page }, name: string) => {
   await expect(space(page, name)).toBeVisible();
 });
@@ -2227,16 +2201,6 @@ When("I select {string} in Spaces", async ({ page }, name) => {
   await row.click();
   await expect(row).toHaveAttribute("aria-pressed", "true");
 });
-
-When(
-  "I drag the pinned channel {string} to the {string} space",
-  async ({ page }, channel, name) => {
-    await page
-      .getByRole("navigation", { name: "Threads" })
-      .getByRole("button", { name: channel, exact: true })
-      .dragTo(space(page, name));
-  },
-);
 
 When("I choose the destination space {string}", async ({ page }, name) => {
   await page.getByRole("menuitem", { name, exact: true }).click();
@@ -2489,8 +2453,10 @@ When(
     await dialog.getByRole("button", { name: new RegExp("^" + provider) }).click();
     const use = dialog.getByRole("button", { name: "Use for routing" });
     if (await use.isVisible()) await use.click();
-    await dialog.getByLabel("Model").fill(model);
     await dialog.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Space rules" }).click();
+    await page.getByLabel("Model").selectOption(model);
+    await page.getByRole("button", { name: "Save rules" }).click();
   },
 );
 Then(
@@ -2500,7 +2466,9 @@ Then(
     await expect(dialog.getByRole("button", { name: new RegExp("^" + provider) })).toContainText(
       "Used for routing",
     );
-    await expect(dialog.getByLabel("Model")).toHaveValue(model);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Space rules" }).click();
+    await expect(page.getByLabel("Model")).toHaveValue(model);
   },
 );
 When("I toggle AI routing", async ({ page }) => {

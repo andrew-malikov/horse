@@ -142,27 +142,6 @@ it("settles inactive threads per account, respecting exclusions and manual reope
   expect(store.thread("old")?.settled).toBe(true);
 });
 
-it("counts open unread threads across spaces under their channel pin", () => {
-  const store = tempStore();
-  store.spaces({ type: "pin", channelId: "chat", spaceId: "imbox" });
-  for (const id of ["open", "done", "moved"])
-    store.saveThread({
-      id,
-      lastAt: 2,
-      data: JSON.stringify({ post: { channel_id: "chat" }, last_viewed_at: 1 }),
-    });
-  store.place("done", { space: "guest", settled: true });
-  store.place("moved", { space: "imbox", settled: false });
-  expect(
-    store
-      .counts()
-      .imbox?.pinnedUnread?.map((t) => t.id)
-      .sort(),
-  ).toEqual(["moved", "open"]);
-  store.read("open", 2);
-  expect(store.counts().imbox?.pinnedUnread).toMatchObject([{ id: "moved", channelId: "chat" }]);
-});
-
 it("counts open, settled, and unread threads per space for the current server", () => {
   // Arrange
   const database = openStore(":memory:");
@@ -238,33 +217,6 @@ it("deletes a space, sending its threads to the guest space", async () => {
   expect(() => store.spaces({ type: "delete", id: "guest" })).toThrow("Guest stays");
 });
 
-it("keeps one pin per channel and account across restarts, and clears it on space deletion", () => {
-  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
-  const store = openStore(path);
-  store.account("first").spaces({ type: "pin", channelId: "dm", spaceId: "guest" });
-  store.account("other").spaces({ type: "pin", channelId: "dm", spaceId: "guest" });
-  store.account("first").spaces({ type: "pin", channelId: "dm", spaceId: "imbox" });
-
-  const reopened = openStore(path);
-  const pinnedIn = (owner: string) =>
-    reopened
-      .account(owner)
-      .spaces()
-      .find((space) => space.pinnedChannelIds?.includes("dm"))?.id;
-  expect(pinnedIn("first")).toBe("imbox");
-  expect(pinnedIn("other")).toBe("guest");
-  expect(
-    reopened
-      .account("first")
-      .spaces()
-      .find((space) => space.id === "guest")?.pinnedChannelIds,
-  ).toEqual([]);
-
-  reopened.account("first").spaces({ type: "delete", id: "imbox" });
-  expect(pinnedIn("first")).toBeUndefined();
-  expect(pinnedIn("other")).toBe("guest");
-});
-
 it("ranks each account's thread opens over the last two weeks across restarts", () => {
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
   const store = openStore(path);
@@ -332,7 +284,7 @@ it("isolates identical thread, team, space and message ids on one server across 
   a.place("t", { space: "imbox", settled: true });
   a.setHorizon("team", horizon);
   a.spaces({ type: "rename", id: "imbox", name: "Private" });
-  a.spaces({ type: "pin", channelId: "chat", spaceId: "imbox" });
+
   a.spaceRules([rule]);
   await a.ask({ threadId: "t", messageId: "m", text: "mine" }, async () => "private");
 
@@ -340,7 +292,7 @@ it("isolates identical thread, team, space and message ids on one server across 
   expect(b.thread("t")).toBeUndefined();
   expect(b.place("t", guest)).toBeUndefined();
   expect(b.asks()).toEqual({});
-  expect(b.spaces()[0]).toEqual({ id: "imbox", name: "Imbox", pinnedChannelIds: [] });
+  expect(b.spaces()[0]).toEqual({ id: "imbox", name: "Imbox" });
   b.saveThread({ ...thread, lastAt: 30 });
   b.setHorizon("team", { before: null, at: 30, synced: 40 });
   b.read("t", 2);
@@ -362,7 +314,6 @@ it("isolates identical thread, team, space and message ids on one server across 
   expect(original.spaces()[0]).toEqual({
     id: "imbox",
     name: "Private",
-    pinnedChannelIds: ["chat"],
   });
   expect(original.spaceRules()).toEqual([rule]);
   expect(original.asks()).toEqual({ m: [{ question: "mine", answer: "private" }] });
@@ -372,7 +323,7 @@ it("isolates identical thread, team, space and message ids on one server across 
   expect(original.thread("t")?.data).toBe(thread.data);
 });
 
-it("archives ambiguous legacy data and keeps owned drafts, pins and rules", () => {
+it("archives ambiguous legacy data and removes pins and keeps owned drafts and rules", () => {
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
   const legacy = new Database(path, { create: true });
   legacy.exec(`
@@ -393,6 +344,7 @@ it("archives ambiguous legacy data and keeps owned drafts, pins and rules", () =
     insert into space_rules values ('a',0,'private','["chat"]');
   `);
   const newcomer = openStore(path).account("b");
+  expect(legacy.query("select 1 from sqlite_master where name = 'channel_pins'").get()).toBeNull();
   expect(newcomer.thread("t")).toBeUndefined();
   expect(newcomer.horizon("team")).toBeUndefined();
   expect(newcomer.spaces().map((space) => space.id)).toEqual(["imbox", "guest"]);
@@ -403,7 +355,6 @@ it("archives ambiguous legacy data and keeps owned drafts, pins and rules", () =
   expect(a.spaces().at(-1)).toEqual({
     id: "private",
     name: "Recovered space",
-    pinnedChannelIds: ["chat"],
   });
   expect(a.spaceRules()).toEqual([{ spaceId: "private", channelIds: ["chat"] }]);
   expect(a.asks()).toEqual({});
@@ -501,4 +452,16 @@ it("keeps routing preferences, descriptions and mention tags without rerouting o
   expect(fresh).toEqual([]);
   mine.saveThread({ ...thread, data: JSON.stringify({ unread_mentions: 2 }) });
   expect(fresh).toEqual(["guest"]);
+});
+
+it("keeps the latest interaction per account and channel across restarts and replays", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const store = openStore(path);
+  const me = store.account("me");
+  me.recordChannelInteraction("chat", 10);
+  me.recordChannelInteraction("chat", 30);
+  me.recordChannelInteraction("chat", 20);
+  me.recordChannelInteraction("chat", 30);
+  store.account("other").recordChannelInteraction("chat", 40);
+  expect(openStore(path).account("me").channelInteractions().get("chat")).toBe(30);
 });

@@ -68,6 +68,7 @@ if (isPip) {
 const app = (
   <App
     backend={{
+      routingOptions: (model) => rpc.request.routingOptions(model),
       installAdapter: (provider) => rpc.request.installAdapter(provider),
       settings: () => rpc.request.settings(),
       setPreferences: (preferences) => rpc.request.setPreferences(preferences),

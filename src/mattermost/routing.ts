@@ -8,6 +8,7 @@ export type Classify = (
   runtime: Pick<Preferences, "codexPath" | "codexHome"> & {
     aiProvider: NonNullable<Preferences["aiProvider"]>;
     aiModel: string;
+    aiEffort?: string;
   },
   prompt: string,
 ) => Promise<string>;

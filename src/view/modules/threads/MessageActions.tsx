@@ -4,6 +4,7 @@ import {
   Bot,
   Download,
   Ellipsis,
+  Link2,
   MessageSquare,
   Pencil,
   SmilePlus,
@@ -41,6 +42,31 @@ import { ReactionPicker } from "./ReactionPicker";
 
 const actionButton =
   "opacity-0 group-hover/message:opacity-100 group-has-focus-visible/message:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100";
+
+function CopyMessageLink({ message, onError }: { message: Message; onError: () => void }) {
+  const server = AppActor.useSelector((s) => s.context.settings.server);
+  const categories = AppActor.useSelector((s) => s.context.channels);
+  const channels = categories?.flatMap((category) => category.channels);
+  const team =
+    channels?.find((channel) => channel.id === message.channelId)?.teamSlug ??
+    channels?.[0]?.teamSlug;
+  if (!team) return null;
+  return (
+    <DropdownMenuItem
+      title="Copy message link"
+      onSelect={async () => {
+        try {
+          await navigator.clipboard.writeText(new URL(`/${team}/pl/${message.id}`, server).href);
+        } catch {
+          onError();
+        }
+      }}
+    >
+      <Link2 />
+      <span className="sr-only">Copy message link</span>
+    </DropdownMenuItem>
+  );
+}
 
 export function usePostAction() {
   const { postAction } = useConversationServices();
@@ -80,7 +106,7 @@ export function MessageActions({
     trigger: RefObject<HTMLButtonElement | null>;
     agentOpen: boolean;
     agentCount: number;
-    onToggleAgent: () => void;
+    onToggleAgent?: () => void;
   };
 }) {
   const { ids, pending, change } = useSavedPosts();
@@ -89,6 +115,7 @@ export function MessageActions({
   const own = AppActor.useSelector(
     (snapshot) => snapshot.context.me?.username === message.username,
   );
+  const [copyFailed, setCopyFailed] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reacting, setReacting] = useState(false);
   const editMenu = useRef<HTMLButtonElement>(null);
@@ -114,7 +141,17 @@ export function MessageActions({
         <AddReactionButton message={message} action={action} hoverOnly />
       )}
       <Popover open={reacting} onOpenChange={setReacting}>
-        <DropdownMenu modal={false}>
+        {copyFailed && (
+          <span role="alert" className="text-destructive text-xs">
+            Copy failed
+          </span>
+        )}
+        <DropdownMenu
+          modal={false}
+          onOpenChange={(open) => {
+            if (open) setCopyFailed(false);
+          }}
+        >
           <DropdownMenuTrigger asChild>
             <PopoverAnchor asChild>
               <Button
@@ -158,22 +195,27 @@ export function MessageActions({
                   <SmilePlus />
                   <span className="sr-only">Add reaction</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    movingFocus.current = !joined.agentOpen;
-                    joined.onToggleAgent();
-                  }}
-                >
-                  <Bot />
-                  <span className="sr-only">
-                    {joined.agentOpen
-                      ? "Close agent panel"
-                      : joined.agentCount > 0
-                        ? `Open agent conversation (${joined.agentCount})`
-                        : "Ask the agent"}
-                  </span>
-                </DropdownMenuItem>
+                {joined.onToggleAgent && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      movingFocus.current = !joined.agentOpen;
+                      joined.onToggleAgent?.();
+                    }}
+                  >
+                    <Bot />
+                    <span className="sr-only">
+                      {joined.agentOpen
+                        ? "Close agent panel"
+                        : joined.agentCount > 0
+                          ? `Open agent conversation (${joined.agentCount})`
+                          : "Ask the agent"}
+                    </span>
+                  </DropdownMenuItem>
+                )}
               </>
+            )}
+            {!message.ephemeral && (
+              <CopyMessageLink message={message} onError={() => setCopyFailed(true)} />
             )}
             <DropdownMenuItem
               title={saveLabel}

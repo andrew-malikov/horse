@@ -10,13 +10,11 @@ const providers = {
     name: "Codex",
     adapter: "codex-acp",
     login: "codex login",
-    models: ["gpt-5.4-mini", "gpt-5.4", "gpt-5.5"],
   },
   claude: {
     name: "Claude",
     adapter: "claude-agent-acp",
     login: "claude auth login",
-    models: ["sonnet", "haiku", "opus"],
   },
 };
 
@@ -25,16 +23,16 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
   const { send } = AppActor.useActorRef();
   const selected = settings.aiProvider ?? "codex";
   const [provider, select] = useState(selected);
-  const [installed, setInstalled] = useState(settings.adapters);
+  const installed = settings.adapters;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { name, adapter, login, models } = providers[provider];
+  const { name, adapter, login } = providers[provider];
   const check = async (install = false) => {
     setBusy(true);
     setError("");
     try {
       if (install) await backend.installAdapter?.(provider);
-      setInstalled((await backend.settings()).adapters);
+      send({ type: "adapters", adapters: (await backend.settings()).adapters });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -43,10 +41,10 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
   };
   useEffect(() => {
     void backend.settings().then(
-      (s) => setInstalled(s.adapters),
+      (s) => send({ type: "adapters", adapters: s.adapters }),
       () => setError("Couldn’t check adapters."),
     );
-  }, [backend]);
+  }, [backend, send]);
   return (
     <div className="text-sm">
       <div className="flex flex-wrap items-center gap-2 border-b pb-3">
@@ -132,28 +130,6 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
           </code>
         </details>
       </div>
-      <Row id="routing-model" title="Model" description={`Model used when ${name} routes threads.`}>
-        <Input
-          id="routing-model"
-          className="h-8 w-full @lg:w-60"
-          placeholder="Provider default"
-          list="routing-models"
-          value={settings.aiModels?.[provider] ?? ""}
-          onChange={(e) =>
-            send({
-              type: "preferences",
-              preferences: {
-                aiModels: { ...settings.aiModels, [provider]: e.target.value.trim() },
-              },
-            })
-          }
-        />
-        <datalist id="routing-models">
-          {models.map((id) => (
-            <option value={id} key={id} />
-          ))}
-        </datalist>
-      </Row>
       {provider === "codex" && (
         <section className="mt-2 divide-y divide-border/60">
           <h3 className="pb-2 text-base font-semibold">Runtime</h3>

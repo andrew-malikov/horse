@@ -102,7 +102,8 @@ it("reports unavailable previews and resolves links on the connected server", as
   const requested: string[] = [];
   let available = false;
   let followed = false;
-  const socket = Promise.withResolvers<(event: string, post?: unknown) => void>();
+  const socket =
+    Promise.withResolvers<(event: string, post?: unknown, data?: Record<string, string>) => void>();
   const delivered = Promise.withResolvers<import("@domain/thread").Message>();
   let changed = Promise.withResolvers<string[]>();
   const user = { id: "me", username: "me" };
@@ -218,20 +219,23 @@ it("reports unavailable previews and resolves links on the connected server", as
       open(ws) {
         let seq = 0;
         ws.send(JSON.stringify({ event: "hello", seq: seq++, data: { connection_id: "fixture" } }));
-        socket.resolve((event, post = reply) => {
-          ws.send(JSON.stringify({ event, seq: seq++, data: { post: JSON.stringify(post) } }));
+        socket.resolve((event, post = reply, data = {}) => {
+          ws.send(
+            JSON.stringify({ event, seq: seq++, data: { ...data, post: JSON.stringify(post) } }),
+          );
         });
       },
       message() {},
     },
   });
+  const database = openStore(":memory:");
   const origin = server.url.origin;
   const noop = () => {};
   let close: (() => void) | undefined;
   try {
     const client = await connectMattermost(
       { server: origin, token: "local-fixture", session: "", antibot: "", userAgent: "" },
-      openStore(":memory:"),
+      database,
       noop,
       (_, message) => delivered.resolve(message),
       (ids) => {
@@ -323,11 +327,24 @@ it("reports unavailable previews and resolves links on the connected server", as
     expect(await changed.promise).toContain("source");
     expect(await preview()).toMatchObject({ unavailable: "not-found" });
 
-    notify("posted", { ...addition, id: "live" });
+    const incoming = { ...reply, user_id: "someone", root_id: "", create_at: 30 };
+    notify("posted", { ...incoming, id: "noise", channel_id: "public" });
+    notify("posted", { ...incoming, id: "mention", channel_id: "team" }, { mentions: '["me"]' });
+    notify("posted", { ...incoming, id: "dm", channel_id: "direct" }, { channel_type: "D" });
+    notify("posted", { ...incoming, id: "group", channel_id: "group" }, { channel_type: "G" });
+    notify("posted", { ...reply, id: "mine", root_id: "unopened", channel_id: "other" });
+    notify("posted", { ...addition, id: "live" }, { mentions: '["me"]' });
     expect(await delivered.promise).toMatchObject({
       id: "live",
       user: "System",
       text: addition.message,
+    });
+    const account = database.account(JSON.stringify([origin, user.id]));
+    expect(Object.fromEntries(account.channelInteractions())).toEqual({
+      team: 30,
+      direct: 30,
+      group: 30,
+      other: 10,
     });
   } finally {
     close?.();

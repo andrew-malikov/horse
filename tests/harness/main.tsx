@@ -27,6 +27,7 @@ declare global {
     horseSetStatus: Host["setStatus"];
     horseSetCustomStatus: Host["setCustomStatus"];
     horseLogout: Host["logout"];
+    horseRoutingOptions: NonNullable<Host["routingOptions"]>;
     horseSpaceRules: Host["spaceRules"];
     horseSpaces: Host["spaces"];
     horseCounts: Host["counts"];
@@ -82,6 +83,7 @@ const app = (
       setStatus: (p) => window.horseSetStatus(p),
       setCustomStatus: (p) => window.horseSetCustomStatus(p),
       logout: () => window.horseLogout(),
+      routingOptions: (model) => window.horseRoutingOptions(model),
       spaceRules: (rules) => window.horseSpaceRules(rules),
       spaces: (change) => window.horseSpaces(change),
       counts: () => window.horseCounts(),

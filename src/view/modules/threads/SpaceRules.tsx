@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Check, ListFilter, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { hasProvider, type RoutingOptions } from "@domain/settings";
 import type { SpaceRule } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
@@ -23,9 +24,13 @@ import {
   SheetTrigger,
 } from "@view/components/ui/sheet";
 
-type Props = Pick<Backend, "spaceRules">;
+type Props = Pick<Backend, "spaceRules" | "routingOptions">;
 
-export function SpaceRules({ spaceRules, disabled }: Props & { disabled: boolean }) {
+export function SpaceRules({
+  spaceRules,
+  routingOptions,
+  disabled,
+}: Props & { disabled: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open && !disabled} onOpenChange={setOpen}>
@@ -48,13 +53,17 @@ export function SpaceRules({ spaceRules, disabled }: Props & { disabled: boolean
             it to a space. Threads in other spaces stay where they are.
           </SheetDescription>
         </SheetHeader>
-        <RuleEditor spaceRules={spaceRules} close={() => setOpen(false)} />
+        <RuleEditor
+          routingOptions={routingOptions}
+          spaceRules={spaceRules}
+          close={() => setOpen(false)}
+        />
       </SheetContent>
     </Sheet>
   );
 }
 
-function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
+function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () => void }) {
   const { send } = AppActor.useActorRef();
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
@@ -63,6 +72,28 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
     categories?.flatMap((group) => group.channels.map((channel) => [channel.id, channel] as const)),
   );
   const settings = AppActor.useSelector((s) => s.context.settings);
+  const available = hasProvider(settings);
+  const provider = settings.aiProvider ?? "codex";
+  const savedModel = settings.aiModels?.[provider] ?? "";
+  const savedEffort = settings.aiEfforts?.[provider] ?? "";
+  const [model, setModel] = useState(savedModel);
+  const [effort, setEffort] = useState(savedEffort);
+  const [options, setOptions] = useState<RoutingOptions | null>();
+  useEffect(() => {
+    if (!available || !routingOptions) return;
+    let active = true;
+    void routingOptions(model).then(
+      (choices) => {
+        if (active) setOptions(choices);
+      },
+      () => {
+        if (active) setOptions(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [available, routingOptions, model]);
   const [rules, setRules] = useState<(SpaceRule & { key: string })[]>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -85,6 +116,14 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
     setSaving(true);
     try {
       await spaceRules(rules.map(({ channelIds, spaceId }) => ({ channelIds, spaceId })));
+      if (model !== savedModel || effort !== savedEffort)
+        send({
+          type: "preferences",
+          preferences: {
+            aiModels: { ...settings.aiModels, [provider]: model },
+            aiEfforts: { ...settings.aiEfforts, [provider]: effort },
+          },
+        });
       close();
     } catch {
       setError("Couldn’t save space rules. Please try again.");
@@ -97,17 +136,50 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
         disabled={saving}
         className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm"
       >
-        <div className="space-y-2 border-b pb-4">
-          <h3 className="font-medium">AI routing · {settings.aiRouting ? "On" : "Off"}</h3>
-          <p className="text-muted-foreground">
-            Use the sparkles button in Spaces to toggle. Unmatched mentions send the channel, root
-            post, mention and opted-in space descriptions to your ACP provider. Configure each space
-            under Description & AI.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Choose your provider and model in Settings → Providers.
-          </p>
-        </div>
+        {available && (
+          <div className="space-y-2 border-b pb-4">
+            <h3 className="font-medium">AI routing · {settings.aiRouting ? "On" : "Off"}</h3>
+            <p className="text-muted-foreground">
+              Use the sparkles button in Spaces to toggle. Unmatched mentions send the channel, root
+              post, mention and opted-in space descriptions to your ACP provider. Configure each
+              space under Description & AI.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Using {provider === "codex" ? "Codex" : "Claude"}. Change provider in Settings →
+              Providers.
+            </p>
+            {routingOptions && (
+              <>
+                <RoutingSelect
+                  label="Model"
+                  choices={options?.models}
+                  value={model}
+                  onChange={(value) => {
+                    setOptions(undefined);
+                    setModel(value);
+                    setEffort("");
+                  }}
+                />
+                <RoutingSelect
+                  label="Effort"
+                  choices={options?.efforts}
+                  value={effort}
+                  onChange={setEffort}
+                />
+                {options === undefined && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Loading provider options…
+                  </p>
+                )}
+                {options === null && (
+                  <p role="alert" className="text-xs text-destructive">
+                    Couldn’t load options. Check the adapter and sign-in in Settings → Providers.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
         {!rules.length && <p className="text-muted-foreground">No channel rules yet.</p>}
         {rules.map((rule, index) => {
           const { channelIds, spaceId } = rule;
@@ -266,5 +338,42 @@ function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
         </div>
       </SheetFooter>
     </>
+  );
+}
+
+function RoutingSelect({
+  label,
+  choices,
+  value,
+  onChange,
+}: {
+  label: string;
+  choices?: RoutingOptions["models"];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex items-center gap-3">
+      <span className="w-12">{label}</span>
+      <select
+        className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 disabled:text-muted-foreground"
+        disabled={!value && !choices?.length}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">Provider default</option>
+        {value && !choices?.some((choice) => choice.value === value) && (
+          <option disabled value={value}>
+            {value}
+            {choices && " (unavailable)"}
+          </option>
+        )}
+        {choices?.map((choice) => (
+          <option key={choice.value} value={choice.value}>
+            {choice.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

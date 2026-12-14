@@ -135,7 +135,7 @@ export function spaceTools(
   server.registerTool(
     "list_spaces",
     {
-      description: "List Horse spaces with IDs, descriptions, tags and pinned channel IDs.",
+      description: "List Horse spaces with IDs, descriptions and tags.",
       annotations: { readOnlyHint },
     },
     async () => result((await current()).spaces()),
@@ -143,7 +143,7 @@ export function spaceTools(
   server.registerTool(
     "list_channels",
     {
-      description: "List joined channels available to pin in Horse.",
+      description: "List joined channels.",
       annotations: { readOnlyHint },
     },
     async () => result(await (await current()).joinedChannels()),
@@ -224,22 +224,6 @@ export function spaceTools(
       });
       changed();
       return result(spaces.find((s) => s.id === spaceId));
-    },
-  );
-  server.registerTool(
-    "pin_channel",
-    {
-      description:
-        "Pin a joined channel to one Horse space, replacing any previous pin. Use null to unpin.",
-      inputSchema: { channelId: id, spaceId: id.nullable() },
-    },
-    async ({ channelId, spaceId }) => {
-      const account = await current();
-      if (spaceId !== null && !(await account.joinedChannels()).some((c) => c.id === channelId))
-        throw new Error("Choose a joined channel");
-      account.spaces({ type: "pin", channelId, spaceId });
-      changed();
-      return result({ channelId, spaceId });
     },
   );
 }

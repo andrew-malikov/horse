@@ -10,7 +10,7 @@ import type {
   GuestSearch,
   MeetingDraft,
 } from "@domain/calendar";
-import type { Connection, Preferences, Settings } from "@domain/settings";
+import type { Connection, Preferences, RoutingOptions, Settings } from "@domain/settings";
 import type {
   SearchResponse,
   SearchSuggestion,
@@ -53,6 +53,7 @@ import type {
 
 /** What the view needs from the host; Electrobun in the app, Playwright in tests. */
 export type Backend = {
+  readonly routingOptions?: (model: string) => Promise<RoutingOptions>;
   readonly installAdapter?: (provider: "codex" | "claude") => Promise<void>;
   readonly settings: () => Promise<Settings>;
   readonly setPreferences: (preferences: Partial<Preferences>) => Promise<void>;

@@ -141,14 +141,13 @@ export type Question = {
   readonly text: string;
 };
 
-/** A space the user files threads into and pins channels to. */
+/** A space the user files threads into. */
 export type Space = {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly aiEnabled?: boolean;
-  readonly pinnedChannelIds?: readonly string[];
 };
 
 /** Route Guest threads on new mentions in these channels. First match wins. */
@@ -169,8 +168,7 @@ export type SpaceChange =
   | { readonly type: "move"; readonly id: string; readonly target: string }
   | { readonly type: "add"; readonly name: string }
   | { readonly type: "rename"; readonly id: string; readonly name: string }
-  | { readonly type: "delete"; readonly id: string }
-  | { readonly type: "pin"; readonly channelId: string; readonly spaceId: string | null };
+  | { readonly type: "delete"; readonly id: string };
 
 /** Move a space into the target's position, shifting the intervening spaces. */
 export function moveSpace<T extends { id: string }>(spaces: T[], id: string, target: string) {
@@ -216,7 +214,6 @@ export type Thread = Place & {
 };
 
 export type SpaceCount = {
-  readonly pinnedUnread?: readonly { channelId: string; id: string; text: string }[];
   readonly open: number;
   readonly settled: number;
   /** Unread threads in the open list. */
@@ -238,9 +235,11 @@ export type ListedChannel = Channel & {
   readonly slug?: string;
   readonly kind?: string;
   readonly team?: string;
+  readonly teamSlug?: string;
   readonly header?: string;
   readonly purpose?: string;
   readonly lastViewedAt?: number;
+  readonly lastInteractionAt?: number;
   readonly unread?: boolean;
   readonly mentions: number;
   readonly muted: boolean;

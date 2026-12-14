@@ -1,3 +1,4 @@
+import { hasProvider } from "@domain/settings";
 import type { Ask, CustomStatus, Message } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { Bot, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
@@ -70,6 +71,7 @@ export function MessageItem({
   onEdit,
   replyCount,
 }: MessageItemProps & { replyCount?: number }) {
+  const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
   const replies = replyCount !== undefined;
   const count = replyCount ?? 0;
   // Only this message's agent conversation, so asks elsewhere don't re-render it.
@@ -81,7 +83,7 @@ export function MessageItem({
   const pending = isPending(conversation);
   const asked = conversation.length > 0;
   // Open by default once the agent has been asked, until the user collapses it.
-  const open = expanded ?? asked;
+  const open = available && (expanded ?? asked);
   const long = isLong(m.text);
   const [full, setFull] = useState(false);
   const agentTrigger = useRef<HTMLButtonElement>(null);
@@ -97,8 +99,8 @@ export function MessageItem({
       joined={{
         trigger: agentTrigger,
         agentOpen: open,
-        agentCount: conversation.length,
-        onToggleAgent: () => onExpand(!open),
+        agentCount: available ? conversation.length : 0,
+        onToggleAgent: available ? () => onExpand(!open) : undefined,
       }}
     />
   );
@@ -153,14 +155,16 @@ export function MessageItem({
                 action={action}
                 onEdit={onEdit}
               />
-              <AgentToggle
-                trigger={agentTrigger}
-                user={m.user}
-                count={conversation.length}
-                open={open}
-                pending={pending}
-                onClick={() => onExpand(!open)}
-              />
+              {available && (
+                <AgentToggle
+                  trigger={agentTrigger}
+                  user={m.user}
+                  count={conversation.length}
+                  open={open}
+                  pending={pending}
+                  onClick={() => onExpand(!open)}
+                />
+              )}
             </div>
           ) : (
             inImageRow && <div className="flex min-h-6 justify-end">{joinedActions}</div>
