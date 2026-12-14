@@ -1,3 +1,4 @@
+import { typingUsers } from "./typing";
 import { ClientError } from "@mattermost/client";
 import type { ServerChannel } from "@mattermost/types/channels";
 import type { Post } from "@mattermost/types/posts";
@@ -5,7 +6,7 @@ import type { Reaction } from "@mattermost/types/reactions";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 import { CustomStatusDuration, type UserProfile, type UserStatus } from "@mattermost/types/users";
 
-import { parseMeetingLink, type MeetingAction } from "@domain/meeting";
+import { parseMeetingLink, type MeetingAction, type MeetingResult } from "@domain/meeting";
 import { openRoom, enableGuests } from "../jitsi/room";
 import type { SearchTarget, SearchValueQuery } from "@domain/search";
 import type { Connection } from "@domain/settings";
@@ -92,6 +93,7 @@ export async function connectMattermost(
   onDialog?: (request: BotDialog) => void,
   onNotification?: (notification: MessageNotification) => void,
   onConnection?: (online: boolean) => void,
+  onTyping?: (typing: Record<string, string[]>) => void,
 ) {
   const { token, session: etc, antibot } = connection;
   const { url, client, session, authenticatedRequest } = createClient(connection, onSession);
@@ -143,6 +145,7 @@ export async function connectMattermost(
   });
   const channelOf = cached(async (id) => describe(await channel(id)));
   const {
+    quotes,
     toMessage,
     loadQuote,
     emojis,
@@ -153,6 +156,26 @@ export async function connectMattermost(
     quotedIn,
     postLocations,
   } = postReader(client, url, me.id, { userById, username, avatar, channelOf });
+  async function sentMessage(sent: Post, uploaded: { id: string; name: string }[]) {
+    try {
+      const message = await toMessage(sent);
+      return uploaded.length && !message.files?.length
+        ? { ...message, files: uploaded.map(({ id, name }) => ({ id, name })) }
+        : message;
+    } catch (error) {
+      // The post already exists. A failed preview or profile lookup must not prompt a resend.
+      log.error("mattermost", "sent post details", { error });
+      return {
+        id: sent.id,
+        user: fullName(me),
+        avatar: await avatar(me.id),
+        username: me.username,
+        text: sent.message,
+        at: sent.create_at,
+        files: uploaded.map(({ id, name }) => ({ id, name })),
+      };
+    }
+  }
   const toProfile = async (
     user: UserProfile,
     { status, dnd_end_time }: UserStatus,
@@ -442,6 +465,7 @@ export async function connectMattermost(
     return member.notify_props?.mark_unread === "mention";
   });
 
+  const typing = typingUsers(username, onTyping);
   const updates = liveUpdates(url, token, {
     connect: (socketUrl) => openSocket(socketUrl, session.headers()),
     refreshSession() {
@@ -454,15 +478,27 @@ export async function connectMattermost(
     onResume() {
       searchMembership = undefined;
     },
-    onConnection,
+    onConnection(online) {
+      if (!online) typing.clear();
+      onConnection?.(online);
+    },
     onConnected() {
       muted.clear();
       linked.clear();
       onPostsChanged();
     },
     onChannelsChanged,
-    async onEvent(event, data) {
-      if (event === "open_dialog") {
+    async onEvent(event, data, broadcastChannel) {
+      if (event === "typing") {
+        const id = data.parent_id || data.channel_id || broadcastChannel;
+        if (
+          id &&
+          data.user_id &&
+          data.user_id !== me.id &&
+          (data.parent_id ? channels.has(id) : direct.has(id))
+        )
+          await typing.start(id, data.user_id);
+      } else if (event === "open_dialog") {
         dialogs.received(data);
       } else if (event === "ephemeral_message") {
         const post: Post = JSON.parse(data.post!);
@@ -470,6 +506,7 @@ export async function connectMattermost(
         if (!closed) onMessage(post.root_id || post.channel_id, { ...shown, ephemeral: true });
       } else if (event === "posted") {
         const post: Post = JSON.parse(data.post!);
+        typing.stop(post.root_id || post.channel_id, post.user_id);
         const directMessage = data.channel_type === "D" || data.channel_type === "G";
         const addressed =
           directMessage ||
@@ -642,7 +679,8 @@ export async function connectMattermost(
       if (closed) throw new Error("The ChatZone session has changed. Rejoin the meeting.");
       return room;
     },
-    meetingAction: async (action: MeetingAction) => {
+    meetingAction: async (action: MeetingAction): Promise<MeetingResult> => {
+      if (action.type === "quotes") return { quotes: await quotes(action.text) };
       if (action.type === "guests")
         return enableGuests(url, action.href, action.token, session.fetch);
       if (action.type === "invite") {
@@ -663,17 +701,7 @@ export async function connectMattermost(
           message: text ?? "",
           file_ids: uploaded.map((file) => file.id),
         });
-        return {
-          messages: [
-            {
-              id: post.id,
-              at: post.create_at,
-              name: fullName(me),
-              text: post.message,
-              files: uploaded.map(({ id, name }) => ({ id, name })),
-            },
-          ],
-        };
+        return { messages: [await sentMessage(post, uploaded)] };
       }
       const page = thread
         ? await client.getPaginatedPostThread(thread, { direction: "up", perPage: 50 })
@@ -688,18 +716,7 @@ export async function connectMattermost(
         )
         .sort((a, b) => a.create_at - b.create_at)
         .slice(-50);
-      return {
-        messages: await Promise.all(
-          posts.map(async (p) => ({
-            id: p.id,
-            name: await username(p.user_id).catch(() => "Guest"),
-            text: p.message,
-            at: p.create_at,
-            avatar: await avatar(p.user_id),
-            files: p.metadata?.files?.map(({ id, name }) => ({ id, name })),
-          })),
-        ),
-      };
+      return { messages: await Promise.all(posts.map(toMessage)) };
     },
     search: (query: string) =>
       searchMattermost(client, query, { joinedChannels, person: toMentionUser, teamNames }),
@@ -1145,20 +1162,7 @@ export async function connectMattermost(
       }
       // The websocket echo of this post reaches the view too; it skips messages it already has.
       const sent = await client.createPost(post);
-      try {
-        return await toMessage(sent);
-      } catch (error) {
-        // The post already exists. A failed preview or profile lookup must not prompt a resend.
-        log.error("mattermost", "sent post details", { error });
-        return {
-          id: sent.id,
-          user: fullName(me),
-          username: me.username,
-          text: sent.message,
-          at: sent.create_at,
-          files: uploaded.map(({ id, name }) => ({ id, name })),
-        };
-      }
+      return sentMessage(sent, uploaded);
     },
     users: async (term: string, id: string): Promise<MentionUser[]> => {
       // As Mattermost's own box asks: those in the channel, then everyone else.
@@ -1180,6 +1184,7 @@ export async function connectMattermost(
     close: () => {
       closed = true;
       clearInterval(settling);
+      typing.clear();
       updates.close();
     },
   };

@@ -84,13 +84,15 @@ export function postReader(
       channel: (await channelOf(quoted.channel_id)).channel,
     };
   };
-  const quotes = async (post: Post) => {
+  const quotes = async (text: string, post?: Post) => {
     const found = await Promise.all(
-      permalinks(postText(post), url).map((id) => {
-        const locations = quotedIn.get(id) ?? new Set<string>();
-        locations.add(post.channel_id);
-        locations.add(post.root_id || post.id);
-        quotedIn.set(id, locations);
+      permalinks(text, url).map((id) => {
+        if (post) {
+          const locations = quotedIn.get(id) ?? new Set<string>();
+          locations.add(post.channel_id);
+          locations.add(post.root_id || post.id);
+          quotedIn.set(id, locations);
+        }
         return loadQuote(id).catch((error) => {
           log.error("mattermost", "quote", { error });
           return undefined;
@@ -144,11 +146,12 @@ export function postReader(
       myReactions: post.metadata?.reactions
         ?.filter(({ user_id }) => user_id === userId)
         .map(({ emoji_name }) => emoji_name),
-      quotes: await quotes(post),
+      quotes: await quotes(postText(post), post),
     };
   };
 
   return {
+    quotes,
     toMessage,
     loadQuote,
     emojis,

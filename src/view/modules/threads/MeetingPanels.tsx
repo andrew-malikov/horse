@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Signal, Check, Link2, Plus, UserPlus } from "lucide-react";
-import type { MeetingMessage, MeetingRoom } from "@domain/meeting";
+import type { MeetingRoom } from "@domain/meeting";
 import type { MentionUser, Upload } from "@domain/thread";
 import type { ConferenceCall } from "../../../jitsi/conference";
 import { AppActor } from "@view/app-machine";
@@ -11,8 +11,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/pop
 import { Input } from "@view/components/ui/input";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
-import { Markdown } from "./Markdown";
-import { DownloadButton } from "./MessageActions";
+import type { MeetingMessage } from "./meeting-call";
+import { continues } from "./format";
+import { MessageItem } from "./MessageItem";
 
 export function MeetingLink({ href, compact = false }: { href: string; compact?: boolean }) {
   const [feedback, setFeedback] = useState("");
@@ -230,10 +231,10 @@ export function MeetingChat({
   const [sending, setSending] = useState(false);
   const history = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const last = messages.at(-1)?.id;
+  const last = messages.at(-1);
   useEffect(() => {
     const el = history.current;
-    if (last && el && following.current) el.scrollTop = el.scrollHeight;
+    if (last?.id && el && following.current) el.scrollTop = el.scrollHeight;
   }, [last]);
   return (
     <>
@@ -243,48 +244,32 @@ export function MeetingChat({
           const el = e.currentTarget;
           following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
         }}
-        className="min-h-0 flex-1 overflow-auto px-4 text-sm"
+        className="min-h-0 flex-1 overflow-auto px-2 text-sm"
       >
-        <div className="flex flex-col gap-4 py-4">
-          {!messages.length && <p className="text-muted-foreground">No messages yet</p>}
-          {messages.map((m, i) => {
-            const date = new Date(m.at);
-            const prev = messages[i - 1];
+        {!messages.length && <p className="text-muted-foreground">No messages yet</p>}
+        <ol className="flex flex-col pb-3">
+          {messages.map((message, i) => {
+            const previous = messages[i - 1];
+            const grouped =
+              previous?.participantId === message.participantId &&
+              previous?.username === message.username &&
+              continues(previous, message);
             return (
-              <div key={m.id}>
-                {(!prev || new Date(prev.at).toDateString() !== date.toDateString()) && (
-                  <div className="text-muted-foreground mb-4 text-center text-xs">
-                    {date.toLocaleDateString(undefined, { month: "long", day: "numeric" })}
-                  </div>
-                )}
-                <div className="flex gap-2.5">
-                  <Avatar
-                    name={m.name}
-                    src={m.avatar}
-                    className="size-7 shrink-0 rounded-full text-xs"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                      <strong className="wrap-anywhere">{m.name}</strong>
-                      <time className="text-muted-foreground text-xs">
-                        {date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
-                      </time>
-                    </div>
-                    <Markdown text={m.text} channelId={chat?.channel} />
-                    {m.files?.map((file) => (
-                      <DownloadButton key={file.id} file={file} />
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <MessageItem
+                key={message.id}
+                message={message}
+                grouped={grouped}
+                className={grouped ? "mt-0.5" : "mt-3.5 first:mt-0"}
+              />
             );
           })}
-        </div>
+        </ol>
       </div>
-      <div className="p-3 [&_[data-slot=reply-composer]]:m-0 [&_[data-slot=reply-composer]]:bg-muted [&_[contenteditable]]:max-h-32">
+      <div className="p-2 [&_[data-slot=reply-composer]]:m-0 [&_[data-slot=reply-composer]]:bg-muted [&_[contenteditable]]:max-h-32">
         <Composer
           id={"meeting:" + id + ":" + destination}
           label="Meeting message"
+          formattingAbove
           placeholder={chat?.thread ? "Reply to this thread…" : "Message…"}
           destination="Meeting chat"
           disabled={sending}

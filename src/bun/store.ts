@@ -11,6 +11,7 @@ import type { Connection, Preferences, Settings, Theme } from "@domain/settings"
 import {
   type Ask,
   type DraftRequest,
+  type DraftSummary,
   defaultSpaces,
   moveSpace,
   guest,
@@ -110,6 +111,14 @@ export function openStore(path: string) {
       if (history || recent !== saved) set(key, JSON.stringify(recent));
       return recent;
     },
+    listDrafts: ({ owner }: { owner: string }): DraftSummary[] =>
+      db
+        .query<{ id: string; state: string | null; names: string }, [string]>(
+          `select id, state, (select json_group_array(json_extract(value, '$.name')) from json_each(files)) as names
+         from drafts where owner = ? order by rowid desc`,
+        )
+        .all(owner)
+        .map(({ id, state, names }) => ({ id, state, filenames: JSON.parse(names) })),
     draft: db.transaction(({ owner, id, patch }: DraftRequest): SavedDraft | null => {
       if (patch === undefined) {
         const row = db

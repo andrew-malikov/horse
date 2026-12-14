@@ -9,7 +9,7 @@ type LiveUpdates = {
   onConnection?: (online: boolean) => void;
   onConnected: () => void;
   onChannelsChanged: () => void;
-  onEvent: (event: string, data: Record<string, string>) => Promise<void>;
+  onEvent: (event: string, data: Record<string, string>, channelId?: string) => Promise<void>;
 };
 
 export function liveUpdates(url: string, token: string, updates: LiveUpdates) {
@@ -91,7 +91,8 @@ export function liveUpdates(url: string, token: string, updates: LiveUpdates) {
   // The library's event enum is a const enum, which this build can't import; match on the wire names.
   socket.addMessageListener(async (message) => {
     if (closed) return;
-    const { event, data } = message as {
+    const { event, data, broadcast } = message as {
+      broadcast?: { channel_id?: string };
       event: string;
       data: Record<string, string>;
     };
@@ -103,7 +104,7 @@ export function liveUpdates(url: string, token: string, updates: LiveUpdates) {
         // Also cover the gap between the initial REST reads and the first socket connection.
         if (first || reconnecting) connected();
       } else {
-        await updates.onEvent(event, data);
+        await updates.onEvent(event, data, broadcast?.channel_id);
       }
     } catch (error) {
       log.error("mattermost", event, { error });

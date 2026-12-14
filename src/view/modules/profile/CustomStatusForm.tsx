@@ -1,7 +1,7 @@
 import type { CustomStatus } from "@domain/thread";
 import { useState } from "react";
 import { remember, statusPresets, type StatusPreset } from "@view/preferences";
-import { Clock, Smile, Plus, X } from "lucide-react";
+import { BookmarkCheck, BookmarkPlus, Clock, Smile, X } from "lucide-react";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
@@ -47,15 +47,13 @@ export function CustomStatusForm({
   const duplicate = presets.some(
     (p) => p.emoji === draft.emoji && p.text === draft.text && p.minutes === minutes,
   );
-  function apply(status: CustomStatus) {
+  function apply(status?: CustomStatus) {
     send({ type: "setCustomStatus", status });
     onClose();
   }
   return (
     <form
-      className="grid gap-1 px-1 pb-2"
-      // Keep menu typeahead and arrow navigation out of the editor.
-      onKeyDown={(event) => event.stopPropagation()}
+      className="grid min-w-0 gap-1"
       onSubmit={(event) => {
         event.preventDefault();
         if (!valid || picking) return;
@@ -136,16 +134,34 @@ export function CustomStatusForm({
           Save
         </Button>
       </div>
-      <div className="border-t pt-1">
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost"
-          disabled={!valid || duplicate}
-          onClick={() => savePresets([...presets, { ...draft, emojiSrc: icon.emojiSrc, minutes }])}
-        >
-          <Plus /> Add preset
-        </Button>
+      <div className="mt-1 border-t pt-1">
+        <div className="text-muted-foreground flex items-center justify-between">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="gap-1.5 disabled:opacity-75 [&_svg]:size-3.5"
+            disabled={!valid || duplicate}
+            onClick={() =>
+              savePresets([...presets, { ...draft, emojiSrc: icon.emojiSrc, minutes }])
+            }
+          >
+            {duplicate ? (
+              <>
+                <BookmarkCheck /> Preset saved
+              </>
+            ) : (
+              <>
+                <BookmarkPlus /> Save as preset
+              </>
+            )}
+          </Button>
+          {current && (
+            <Button type="button" size="xs" variant="ghost" onClick={() => apply()}>
+              Clear status
+            </Button>
+          )}
+        </div>
         <div className="max-h-40 overflow-y-auto">
           {presets.map((preset, index) => (
             <div

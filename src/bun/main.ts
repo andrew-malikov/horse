@@ -53,6 +53,7 @@ const {
     (request) => active() && rpc.send.botDialog(request),
     (notification) => active() && rpc.send.notification(notification),
     (online) => active() && rpc.send.online(online),
+    (typing) => active() && rpc.send.typing(typing),
   ),
 );
 
@@ -178,6 +179,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       download: async ({ id, name }) =>
         saveDownload(paths.downloads, name, await (await mattermost()).download(id)),
       notificationHistory: store.notificationHistory,
+      listDrafts: store.listDrafts,
       draft: store.draft,
       ask: async (question) => (await mattermost()).ask(question, agent),
       users: async ({ term, id }) => (await mattermost()).users(term, id),

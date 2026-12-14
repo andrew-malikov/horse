@@ -1,3 +1,4 @@
+import { Notifications } from "@view/NotificationCenter";
 import { Checkbox } from "@view/components/ui/checkbox";
 import {
   Sidebar as SidebarRoot,
@@ -58,7 +59,6 @@ import { ChannelList } from "./ChannelList";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
 import { SpaceRules } from "./SpaceRules";
-import { SavedList } from "./SavedList";
 
 const item =
   "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground rounded px-1 py-0.5";
@@ -132,12 +132,7 @@ export function Sidebar({
 }: {
   backend: Pick<
     Backend,
-    | "savedMessages"
-    | "routingOptions"
-    | "spaceRules"
-    | "calendarEvents"
-    | "calendarGuests"
-    | "scheduleMeeting"
+    "routingOptions" | "spaceRules" | "calendarEvents" | "calendarGuests" | "scheduleMeeting"
   >;
   calendarRef: (node: HTMLDivElement | null) => void;
 }) {
@@ -155,7 +150,7 @@ export function Sidebar({
     s.context.page?.kind === "meeting" ? s.context.page.id : undefined,
   );
   const { open, openMobile, isMobile, setOpen, setOpenMobile } = useSidebar();
-  const [previous, setList] = useState<"spaces" | "channels" | "saved">("spaces");
+  const [previous, setList] = useState<"spaces" | "channels">("spaces");
   const [meet, setMeet] = useState(!!meeting);
   const [lastMeeting, setLastMeeting] = useState(meeting);
   if (meeting !== lastMeeting) {
@@ -203,21 +198,18 @@ export function Sidebar({
             if (value === "mail") send({ type: "openMail" });
             else if (value === "calendar") send({ type: "openCalendar" });
             else {
-              if (value === "spaces" || value === "channels" || value === "saved") setList(value);
+              if (value === "spaces" || value === "channels") setList(value);
               if (calendar || mail) send({ type: "leaveWorkspace" });
             }
           }}
           aria-label="List"
           className={cn(
-            "electrobun-webkit-app-region-no-drag bg-sidebar-accent flex max-w-full rounded-md p-0.5 text-xs",
+            "electrobun-webkit-app-region-no-drag bg-sidebar-accent flex min-w-0 overflow-x-auto rounded-md p-0.5 text-xs",
             hasMail && "text-[11px]",
           )}
         >
           <ActivityTab value="spaces" {...spaceActivity(counts)} />
           <ActivityTab value="channels" {...channelActivity(channels)} />
-          <ToggleGroup.Item value="saved" className={item}>
-            Saved
-          </ToggleGroup.Item>
           <ToggleGroup.Item value="calendar" disabled={!connected} className={item}>
             Calendar
           </ToggleGroup.Item>
@@ -230,6 +222,7 @@ export function Sidebar({
             </ToggleGroup.Item>
           )}
         </ToggleGroup.Root>
+        <Notifications />
       </SidebarHeader>
       {/* The toolbar for the shown list. */}
       {list === "spaces" &&
@@ -347,7 +340,6 @@ export function Sidebar({
           />
         )}
         {list === "channels" && <ChannelList />}
-        {list === "saved" && connected && <SavedList savedMessages={backend.savedMessages} />}
       </SidebarContent>
     </SidebarRoot>
   );

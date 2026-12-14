@@ -783,7 +783,12 @@ export const appMachine = appSetup.createMachine({
     thread: {
       actions: [assign(({ context, event }) => fileThread(context, event.thread)), "open", "count"],
     },
-    online: { actions: assign({ online: ({ event }) => event.online }) },
+    typing: { actions: assign({ typing: ({ event }) => event.typing }) },
+    online: {
+      actions: assign(({ event }) =>
+        event.online ? { online: true } : { online: false, typing: {} },
+      ),
+    },
     expireNotifications: {
       actions: enqueueActions(({ context, enqueue }) => {
         const { notices, notificationsUnread } = recentHistory(context);

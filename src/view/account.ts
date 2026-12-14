@@ -16,6 +16,7 @@ export type Loaded = NotificationHistory & {
 export type Account = MessageState &
   NotificationHistory & {
     online: boolean;
+    typing: Record<string, string[]>;
     settings: Settings;
     /** The connected user; null until loaded. */
     me: Profile | null;
@@ -66,6 +67,7 @@ const emptyInbox = {
 export const emptyAccount = {
   ...emptyInbox,
   online: false,
+  typing: {},
   ...emptyHistory,
   replyErrors: {},
   me: null,

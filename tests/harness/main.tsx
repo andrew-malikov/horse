@@ -61,6 +61,7 @@ declare global {
     horseReactionEmojis: Host["reactionEmojis"];
     horseDownload: Host["download"];
     horseNotificationHistory: Host["notificationHistory"];
+    horseListDrafts: Host["listDrafts"];
     horseDraft: Host["draft"];
     horseAsk: Host["ask"];
     horseUsers: Host["users"];
@@ -125,6 +126,7 @@ const app = (
       reactionEmojis: (term) => window.horseReactionEmojis(term),
       download: (p) => window.horseDownload(p),
       notificationHistory: (p) => window.horseNotificationHistory(p),
+      listDrafts: (owner) => window.horseListDrafts(owner),
       draft: (p) => window.horseDraft(p),
       ask: (q) => window.horseAsk(q),
       users: (term, id) => window.horseUsers(term, id),
@@ -140,5 +142,15 @@ const app = (
 );
 
 createRoot(document.getElementById("root")!).render(
-  location.hash === "#pip" ? <MeetingPip onClose={() => window.close()} /> : app,
+  location.hash === "#pip" ? (
+    <MeetingPip
+      onBack={() => {
+        window.opener.focus();
+        window.opener.dispatchEvent(new CustomEvent("horse:pip", { detail: false }));
+      }}
+      onClose={() => window.close()}
+    />
+  ) : (
+    app
+  ),
 );

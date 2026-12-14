@@ -587,6 +587,13 @@ export function mockBackend(
       histories.set(owner, recent);
       return recent;
     },
+    listDrafts: async (owner: string) =>
+      [...drafts].reverse().flatMap(([key, { state, files }]) => {
+        const [account, id] = JSON.parse(key);
+        return owner === account && (state || files.length)
+          ? [{ id, state: state ?? null, filenames: files.map((file) => file.name) }]
+          : [];
+      }),
     draft: async ({ owner, id, patch }: DraftRequest) => {
       const key = JSON.stringify([owner, id]);
       const before = drafts.get(key);

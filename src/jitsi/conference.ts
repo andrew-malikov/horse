@@ -4,7 +4,7 @@ import type Participant from "JitsiParticipant";
 import type LocalTrack from "modules/RTC/JitsiLocalTrack";
 import type RemoteTrack from "modules/RTC/JitsiRemoteTrack";
 import type Recorder from "modules/recording/JibriSession";
-import type { MeetingRoom, MeetingMessage } from "@domain/meeting";
+import type { MeetingRoom } from "@domain/meeting";
 import type {
   ConnectionStats,
   MeetingEvent,
@@ -27,7 +27,7 @@ type Events = {
   requestScreenAccess: () => Promise<boolean>;
   notify: (event: MeetingEvent) => void;
   changed: () => void;
-  message: (message: MeetingMessage) => void;
+  message: (text: string, participant?: { id: string; name: string }) => void;
   reaction: (name: string, reaction: Reaction) => void;
   error: (message: string) => void;
   chat: () => void;
@@ -269,11 +269,9 @@ export class ConferenceCall {
     });
     call.on(e.MESSAGE_RECEIVED, (id: string, text: string) => {
       if (!this.room.chat && id !== call.myUserId() && typeof text === "string")
-        this.events.message({
-          id: crypto.randomUUID(),
-          at: Date.now(),
+        this.events.message(text, {
+          id,
           name: call.getParticipantById(id)?.getDisplayName() || "Guest",
-          text,
         });
     });
     call.on(e.ENDPOINT_MESSAGE_RECEIVED, (p: Participant, data) => {
@@ -341,7 +339,7 @@ export class ConferenceCall {
   }
   send(text: string) {
     this.conference?.sendMessage(text);
-    this.events.message({ id: crypto.randomUUID(), at: Date.now(), text, name: "You" });
+    this.events.message(text);
   }
   async toggle(device: Device, onActivationRequired?: () => void) {
     const call = this.conference;

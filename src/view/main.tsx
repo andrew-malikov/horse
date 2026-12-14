@@ -26,6 +26,7 @@ const rpc = Electroview.defineRPC<HorseRPC>({
       message: ({ threadId, message }) => notify({ type: "message", threadId, message }),
       postsChanged: (ids) => notify({ type: "postsChanged", ids }),
       synced: (update) => notify({ type: "synced", ...update }),
+      typing: (typing) => notify({ type: "typing", typing }),
       online: (online) => notify({ type: "online", online }),
       notification: (notification) => notify({ type: "notification", notification }),
       profileChanged: () => notify({ type: "profile" }),
@@ -39,10 +40,14 @@ const rpc = Electroview.defineRPC<HorseRPC>({
 
 const root = createRoot(document.getElementById("root")!);
 if (isPip) {
-  document.body.classList.add("bg-transparent");
   const preview = Electroview.defineRPC<PipRPC>({ handlers: { requests: {}, messages: {} } });
   new Electroview({ rpc: preview });
-  root.render(<MeetingPip onClose={() => preview.send.dismiss(undefined)} />);
+  root.render(
+    <MeetingPip
+      onBack={() => preview.send.activateWindow(undefined)}
+      onClose={() => preview.send.dismiss(undefined)}
+    />,
+  );
 } else {
   new Electroview({ rpc });
   window.addEventListener("pagehide", leaveMeetings);
@@ -123,6 +128,7 @@ const app = (
       reactionEmojis: (term) => rpc.request.reactionEmojis(term),
       download: (params) => rpc.request.download(params),
       notificationHistory: (params) => rpc.request.notificationHistory(params),
+      listDrafts: (owner) => rpc.request.listDrafts({ owner }),
       draft: (params) => rpc.request.draft(params),
       ask: (question) => rpc.request.ask(question),
       users: (term, id) => rpc.request.users({ term, id }),

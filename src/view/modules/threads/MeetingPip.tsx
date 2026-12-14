@@ -1,10 +1,12 @@
-import { Mic, MicOff, Video, VideoOff, MonitorUp, MonitorOff, X } from "lucide-react";
+import { Mic, MicOff, Video, VideoOff, MonitorUp, MonitorOff, Maximize2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { remember } from "@view/preferences";
 import { meetingPreviewSize } from "@domain/meeting";
 import type { ConferenceCall } from "../../../jitsi/conference";
 import type { MeetingSession } from "./meeting-session";
 
+export const pipPreference = "horse.meeting.pip";
 const channelName = "horse-meeting-pip";
 type Preview = {
   attempt: number;
@@ -102,7 +104,7 @@ export function usePipSource(
   }, [activity, participants, attempt, call, cameras, onActivationRequired]);
 }
 
-export function MeetingPip({ onClose }: { onClose: () => void }) {
+export function MeetingPip({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
   const connection = useRef<BroadcastChannel | null>(null);
   const [state, setState] = useState<Preview | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -161,8 +163,12 @@ export function MeetingPip({ onClose }: { onClose: () => void }) {
     .map((word) => word[0])
     .join("")
     .toUpperCase();
+  // The macOS panel handles dragging itself. Electrobun would move its hidden host.
+  const drag = navigator.platform.startsWith("Mac") ? "" : "electrobun-webkit-app-region-drag";
   return (
-    <main className="electrobun-webkit-app-region-drag relative grid h-dvh select-none place-items-center overflow-hidden rounded-2xl bg-zinc-950 text-white">
+    <main
+      className={`${drag} relative grid h-dvh select-none place-items-center overflow-hidden bg-zinc-950 text-white`}
+    >
       <span className="mb-6 grid size-20 place-items-center rounded-full bg-indigo-400/20 text-3xl font-semibold text-indigo-200">
         {initials}
       </span>
@@ -172,15 +178,29 @@ export function MeetingPip({ onClose }: { onClose: () => void }) {
         className="absolute inset-0 size-full bg-zinc-950 object-cover"
         style={{ transform: state?.speaker === null ? "scaleX(-1)" : undefined }}
       />
-      <button
-        type="button"
-        aria-label="Close picture-in-picture"
-        title="Close picture-in-picture"
-        onClick={onClose}
-        className="electrobun-webkit-app-region-no-drag absolute top-2 right-2 z-10 grid size-8 place-items-center rounded-full bg-black/50 hover:bg-black/80"
-      >
-        <X size={16} />
-      </button>
+      <div className="electrobun-webkit-app-region-no-drag absolute top-2 right-2 z-10 flex gap-2 *:grid *:size-8 *:place-items-center *:rounded-full *:bg-black/50">
+        <button
+          type="button"
+          aria-label="Back to Horse"
+          title="Back to Horse"
+          onClick={onBack}
+          className="hover:bg-black/80"
+        >
+          <Maximize2 size={16} />
+        </button>
+        <button
+          type="button"
+          aria-label="Close picture-in-picture"
+          title="Disable picture-in-picture"
+          onClick={() => {
+            remember(pipPreference, "false");
+            onClose();
+          }}
+          className="hover:bg-black/80"
+        >
+          <X size={16} />
+        </button>
+      </div>
       {state && (
         <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/90 to-transparent px-3 pt-6 pb-3">
           <strong className="min-w-0 flex-1 truncate text-sm">{state.name}</strong>

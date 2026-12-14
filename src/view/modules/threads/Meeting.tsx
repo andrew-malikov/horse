@@ -37,6 +37,7 @@ import { Button } from "@view/components/ui/button";
 import { MeetingLink as CopyMeetingLink, MeetingConnectionInfo } from "./MeetingPanels";
 import { cn } from "@view/lib/tw";
 
+import { pipPreference } from "./MeetingPip";
 import { MeetingStage } from "./MeetingStage";
 import {
   meetingStatus,
@@ -76,7 +77,14 @@ export function MeetingProvider({
 }: Pick<Backend, "meetingRoom"> & { children: ReactNode }) {
   const [sidebar, setSidebar] = useState<HTMLDivElement | null>(null);
   const [pending, setPending] = useState<PendingMeeting[]>([]);
-  const [pipEnabled, setPipEnabled] = useState(() => preference("horse.meeting.pip") !== "false");
+  const [pipEnabled, setPipEnabled] = useState(() => preference(pipPreference) !== "false");
+  useEffect(() => {
+    const syncPip = (event: StorageEvent) => {
+      if (event.key === pipPreference) setPipEnabled(event.newValue !== "false");
+    };
+    window.addEventListener("storage", syncPip);
+    return () => window.removeEventListener("storage", syncPip);
+  }, []);
   const session = useMeetingSessions(meetingRoom);
   const { send } = AppActor.useActorRef();
   const dismiss = (id: string) => setPending((items) => items.filter((item) => item.id !== id));
@@ -87,7 +95,7 @@ export function MeetingProvider({
     pipEnabled,
     setPipEnabled(enabled) {
       setPipEnabled(enabled);
-      remember("horse.meeting.pip", String(enabled));
+      remember(pipPreference, String(enabled));
     },
     pending,
     prepare: (meeting, source) => {

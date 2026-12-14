@@ -19,11 +19,8 @@ const fileReads = new Map<string, Promise<void>>();
 const draftWrites = new WeakMap<Backend["draft"], Map<string, Promise<SavedDraft | undefined>>>();
 const saveError = "Couldn’t save this draft.";
 
-export function useDraft(id: string) {
-  const { draft: accessDraft } = useConversationServices();
-  const failure = AppActor.useSelector((s) => s.context.replyErrors[id]);
-  const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId === id);
-  const owner = AppActor.useSelector(({ context: { settings, me } }) =>
+export function useDraftOwner() {
+  return AppActor.useSelector(({ context: { settings, me } }) =>
     me
       ? JSON.stringify([
           URL.parse(settings.server)?.origin ?? settings.server,
@@ -31,6 +28,48 @@ export function useDraft(id: string) {
         ])
       : "",
   );
+}
+
+const discarded = new EventTarget();
+
+export async function listDrafts(backend: Pick<Backend, "draft" | "listDrafts">, owner: string) {
+  await Promise.all(fileReads.values());
+  const writes = draftWrites.get(backend.draft);
+  const pending = await Promise.all(
+    Array.from(writes ?? [], async ([key, write]) => [key, await write] as const),
+  );
+  const rows = await backend.listDrafts(owner);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const [key, unsaved] of pending) {
+    const [account, id] = JSON.parse(key);
+    if (account !== owner) continue;
+    if (!unsaved) continue;
+    if (!unsaved.state && !unsaved.files.length) byId.delete(id);
+    else
+      byId.set(id, {
+        id,
+        state: unsaved.state ?? null,
+        filenames: unsaved.files.map((file) => file.name),
+      });
+  }
+  return [...byId.values()];
+}
+
+export async function discardDraft(accessDraft: Backend["draft"], owner: string, id: string) {
+  const key = JSON.stringify([owner, id]);
+  await fileReads.get(key);
+  const writes = draftWrites.get(accessDraft);
+  await writes?.get(key);
+  await accessDraft({ owner, id, patch: { state: null, files: [] } });
+  writes?.delete(key);
+  discarded.dispatchEvent(new Event(key));
+}
+
+export function useDraft(id: string) {
+  const { draft: accessDraft } = useConversationServices();
+  const failure = AppActor.useSelector((s) => s.context.replyErrors[id]);
+  const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId === id);
+  const owner = useDraftOwner();
   const key = JSON.stringify([owner, id]);
   const draftCache = useRef(new Map<string, Draft>());
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -46,6 +85,15 @@ export function useDraft(id: string) {
   );
 
   useEffect(() => {
+    const clear = () => {
+      putDraft(key, { ...emptyDraft, revision: (draftCache.current.get(key)?.revision ?? 0) + 1 });
+      setSaveErrors((errors) => ({ ...errors, [key]: "" }));
+    };
+    discarded.addEventListener(key, clear);
+    return () => discarded.removeEventListener(key, clear);
+  }, [key, putDraft]);
+
+  useEffect(() => {
     // A composer reopened during a send waits for that send's draft update before restoring.
     if (!owner || sending || loadError === key || draftCache.current.has(key)) return;
     let active = true;
@@ -54,7 +102,7 @@ export function useDraft(id: string) {
       await fileReads.get(key);
       const unsaved = await draftWrites.get(accessDraft)?.get(key);
       const saved = unsaved ?? (await accessDraft({ owner, id }));
-      if (!active) return;
+      if (!active || draftCache.current.has(key)) return;
       if (unsaved) setSaveErrors((errors) => ({ ...errors, [key]: saveError }));
       putDraft(key, { ...emptyDraft, ...saved });
     })().catch(() => {

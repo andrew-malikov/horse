@@ -307,6 +307,7 @@ export type PostAction = { id: string } & (
 export type FileDownload = Pick<NonNullable<Message["files"]>[number], "id" | "name">;
 
 export type SavedDraft = { state?: string; files: Upload[] };
+export type DraftSummary = { id: string; state: string | null; filenames: string[] };
 export type DraftRequest = {
   owner: string;
   id: string;

@@ -275,6 +275,14 @@ it("reports unavailable previews and resolves links on the connected server", as
       channelId: "chat",
       text: "Available now",
     });
+    const standalone = await client.meetingAction({ type: "quotes", text: href });
+    expect(standalone.quotes).toMatchObject([{ text: "Available now", username: "me" }]);
+    const chat = await client.meetingAction({ type: "chat", channel: "source" });
+    expect(chat.messages?.find((m) => m.id === "quote")).toMatchObject({
+      username: "me",
+      avatar: expect.stringContaining("data:image/png"),
+      quotes: expect.arrayContaining([expect.objectContaining({ text: "Available now" })]),
+    });
     await expect(
       client.retryQuote(href.replace(origin, "https://other.example.com")),
     ).rejects.toThrow("Expected a link to a message on this server");

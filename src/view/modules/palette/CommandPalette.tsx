@@ -1,5 +1,7 @@
 import {
   Archive,
+  Bookmark,
+  FilePenLine,
   ArchiveRestore,
   FolderInput,
   GitPullRequest,
@@ -23,17 +25,21 @@ import {
   CommandList,
   CommandShortcut,
 } from "@view/components/ui/command";
+import { ThreadCollection } from "./ThreadCollection";
 import { GlobalSearch } from "./GlobalSearch";
 import { FrequentThreads } from "./FrequentThreads";
 
 /** Opens on a double Shift press. */
 export function CommandPalette({
-  frequentThreads,
-  search,
-  searchValues,
+  backend,
   onSettings,
-}: Pick<Backend, "frequentThreads" | "search" | "searchValues"> & { onSettings: () => void }) {
-  const [page, setPage] = useState<"commands" | "search" | { threadId: string } | null>(null);
+}: {
+  backend: Backend;
+  onSettings: () => void;
+}) {
+  const [page, setPage] = useState<
+    "commands" | "search" | "Saved" | "Drafts" | { threadId: string } | null
+  >(null);
   const [command, setCommand] = useState("");
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const spaces = AppActor.useSelector((s) => s.context.spaces);
@@ -41,6 +47,7 @@ export function CommandPalette({
   const canSearch = AppActor.useSelector((s) => s.context.me !== null && s.matches("ready"));
   const { send } = AppActor.useActorRef();
   const moving = page !== null && typeof page === "object";
+  const collection = canSearch && (page === "Saved" || page === "Drafts") ? page : undefined;
   const searching = page === "search" && canSearch;
   const movingThread = moving && thread?.id === page.threadId ? thread : undefined;
   const source = spaces.find((space) => space.id === movingThread?.space);
@@ -87,15 +94,17 @@ export function CommandPalette({
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={searching ? "Search Mattermost" : moving ? "Move thread" : undefined}
+      title={collection ?? (searching ? "Search Mattermost" : moving ? "Move thread" : undefined)}
       description={
-        searching
-          ? "Search messages, channels, and people. Type a colon for filters. Escape returns to commands."
-          : moving
-            ? "Choose a destination space."
-            : undefined
+        collection
+          ? "Search or select items. Escape returns to commands."
+          : searching
+            ? "Search messages, channels, and people. Type a colon for filters. Escape returns to commands."
+            : moving
+              ? "Choose a destination space."
+              : undefined
       }
-      shouldFilter={!searching}
+      shouldFilter={!searching && !collection}
       onCommandKeyDown={
         page === "commands"
           ? (event) => {
@@ -117,16 +126,23 @@ export function CommandPalette({
           : undefined
       }
       onEscapeKeyDown={(event) => {
-        if (!searching) return;
+        if (!searching && !collection) return;
         event.preventDefault();
         setPage("commands");
       }}
     >
-      {searching ? (
+      {collection ? (
+        <ThreadCollection
+          kind={collection}
+          backend={backend}
+          onOpen={close}
+          onBack={() => setPage("commands")}
+        />
+      ) : searching ? (
         <GlobalSearch
           initialQuery={command}
-          search={search}
-          searchValues={searchValues}
+          search={backend.search}
+          searchValues={backend.searchValues}
           onSelect={(result) => {
             close();
             send({ type: "openSearchResult", result });
@@ -186,10 +202,10 @@ export function CommandPalette({
             }}
             autoFocus
           />
-          <CommandList className="max-h-[min(55vh,24rem)]">
+          <CommandList className="max-h-[min(65vh,32rem)]">
             <CommandEmpty>No results.</CommandEmpty>
             {page === "commands" && !command.trim() && canSearch && (
-              <FrequentThreads frequentThreads={frequentThreads} onOpen={close} />
+              <FrequentThreads frequentThreads={backend.frequentThreads} onOpen={close} />
             )}
             {thread && (
               <CommandGroup heading="Thread">
@@ -226,6 +242,18 @@ export function CommandPalette({
                 Send MR to review
               </CommandItem>
             </CommandGroup>
+            {canSearch && (
+              <CommandGroup heading="Threads">
+                <CommandItem onSelect={() => setPage("Saved")}>
+                  <Bookmark />
+                  Saved
+                </CommandItem>
+                <CommandItem onSelect={() => setPage("Drafts")}>
+                  <FilePenLine />
+                  Drafts
+                </CommandItem>
+              </CommandGroup>
+            )}
             <CommandGroup heading="Horse">
               <CommandItem
                 value="Settings"

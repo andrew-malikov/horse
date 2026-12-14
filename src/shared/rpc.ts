@@ -19,6 +19,7 @@ import type {
   Ask,
   CustomEmojiPreview,
   DraftRequest,
+  DraftSummary,
   FrequentThread,
   FileDownload,
   MentionTarget,
@@ -50,7 +51,7 @@ import type {
 } from "@domain/thread";
 
 export type PipRPC = {
-  bun: { requests: {}; messages: { dismiss: undefined } };
+  bun: { requests: {}; messages: { activateWindow: undefined; dismiss: undefined } };
   webview: { requests: {}; messages: {} };
 };
 
@@ -123,6 +124,7 @@ export type HorseRPC = {
       reactionEmojis: { params: string; response: CustomEmojiPreview[] };
       download: { params: FileDownload; response: string };
       notificationHistory: { params: HistoryRequest; response: NotificationHistory };
+      listDrafts: { params: { owner: string }; response: DraftSummary[] };
       draft: { params: DraftRequest; response: SavedDraft | null };
       ask: { params: Question; response: string };
       /** Users whose name or username starts with the term, for @mentions; the conversation's channel members first. */
@@ -147,6 +149,7 @@ export type HorseRPC = {
       postsChanged: string[] | undefined;
       synced: { threads: Thread[]; removed: string[] };
       online: boolean;
+      typing: Record<string, string[]>;
       notification: MessageNotification;
       profileChanged: undefined;
       spacesChanged: undefined;

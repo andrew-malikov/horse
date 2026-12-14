@@ -21,6 +21,7 @@ import type {
   Ask,
   CustomEmojiPreview,
   DraftRequest,
+  DraftSummary,
   FrequentThread,
   FileDownload,
   MentionTarget,
@@ -102,6 +103,7 @@ export type Backend = {
   readonly reactionEmojis: (term: string) => Promise<CustomEmojiPreview[]>;
   readonly download: (params: FileDownload) => Promise<string>;
   readonly notificationHistory: (params: HistoryRequest) => Promise<NotificationHistory>;
+  readonly listDrafts: (owner: string) => Promise<DraftSummary[]>;
   readonly draft: (params: DraftRequest) => Promise<SavedDraft | null>;
   /** Resolves with the agent's answer, which may take minutes. */
   readonly ask: (question: Question) => Promise<string>;
@@ -121,6 +123,7 @@ export type Update =
   | { type: "message"; threadId: string; message: Message }
   | { type: "postsChanged"; ids?: string[] }
   | { type: "synced"; threads: Thread[]; removed: string[] }
+  | { type: "typing"; typing: Record<string, string[]> }
   | { type: "online"; online: boolean }
   | { type: "notification"; notification: MessageNotification }
   | { type: "profile" }

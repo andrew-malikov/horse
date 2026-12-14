@@ -1,10 +1,13 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
-import type { Upload } from "@domain/thread";
+import type { Message, Upload } from "@domain/thread";
 import { ConferenceCall, reactions } from "../../../jitsi/conference";
-import type { MeetingRoom, MeetingMessage } from "@domain/meeting";
+import type { MeetingRoom } from "@domain/meeting";
 import { useConversationServices } from "@view/backend";
+import { AppActor } from "@view/app-machine";
 import { chime } from "@view/chime";
 import type { MeetingSession, MeetingEvent } from "./meeting-session";
+
+export type MeetingMessage = Message & { participantId?: string };
 
 export function useCall(
   session: MeetingSession,
@@ -24,9 +27,27 @@ export function useCall(
   const { activity } = session;
   const reading = visible && panel === "chat";
   const notify = useEffectEvent(onEvent);
-  const append = useEffectEvent((message: MeetingMessage) => {
+  const me = AppActor.useSelector((s) => s.context.me);
+  const append = useEffectEvent((text: string, participant?: { id: string; name: string }) => {
+    const message: MeetingMessage = {
+      participantId: participant?.id,
+      id: crypto.randomUUID(),
+      at: Date.now(),
+      text,
+      user: participant?.name ?? me?.name ?? "You",
+      username: participant ? "" : (me?.username ?? ""),
+      avatar: participant ? undefined : me?.avatar,
+    };
     setMessages((list) => [...list.slice(-99), message]);
-    if (!reading && message.name !== "You") activity.setUnread(activity.snapshot().unread + 1);
+    if (!reading && participant) activity.setUnread(activity.snapshot().unread + 1);
+    if (text.includes("/pl/")) {
+      void meetingAction({ type: "quotes", text })
+        .then(({ quotes }) => {
+          if (quotes?.length)
+            setMessages((list) => list.map((m) => (m.id === message.id ? { ...m, quotes } : m)));
+        })
+        .catch(() => {});
+    }
   });
   const react = useEffectEvent((name: string, emoji: string) => {
     setReaction(name + "  " + emoji);
@@ -72,7 +93,7 @@ export function useCall(
 
   const seen = useRef<string | undefined>(undefined);
   const updates = useRef(0);
-  const receive = useEffectEvent((list: MeetingMessage[]) => {
+  const receive = useEffectEvent((list: Message[]) => {
     const last = seen.current;
     if (last !== undefined && !reading) {
       const index = list.findIndex((message) => message.id === last);

@@ -56,9 +56,9 @@ export type MessageItemProps = {
   inImageRow?: boolean;
   className?: string;
   /** Set only once the user opened or closed the agent box by hand. */
-  expanded: boolean | undefined;
-  onExpand: (value: boolean) => void;
-  onEdit: () => void;
+  expanded?: boolean;
+  onExpand?: (value: boolean) => void;
+  onEdit?: () => void;
 };
 
 export function MessageItem({
@@ -71,7 +71,7 @@ export function MessageItem({
   onEdit,
   replyCount,
 }: MessageItemProps & { replyCount?: number }) {
-  const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
+  const available = AppActor.useSelector((s) => hasProvider(s.context.settings)) && !!onExpand;
   const replies = replyCount !== undefined;
   const count = replyCount ?? 0;
   // Only this message's agent conversation, so asks elsewhere don't re-render it.
@@ -90,7 +90,7 @@ export function MessageItem({
   const action = usePostAction();
   const scrollFiles = (m.files?.filter((file) => file.src !== undefined).length ?? 0) > 1;
   const canStartThread = !!replies && !count;
-  const joinedActions = grouped && (
+  const joinedActions = grouped && onEdit && (
     <MessageActions
       message={m}
       action={action}
@@ -119,6 +119,8 @@ export function MessageItem({
       <div className="group/message relative col-span-full grid grid-cols-subgrid">
         {grouped ? (
           <div className="justify-self-center">{!inImageRow && joinedActions}</div>
+        ) : !m.username ? (
+          <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
         ) : (
           <QuickLook handle={m.username}>
             {/* The name next to it opens the same card for keyboard and screen reader users. */}
@@ -130,14 +132,20 @@ export function MessageItem({
         <div>
           {!grouped ? (
             <div className="text-muted-foreground flex min-h-6 items-center gap-1.5 text-xs">
-              <QuickLook handle={m.username}>
-                <button
-                  type="button"
-                  className="text-foreground text-sm font-semibold hover:underline"
-                >
+              {!m.username ? (
+                <span className="text-foreground text-sm font-semibold wrap-anywhere">
                   {m.user}
-                </button>
-              </QuickLook>
+                </span>
+              ) : (
+                <QuickLook handle={m.username}>
+                  <button
+                    type="button"
+                    className="text-foreground text-sm font-semibold hover:underline"
+                  >
+                    {m.user}
+                  </button>
+                </QuickLook>
+              )}
               {status && <AuthorStatus key={status.until} status={status} />}
               {m.bot && (
                 <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
@@ -149,12 +157,14 @@ export function MessageItem({
                 {m.edited && " (edited)"}
                 {m.ephemeral && " · Only visible to you"}
               </span>
-              <MessageActions
-                canStartThread={canStartThread}
-                message={m}
-                action={action}
-                onEdit={onEdit}
-              />
+              {onEdit && (
+                <MessageActions
+                  canStartThread={canStartThread}
+                  message={m}
+                  action={action}
+                  onEdit={onEdit}
+                />
+              )}
               {available && (
                 <AgentToggle
                   trigger={agentTrigger}
@@ -232,7 +242,7 @@ export function MessageItem({
               autoFocus={expanded === true}
               onAsk={(text) => send({ type: "ask", messageId: m.id, text })}
               onClose={() => {
-                onExpand(false);
+                onExpand?.(false);
                 agentTrigger.current?.focus();
               }}
             />

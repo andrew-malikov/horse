@@ -42,10 +42,15 @@ it("restores the draft for its account and preserves attachments when only its t
   store.draft({ ...draft, patch: { state: "updated" } });
 
   const reopened = openStore(path);
+  expect(reopened.listDrafts({ owner: "account" })).toEqual([
+    { id: "thread", state: "updated", filenames: ["notes.txt"] },
+  ]);
+  expect(reopened.listDrafts({ owner: "other" })).toEqual([]);
   expect(reopened.draft(draft)).toEqual({ state: "updated", files });
   expect(reopened.draft({ ...draft, owner: "other" })).toBeNull();
   reopened.draft({ ...draft, patch: { state: null, files: [] } });
   expect(reopened.draft(draft)).toBeNull();
+  expect(reopened.listDrafts({ owner: "account" })).toEqual([]);
 });
 
 it("lists guest threads newest first across teams, fetching older ones only as the list reaches them", async () => {

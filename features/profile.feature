@@ -16,8 +16,8 @@ Feature: My profile from the titlebar
 
   Scenario: Clearing my custom status
     Given the app is open
-    When I open my profile
-    And I clear my custom status
+    When I clear my custom status
+    And I open my profile
     Then my profile does not show "On holiday"
 
   Scenario: Logging out asks to connect again
@@ -35,48 +35,60 @@ Feature: My profile from the titlebar
     And I open my profile
     Then my profile shows "Me Myself"
 
-  Scenario: Keyboard access to profile actions
+  Scenario: Keyboard access to custom status
     Given the app is open
-    When I clear my custom status with the keyboard
-    Then my profile does not show "On holiday"
-    When I press Escape
-    Then focus returns to "Profile"
+    When I open my custom status with the keyboard
+    And I press Escape
+    Then focus returns to "Edit custom status"
 
   Scenario: Setting and editing a custom status leaves availability alone
     Given the app is open
-    When I open my profile
-    And I clear my custom status
-    And I choose "Set custom status" in my profile
+    When I clear my custom status
+    And I click "Set custom status"
     And I save "Writing" with the "pencil2" emoji for one hour
+    And I open my profile
     Then my profile shows "Writing"
     And my profile shows "Until"
-    When I choose "Edit custom status" in my profile
+    When I press Escape
+    And I click "Edit custom status"
     And I change my status message from "Writing" to "Reviewing"
+    And I open my profile
     Then my profile shows "Reviewing"
     And my profile shows "Until"
     And my status is "Online"
 
-  Scenario: Dismissing the inline editor keeps my existing status
+  Scenario: Dismissing the status editor keeps my existing status
     Given the app is open
-    When I open my profile
-    And I choose "Edit custom status" in my profile
+    When I click "Edit custom status"
     And I press Escape
+    And I open my profile
     Then my profile shows "On holiday"
     And my status is "Online"
 
   Scenario: Reusing a saved custom status
     Given the app is open
-    When I open my profile
-    And I clear my custom status
-    And I choose "Set custom status" in my profile
+    When I clear my custom status
+    And I click "Set custom status"
     And I add a one-hour "Lunch" preset
     And I press Escape
-    Then my profile does not show "Lunch"
-    When I choose "Set custom status" in my profile
+    Then focus returns to "Set custom status"
+    When I click "Set custom status"
     And I use the "Lunch" preset at noon
+    And I open my profile
     Then my profile shows "Lunch"
     And my custom status expires at one in the afternoon
-    When I choose "Edit custom status" in my profile
+    When I press Escape
+    And I click "Edit custom status"
     And I remove the "Lunch" preset
     And I press Escape
+    And I open my profile
     Then my profile shows "Lunch"
+
+  Scenario: Change my status directly from the titlebar
+    Given the app is open
+    When I click "Edit custom status"
+    And I click "Clear status"
+    And I click "Set custom status"
+    And I change my status message from "" to "In a meeting"
+    And I click "Edit custom status"
+    Then the status editor shows "In a meeting"

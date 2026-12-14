@@ -16,7 +16,8 @@ When("I choose {string} in my profile", async ({ page }, name: string) => {
 });
 
 When("I clear my custom status", async ({ page }) => {
-  await page.getByRole("menu").getByRole("menuitem", { name: "Clear status" }).click();
+  await page.getByRole("button", { name: "Edit custom status" }).click();
+  await page.getByRole("button", { name: "Clear status" }).click();
 });
 
 Then("my profile shows {string}", async ({ page }, text: string) => {
@@ -31,19 +32,15 @@ Then("my status is {string}", async ({ page }, name: string) => {
   await expect(page.getByRole("menuitemcheckbox", { name, checked: true })).toBeVisible();
 });
 
-When("I clear my custom status with the keyboard", async ({ page }) => {
-  await page.getByRole("button", { name: "Profile" }).press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Log In" })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("menuitem", { name: "Clear status" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("menuitemcheckbox", { name: "Online" })).toBeFocused();
+When("I open my custom status with the keyboard", async ({ page }) => {
+  await page.getByRole("button", { name: "Edit custom status" }).press("Enter");
+  await expect(page.getByLabel("Status message")).toBeFocused();
 });
 
 When(
   "I save {string} with the {string} emoji for one hour",
   async ({ page }, text: string, emoji: string) => {
-    const message = page.getByRole("menu").getByLabel("Status message");
+    const message = page.getByLabel("Status message");
     await expect(message).toBeFocused();
     await message.pressSequentially(text);
     await page.getByRole("button", { name: "Choose status emoji" }).click();
@@ -51,7 +48,7 @@ When(
     await page.getByRole("option", { name: emoji, exact: true }).click();
     await page.getByRole("combobox", { name: "Clear after" }).click();
     await page.getByRole("option", { name: "1 hour" }).click();
-    await page.getByRole("menu").getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
   },
 );
 
@@ -69,7 +66,8 @@ When("I add a one-hour {string} preset", async ({ page }, text: string) => {
   await page.getByLabel("Status message").fill(text);
   await page.getByRole("combobox", { name: "Clear after" }).click();
   await page.getByRole("option", { name: "1 hour" }).click();
-  await page.getByRole("button", { name: "Add preset" }).click();
+  await page.getByRole("button", { name: "Save as preset" }).click();
+  await expect(page.getByRole("button", { name: "Preset saved" })).toBeDisabled();
 });
 
 When("I use the {string} preset at noon", async ({ page }, text: string) => {
@@ -87,4 +85,10 @@ Then("my custom status expires at one in the afternoon", async ({ page }) => {
 When("I remove the {string} preset", async ({ page }, text: string) => {
   await page.getByRole("button", { name: `Remove ${text} preset` }).click();
   await expect(page.getByRole("button", { name: `Use ${text} preset` })).toHaveCount(0);
+});
+
+Then("the status editor shows {string}", async ({ page }, text: string) => {
+  await expect(
+    page.getByRole("dialog", { name: "Custom status" }).getByLabel("Status message"),
+  ).toHaveValue(text);
 });

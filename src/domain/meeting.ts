@@ -1,4 +1,4 @@
-import type { Upload } from "./thread";
+import type { Message, Quote, Upload } from "./thread";
 
 const roomId = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
 const chatRoom = new RegExp(`^/(?:meet|meetzone)/(${roomId})/?$`, "i");
@@ -43,16 +43,9 @@ export type MeetingRoom = {
 };
 
 export type MeetingAction =
+  | { type: "quotes"; text: string }
   | { type: "guests"; href: string; token: string }
   | { type: "invite"; href: string; userId: string }
   | { type: "chat"; channel: string; thread?: string; text?: string; files?: Upload[] };
 
-export type MeetingMessage = {
-  id: string;
-  name: string;
-  text: string;
-  at: number;
-  avatar?: string;
-  files?: { id: string; name: string }[];
-};
-export type MeetingResult = { guestsUntil?: number; messages?: MeetingMessage[] };
+export type MeetingResult = { guestsUntil?: number; messages?: Message[]; quotes?: Quote[] };

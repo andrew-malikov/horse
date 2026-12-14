@@ -6,32 +6,87 @@ Feature: Read and reply in threads
     And I click the thread header button "Unsave thread"
     And I choose "Save message" on "Looks like the integration tests"
     Then the thread header has an "Save thread" button
-    When I show the "Saved" list
+    When I press Shift twice
+    And I run the command "Saved"
     And I unsave "Looks like the integration tests" from Saved
+    And I press Escape
+    And I press Escape
     And I click the thread header button "Save thread"
     Then the thread header has an "Unsave thread" button
-    When I load more saved messages
+    When I press Shift twice
+    And I run the command "Saved"
+    And I load more saved messages
     Then the saved messages show "Anyone looked at why" before "Feels odd at first"
 
   Scenario: Removing several saved messages across pages
     Given the app is open
     When I open the thread "Anyone looked at why"
-    And I show the "Saved" list
+    And I press Shift twice
+    And I run the command "Saved"
     And I click "Select"
     And I select "Anyone looked at why" in Saved
     And I load more saved messages
     And I select "Feels odd at first" in Saved
     And I click "Unsave (2)"
     Then Saved is empty
-    And the thread header has an "Save thread" button
+    When I press Escape
+    And I press Escape
+    Then the thread header has an "Save thread" button
 
   Scenario: An older saved reply opens at the original message
     Given the app is open
-    When I show the "Saved" list
+    When I press Shift twice
+    And I run the command "Saved"
     And I load more saved messages
     Then the saved messages show "Anyone looked at why the nightly build is flaky?" before "Feels odd at first"
     When I open the saved message "Feels odd at first"
     Then the message "Feels odd at first" has focus
+
+  Scenario: Searching saved messages beyond the first page
+    Given the app is open
+    When I press Shift twice
+    And I run the command "Saved" with the keyboard
+    And I filter the collection by "Feels odd"
+    And I open the saved message "Feels odd at first"
+    Then the message "Feels odd at first" has focus
+
+  Scenario: Discarding an attachment-only draft
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I attach the file "notes.txt"
+    And I press Shift twice
+    And I run the command "Drafts"
+    Then the only collection result contains "notes.txt"
+    When I click "Discard draft"
+    Then Drafts is empty
+    When I press Escape
+    And I press Escape
+    Then the reply draft is empty
+
+  Scenario: Finding and discarding drafts across searches
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I draft the reply "First note"
+    And I open the thread "Thread list on the right"
+    And I draft the reply "Second note"
+    And I press Shift twice
+    And I run the command "Drafts"
+    And I filter the collection by "First"
+    Then the only collection result contains "First note"
+    When I run the command "First note"
+    Then the reply draft contains "First note"
+    When I press Shift twice
+    And I run the command "Drafts"
+    And I click "Select"
+    And I run the command "First note"
+    And I filter the collection by "Second"
+    And I run the command "Second note"
+    And I click "Discard (2)"
+    And I filter the collection by ""
+    Then Drafts is empty
+    When I press Escape
+    And I press Escape
+    Then the reply draft is empty
 
   Scenario: The sidebar switches to the channel list
     Given the app is open
@@ -1079,3 +1134,11 @@ Feature: Read and reply in threads
     And I run the command "Settings"
     And I click "Providers"
     Then the routing model is "sonnet" for "Claude"
+
+  Scenario: Typing follows the conversation I am reading
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And Alice is typing in the build thread and Dave in the design thread
+    Then the bottom bar shows "Alice is typing…"
+    When I open the thread "Thread list on the right"
+    Then the bottom bar shows "Dave is typing…"

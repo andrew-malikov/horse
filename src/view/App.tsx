@@ -26,7 +26,7 @@ import { TodayMeetings } from "./modules/calendar/TodayMeetings";
 import { MailView } from "./modules/MailView";
 import { Calendar } from "./modules/calendar/Calendar";
 import { CommandPalette } from "./modules/palette/CommandPalette";
-import { ProfileMenu } from "./modules/profile/ProfileMenu";
+import { CustomStatusButton, ProfileMenu } from "./modules/profile/ProfileMenu";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
 import { useSignIn } from "./modules/settings/useSignIn";
@@ -135,7 +135,7 @@ export function App({ backend }: { backend: Backend }) {
 }
 
 function Layout({ backend }: { backend: Backend }) {
-  const { search, searchValues, meetingRoom } = backend;
+  const { meetingRoom } = backend;
   const [meetingHeader, setMeetingHeader] = useState<HTMLDivElement | null>(null);
   const [calendarHeader, setCalendarHeader] = useState<HTMLDivElement | null>(null);
   const [calendarSidebar, setCalendarSidebar] = useState<HTMLDivElement | null>(null);
@@ -287,7 +287,10 @@ function Layout({ backend }: { backend: Backend }) {
                     />
                   )}
                   {meetingPage && <MeetingHeaderStatus id={page.id} />}
-                  <ProfileMenu signIn={signIn} />
+                  <div className="group/profile flex items-center">
+                    <CustomStatusButton />
+                    <ProfileMenu signIn={signIn} />
+                  </div>
                 </div>
               </header>
               {showConnectPrompt ? (
@@ -344,12 +347,7 @@ function Layout({ backend }: { backend: Backend }) {
             onSettings={() => setSettingsSection("appearance")}
           />
         </MeetingProvider>
-        <CommandPalette
-          frequentThreads={backend.frequentThreads}
-          search={search}
-          searchValues={searchValues}
-          onSettings={() => setSettingsSection("appearance")}
-        />
+        <CommandPalette backend={backend} onSettings={() => setSettingsSection("appearance")} />
         <SettingsDialog
           backend={backend}
           signIn={signIn}

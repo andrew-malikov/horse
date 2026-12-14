@@ -1,5 +1,5 @@
 import type { Status } from "@domain/thread";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   Circle,
   CircleCheck,
@@ -7,12 +7,11 @@ import {
   Clock,
   LogIn,
   LogOut,
-  Pencil,
-  Smile,
-  X,
+  MessageCirclePlus,
 } from "lucide-react";
 
 import { AppActor } from "@view/app-machine";
+import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { Button } from "@view/components/ui/button";
 import {
   DropdownMenu,
@@ -46,28 +45,15 @@ const dndFor: [string, (now: number) => number | undefined][] = [
 
 /** The connected user's picture; opens status and account actions. */
 export function ProfileMenu({ signIn }: { signIn: SignIn }) {
-  const server = AppActor.useSelector((s) => s.context.settings.server);
   const me = AppActor.useSelector((s) => s.context.me);
   const { send } = AppActor.useActorRef();
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const online = useRef<HTMLDivElement>(null);
   if (!me) return null;
 
-  const account = accountKey(server, me);
-  const editStatus = (event: Event) => {
-    event.preventDefault();
-    setEditing(true);
-  };
-  const closeEditor = () => {
-    setEditing(false);
-    online.current?.focus();
-  };
   const status = (props: { status: Status; dndUntil?: number }) =>
     send({ type: "status", ...props });
   const statusItem = (value: Status, label: string, Icon: typeof Circle) => (
     <DropdownMenuCheckboxItem
-      ref={value === "online" ? online : undefined}
       checked={me.status === value}
       onCheckedChange={() => status({ status: value })}
     >
@@ -83,7 +69,6 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
       onOpenChange={(next) => {
         setOpen(next);
         if (next) send({ type: "profile" });
-        else setEditing(false);
       }}
     >
       {/* Dims the conversation, the nearest positioned ancestor, while the menu is open. */}
@@ -94,15 +79,7 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
       >
         <StatusAvatar user={me} className="size-6 text-[10px]" dot="size-2 ring-background" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        onEscapeKeyDown={(event) => {
-          if (!editing) return;
-          event.preventDefault();
-          closeEditor();
-        }}
-        align="end"
-        className="w-64"
-      >
+      <DropdownMenuContent align="end" className="w-64">
         {/* Who I am reads as a card; the groups below are set apart by space and a heading, not lines. */}
         <div className="bg-muted/50 rounded-sm">
           <div className="flex items-center gap-2 p-2 text-sm">
@@ -125,15 +102,7 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
               </Button>
             </DropdownMenuItem>
           </div>
-          {editing && (
-            <CustomStatusForm
-              key={account}
-              account={account}
-              current={me.customStatus}
-              onClose={closeEditor}
-            />
-          )}
-          {!editing && me.customStatus && (
+          {me.customStatus && (
             <div className="px-2 pb-2 text-sm">
               <div className="flex items-center gap-2">
                 {me.customStatus.emoji && (
@@ -142,23 +111,6 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
                   </span>
                 )}
                 <p className="min-w-0 flex-1 truncate">{me.customStatus.text}</p>
-                <DropdownMenuItem
-                  asChild
-                  onSelect={(event) => {
-                    event.preventDefault();
-                    online.current?.focus();
-                    send({ type: "setCustomStatus" });
-                  }}
-                >
-                  <Button variant="ghost" size="icon-xs" aria-label="Clear status">
-                    <X />
-                  </Button>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild onSelect={editStatus}>
-                  <Button variant="ghost" size="icon-xs" aria-label="Edit custom status">
-                    <Pencil />
-                  </Button>
-                </DropdownMenuItem>
               </div>
               {me.customStatus.until && (
                 <p className="text-muted-foreground flex items-center gap-1 text-xs">
@@ -170,12 +122,6 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
           )}
         </div>
         <DropdownMenuGroup className="mt-1">
-          {!editing && !me.customStatus && (
-            <DropdownMenuItem onSelect={editStatus}>
-              <Smile />
-              Set custom status
-            </DropdownMenuItem>
-          )}
           <DropdownMenuLabel>Status</DropdownMenuLabel>
           {statusItem("online", "Online", CircleCheck)}
           {statusItem("away", "Away", Clock)}
@@ -208,5 +154,58 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+export function CustomStatusButton() {
+  const server = AppActor.useSelector((s) => s.context.settings.server);
+  const me = AppActor.useSelector((s) => s.context.me);
+  const { send } = AppActor.useActorRef();
+  const [statusOpen, setStatusOpen] = useState(false);
+  if (!me) return null;
+
+  const account = accountKey(server, me);
+  const label = me.customStatus ? "Edit custom status" : "Set custom status";
+  return (
+    <Popover
+      open={statusOpen}
+      onOpenChange={(next) => {
+        setStatusOpen(next);
+        if (next) send({ type: "profile" });
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="bg-muted text-muted-foreground hover:text-foreground data-[state=open]:text-foreground -mr-3 h-6 w-10 translate-x-1.5 rounded-l-full rounded-r-none pr-2 transition-transform duration-200 ease-out group-hover/profile:translate-x-0 group-focus-within/profile:translate-x-0 data-[state=open]:translate-x-0 motion-reduce:transition-none"
+          aria-label={label}
+          title={statusOpen ? undefined : me.customStatus?.text || undefined}
+        >
+          {me.customStatus ? (
+            <CustomStatusEmoji
+              {...me.customStatus}
+              emoji={me.customStatus.emoji || "speech_balloon"}
+            />
+          ) : (
+            <MessageCirclePlus className="size-3.5" />
+          )}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        alignOffset={-20}
+        sideOffset={8}
+        aria-label="Custom status"
+        className="w-72 rounded-xl p-2"
+      >
+        <CustomStatusForm
+          key={account}
+          account={account}
+          current={me.customStatus}
+          onClose={() => setStatusOpen(false)}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -50,6 +50,7 @@ type ComposerProps = {
   users: FindUsers;
   showMeeting?: boolean;
   allowFiles?: boolean;
+  formattingAbove?: boolean;
   onSend: (
     text: string,
     files: Upload[],
@@ -87,6 +88,7 @@ export function Composer({ id, ...props }: ComposerProps) {
       users={props.users}
       showMeeting={props.showMeeting}
       allowFiles={props.allowFiles}
+      formattingAbove={props.formattingAbove}
       reply={{
         ...draft.reply,
         destination: props.destination,
@@ -149,11 +151,12 @@ function MessageInput({
   users,
   showMeeting,
   allowFiles = true,
+  formattingAbove,
   reply,
   edit,
 }: Pick<
   ComposerProps,
-  "label" | "placeholder" | "disabled" | "users" | "showMeeting" | "allowFiles"
+  "label" | "placeholder" | "disabled" | "users" | "showMeeting" | "allowFiles" | "formattingAbove"
 > &
   ({ reply: ReplyInput; edit?: undefined } | { edit: EditInput; reply?: undefined })) {
   const draft = reply?.draft ?? emptyDraft;
@@ -300,35 +303,38 @@ function MessageInput({
             ))}
           </div>
         )}
-        <div className="relative px-4 pt-3">
-          <PlainTextPlugin
-            contentEditable={
-              <ContentEditable
-                aria-label={label}
-                aria-description={reply?.destination}
-                aria-placeholder={placeholder}
-                onPasteCapture={
-                  reply &&
-                  ((event) => {
-                    const picked = [...event.clipboardData.files];
-                    if (!picked.length) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    void attachFiles(picked);
-                  })
-                }
-                placeholder={
-                  <div className="text-muted-foreground pointer-events-none absolute top-3 left-4 text-sm">
-                    {placeholder}
-                  </div>
-                }
-                className="max-h-60 min-h-10 overflow-y-auto text-sm break-words whitespace-pre-wrap outline-none"
-              />
-            }
-            ErrorBoundary={LexicalErrorBoundary}
-          />
-        </div>
         <ComposerTools
+          formattingAbove={formattingAbove}
+          input={
+            <div className="relative px-4 pt-3">
+              <PlainTextPlugin
+                contentEditable={
+                  <ContentEditable
+                    aria-label={label}
+                    aria-description={reply?.destination}
+                    aria-placeholder={placeholder}
+                    onPasteCapture={
+                      reply &&
+                      ((event) => {
+                        const picked = [...event.clipboardData.files];
+                        if (!picked.length) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void attachFiles(picked);
+                      })
+                    }
+                    placeholder={
+                      <div className="text-muted-foreground pointer-events-none absolute top-3 left-4 text-sm">
+                        {placeholder}
+                      </div>
+                    }
+                    className="max-h-60 min-h-10 overflow-y-auto text-sm break-words whitespace-pre-wrap outline-none"
+                  />
+                }
+                ErrorBoundary={LexicalErrorBoundary}
+              />
+            </div>
+          }
           box={suggestionSlot}
           disabled={disabled}
           attachments={

@@ -603,11 +603,11 @@ export function MeetingStage({
       {sidebar &&
         createPortal(
           <>
-            <div className="flex shrink-0 items-center justify-between px-3 py-1">
+            <div className="flex shrink-0 items-center gap-3 px-2 pt-1 pb-3">
               <div
                 role="group"
                 aria-label="Meeting panels"
-                className="bg-sidebar-accent flex items-center rounded-lg p-0.5"
+                className="bg-sidebar-accent flex flex-1 items-center rounded-lg p-0.5 [&>button]:flex-1"
               >
                 <Control
                   label="Participants"
@@ -615,7 +615,7 @@ export function MeetingStage({
                   click={() => setPanel(panel === "people" ? undefined : "people")}
                 >
                   <Users />
-                  <span className="bg-muted-foreground text-background absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px]">
+                  <span className="bg-muted-foreground text-background grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px]">
                     {people.length}
                   </span>
                 </Control>
@@ -626,7 +626,7 @@ export function MeetingStage({
                 >
                   <MessageSquare />
                   {unread > 0 && (
-                    <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-blue-400 px-1 text-[10px] text-black">
+                    <span className="grid h-4 min-w-4 place-items-center rounded-full bg-blue-400 px-1 text-[10px] text-black">
                       {unread}
                     </span>
                   )}
@@ -641,7 +641,7 @@ export function MeetingStage({
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
               >
                 {panel === "people" ? (
-                  <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-3 pb-3">
+                  <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-2 pb-2">
                     <Input
                       aria-label="Search participants"
                       placeholder="Search participants"

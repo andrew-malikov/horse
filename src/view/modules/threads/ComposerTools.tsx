@@ -50,11 +50,15 @@ const tools = [
 const keepSelection = (event: React.MouseEvent) => event.preventDefault();
 
 export function ComposerTools({
+  input,
+  formattingAbove,
   box,
   disabled,
   attachments,
   children,
 }: {
+  input: ReactNode;
+  formattingAbove?: boolean;
   box: HTMLElement | null;
   disabled: boolean;
   attachments: ReactNode;
@@ -87,51 +91,57 @@ export function ComposerTools({
       operation(range);
     });
 
-  return (
-    <div className="flex items-center gap-1 px-2 pb-2">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className={cn("rounded-full", formatting && "bg-accent")}
-        aria-label="Toggle formatting"
-        aria-expanded={formatting}
-        title="Formatting"
-        disabled={disabled}
-        onMouseDown={keepSelection}
-        onClick={() => setFormatting(!formatting)}
-      >
-        Aa
-      </Button>
-      {formatting && (
-        <div
-          role="group"
-          aria-label="Formatting"
-          className="flex min-w-0 flex-wrap items-center gap-1"
+  const buttons = formatting && (
+    <div
+      role="group"
+      aria-label="Formatting"
+      className={cn("flex min-w-0 flex-wrap items-center gap-1", formattingAbove && "px-2 pt-2")}
+    >
+      {tools.map(({ label, icon: Icon, apply: format }) => (
+        <Button
+          key={label}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          title={label}
+          disabled={disabled}
+          onMouseDown={keepSelection}
+          onClick={() => apply(format)}
         >
-          {tools.map(({ label, icon: Icon, apply: format }) => (
-            <Button
-              key={label}
-              variant="ghost"
-              size="icon-sm"
-              aria-label={label}
-              title={label}
-              disabled={disabled}
-              onMouseDown={keepSelection}
-              onClick={() => apply(format)}
-            >
-              <Icon />
-            </Button>
-          ))}
-        </div>
-      )}
-      {attachments}
-      <ComposerEmoji
-        box={box}
-        disabled={disabled}
-        onPick={(emoji) => apply((range) => range.insertText(emoji))}
-      />
-      {children}
+          <Icon />
+        </Button>
+      ))}
     </div>
+  );
+
+  return (
+    <>
+      {formattingAbove && buttons}
+      {input}
+      <div className="flex items-center gap-1 px-2 pb-2">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={cn("rounded-full", formatting && "bg-accent")}
+          aria-label="Toggle formatting"
+          aria-expanded={formatting}
+          title="Formatting"
+          disabled={disabled}
+          onMouseDown={keepSelection}
+          onClick={() => setFormatting(!formatting)}
+        >
+          Aa
+        </Button>
+        {!formattingAbove && buttons}
+        {attachments}
+        <ComposerEmoji
+          box={box}
+          disabled={disabled}
+          onPick={(emoji) => apply((range) => range.insertText(emoji))}
+        />
+        {children}
+      </div>
+    </>
   );
 }
 

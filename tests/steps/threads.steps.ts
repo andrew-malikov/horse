@@ -611,14 +611,18 @@ Then("I can share and stop sharing from the floating camera preview", async ({ p
     pip.getByRole("button", { name: "Close picture-in-picture" }).click(),
   ]);
   await expect(callActions(page).getByRole("button", { name: "Stop sharing" })).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Picture-in-picture", pressed: true }),
-  ).toBeVisible();
+  const disabled = page.getByRole("button", { name: "Picture-in-picture", pressed: false });
+  await expect(disabled).toBeVisible();
+  await page.reload();
+  await expect(disabled).toBeVisible();
 });
 
 Then("the floating meeting follows a speaker without video", async ({ page }) => {
-  const pip = await page.context().newPage();
-  await pip.goto("/#pip");
+  const popup = page.waitForEvent("popup");
+  await page.evaluate(() => {
+    window.open("/#pip");
+  });
+  const pip = await popup;
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
   await expect(pip.locator("canvas")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-speaker")));
@@ -629,6 +633,11 @@ Then("the floating meeting follows a speaker without video", async ({ page }) =>
   await toggle.click();
   await expect(pip.getByText("Bob Smith")).toBeHidden();
   await toggle.click();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+  await expect(pip.getByText("Bob Smith")).toBeVisible();
+  await pip.getByRole("button", { name: "Back to Horse" }).click();
+  await expect(pip.getByText("Bob Smith")).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
   await expect(pip.getByText("Bob Smith")).toBeVisible();
   await pip.close();
@@ -1628,7 +1637,17 @@ When("I show the {string} list", async ({ page }, name: string) => {
   await page.getByRole("radio", { name }).click();
 });
 
-const savedList = (page: Page) => page.getByRole("navigation", { name: "Saved messages" });
+const savedList = (page: Page) => page.getByRole("dialog", { name: "Saved" });
+
+When("I filter the collection by {string}", ({ page }, query: string) =>
+  page.getByRole("dialog").getByRole("combobox").fill(query),
+);
+Then("the only collection result contains {string}", async ({ page }, text: string) => {
+  await expect(page.getByRole("dialog").getByRole("option")).toContainText(text);
+});
+Then("Drafts is empty", async ({ page }) => {
+  await expect(page.getByRole("dialog").getByText("No drafts.")).toBeVisible();
+});
 
 When("I load more saved messages", ({ page }) =>
   savedList(page).getByRole("button", { name: "More saved messages" }).click(),
@@ -1637,12 +1656,12 @@ When("I load more saved messages", ({ page }) =>
 Then(
   "the saved messages show {string} before {string}",
   async ({ page }, first: string, second: string) => {
-    await expect(savedList(page).getByRole("listitem")).toContainText([first, second]);
+    await expect(savedList(page).getByRole("option")).toContainText([first, second]);
   },
 );
 
 When("I open the saved message {string}", ({ page }, name: string) =>
-  savedList(page).getByRole("button", { name }).click(),
+  savedList(page).getByRole("option", { name }).click(),
 );
 
 const channelList = (page: Page) => page.getByRole("navigation", { name: "Channels" });
@@ -2176,12 +2195,12 @@ When("I choose {string} on {string}", async ({ page }, action, text) => {
   await page.getByRole("menuitem", { name: action, exact: true }).click();
 });
 When("I unsave {string} from Saved", async ({ page }, text) => {
-  const row = savedList(page).getByRole("listitem").filter({ hasText: text });
+  const row = savedList(page).getByRole("option").filter({ hasText: text }).locator("..");
   await row.getByRole("button", { name: "Unsave message" }).click();
   await expect(row).toHaveCount(0);
 });
 When("I select {string} in Saved", async ({ page }, text) => {
-  await savedList(page).getByRole("button", { name: text }).click();
+  await savedList(page).getByRole("option", { name: text }).click();
 });
 Then("Saved is empty", async ({ page }) => {
   await expect(savedList(page).getByText("No saved messages.")).toBeVisible();
@@ -2479,4 +2498,20 @@ Then(/^AI routing is (enabled|disabled)$/, async ({ page }, state: string) => {
     "aria-pressed",
     String(state === "enabled"),
   );
+});
+
+When("Alice is typing in the build thread and Dave in the design thread", async ({ page }) => {
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("horse:update", {
+        detail: { type: "typing", typing: { t1: ["Alice"], ["e".repeat(26)]: ["Dave"] } },
+      }),
+    );
+  });
+});
+
+Then("the bottom bar shows {string}", async ({ page }, text: string) => {
+  await expect(
+    page.getByRole("contentinfo").getByRole("status").filter({ hasText: "typing" }),
+  ).toHaveText(text);
 });
