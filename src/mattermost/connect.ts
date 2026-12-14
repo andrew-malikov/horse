@@ -20,6 +20,7 @@ import type {
   MessageNotification,
   MessagePage,
   Place,
+  ThreadPlacement,
   PostAction,
   CustomStatus,
   Profile,
@@ -145,6 +146,7 @@ export async function connectMattermost(
     toMessage,
     loadQuote,
     emojis,
+    emojiImage,
     reactionEmojis,
     statusOf,
     linked,
@@ -211,13 +213,14 @@ export async function connectMattermost(
 
   const toThread = async (
     { id, post, reply_count, last_reply_at, last_viewed_at }: UserThreadWithPost,
-    { space, settled, unread, tags, customTags }: Filed,
+    { space, settled, keepOpen, unread, tags, customTags }: Filed,
   ): Promise<Thread> => {
     channels.set(id, post.channel_id);
     return {
       id,
       space,
       settled,
+      keepOpen,
       unread,
       tags: customTags ? [...new Set([...(tags ?? []), ...customTags])] : tags,
       lastViewedAt: last_viewed_at,
@@ -268,6 +271,7 @@ export async function connectMattermost(
       row.space === filed.space &&
       JSON.stringify(row.tags) === JSON.stringify(filed.tags) &&
       JSON.stringify(row.customTags) === JSON.stringify(filed.customTags) &&
+      row.keepOpen === filed.keepOpen &&
       row.settled === filed.settled
     );
   };
@@ -404,6 +408,7 @@ export async function connectMattermost(
     }
   };
   await syncThreads(true, false);
+  store.autoSettle();
   const delivering = new Map<string, symbol>();
   const postChanged = async (post: Post, deleted: boolean) => {
     if (closed) return;
@@ -610,6 +615,13 @@ export async function connectMattermost(
       },
       publishRows,
     );
+  const settling = setInterval(
+    () => {
+      const rows = new Map(store.autoSettle().map((id) => [id, store.thread(id)!]));
+      if (rows.size) void publishRows(rows);
+    },
+    5 * 60 * 1000,
+  );
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
     online: () => updates.online,
@@ -898,7 +910,18 @@ export async function connectMattermost(
     spaceRules: (rules?: SpaceRule[]) => store.spaceRules(rules),
     spaces: (change?: SpaceChange) => store.spaces(change),
     /** Files the thread at the place. */
-    place: async ({ threadId, ...place }: Place & { threadId: string }) => {
+    place: async ({ threadId, follow, ...place }: ThreadPlacement) => {
+      if (follow && !store.thread(threadId)) {
+        const channelId = channels.get(threadId);
+        if (!channelId) throw new Error("Open the thread before following it");
+        const team = (await channel(channelId)).team_id || teamIds[0]!;
+        await client.updateThreadFollowForUser(me.id, team, threadId, true);
+        const thread = await client.getUserThread(me.id, team, threadId);
+        if (closed || thread.post.delete_at) throw new Error("Thread unavailable");
+        // A live reply may already have filed a newer version during the request.
+        remember(threadId);
+        if (!store.thread(threadId)) store.saveThread(stored(thread));
+      }
       const filed = store.place(threadId, place);
       if (!filed) throw new Error(`No thread ${threadId}`);
       return toThread(JSON.parse(filed.data), filed);
@@ -1029,7 +1052,7 @@ export async function connectMattermost(
             : undefined,
           replies: root.reply_count,
           rootText: postText(root),
-          place: filed && { space: filed.space, settled: filed.settled },
+          place: filed && { space: filed.space, settled: filed.settled, keepOpen: filed.keepOpen },
         },
         cursor: more ? JSON.stringify({ id: oldest, at: posts[oldest]!.create_at }) : undefined,
       };
@@ -1085,6 +1108,7 @@ export async function connectMattermost(
         }
       }
     },
+    emojiImage,
     reactionEmojis,
     download: async (id: string) => {
       const response = await session.fetch(client.getFileUrl(encodeURIComponent(id), 0), {
@@ -1149,7 +1173,7 @@ export async function connectMattermost(
     mention: directory(client, url, authenticatedRequest, toProfile),
     close: () => {
       closed = true;
-
+      clearInterval(settling);
       updates.close();
     },
   };

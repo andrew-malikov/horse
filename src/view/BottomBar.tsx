@@ -1,5 +1,7 @@
 import { AtSign, Bell, CalendarPlus, MessageCircle, MessagesSquare, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
+import { standardEmoji } from "@shared/emoji";
+import { useConversationServices } from "./backend";
 import { AppActor } from "./app-machine";
 import { Button } from "./components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover";
@@ -79,6 +81,43 @@ function heading(item: Notice) {
     case "reply":
       return item.sender + " replied in a thread";
   }
+}
+
+function NotificationEmoji({ name }: { name: string }) {
+  const { emojiImage } = useConversationServices();
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    void emojiImage(name).then(
+      (image) => {
+        if (active) setSrc(image);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [emojiImage, name]);
+  const label = `:${name}:`;
+  return src ? (
+    <img className="inline h-[1.25em] align-text-bottom" src={src} alt={label} title={label} />
+  ) : (
+    label
+  );
+}
+
+function notificationText(text: string) {
+  const parts = [];
+  let start = 0;
+  for (const match of text.matchAll(/:([\w+-]+):/g)) {
+    const name = match[1]!;
+    parts.push(
+      text.slice(start, match.index),
+      standardEmoji(name) ?? <NotificationEmoji key={match.index} name={name} />,
+    );
+    start = match.index + match[0].length;
+  }
+  return [...parts, text.slice(start)];
 }
 
 function Notifications() {
@@ -167,7 +206,7 @@ function Notifications() {
                       <span className="text-muted-foreground line-clamp-2 wrap-anywhere">
                         {item.kind === "meeting"
                           ? item.event.title + " · " + date.format(item.event.start)
-                          : item.text}
+                          : notificationText(item.text)}
                       </span>
                       <time className="text-muted-foreground mt-1 block text-xs">
                         {date.format(item.at)}

@@ -107,6 +107,62 @@ it("keeps a filed thread where it was put, unsettling it when a new message arri
   expect(replied).toMatchObject({ space: "imbox", settled: false });
 });
 
+it("settles inactive threads per account, respecting exclusions and manual reopening", () => {
+  const db = openStore(":memory:");
+  const store = db.account("a");
+  const other = db.account("b");
+  const month = 30 * 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const old = { id: "old", lastAt: now - month, data: "{}" };
+  store.saveThread(old);
+  other.saveThread(old);
+  store.saveThread({ ...old, id: "recent", lastAt: old.lastAt + 1 });
+  store.saveThread({ ...old, id: "kept" });
+  store.place("kept", { space: "guest", settled: false, keepOpen: true });
+  store.place("kept", { space: "imbox", settled: false });
+  db.setPreferences({ autoSettle: false });
+  store.autoSettle(now);
+  expect(store.thread("old")?.settled).toBe(false);
+  db.setPreferences({ autoSettle: true });
+  store.autoSettle(now);
+  expect(store.thread("old")?.settled).toBe(true);
+  expect(other.thread("old")?.settled).toBe(false);
+  expect(store.thread("recent")?.settled).toBe(false);
+  expect(store.thread("kept")?.settled).toBe(false);
+  store.place("old", { space: "guest", settled: false });
+  store.place("kept", { space: "imbox", settled: false, keepOpen: false });
+  store.autoSettle(now + 1);
+  expect(store.thread("old")?.settled).toBe(false);
+  expect(store.thread("kept")?.settled).toBe(true);
+  expect(store.saveThread({ ...old, id: "kept", lastAt: now })).toMatchObject({
+    space: "imbox",
+    settled: false,
+  });
+  store.autoSettle(Date.now() + month);
+  expect(store.thread("old")?.settled).toBe(true);
+});
+
+it("counts open unread threads across spaces under their channel pin", () => {
+  const store = tempStore();
+  store.spaces({ type: "pin", channelId: "chat", spaceId: "imbox" });
+  for (const id of ["open", "done", "moved"])
+    store.saveThread({
+      id,
+      lastAt: 2,
+      data: JSON.stringify({ post: { channel_id: "chat" }, last_viewed_at: 1 }),
+    });
+  store.place("done", { space: "guest", settled: true });
+  store.place("moved", { space: "imbox", settled: false });
+  expect(
+    store
+      .counts()
+      .imbox?.pinnedUnread?.map((t) => t.id)
+      .sort(),
+  ).toEqual(["moved", "open"]);
+  store.read("open", 2);
+  expect(store.counts().imbox?.pinnedUnread).toMatchObject([{ id: "moved", channelId: "chat" }]);
+});
+
 it("counts open, settled, and unread threads per space for the current server", () => {
   // Arrange
   const database = openStore(":memory:");

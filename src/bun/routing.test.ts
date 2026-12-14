@@ -59,6 +59,7 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
   });
   store.spaceRules([{ channelIds: ["rule"], spaceId: other!.id }]);
   database.setPreferences({
+    autoSettle: false,
     aiRouting: true,
     aiProvider: "codex",
     aiModels: { codex: "mini" },

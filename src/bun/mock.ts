@@ -25,6 +25,7 @@ import {
   type Message,
   type MessagePage,
   type Place,
+  type ThreadPlacement,
   type PostAction,
   type CustomStatus,
   type Profile,
@@ -37,6 +38,7 @@ import {
   type SpaceRule,
   type SpaceChange,
   type SpaceCounts,
+  type SpaceCount,
   type Thread,
   type ThreadPage,
   type Upload,
@@ -118,6 +120,7 @@ export function mockBackend(
     server: "https://mock.example.com",
     token: "mock",
   },
+  { followDesign = true } = {},
 ) {
   const designThreadId = "e".repeat(26);
   const designReplyId = "f".repeat(26);
@@ -300,6 +303,10 @@ export function mockBackend(
   let spaces: Space[] = [...defaultSpaces];
   const pins = new Map<string, string>();
   const places: Record<string, Place> = {};
+  for (const { id } of threads) {
+    if (id !== designThreadId || followDesign) places[id] = { space: guest, settled: false };
+  }
+  const trackedThreads = (): Mocked[] => searchThreads().filter((t) => places[t.id]);
   const channelMentions: Record<string, number> = { design: 1 };
   const mutedChannels = new Set<string>();
   const opens = new Map<string, number>();
@@ -390,7 +397,7 @@ export function mockBackend(
       settled,
       cursor,
     }: Place & { cursor?: string }): Promise<ThreadPage> => {
-      const filed = threads.filter(
+      const filed = trackedThreads().filter(
         (t) => placeOf(t.id).space === space && placeOf(t.id).settled === settled,
       );
       const from = Number(cursor ?? 0);
@@ -400,11 +407,11 @@ export function mockBackend(
         cursor: next < filed.length ? String(next) : undefined,
       };
     },
-    place: async ({ threadId, ...place }: Place & { threadId: string }) => {
-      const thread = threads.find((t) => t.id === threadId);
-      if (!thread) throw new Error(`No thread ${threadId}`);
-      places[threadId] = place;
-      return summary(thread, place);
+    place: async ({ threadId, space, settled, keepOpen, follow }: ThreadPlacement) => {
+      const thread = searchThreads().find((t) => t.id === threadId);
+      if (!thread || (!follow && !places[threadId])) throw new Error(`No thread ${threadId}`);
+      places[threadId] = { space, settled, keepOpen: keepOpen ?? placeOf(threadId).keepOpen };
+      return summary(thread, places[threadId]);
     },
     read: async ({ threadId }: { threadId: string }) => {
       const thread = threads.find((t) => t.id === threadId);
@@ -465,9 +472,15 @@ export function mockBackend(
     counts: async (): Promise<SpaceCounts> => {
       const counts: Record<
         string,
-        { open: number; settled: number; unread: number; mentions: number }
+        {
+          open: number;
+          settled: number;
+          unread: number;
+          mentions: number;
+          pinnedUnread?: SpaceCount["pinnedUnread"];
+        }
       > = {};
-      for (const t of threads) {
+      for (const t of trackedThreads()) {
         const { space, settled } = placeOf(t.id);
         const count = (counts[space] ??= { open: 0, settled: 0, unread: 0, mentions: 0 });
         if (settled) count.settled++;
@@ -478,6 +491,15 @@ export function mockBackend(
             count.mentions += t.replyMentions ?? 0;
           }
         }
+      }
+      for (const [channelId, space] of pins) {
+        const pin = (counts[space] ??= { open: 0, settled: 0, unread: 0, mentions: 0 });
+        pin.pinnedUnread = [
+          ...(pin.pinnedUnread ?? []),
+          ...threads
+            .filter((t) => t.channel === channelId && t.unread && !placeOf(t.id).settled)
+            .map((t) => ({ id: t.id, channelId, text: t.messages[0]?.text ?? "" })),
+        ];
       }
       return counts;
     },
@@ -504,7 +526,11 @@ export function mockBackend(
       threadId: string;
       cursor?: string;
     }): Promise<MessagePage> => {
-      if (replies[threadId]) return { messages: replies[threadId] };
+      if (replies[threadId])
+        return {
+          messages: replies[threadId],
+          thread: { replies: replies[threadId].length - 1, place: places[threadId] },
+        };
       const thread = threads.find((t) => t.id === threadId);
       if (!thread) {
         const post = people.flatMap(({ posts }) => posts).find(({ id }) => id === threadId);
@@ -521,7 +547,7 @@ export function mockBackend(
           .slice(start, end)
           .map((post) => Object.assign({ channelId: thread.channel }, post)),
         cursor: start > 0 ? String(start) : undefined,
-        thread: { replies: thread.messages.length - 1, place: placeOf(threadId) },
+        thread: { replies: thread.messages.length - 1, place: places[threadId] },
       };
     },
     channels: async (): Promise<Category[]> => [
@@ -735,6 +761,8 @@ export function mockBackend(
       }
       throw new Error("Unknown message link");
     },
+    emojiImage: async (name: string) =>
+      name === customReaction.name ? customReaction.src : undefined,
     reactionEmojis: async (term: string) =>
       customReaction.name.startsWith(term) ? [customReaction] : [],
     download: async ({ name }: FileDownload) => name,

@@ -47,7 +47,7 @@ sdk.JitsiConnection=class{
  }
  function record(active){handlers[e.RECORDER_STATE_CHANGED]({getStatus:()=>active?"on":"off",getID:()=>"recording"})}
 
- const speak=()=>{ handlers[e.USER_JOINED]("bob",bob);handlers[e.TRACK_AUDIO_LEVEL_CHANGED]("bob",0.8) };
+ const speak=(event)=>{ if(event.detail==="alice")return handlers[e.TRACK_AUDIO_LEVEL_CHANGED]("alice",0.7); handlers[e.USER_JOINED]("bob",bob);handlers[e.TRACK_AUDIO_LEVEL_CHANGED]("bob",0.8) };
  return {
  room:{roomjid:id+"@"+(options.customDomain||"muc.meet.jitsi"),focusMucJid:"focus",connection:{addHandler(fn){presence=fn},deleteHandler(){},async sendIQ2(iq){
  const command=iq.firstElementChild;

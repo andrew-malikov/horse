@@ -5,7 +5,8 @@ Feature: Notification center
     When I open the thread "Anyone looked at why"
     And Dave mentions me in the design thread
     And I click "Notifications, new activity"
-    And I click "Dave mentioned you"
+    Then Dave's notification shows the emoji
+    When I click "Dave mentioned you"
     Then the message "Feels odd at first" has focus
 
   Scenario: Open a new meeting from the notification center
@@ -36,7 +37,8 @@ Feature: Notification center
     And Dave mentions me in the design thread
     And I reload the app
     And I click "Notifications, new activity"
-    And I click "Dave mentioned you"
+    Then Dave's notification shows the emoji
+    When I click "Dave mentioned you"
     Then the message "Feels odd at first" has focus
     When I reload the app
     Then the notification bell has no new activity

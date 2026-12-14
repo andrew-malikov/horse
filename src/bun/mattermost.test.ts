@@ -101,6 +101,7 @@ it("reports unavailable previews and resolves links on the connected server", as
   const longer = "c".repeat(27);
   const requested: string[] = [];
   let available = false;
+  let followed = false;
   const socket = Promise.withResolvers<(event: string, post?: unknown) => void>();
   const delivered = Promise.withResolvers<import("@domain/thread").Message>();
   let changed = Promise.withResolvers<string[]>();
@@ -149,7 +150,20 @@ it("reports unavailable previews and resolves links on the connected server", as
           return new Response("", { headers: { "Content-Type": "image/png" } });
         case "/api/v4/channels/chat":
         case "/api/v4/teams/name/team/channels/name/chat":
-          return json({ id: "chat", name: "chat", type: "O" });
+          return json({ id: "chat", name: "chat", type: "O", team_id: "team" });
+        case "/api/v4/users/me/teams/team/threads/root/following":
+          followed = request.method === "PUT";
+          return json({ status: "OK" });
+        case "/api/v4/users/me/teams/team/threads/root":
+          if (!followed) return json({}, 404);
+          return json({
+            id: "root",
+            reply_count: 8,
+            last_reply_at: 11,
+            last_viewed_at: 11,
+            unread_mentions: 0,
+            post: { ...reply, id: "root", root_id: "", create_at: 1, message: "The original post" },
+          });
         case "/api/v4/channels/source/posts":
           return json({
             order: ["left", "quote", "meeting"],
@@ -277,6 +291,13 @@ it("reports unavailable previews and resolves links on the connected server", as
     expect(page.thread?.replies).toBe(8);
     expect(page.thread?.rootText).toBe("The original post");
     expect(page.thread?.place).toBeUndefined();
+    expect(followed).toBe(false);
+    const destination = { space: "imbox", settled: false };
+    await client.place({ threadId: "root", follow: true, ...destination });
+    expect((await client.messages("root")).thread?.place).toMatchObject(destination);
+    expect((await client.threads(destination)).threads).toMatchObject([
+      { id: "root", text: "The original post", replies: 8 },
+    ]);
     await expect(
       client.resolveLink(href.replace(origin, "https://other.example.com")),
     ).rejects.toThrow("Expected a link to this Mattermost server");
@@ -382,6 +403,7 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
   });
 
   const database = openStore(":memory:");
+  database.setPreferences({ autoSettle: false });
   const serverUrl = server.url.origin;
   const store = database.account(JSON.stringify([serverUrl, me.id]));
   const changes: Thread[] = [];

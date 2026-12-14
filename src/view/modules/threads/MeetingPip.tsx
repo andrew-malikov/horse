@@ -66,20 +66,11 @@ export function usePipSource(
       channel.postMessage({ state });
       previous = state;
     };
-    channel.onmessage = ({ data }) => {
-      if (data.ready) publish(true);
-      if (data.attempt !== attempt) return;
-      if (data.device === "audio" || data.device === "video") activity.toggleMedia(data.device);
-      if (data.device === "desktop" && data.sharing === call.sharing)
-        void call.toggle("desktop", onActivationRequired);
-    };
     // Read the playing gallery tile. A detached autoplay video can stall in background CEF.
     const surface = new OffscreenCanvas(meetingPreviewSize.width, meetingPreviewSize.height);
     const context = surface.getContext("2d", { willReadFrequently: true });
-    const timer = setInterval(() => {
-      publish();
-      if (!previous || !context) return;
-      const speaker = previous.speaker;
+    const capture = (speaker: Preview["speaker"]) => {
+      if (!context) return;
       const video = cameras.get(speaker);
       if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
       const scale = Math.max(surface.width / video.videoWidth, surface.height / video.videoHeight);
@@ -87,14 +78,24 @@ export function usePipSource(
         h = video.videoHeight * scale;
       context.drawImage(video, (surface.width - w) / 2, (surface.height - h) / 2, w, h);
       // Copy pixels across renderer processes instead of sharing a GPU-backed bitmap.
-      const frame = context.getImageData(0, 0, surface.width, surface.height);
-      channel.postMessage({ frame, speaker, attempt });
-    }, 100);
+      return context.getImageData(0, 0, surface.width, surface.height);
+    };
+    channel.onmessage = ({ data }) => {
+      if (data.ready) publish(true);
+      if (data.attempt !== attempt) return;
+      if (data.requestFrame) {
+        publish();
+        const speaker = previous!.speaker;
+        channel.postMessage({ frame: capture(speaker), speaker, attempt });
+      }
+      if (data.device === "audio" || data.device === "video") activity.toggleMedia(data.device);
+      if (data.device === "desktop" && data.sharing === call.sharing)
+        void call.toggle("desktop", onActivationRequired);
+    };
     const unsubscribe = activity.subscribe(() => publish());
     publish();
     return () => {
       unsubscribe();
-      clearInterval(timer);
       channel.postMessage({ state: null });
       channel.close();
     };
@@ -109,6 +110,13 @@ export function MeetingPip({ onClose }: { onClose: () => void }) {
     const channel = new BroadcastChannel(channelName);
     connection.current = channel;
     let current: Preview | null = null;
+    // Pace capture from the visible window. Never queue frames behind a slow renderer.
+    let pending = false;
+    const timer = setInterval(() => {
+      if (!current || pending) return;
+      pending = true;
+      channel.postMessage({ attempt: current.attempt, requestFrame: true });
+    }, 1000 / 30);
     let timeout: ReturnType<typeof setTimeout>;
     const surface = canvas.current!;
     const clear = () => {
@@ -123,11 +131,13 @@ export function MeetingPip({ onClose }: { onClose: () => void }) {
           (data.state?.speaker === null && data.state.videoMuted)
         )
           clear();
+        if (current?.attempt !== data.state?.attempt) pending = false;
         current = data.state;
         setState(current);
-      } else if (data.frame instanceof ImageData) {
-        const { frame, attempt, speaker } = data;
-        if (current && current.attempt === attempt && current.speaker === speaker) {
+      } else if ("frame" in data && current && current.attempt === data.attempt) {
+        pending = false;
+        const { frame, speaker } = data;
+        if (frame instanceof ImageData && current.speaker === speaker) {
           if (surface.width !== frame.width) surface.width = frame.width;
           if (surface.height !== frame.height) surface.height = frame.height;
           surface.getContext("2d")?.putImageData(frame, 0, 0);
@@ -139,6 +149,7 @@ export function MeetingPip({ onClose }: { onClose: () => void }) {
     };
     channel.postMessage({ ready: true });
     return () => {
+      clearInterval(timer);
       clear();
       channel.close();
     };

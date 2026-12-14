@@ -1,6 +1,7 @@
 import type { CustomStatus } from "@domain/thread";
 import { useState } from "react";
-import { Clock, Smile } from "lucide-react";
+import { remember, statusPresets, type StatusPreset } from "@view/preferences";
+import { Clock, Smile, Plus, X } from "lucide-react";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
@@ -17,9 +18,11 @@ import { CustomStatusEmoji } from "@view/modules/threads/Markdown";
 import { ReactionPicker } from "@view/modules/threads/ReactionPicker";
 
 export function CustomStatusForm({
+  account,
   current,
   onClose,
 }: {
+  account: string;
   current?: CustomStatus;
   onClose: () => void;
 }) {
@@ -29,6 +32,25 @@ export function CustomStatusForm({
   const [picking, setPicking] = useState(false);
   const [duration, setDuration] = useState(current?.until ? "keep" : "never");
   const valid = !!(text.trim() || icon.emoji);
+  const key = "horse.statusPresets." + account;
+  const [presets, setPresets] = useState(() => statusPresets(key));
+  const savePresets = (next: StatusPreset[]) => {
+    setPresets(next);
+    remember(key, JSON.stringify(next));
+  };
+  const draft = { emoji: icon.emoji || "speech_balloon", text: text.trim() };
+  const [remaining] = useState(() =>
+    current?.until ? Math.max(1, Math.ceil((current.until - Date.now()) / 60_000)) : undefined,
+  );
+  const minutes =
+    duration === "keep" ? remaining : duration === "never" ? undefined : Number(duration);
+  const duplicate = presets.some(
+    (p) => p.emoji === draft.emoji && p.text === draft.text && p.minutes === minutes,
+  );
+  function apply(status: CustomStatus) {
+    send({ type: "setCustomStatus", status });
+    onClose();
+  }
   return (
     <form
       className="grid gap-1 px-1 pb-2"
@@ -37,17 +59,10 @@ export function CustomStatusForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!valid || picking) return;
-        const until =
-          duration === "keep"
-            ? current?.until
-            : duration === "never"
-              ? undefined
-              : Date.now() + Number(duration) * 60_000;
-        send({
-          type: "setCustomStatus",
-          status: { emoji: icon.emoji || "speech_balloon", text: text.trim(), until },
+        apply({
+          ...draft,
+          until: duration === "keep" ? current?.until : minutes && Date.now() + minutes * 60_000,
         });
-        onClose();
       }}
     >
       <div className="flex items-center">
@@ -120,6 +135,55 @@ export function CustomStatusForm({
         <Button type="submit" size="xs" disabled={!valid}>
           Save
         </Button>
+      </div>
+      <div className="border-t pt-1">
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={!valid || duplicate}
+          onClick={() => savePresets([...presets, { ...draft, emojiSrc: icon.emojiSrc, minutes }])}
+        >
+          <Plus /> Add preset
+        </Button>
+        <div className="max-h-40 overflow-y-auto">
+          {presets.map((preset, index) => (
+            <div
+              className="flex items-center"
+              key={JSON.stringify([preset.emoji, preset.text, preset.minutes])}
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="min-w-0 flex-1 justify-start px-2"
+                aria-label={`Use ${preset.text || preset.emoji} preset`}
+                onClick={() =>
+                  apply({
+                    emoji: preset.emoji,
+                    text: preset.text,
+                    until: preset.minutes && Date.now() + preset.minutes * 60_000,
+                  })
+                }
+              >
+                <CustomStatusEmoji {...preset} />
+                <span className="truncate">{preset.text}</span>
+                {preset.minutes && (
+                  <span className="text-muted-foreground ml-auto text-xs">{preset.minutes}m</span>
+                )}
+              </Button>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Remove ${preset.text || preset.emoji} preset`}
+                onClick={() => savePresets(presets.toSpliced(index, 1))}
+              >
+                <X />
+              </Button>
+            </div>
+          ))}
+        </div>
       </div>
     </form>
   );

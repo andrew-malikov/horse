@@ -27,6 +27,7 @@ import type {
   MessageNotification,
   MessagePage,
   Place,
+  ThreadPlacement,
   PostAction,
   CustomStatus,
   Profile,
@@ -65,7 +66,7 @@ export type HorseRPC = {
       /** The threads filed at the place, newest first, or the ones after `cursor`. */
       threads: { params: Place & { cursor?: string }; response: ThreadPage };
       /** Files the thread at the place; answers with the thread as filed. */
-      place: { params: Place & { threadId: string }; response: Thread };
+      place: { params: ThreadPlacement; response: Thread };
       /** Marks an unread followed thread read and returns its updated summary. */
       read: { params: { threadId: string; through: number }; response: Thread | null };
       /** The connected user. */
@@ -117,6 +118,7 @@ export type HorseRPC = {
       reply: { params: Reply; response: Message | null };
       submitDialog: { params: DialogAnswer; response: DialogResult };
       postAction: { params: PostAction; response: void };
+      emojiImage: { params: string; response: string | undefined };
       reactionEmojis: { params: string; response: CustomEmojiPreview[] };
       download: { params: FileDownload; response: string };
       notificationHistory: { params: HistoryRequest; response: NotificationHistory };
@@ -145,6 +147,7 @@ export type HorseRPC = {
       synced: { threads: Thread[]; removed: string[] };
       online: boolean;
       notification: MessageNotification;
+      profileChanged: undefined;
       spacesChanged: undefined;
       channelsChanged: undefined;
       pipVisible: boolean;

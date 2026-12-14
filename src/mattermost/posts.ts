@@ -152,6 +152,7 @@ export function postReader(
     toMessage,
     loadQuote,
     emojis,
+    emojiImage,
     reactionEmojis,
     statusOf,
     linked,

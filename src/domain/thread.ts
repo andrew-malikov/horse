@@ -188,7 +188,13 @@ export const defaultSpaces: readonly Space[] = [
 
 /** Where a thread is filed: a space, and whether the user settled it there. Also names a thread list. */
 /** `space` is a space id. */
-export type Place = { readonly space: string; readonly settled: boolean };
+export type Place = {
+  readonly space: string;
+  readonly settled: boolean;
+  readonly keepOpen?: boolean;
+};
+
+export type ThreadPlacement = Place & { threadId: string; follow?: boolean };
 
 /** A Mattermost thread as the list shows it; its messages load when it is opened. */
 export type Thread = Place & {
@@ -210,6 +216,7 @@ export type Thread = Place & {
 };
 
 export type SpaceCount = {
+  readonly pinnedUnread?: readonly { channelId: string; id: string; text: string }[];
   readonly open: number;
   readonly settled: number;
   /** Unread threads in the open list. */

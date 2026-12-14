@@ -126,6 +126,21 @@ const start = (
 const noReply = async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" });
 
 describe("appMachine", () => {
+  it("moves a thread to the top of its space on a reply without switching the open thread", async () => {
+    const inSpace = (id: string, lastAt: number) => thread(id, { space: "imbox", lastAt });
+    const actor = start(noReply, undefined, {
+      threads: async ({ space }) => ({
+        threads: space === "imbox" ? [inSpace("a", 20), inSpace("b", 10)] : [],
+      }),
+    });
+    await waitFor(actor, (s) => s.context.page?.id === "a");
+    actor.send({ type: "thread", thread: inSpace("b", 30) });
+    const { lists, page } = actor.getSnapshot().context;
+    expect(lists.imbox?.threads.map((t) => t.id)).toEqual(["b", "a"]);
+    expect(page?.id).toBe("a");
+    actor.stop();
+  });
+
   it("plays the sender's chime only when the conversation needs attention", async () => {
     const chime = vi.fn<(senderId: string) => void>();
     const actor = start(noReply, undefined, {

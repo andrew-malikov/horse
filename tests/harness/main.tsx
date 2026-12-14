@@ -56,6 +56,7 @@ declare global {
     horseReply: Host["reply"];
     horseSubmitDialog: Host["submitDialog"];
     horsePostAction: Host["postAction"];
+    horseEmojiImage: Host["emojiImage"];
     horseReactionEmojis: Host["reactionEmojis"];
     horseDownload: Host["download"];
     horseNotificationHistory: Host["notificationHistory"];
@@ -118,6 +119,7 @@ const app = (
         await window.horsePostAction(p);
         window.dispatchEvent(new CustomEvent("horse:update", { detail: { type: "postsChanged" } }));
       },
+      emojiImage: (name) => window.horseEmojiImage(name),
       reactionEmojis: (term) => window.horseReactionEmojis(term),
       download: (p) => window.horseDownload(p),
       notificationHistory: (p) => window.horseNotificationHistory(p),

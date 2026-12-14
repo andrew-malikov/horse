@@ -1,7 +1,7 @@
 import { Ellipsis, Pin, Square, SquareCheck } from "lucide-react";
 import { useEffect } from "react";
 
-import type { Channel } from "@domain/thread";
+import type { Channel, SpaceCount } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import {
   CommandDialog,
@@ -14,6 +14,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
 import { SidebarMenuAction, SidebarMenuButton, SidebarMenuItem } from "@view/components/ui/sidebar";
@@ -87,12 +88,14 @@ export function ChannelPinPicker({
 }
 
 export function PinnedChannel({
+  threads,
   channel,
   active,
   selected,
   onDragStart,
   onToggle,
 }: {
+  threads?: SpaceCount["pinnedUnread"];
   selected?: boolean;
   onDragStart: React.DragEventHandler;
   onToggle: () => void;
@@ -100,9 +103,14 @@ export function PinnedChannel({
   active: boolean;
 }) {
   const { send } = AppActor.useActorRef();
+  const unread = threads?.length ?? 0;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
+        aria-label={channel.name}
+        aria-description={
+          unread ? `${unread} unread ${unread === 1 ? "thread" : "threads"}` : undefined
+        }
         draggable={selected ?? true}
         onDragStart={onDragStart}
         isActive={selected ?? active}
@@ -118,7 +126,17 @@ export function PinnedChannel({
         {selected !== undefined && (selected ? <SquareCheck /> : <Square />)}
         <Avatar name={channel.name} src={channel.avatar} className="size-5 text-xs" />
         <span className="truncate">{channel.name}</span>
-        <Pin aria-hidden="true" className="text-muted-foreground ml-auto" />
+        <span className="ml-auto flex shrink-0 items-center gap-2">
+          {unread > 0 && (
+            <span
+              className="bg-primary text-primary-foreground rounded-full px-1.5 text-xs font-medium tabular-nums"
+              title={`${unread} unread ${unread === 1 ? "thread" : "threads"}`}
+            >
+              {unread}
+            </span>
+          )}
+          <Pin aria-hidden="true" className="text-muted-foreground size-4" />
+        </span>
       </SidebarMenuButton>
       {selected === undefined && (
         <DropdownMenu modal={false}>
@@ -127,7 +145,27 @@ export function PinnedChannel({
               <Ellipsis />
             </SidebarMenuAction>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent
+            align="end"
+            className="max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-72 overflow-y-auto"
+          >
+            {unread > 0 && (
+              <>
+                <DropdownMenuLabel>Unread threads</DropdownMenuLabel>
+                {threads?.map(({ id, text }) => (
+                  <DropdownMenuItem
+                    key={id}
+                    onSelect={() =>
+                      send({ type: "select", threadId: id, name: "~" + channel.name })
+                    }
+                  >
+                    <span className="line-clamp-2 wrap-anywhere">
+                      {text.trim() || "Attachment"}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </>
+            )}
             <DropdownMenuItem
               onSelect={() =>
                 send({

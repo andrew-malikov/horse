@@ -50,6 +50,7 @@ import {
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
+import { SpaceChoices } from "./ThreadSpace";
 import { TodayCalendar } from "../calendar/Calendar";
 import { MeetSidebar } from "./Meeting";
 import { ChannelList } from "./ChannelList";
@@ -69,10 +70,10 @@ function startDrag(event: DragEvent, kind: keyof SpaceSelection | "space", id: s
 }
 // Opaque, so the sticky header can inherit it; hover is fainter than the open conversation's section.
 const sectionClass =
-  "group/space bg-sidebar rounded-xl p-1 transition-colors hover:bg-[color-mix(in_oklch,var(--sidebar-accent)_20%,var(--sidebar))]";
+  "group/space bg-sidebar rounded-xl px-1 pb-1 transition-colors hover:bg-[color-mix(in_oklch,var(--sidebar-accent)_20%,var(--sidebar))]";
 const activeClass = "bg-[color-mix(in_oklch,var(--sidebar-accent)_40%,var(--sidebar))]!";
 // Sticks while its items scroll by, so the section they're in stays named.
-const headerClass = "sticky top-0 z-10 flex items-center gap-1 bg-inherit";
+const headerClass = "sticky top-0 z-10 flex items-center gap-1 bg-inherit pt-1";
 const toggleClass =
   "text-sidebar-foreground flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2.5 text-sm font-semibold";
 
@@ -117,7 +118,7 @@ function ActivityTab({
         <span
           aria-hidden="true"
           className={cn(
-            "absolute -top-1.5 -right-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none tabular-nums",
+            "pointer-events-none absolute -top-1.5 -right-1 z-10 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none tabular-nums",
             mentions ? "bg-rose-600 text-white" : "bg-muted-foreground text-background",
           )}
         >
@@ -168,8 +169,6 @@ export function Sidebar({
   }, [meeting]);
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
   const [selection, select] = useState<SpaceSelection | null>(null);
-  const spaces = AppActor.useSelector((s) => s.context.spaces);
-  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const settled = AppActor.useSelector((s) => s.context.settled);
   const toggleItem: SelectionProps["toggleItem"] = (kind, id) => {
     if (!selection) return;
@@ -248,12 +247,7 @@ export function Sidebar({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuLabel>Move to space</DropdownMenuLabel>
-                {spaces.map(({ id, name }) => (
-                  <DropdownMenuItem key={id} onSelect={() => move(id, selection)}>
-                    {name}
-                    {hidden.includes(id) && " (hidden)"}
-                  </DropdownMenuItem>
-                ))}
+                <SpaceChoices onChoose={(id) => move(id, selection)} />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -359,7 +353,7 @@ function SettledToggle() {
 /** Which spaces the list shows: each one but Guest by hand, or every empty one at once. */
 function SpacesMenu() {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
-  const { hidden, hideEmpty } = AppActor.useSelector((s) => s.context.settings);
+  const { hidden, hideEmpty, autoSettle } = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
   // Stays open, so several can be switched in a row.
   const keepOpen = (e: Event) => e.preventDefault();
@@ -399,6 +393,14 @@ function SpacesMenu() {
             }
           >
             Hide empty spaces
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem
+            checked={autoSettle !== false}
+            onCheckedChange={(checked) =>
+              send({ type: "preferences", preferences: { autoSettle: checked } })
+            }
+          >
+            Auto-settle after 30 days
           </DropdownMenuCheckboxItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
@@ -580,7 +582,12 @@ function SpaceList({
           move(space, { threads: [], pins: [], [kind]: [id] });
         }
       }}
-      className={cn(sectionClass, active && activeClass, over && "ring-primary ring-2")}
+      className={cn(
+        sectionClass,
+        space !== guest && "max-h-[40vh] overflow-y-auto",
+        active && activeClass,
+        over && "ring-primary ring-2",
+      )}
     >
       <div className={headerClass}>
         {renaming ? (
@@ -650,6 +657,7 @@ function SpaceList({
         >
           {pinned.map((channel) => (
             <PinnedChannel
+              threads={count?.pinnedUnread?.filter((t) => t.channelId === channel.id)}
               selected={selection?.pins.includes(channel.id)}
               onDragStart={(event) => startDrag(event, "pins", channel.id)}
               onToggle={() => toggleItem("pins", channel.id)}
@@ -680,38 +688,41 @@ function SpaceList({
                         ? toggleItem("threads", thread.id)
                         : send({ type: "select", threadId: thread.id })
                     }
-                    className="h-auto flex-col items-stretch gap-1 rounded-lg px-3 py-2.5"
+                    className="h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
                   >
                     <div className="text-muted-foreground flex items-center gap-2 text-xs">
                       {selection && <Mark className="size-4 shrink-0" />}
                       <span className="text-sidebar-foreground/80 truncate">{thread.channel}</span>
-                      <span className="ml-auto shrink-0">{formatAge(thread.lastAt)}</span>
+                      <span className="ml-auto flex shrink-0 items-center gap-1 tabular-nums">
+                        <MessageSquare className="size-3" />
+                        {replies}
+                        <span className="sr-only"> {replies === 1 ? "reply" : "replies"}</span>
+                      </span>
+                      <span className="shrink-0">{formatAge(thread.lastAt)}</span>
                       {thread.unread && (
                         <span
                           role="img"
                           aria-label="Unread"
-                          className="bg-primary size-2 rounded-full"
+                          className="bg-primary size-2 shrink-0 rounded-full"
                         />
                       )}
                     </div>
                     <div className="truncate font-medium">
                       <MarkdownPreview text={thread.text} emojis={thread.emojis} />
                     </div>
-                    <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                      <MessageSquare className="size-3.5" />
-                      <span className="shrink-0">
-                        {replies} {replies === 1 ? "reply" : "replies"}
-                      </span>
-                      {thread.tags?.map((tag) => (
-                        <span
-                          key={tag}
-                          title={tag}
-                          className="truncate rounded bg-primary/10 px-1.5 text-primary"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
+                    {!!thread.tags?.length && (
+                      <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                        {thread.tags?.map((tag) => (
+                          <span
+                            key={tag}
+                            title={tag}
+                            className="truncate rounded bg-primary/10 px-1.5 text-primary"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               );

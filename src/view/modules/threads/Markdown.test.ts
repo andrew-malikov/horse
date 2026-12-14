@@ -194,3 +194,12 @@ it.each([
     expect(html.match(/aria-label="Copy message link"/g)).toHaveLength(5);
   },
 );
+
+it("omits the code controls when a bot sends an empty fence", () => {
+  const html = renderToStaticMarkup(
+    createElement(Markdown, { text: "Incident summary\n***\n```\n\n```\n" }),
+  );
+  expect(html).toContain("Incident summary");
+  expect(html).not.toContain("Copy code");
+  expect(html).not.toContain("<pre");
+});

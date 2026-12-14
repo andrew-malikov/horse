@@ -10,7 +10,7 @@ import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/ev
 import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
 import { installAdapter, installedAdapters } from "./acp";
-import { channelServer, serveChannels, spaceTools } from "./mcp";
+import { channelServer, serveChannels, spaceTools, statusTools } from "./mcp";
 import { connections } from "./connection";
 import type { Question } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
@@ -59,13 +59,15 @@ const {
 const mcpDirectory = join(homedir(), ".horse", channel);
 let stopMcp: (() => void) | undefined;
 let channelMcp = !!settings.channelMcp;
+let statusMcp = !!settings.statusMcp;
 let spaceMcp = !!settings.spaceMcp;
 function enableMcp() {
   stopMcp?.();
   stopMcp = undefined;
-  if (channelMcp || spaceMcp)
+  if (channelMcp || spaceMcp || statusMcp)
     stopMcp = serveChannels(mcpDirectory, () => {
       const server = channelServer(channelMcp ? mattermost : undefined);
+      if (statusMcp) statusTools(server, mattermost, () => rpc.send.profileChanged(undefined));
       if (spaceMcp) spaceTools(server, mattermost, () => rpc.send.spacesChanged(undefined));
       return server;
     });
@@ -107,7 +109,12 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       }),
       setPreferences: (preferences) => {
         store.setPreferences(preferences);
-        if (preferences.channelMcp !== undefined || preferences.spaceMcp !== undefined) {
+        if (
+          preferences.channelMcp !== undefined ||
+          preferences.spaceMcp !== undefined ||
+          preferences.statusMcp !== undefined
+        ) {
+          statusMcp = preferences.statusMcp ?? statusMcp;
           channelMcp = preferences.channelMcp ?? channelMcp;
           spaceMcp = preferences.spaceMcp ?? spaceMcp;
           enableMcp();
@@ -165,6 +172,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       reply: async (params) => (await mattermost()).reply(params),
       submitDialog: async (answer) => (await mattermost()).submitDialog(answer),
       postAction: async (params) => (await mattermost()).postAction(params),
+      emojiImage: async (name) => (await mattermost()).emojiImage(name),
       reactionEmojis: async (term) => (await mattermost()).reactionEmojis(term),
       download: async ({ id, name }) =>
         saveDownload(paths.downloads, name, await (await mattermost()).download(id)),

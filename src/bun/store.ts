@@ -20,6 +20,7 @@ import {
   type Space,
   type SpaceRule,
   type SpaceChange,
+  type SpaceCount,
   type SpaceCounts,
   type Upload,
 } from "@domain/thread";
@@ -118,6 +119,8 @@ export function openStore(path: string) {
       ["spaces", "description text"],
       ["spaces", "aiEnabled integer"],
       ["spaces", "tags text"],
+      ["threads", "keepOpen integer not null default 0"],
+      ["threads", "reopened_at integer"],
       ["threads", "customTags text"],
       ["threads", "tags text"],
     ] as const) {
@@ -239,6 +242,7 @@ export function openStore(path: string) {
       aiProvider: provider(),
       aiModels: models(),
       ...codexRuntime(),
+      statusMcp: get("statusMcp") === "true",
       spaceMcp: get("spaceMcp") === "true",
       channelMcp: get("channelMcp") === "true",
       theme: (get("theme") as Theme | undefined) ?? "dark",
@@ -249,6 +253,7 @@ export function openStore(path: string) {
       collapsedChannelCategories: JSON.parse(get("collapsedChannelCategories") ?? "[]"),
       channelOrder: JSON.parse(get("channelOrder") ?? "[]"),
       hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
+      autoSettle: get("autoSettle") !== "false",
       hideEmpty: get("hideEmpty") === "true",
       server: get("server") ?? "",
       userAgent: get("userAgent") ?? "",
@@ -297,21 +302,23 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
   // The server's view of the thread: unread until the user views its latest post.
   const isUnread =
     "json_extract(data, '$.last_viewed_at') < coalesce(json_extract(data, '$.last_reply_at'), last_at)";
-  const columns = `customTags, tags, data, space, settled, ${isUnread} as unread`;
+  const columns = `customTags, tags, data, space, settled, keepOpen, ${isUnread} as unread`;
   type Row = {
     customTags: string | null;
     tags: string | null;
     data: string;
     space: string;
     settled: number;
+    keepOpen: number;
     unread: number;
   };
-  const filed = ({ customTags, tags, data, space, settled, unread }: Row): Filed => ({
+  const filed = ({ customTags, tags, data, space, settled, keepOpen, unread }: Row): Filed => ({
     ...(customTags && { customTags: JSON.parse(customTags) }),
     ...(tags && { tags: JSON.parse(tags) }),
     data,
     space,
     settled: settled === 1,
+    ...(keepOpen && { keepOpen: true }),
     unread: unread === 1,
   });
 
@@ -470,16 +477,41 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
 
   return {
     spaceRules,
+    autoSettle: (now = Date.now()) => {
+      const cutoff = now - 30 * 24 * 60 * 60 * 1000;
+      return db
+        .query<{ id: string }, [string, number]>(
+          `update threads set settled = 1
+         where owner = ?1 and settled = 0 and keepOpen = 0 and last_at <= ?2
+           and (reopened_at is null or reopened_at <= ?2)
+           and not exists (select 1 from settings where key = 'autoSettle' and value = 'false')
+         returning id`,
+        )
+        .all(owner, cutoff)
+        .map((row) => row.id);
+    },
     editThreads: db.transaction(
-      (edits: { threadId: string; spaceId?: string; fromSpaceId?: string; tags?: string[] }[]) => {
+      (
+        edits: {
+          threadId: string;
+          spaceId?: string;
+          fromSpaceId?: string;
+          settled?: boolean;
+          tags?: string[];
+        }[],
+      ) => {
         const rows = new Map<string, Filed>();
-        const update = db.query<Row, [string | null, string | null, string, string, string | null]>(
-          `update threads set space=coalesce(?1,space), customTags=coalesce(?2,customTags)
+        const update = db.query<
+          Row,
+          [string | null, string | null, string, string, string | null, number | null, number]
+        >(
+          `update threads set space=coalesce(?1,space), customTags=coalesce(?2,customTags),
+           settled=coalesce(?6,settled), reopened_at=case when ?6=0 and settled=1 then ?7 else reopened_at end
          where owner=?3 and id=?4 and (?5 is null or space=?5)
          and (?1 is null or exists (select 1 from spaces where owner=?3 and id=?1))
          returning ${columns}`,
         );
-        for (const { threadId, spaceId, fromSpaceId, tags } of edits) {
+        for (const { threadId, spaceId, fromSpaceId, settled, tags } of edits) {
           if (rows.has(threadId)) throw new Error("Duplicate thread " + threadId);
           const row = update.get(
             spaceId ?? null,
@@ -487,6 +519,8 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
             owner,
             threadId,
             fromSpaceId ?? null,
+            settled === undefined ? null : Number(settled),
+            Date.now(),
           );
           if (!row)
             throw new Error(
@@ -520,12 +554,20 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
       return row ? filed(row) : undefined;
     },
     /** Files the thread; undefined when it isn't stored. */
-    place: (id: string, { space, settled }: Place) => {
+    place: (id: string, { space, settled, keepOpen }: Place) => {
       const row = db
-        .query<Row, [string, number, string, string]>(
-          `update threads set space = ?, settled = ? where id = ? and owner = ? returning ${columns}`,
+        .query<Row, [string, number, number | null, number, string, string]>(
+          `update threads set space = ?, settled = ?, keepOpen = coalesce(?, keepOpen),
+           reopened_at = case when ?2=0 and settled=1 then ? else reopened_at end where id = ? and owner = ? returning ${columns}`,
         )
-        .get(space, settled ? 1 : 0, id, owner);
+        .get(
+          space,
+          Number(settled),
+          keepOpen === undefined ? null : Number(keepOpen),
+          Date.now(),
+          id,
+          owner,
+        );
       return row ? filed(row) : undefined;
     },
     /** Notes the user viewed the thread at `at`; undefined when it isn't stored. */
@@ -549,8 +591,8 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
         )
         .all(owner, JSON.stringify(unreadIds))
         .map(filed),
-    counts: (): SpaceCounts =>
-      Object.fromEntries(
+    counts: (): SpaceCounts => {
+      const counts: Record<string, SpaceCount> = Object.fromEntries(
         db
           .query<
             {
@@ -574,7 +616,23 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
             space,
             mentions ? { ...count, mentions } : count,
           ]),
-      ),
+      );
+      const pins = db
+        .query<{ space: string; channelId: string; id: string; text: string }, [string]>(
+          `select p.space_id as space, p.channel_id as channelId, t.id,
+           coalesce(substr(json_extract(t.data, '$.post.message'),1,160), '') as text
+         from threads t join channel_pins p on p.owner=t.owner and p.channel_id=json_extract(t.data,'$.post.channel_id')
+         where t.owner=? and t.settled=0 and ${isUnread} order by t.last_at desc`,
+        )
+        .all(owner);
+      for (const [space, pinnedUnread] of Object.entries(
+        Object.groupBy(pins, (row) => row.space),
+      )) {
+        const count = counts[space] ?? { open: 0, settled: 0, unread: 0 };
+        counts[space] = { ...count, pinnedUnread };
+      }
+      return counts;
+    },
     /** Unread mentions in replies, which Mattermost tracks separately from channel root posts. */
     threadMentions: (): Readonly<Record<string, number>> =>
       Object.fromEntries(

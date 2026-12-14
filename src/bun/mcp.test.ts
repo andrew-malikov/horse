@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client4 } from "@mattermost/client";
 import { organizer } from "../mattermost/organize";
-import { channelServer, serveChannels, spaceTools } from "./mcp";
+import { channelServer, serveChannels, spaceTools, statusTools } from "./mcp";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connectMattermost } from "../mattermost/connect";
@@ -166,6 +166,12 @@ it("routes 100 recent Guest threads over the local socket and rejects stale batc
     expect(store.thread("105")?.space).toBe("guest");
     expect((await call("edit_threads", { edits })).updated).toHaveLength(100);
     expect(updates).toBe(100);
+    await call("edit_threads", { edits: [{ threadId: "105", settled: true }] });
+    expect((await call("list_threads", { spaceId: "imbox", settled: true })).threads).toMatchObject(
+      [{ id: "105", settled: true }],
+    );
+    await call("edit_threads", { edits: [{ threadId: "105", settled: false }] });
+    expect(store.thread("105")?.settled).toBe(false);
     expect(store.thread("105")).toMatchObject({
       space: "imbox",
       customTags: ["review"],
@@ -179,5 +185,54 @@ it("routes 100 recent Guest threads over the local socket and rejects stale batc
     account.close();
     void fixture.stop(true);
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("sets and clears custom status independently of availability over MCP", async () => {
+  const server = channelServer();
+  const me = { name: "Me", username: "me", status: "online" as const };
+  const writes: unknown[] = [];
+  let updates = 0;
+  statusTools(
+    server,
+    async () => ({
+      setStatus: async (input) => {
+        writes.push(input);
+        return { ...me, ...input };
+      },
+      setCustomStatus: async ({ status }) => {
+        writes.push(status);
+        return { ...me, customStatus: status };
+      },
+    }),
+    () => {
+      updates++;
+    },
+  );
+  const [agent, horse] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "fixture", version: "1" });
+  try {
+    await server.connect(horse);
+    await client.connect(agent);
+    const custom = (args: Record<string, unknown>) =>
+      client.callTool({ name: "set_custom_status", arguments: args });
+    expect((await custom({})).isError).toBe(true);
+    expect((await custom({ clear: true, text: "Lunch" })).isError).toBe(true);
+    const start = Date.now();
+    await custom({ text: "Lunch", emoji: "ramen", minutes: 30 });
+    await client.callTool({ name: "set_status", arguments: { status: "away" } });
+    await custom({ clear: true });
+    expect(writes).toEqual([
+      { text: "Lunch", emoji: "ramen", until: expect.any(Number) },
+      { status: "away", dndUntil: undefined },
+      undefined,
+    ]);
+    const { until } = writes[0] as { until: number };
+    expect(until).toBeGreaterThanOrEqual(start + 1800000);
+    expect(until).toBeLessThanOrEqual(Date.now() + 1800000);
+    expect(updates).toBe(3);
+  } finally {
+    await client.close();
+    await server.close();
   }
 });

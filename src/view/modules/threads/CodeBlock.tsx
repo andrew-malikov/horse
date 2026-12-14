@@ -10,6 +10,11 @@ export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps
   const pre = useRef<HTMLPreElement>(null);
   const [wrap, setWrap] = useState(false);
   const code = node?.children[0];
+  if (
+    code?.type === "element" &&
+    code.children.every((child) => child.type === "text" && !child.value.trim())
+  )
+    return null;
   const language =
     code?.type === "element"
       ? (code.properties.className as string[] | undefined)

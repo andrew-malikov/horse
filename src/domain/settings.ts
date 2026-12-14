@@ -29,6 +29,8 @@ export function isChatZone(server: string) {
 
 /** Choices that apply as soon as they change. */
 export type Preferences = {
+  readonly autoSettle?: boolean;
+  readonly statusMcp?: boolean;
   readonly spaceMcp?: boolean;
   readonly channelMcp?: boolean;
   readonly aiRouting?: boolean;

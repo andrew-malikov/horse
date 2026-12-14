@@ -382,7 +382,7 @@ Feature: Read and reply in threads
     And I select "Thread list on the right" in Spaces
     And I select "Anyone looked at why" in Spaces
     And I click "Move (4)"
-    And I move the selection to "Imbox"
+    And I choose the destination space "Imbox"
     Then the "Guest" space lists the thread "release notes"
     And the "Imbox" space lists "alice"
     And the "Imbox" space lists "ci-bot"
@@ -515,6 +515,16 @@ Feature: Read and reply in threads
     When I reply "By the entrance?"
     Then the replies show the message "By the entrance?"
 
+  Scenario: Track a thread from a channel
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    And I click "Add to space"
+    And I choose the destination space "Imbox"
+    And I show the "Spaces" list
+    Then the "Imbox" space lists the thread "Can you look at my deploy script?"
+
   Scenario: Replies to a direct message open in a bottom sheet
     Given the app is open
     When I show the "Channels" list
@@ -586,6 +596,21 @@ Feature: Read and reply in threads
     And I reply "On my way"
     Then I see the message "On my way"
 
+  Scenario: A thread exclusion survives switching automatic settling off and on
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And I click the thread header button "Disable auto-settling for this thread"
+    And I choose "Auto-settle after 30 days" in the spaces menu
+    And I choose "Auto-settle after 30 days" in the spaces menu
+    Then the thread header has an "Allow auto-settling after 30 days" button
+
+  Scenario: Open an unread thread from a pin in a different space
+    Given the app is open
+    When I open the channel picker for the "Imbox" space
+    And I choose "design" in the channel picker with the keyboard
+    And I open the unread thread "Thread list on the right" from the "design" pin
+    Then I see the message "Feels odd at first"
+
   Scenario: A settled thread waits in the settled list
     Given the app is open
     When I open the thread "Thread list on the right"
@@ -651,6 +676,23 @@ Feature: Read and reply in threads
     When I follow the message link "Design channel"
     Then I see the message "Thread list on the right"
     And I do not see the message "Feels odd at first"
+
+  Scenario: Move an already tracked thread from a link
+    Given the app is open with the design thread outside the loaded sidebar lists
+    When I follow the message link "Design reply"
+    And I click the thread header button "Move to space"
+    And I choose the destination space "Imbox"
+    Then the "Imbox" space lists the thread "Thread list on the right"
+
+  Scenario: Track a thread from a link to a reply
+    Given the app is open with the design thread unfollowed
+    When I follow the message link "Design reply"
+    And I click the thread header button "Add to space"
+    And I choose the destination space "Imbox"
+    Then the "Imbox" space lists the thread "Thread list on the right"
+    And the thread header has an "Settle" button
+    When I reload the app
+    Then the "Imbox" space lists the thread "Thread list on the right"
 
   Scenario Outline: A workspace thread or message link jumps to the linked post in Horse
     Given the app is open with the design thread outside the loaded sidebar lists

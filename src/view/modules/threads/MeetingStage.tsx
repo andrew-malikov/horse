@@ -636,23 +636,10 @@ export function MeetingStage({
             </div>
             {!header && <div className="flex flex-wrap justify-center gap-1 py-1">{actions}</div>}
             {panel && (
-              <aside className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <header className="flex items-center justify-between gap-2 p-3 pl-4 text-sm font-semibold">
-                  {panel === "chat" ? "Chat" : "Participants · " + people.length}
-                  {panel === "chat" && room.chat?.name && (
-                    <span className="bg-muted text-muted-foreground mr-auto truncate rounded-full px-2 py-1 text-xs">
-                      {room.chat.name}
-                    </span>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Close panel"
-                    onClick={() => setPanel(undefined)}
-                  >
-                    <X />
-                  </Button>
-                </header>
+              <aside
+                aria-label={panel === "chat" ? room.chat?.name || "Meeting chat" : "Participants"}
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+              >
                 {panel === "people" ? (
                   <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-3 pb-3">
                     <Input

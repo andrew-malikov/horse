@@ -152,9 +152,22 @@ export function SettingsDialog({
                     />
                   </Row>
                   <Row
+                    id="statusMcp"
+                    title="Profile status"
+                    description="Let local agents change your availability and set or clear your custom status."
+                  >
+                    <Checkbox
+                      id="statusMcp"
+                      checked={!!settings.statusMcp}
+                      onCheckedChange={(checked) =>
+                        send({ type: "preferences", preferences: { statusMcp: checked === true } })
+                      }
+                    />
+                  </Row>
+                  <Row
                     id="spaceMcp"
                     title="Spaces and threads"
-                    description="Let local agents read followed thread previews and joined channels, move and tag threads, edit space descriptions and tags, and pin channels."
+                    description="Let local agents read followed thread previews and joined channels, move, tag and settle threads, edit space descriptions and tags, and pin channels."
                   >
                     <Checkbox
                       id="spaceMcp"

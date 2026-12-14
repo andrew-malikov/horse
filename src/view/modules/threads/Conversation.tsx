@@ -1,3 +1,4 @@
+import { ThreadSpace } from "@view/modules/threads/ThreadSpace";
 import type { ChatDestination, Message } from "@domain/thread";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
@@ -425,6 +426,7 @@ function Replies({
 }) {
   // The thread's messages, root post included, once loaded.
   const thread = AppActor.useSelector((s) => s.context.messages[root.id]);
+  const details = AppActor.useSelector((s) => open && s.context.threadDetails[root.id]);
   const earlier = AppActor.useSelector((s) => s.context.older[root.id] !== undefined);
   const focused = AppActor.useSelector((s) => s.context.focused);
   const fetching = AppActor.useSelector((s) => s.context.fetching[root.id] !== undefined);
@@ -480,7 +482,8 @@ function Replies({
           className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007] data-[state=open]:duration-200 motion-reduce:animate-none"
         >
           <SheetHeader className="flex-row items-center justify-between px-5 py-2">
-            <SheetTitle>Thread</SheetTitle>
+            <SheetTitle className="mr-auto">Thread</SheetTitle>
+            {details && <ThreadSpace threadId={root.id} place={details.place} />}
             <SheetClose asChild>
               <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
                 <X />

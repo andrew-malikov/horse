@@ -31,6 +31,7 @@ import { StatusAvatar } from "@view/modules/threads/Avatar";
 import { formatUntil } from "@view/modules/threads/format";
 import { CustomStatusEmoji } from "@view/modules/threads/Markdown";
 
+import { accountKey } from "@view/preferences";
 import { CustomStatusForm } from "./CustomStatusForm";
 
 const hour = 3_600_000;
@@ -45,6 +46,7 @@ const dndFor: [string, (now: number) => number | undefined][] = [
 
 /** The connected user's picture; opens status and account actions. */
 export function ProfileMenu({ signIn }: { signIn: SignIn }) {
+  const server = AppActor.useSelector((s) => s.context.settings.server);
   const me = AppActor.useSelector((s) => s.context.me);
   const { send } = AppActor.useActorRef();
   const [open, setOpen] = useState(false);
@@ -52,6 +54,7 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
   const online = useRef<HTMLDivElement>(null);
   if (!me) return null;
 
+  const account = accountKey(server, me);
   const editStatus = (event: Event) => {
     event.preventDefault();
     setEditing(true);
@@ -122,7 +125,14 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
               </Button>
             </DropdownMenuItem>
           </div>
-          {editing && <CustomStatusForm current={me.customStatus} onClose={closeEditor} />}
+          {editing && (
+            <CustomStatusForm
+              key={account}
+              account={account}
+              current={me.customStatus}
+              onClose={closeEditor}
+            />
+          )}
           {!editing && me.customStatus && (
             <div className="px-2 pb-2 text-sm">
               <div className="flex items-center gap-2">

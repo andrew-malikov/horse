@@ -41,3 +41,19 @@ export function lastPage(account: string): Page | null {
   }
   return null;
 }
+
+export type StatusPreset = { emoji: string; emojiSrc?: string; text: string; minutes?: number };
+
+export function statusPresets(key: string): StatusPreset[] {
+  try {
+    const saved = JSON.parse(preference(key) ?? "[]");
+    return saved.filter(
+      (item: StatusPreset) =>
+        typeof item?.emoji === "string" &&
+        typeof item.text === "string" &&
+        (item.minutes === undefined || (Number.isSafeInteger(item.minutes) && item.minutes > 0)),
+    );
+  } catch {
+    return [];
+  }
+}

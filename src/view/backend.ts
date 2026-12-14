@@ -29,6 +29,7 @@ import type {
   MessageNotification,
   MessagePage,
   Place,
+  ThreadPlacement,
   PostAction,
   CustomStatus,
   Profile,
@@ -58,7 +59,7 @@ export type Backend = {
   readonly signIn: (server: string) => Promise<Connection | null>;
   readonly connect: (connection: Connection) => Promise<void>;
   readonly threads: (params: Place & { cursor?: string }) => Promise<ThreadPage>;
-  readonly place: (params: Place & { threadId: string }) => Promise<Thread>;
+  readonly place: (params: ThreadPlacement) => Promise<Thread>;
   readonly read: (params: { threadId: string; through: number }) => Promise<Thread | null>;
   readonly me: () => Promise<Profile>;
   readonly setStatus: (params: { status: Status; dndUntil?: number }) => Promise<Profile>;
@@ -96,6 +97,7 @@ export type Backend = {
   readonly reply: (params: Reply) => Promise<Message | null>;
   readonly submitDialog: (answer: DialogAnswer) => Promise<DialogResult>;
   readonly postAction: (params: PostAction) => Promise<void>;
+  readonly emojiImage: (name: string) => Promise<string | undefined>;
   readonly reactionEmojis: (term: string) => Promise<CustomEmojiPreview[]>;
   readonly download: (params: FileDownload) => Promise<string>;
   readonly notificationHistory: (params: HistoryRequest) => Promise<NotificationHistory>;
@@ -120,6 +122,7 @@ export type Update =
   | { type: "synced"; threads: Thread[]; removed: string[] }
   | { type: "online"; online: boolean }
   | { type: "notification"; notification: MessageNotification }
+  | { type: "profile" }
   | { type: "spacesChanged" }
   | { type: "channelsChanged" };
 
@@ -131,6 +134,7 @@ export const ConversationServices = createContext<Pick<
   | "requestScreenAccess"
   | "meetingAction"
   | "postAction"
+  | "emojiImage"
   | "reactionEmojis"
   | "download"
   | "draft"

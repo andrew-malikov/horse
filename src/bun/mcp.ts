@@ -47,6 +47,68 @@ export function channelServer(current?: Current) {
   return server;
 }
 
+type StatusAccount = Pick<
+  Awaited<ReturnType<typeof connectMattermost>>,
+  "setStatus" | "setCustomStatus"
+>;
+
+export function statusTools(
+  server: McpServer,
+  current: () => Promise<StatusAccount>,
+  changed: () => void,
+) {
+  const duration = z.number().int().positive().max(525600).optional();
+  server.registerTool(
+    "set_status",
+    {
+      description:
+        "Change your Mattermost availability. Optionally limit Do Not Disturb to a number of minutes.",
+      inputSchema: { status: z.enum(["online", "away", "dnd", "offline"]), minutes: duration },
+    },
+    async ({ status, minutes }) => {
+      if (minutes && status !== "dnd") throw new Error("Only dnd supports a duration.");
+      const profile = await (
+        await current()
+      ).setStatus({ status, dndUntil: minutes && Date.now() + minutes * 60_000 });
+      changed();
+      return result({ status: profile.status, dndUntil: profile.dndUntil });
+    },
+  );
+  server.registerTool(
+    "set_custom_status",
+    {
+      description:
+        "Set your Mattermost custom status using text and/or an emoji name without colons. Omit minutes to keep it indefinitely. Send only clear=true to remove it.",
+      inputSchema: {
+        text: z.string().trim().min(1).max(100).optional(),
+        emoji: z
+          .string()
+          .regex(/^[^\s:]+$/)
+          .optional(),
+        minutes: duration,
+        clear: z.boolean().optional(),
+      },
+    },
+    async ({ text, emoji, minutes, clear }) => {
+      if (clear ? text || emoji || minutes : !text && !emoji)
+        throw new Error("Provide text or emoji, or clear=true alone.");
+      await (
+        await current()
+      ).setCustomStatus({
+        status: clear
+          ? undefined
+          : {
+              text: text ?? "",
+              emoji: emoji ?? "speech_balloon",
+              until: minutes && Date.now() + minutes * 60_000,
+            },
+      });
+      changed();
+      return result({ success: true });
+    },
+  );
+}
+
 type Workspace = Pick<
   Awaited<ReturnType<typeof connectMattermost>>,
   "spaces" | "joinedChannels" | "recentThreads" | "editThreads"
@@ -109,7 +171,7 @@ export function spaceTools(
     "edit_threads",
     {
       description:
-        "Move and/or tag up to 100 threads atomically. spaceId is the destination. Supply fromSpaceId to avoid moving a thread filed since listing. Tags replace custom tags only. Omitted fields, mention tags and settled state are preserved.",
+        "Move, tag, settle or reopen up to 100 threads atomically. Set settled to true to settle or false to reopen. spaceId is the destination. Supply fromSpaceId to avoid moving a thread filed since listing. Tags replace custom tags only. Omitted fields and mention tags are preserved.",
       inputSchema: {
         edits: z
           .array(
@@ -118,11 +180,15 @@ export function spaceTools(
                 threadId: id,
                 spaceId: id.optional(),
                 fromSpaceId: id.optional(),
+                settled: z.boolean().optional(),
                 tags: tagList.optional(),
               })
               .refine(
-                (edit) => edit.spaceId !== undefined || edit.tags !== undefined,
-                "Specify spaceId or tags",
+                (edit) =>
+                  edit.spaceId !== undefined ||
+                  edit.tags !== undefined ||
+                  edit.settled !== undefined,
+                "Specify spaceId, tags or settled",
               ),
           )
           .min(1)

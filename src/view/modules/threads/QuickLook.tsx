@@ -31,9 +31,23 @@ function Handle({ name }: { name: string }) {
   );
 }
 
+// Pick the roomier side before the small loading state constrains the loaded card.
+function cardSide(trigger: HTMLButtonElement) {
+  const parent = trigger.closest('[data-slot="popover-content"]')?.getBoundingClientRect();
+  if (parent) {
+    // Nested cards have the same width as their parent.
+    if (window.innerWidth - parent.right >= parent.width + 12) return "right";
+    if (parent.left >= parent.width + 12) return "left";
+  }
+  const rect = trigger.getBoundingClientRect();
+  return rect.top > window.innerHeight - rect.bottom ? "top" : "bottom";
+}
+
 /** Opens a quick look from its child, the trigger. Fetches fresh details on each open. */
 export function QuickLook({ handle, children }: { handle: string; children: ReactNode }) {
   const lookUp = useContext(LookUpMention);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [side, setSide] = useState<ReturnType<typeof cardSide>>("bottom");
   const request = useRef<Promise<MentionTarget> | null>(null);
   const [details, setDetails] = useState<MentionTarget | null>();
   const time =
@@ -46,6 +60,7 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
           request.current = null;
           return;
         }
+        if (trigger.current) setSide(cardSide(trigger.current));
         setDetails(undefined);
         const pending = (request.current = lookUp(handle));
         void pending.then(
@@ -58,11 +73,16 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
         );
       }}
     >
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverTrigger ref={trigger} asChild>
+        {children}
+      </PopoverTrigger>
       <PopoverContent
         aria-label={`@${handle}`}
         align="start"
-        className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl p-0 text-sm"
+        side={side}
+        sideOffset={side === "right" || side === "left" ? 20 : 4}
+        collisionPadding={8}
+        className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-xl p-0 text-sm"
       >
         {details === undefined ? (
           <p className="text-muted-foreground animate-pulse p-4">Loading…</p>

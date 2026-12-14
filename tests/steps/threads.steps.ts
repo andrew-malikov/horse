@@ -340,6 +340,10 @@ Then("the composer shows the collapsed meeting", async ({ page }) => {
 
 Then("I can adjust the meeting volume while Alice speaks", async ({ page }) => {
   const row = currentMeeting(page);
+  await expect(row.getByRole("slider", { name: "Meeting volume" })).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("fixture-speaker", { detail: "alice" })),
+  );
   await expect(row.getByText("Alice Liddell speaking")).toBeVisible();
   await row.getByRole("slider", { name: "Meeting volume" }).fill("35");
   const audio = page.locator("video[data-fixture-audio]");
@@ -427,7 +431,7 @@ Then("I can raise my hand, react and send a meeting message", async ({ page }) =
   await meetSidebar(page).getByRole("textbox", { name: "Meeting message" }).fill("Back in five");
   await meetSidebar(page).getByRole("button", { name: "Send", exact: true }).click();
   await expect(meetSidebar(page).getByText("Back in five")).toBeVisible();
-  await meetSidebar(page).getByRole("button", { name: "Close panel" }).click();
+  await meetSidebar(page).getByRole("button", { name: "Meeting chat", pressed: true }).click();
 });
 Then(
   "the Meetings sidebar offers only {string} alongside the call",
@@ -497,7 +501,7 @@ Then("I can switch layouts and control recording and summaries", async ({ page }
   await slider.press("ArrowLeft");
   const audio = stage.locator("[data-fixture-audio]");
   await expect(audio).toHaveJSProperty("volume", 0.99);
-  await meetSidebar(page).getByRole("button", { name: "Close panel" }).click();
+  await meetSidebar(page).getByRole("button", { name: "Participants", pressed: true }).click();
   await stage.getByRole("button", { name: "Mute Alice Liddell for me", exact: true }).click();
   await expect(audio).toHaveJSProperty("volume", 0);
   await stage.getByRole("button", { name: "Unmute Alice Liddell for me" }).click();
@@ -869,6 +873,10 @@ Then("Escape returns me to the original command text", async ({ page }) => {
   await expect(commandInput(page)).toHaveValue("agents");
   await expect(commandInput(page)).toBeFocused();
 });
+
+Given("the app is open with the design thread unfollowed", ({ page }) =>
+  open(page, mockBackend(undefined, { followDesign: false })),
+);
 
 Given("the app is open with the design thread outside the loaded sidebar lists", ({ page }) => {
   const backend = mockBackend();
@@ -2053,6 +2061,17 @@ When("I open {string} from the {string} space", async ({ page }, channel, name) 
   await space(page, name).getByRole("button", { name: channel, exact: true }).click();
 });
 
+When("I open the unread thread {string} from the {string} pin", async ({ page }, text, channel) => {
+  const pin = page
+    .getByRole("navigation", { name: "Threads" })
+    .getByRole("button", { name: channel, exact: true });
+  await expect(pin).toHaveAccessibleDescription("1 unread thread");
+  await pin.hover();
+  await page.getByRole("button", { name: `${channel} pin actions` }).click();
+  await page.getByRole("menuitem", { name: new RegExp(text) }).click();
+  await expect(pin).toHaveAccessibleDescription("");
+});
+
 When("I unpin {string} from the {string} space", async ({ page }, channel, name) => {
   const item = space(page, name);
   await item.getByRole("button", { name: channel, exact: true }).hover();
@@ -2219,7 +2238,7 @@ When(
   },
 );
 
-When("I move the selection to {string}", async ({ page }, name) => {
+When("I choose the destination space {string}", async ({ page }, name) => {
   await page.getByRole("menuitem", { name, exact: true }).click();
 });
 
@@ -2349,6 +2368,12 @@ When("I dismiss mention suggestions with Escape", async ({ page }) => {
   await expect(suggestions).toBeHidden();
 });
 
+Then("Dave's notification shows the emoji", async ({ page }) => {
+  const notice = page.getByRole("button", { name: /Dave mentioned you/ });
+  await expect(notice.getByRole("img", { name: ":ship_it:" })).toBeVisible();
+  await expect(notice).toContainText("⚡ :unknown_emoji:");
+});
+
 When("Dave mentions me in the design thread", async ({ page }) => {
   await page.evaluate(() => {
     window.dispatchEvent(
@@ -2360,7 +2385,7 @@ When("Dave mentions me in the design thread", async ({ page }) => {
             senderId: "dave",
             kind: "mention",
             at: Date.now(),
-            text: "Feels odd at first",
+            text: "Feels odd at first :ship_it: :zap: :unknown_emoji:",
             conversationId: "e".repeat(26),
             postId: "f".repeat(26),
           },

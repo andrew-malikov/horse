@@ -133,19 +133,22 @@ export function fileThread(
           replies,
           lastViewedAt: thread.lastViewedAt,
           rootText: text,
-          place: { space, settled },
+          place: { space, settled, keepOpen: thread.keepOpen },
         },
       },
     }),
   };
 }
 
-/** Replaces the thread with the same id, or adds it in order of its latest post. */
+export const newestFirst = (a: Thread, b: Thread) => b.lastAt - a.lastAt;
 function upsert(threads: Thread[], thread: Thread) {
-  if (threads.some((t) => t.id === thread.id))
-    return threads.map((t) => (t.id === thread.id ? thread : t));
-  const index = threads.findIndex((t) => t.lastAt <= thread.lastAt);
-  return index < 0 ? [...threads, thread] : threads.toSpliced(index, 0, thread);
+  const index = threads.findIndex((t) => t.id === thread.id);
+  if (threads[index]?.lastAt === thread.lastAt) return threads.with(index, thread);
+  const next = threads.slice();
+  if (index >= 0) next.splice(index, 1);
+  const position = next.findIndex((t) => t.lastAt <= thread.lastAt);
+  next.splice(position < 0 ? next.length : position, 0, thread);
+  return next;
 }
 
 export function removeThreads(

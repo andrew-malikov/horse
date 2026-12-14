@@ -63,3 +63,20 @@ Feature: My profile from the titlebar
     And I press Escape
     Then my profile shows "On holiday"
     And my status is "Online"
+
+  Scenario: Reusing a saved custom status
+    Given the app is open
+    When I open my profile
+    And I clear my custom status
+    And I choose "Set custom status" in my profile
+    And I add a one-hour "Lunch" preset
+    And I press Escape
+    Then my profile does not show "Lunch"
+    When I choose "Set custom status" in my profile
+    And I use the "Lunch" preset at noon
+    Then my profile shows "Lunch"
+    And my custom status expires at one in the afternoon
+    When I choose "Edit custom status" in my profile
+    And I remove the "Lunch" preset
+    And I press Escape
+    Then my profile shows "Lunch"

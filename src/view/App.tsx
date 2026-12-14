@@ -1,4 +1,12 @@
-import { Archive, ArchiveRestore, ChevronLeft, ChevronRight } from "lucide-react";
+import { ThreadSpace } from "@view/modules/threads/ThreadSpace";
+import {
+  Archive,
+  ArchiveRestore,
+  Clock,
+  AlarmClockOff,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { fromCallback, fromPromise } from "xstate";
 
@@ -251,6 +259,9 @@ function Layout({ backend }: { backend: Backend }) {
                   <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
                     <PageHistoryButtons />
                     {meetingPage && <MeetingHeaderControls id={page.id} />}
+                    {page?.kind === "thread" && (details || place) && (
+                      <ThreadSpace threadId={page.id} place={place} />
+                    )}
                     {showConversation && page && place && (
                       <SettleButton threadId={page.id} place={place} />
                     )}
@@ -385,20 +396,43 @@ function PageHistoryButtons() {
 
 function SettleButton({ threadId, place }: { threadId: string; place: Place }) {
   const { send } = AppActor.useActorRef();
+  const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
+  const label = place.keepOpen
+    ? "Allow auto-settling after 30 days"
+    : "Disable auto-settling for this thread";
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={place.settled ? "Unsettle" : "Settle"}
-      onClick={() =>
-        send({
-          type: "place",
-          threadId,
-          place: { space: place.space, settled: !place.settled },
-        })
-      }
-    >
-      {place.settled ? <ArchiveRestore /> : <Archive />}
-    </Button>
+    <>
+      {autoSettle && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          title={label}
+          onClick={() =>
+            send({
+              type: "place",
+              threadId,
+              place: { space: place.space, settled: place.settled, keepOpen: !place.keepOpen },
+            })
+          }
+        >
+          {place.keepOpen ? <AlarmClockOff /> : <Clock />}
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={place.settled ? "Unsettle" : "Settle"}
+        onClick={() =>
+          send({
+            type: "place",
+            threadId,
+            place: { space: place.space, settled: !place.settled },
+          })
+        }
+      >
+        {place.settled ? <ArchiveRestore /> : <Archive />}
+      </Button>
+    </>
   );
 }

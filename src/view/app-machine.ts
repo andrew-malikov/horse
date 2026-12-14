@@ -10,6 +10,7 @@ import {
   type Message,
   type MessagePage,
   type Place,
+  type ThreadPlacement,
   type CustomStatus,
   type Profile,
   type Reply,
@@ -43,6 +44,7 @@ import {
   atLatest,
   fileThread,
   listing,
+  newestFirst,
   pageName,
   removeThreads,
   samePage,
@@ -112,14 +114,13 @@ const appSetup = setup({
       | { type: "more"; space: string }
       | { type: "spaces"; change?: SpaceChange }
       | { type: "settled" }
-      | { type: "place"; threadId: string; place: Place }
+      | { type: "place"; threadId: string; place: Place; follow?: boolean }
       | { type: "channels" }
       | ({ type: "setChannelMuted" } & ChannelMute)
       | { type: "viewChannel"; channelId: string }
       | { type: "readThread"; threadId: string }
       | { type: "focusChanged"; focused: boolean }
       | { type: "position"; id: string; anchor: Anchor | null }
-      | { type: "profile" }
       | { type: "status"; status: Status; dndUntil?: number }
       | { type: "setCustomStatus"; status?: CustomStatus }
       | { type: "logout" }
@@ -211,7 +212,13 @@ const appSetup = setup({
         context.older[threadId] !== undefined &&
         !messages?.some((message) => message.id === link.messageId);
       if (!messages || seekingReply) enqueue.raise({ type: "older", id: threadId });
-      else if (atLatest(page) && selectedThread(context)?.unread)
+      else if (
+        atLatest(page) &&
+        (selectedThread(context)?.unread ??
+          Object.values(context.counts).some((count) =>
+            count?.pinnedUnread?.some((t) => t.id === threadId),
+          ))
+      )
         enqueue.raise({ type: "readThread", threadId });
     }),
     /** Lists every expanded space not listed yet. */
@@ -274,7 +281,7 @@ const appSetup = setup({
     threads: fromPromise<ThreadPage, Place & { cursor?: string }>(async () => ({
       threads: [],
     })),
-    place: fromPromise<Thread, Place & { threadId: string }>(async () => {
+    place: fromPromise<Thread, ThreadPlacement>(async () => {
       throw new Error("No backend");
     }),
     read: fromPromise<Thread | null, { threadId: string; through: number }>(async () => {
@@ -527,7 +534,7 @@ export const appMachine = appSetup.createMachine({
               threads: [
                 ...list.threads,
                 ...event.output.threads.filter((t) => !list.threads.some((l) => l.id === t.id)),
-              ],
+              ].sort(newestFirst),
               cursor: event.output.cursor,
               listing: null,
             },
@@ -557,7 +564,7 @@ export const appMachine = appSetup.createMachine({
         if (running(self, id)) return;
         enqueue.spawnChild("place", {
           id,
-          input: { threadId: event.threadId, ...event.place },
+          input: { threadId: event.threadId, follow: event.follow, ...event.place },
         });
       }),
     },

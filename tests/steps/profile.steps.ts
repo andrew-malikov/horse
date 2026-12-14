@@ -64,3 +64,27 @@ When(
     await input.press("Enter");
   },
 );
+
+When("I add a one-hour {string} preset", async ({ page }, text: string) => {
+  await page.getByLabel("Status message").fill(text);
+  await page.getByRole("combobox", { name: "Clear after" }).click();
+  await page.getByRole("option", { name: "1 hour" }).click();
+  await page.getByRole("button", { name: "Add preset" }).click();
+});
+
+When("I use the {string} preset at noon", async ({ page }, text: string) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 15, 12));
+  await page.getByRole("button", { name: `Use ${text} preset` }).click();
+});
+
+Then("my custom status expires at one in the afternoon", async ({ page }) => {
+  const time = await page.evaluate(() =>
+    new Date(2026, 5, 15, 13).toLocaleTimeString(undefined, { timeStyle: "short" }),
+  );
+  await expect(page.getByRole("menu")).toContainText("Until " + time);
+});
+
+When("I remove the {string} preset", async ({ page }, text: string) => {
+  await page.getByRole("button", { name: `Remove ${text} preset` }).click();
+  await expect(page.getByRole("button", { name: `Use ${text} preset` })).toHaveCount(0);
+});
