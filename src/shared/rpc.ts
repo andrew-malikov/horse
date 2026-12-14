@@ -136,7 +136,12 @@ export type HorseRPC = {
       /** Current details for a person or group by @handle. */
       mention: { params: { handle: string }; response: MentionTarget };
     };
-    messages: { activateWindow: undefined; meetingPip: boolean; resume: undefined };
+    messages: {
+      activateWindow: undefined;
+      startWindowDrag: undefined;
+      meetingPip: boolean;
+      resume: undefined;
+    };
   };
   webview: {
     requests: { leaveMeetings: { params: void; response: void } };

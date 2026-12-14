@@ -104,3 +104,53 @@
     @apply bg-background text-foreground;
   }
 }
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes fade-start {
+  to {
+    --fade-start: 16px;
+  }
+}
+
+@keyframes fade-end {
+  from {
+    --fade-end: 16px;
+  }
+}
+
+.scroll-fade {
+  --fade-top: var(--fade-start);
+  --fade-bottom: var(--fade-end);
+  --visible-bottom: 100%;
+  animation:
+    fade-start linear both,
+    fade-end linear both;
+  animation-timeline: scroll(self);
+  animation-range:
+    0px 16px,
+    calc(100% - 16px) 100%;
+  mask-image: linear-gradient(
+    transparent,
+    black var(--fade-top),
+    black calc(var(--visible-bottom) - var(--fade-bottom)),
+    transparent var(--visible-bottom)
+  );
+}
+
+/* Reversed history starts at the newest message, just above the floating composer. */
+.scroll-fade-reverse {
+  --fade-top: var(--fade-end);
+  --fade-bottom: var(--fade-start);
+  --visible-bottom: calc(100% - var(--composer, 0px));
+}

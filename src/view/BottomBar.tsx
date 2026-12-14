@@ -6,7 +6,7 @@ import { MeetingPipToggle } from "./modules/threads/Meeting";
 
 export function BottomBar({ sidebar, onSettings }: { sidebar: boolean; onSettings: () => void }) {
   return (
-    <footer className="bg-background text-muted-foreground flex h-8 shrink-0 items-center gap-0.5 border-t px-2 select-none">
+    <footer className="bg-background text-muted-foreground flex h-8 shrink-0 items-center gap-0.5 px-2 select-none">
       <Button
         variant="ghost"
         size="icon-sm"

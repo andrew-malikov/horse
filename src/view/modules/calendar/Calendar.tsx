@@ -18,6 +18,7 @@ import {
   type CalendarEvent,
   type CalendarRange,
 } from "@domain/calendar";
+import { WindowDragSpace } from "@view/WindowDragSpace";
 import type { Backend } from "@view/backend";
 import { Popover, PopoverTrigger, PopoverContent } from "@view/components/ui/popover";
 import { Button } from "@view/components/ui/button";
@@ -262,6 +263,7 @@ export function Calendar({
               <CalendarDays className="@min-[38rem]:hidden" />
               <span className="hidden @min-[38rem]:inline">Today</span>
             </Button>
+            <WindowDragSpace start={backend.startWindowDrag} />
             <div className="electrobun-webkit-app-region-no-drag bg-muted ml-auto flex shrink-0 items-center rounded-md p-0.5">
               <ToggleGroup.Root
                 type="single"

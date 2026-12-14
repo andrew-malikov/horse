@@ -1,7 +1,7 @@
 import type { ElectrobunConfig } from "electrobun";
 
 export default {
-  scripts: { postBuild: "scripts/build-pip.ts" },
+  scripts: { postBuild: "scripts/build-windows.ts" },
   app: {
     name: "Horse",
     identifier: "dev.horse.app",

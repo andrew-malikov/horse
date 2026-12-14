@@ -6,6 +6,15 @@ export const formatTime = (at: number) =>
     timeStyle: "short",
   });
 
+export function bubbleReactions(reactions: Message["reactions"], mine: ReadonlySet<string>) {
+  const entries = Object.entries(reactions ?? {});
+  const shown = entries
+    .sort(([, a], [, b]) => b.length - a.length)
+    .filter(([name], index) => index < 5 || mine.has(name))
+    .sort(([a], [b]) => Number(mine.has(b)) - Number(mine.has(a)));
+  return { shown, hidden: entries.length - shown.length };
+}
+
 const units = [
   ["d", 86_400_000],
   ["h", 3_600_000],

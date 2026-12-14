@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import type { Message } from "@domain/thread";
 
-import { continues, formatAge, messageRows } from "./format";
+import { bubbleReactions, continues, formatAge, messageRows } from "./format";
 
 it("formats age in the largest whole unit", () => {
   const now = 1_000_000_000;
@@ -45,4 +45,20 @@ it("keeps bulk membership changes together without hiding unread or different ev
     "c",
   );
   expect(rows.map(({ posts }) => posts.map(({ id }) => id))).toEqual([["a", "b"], ["c"], ["d"]]);
+});
+
+it("shows my reactions first alongside the five most popular, even with many ties", () => {
+  const reactions = {
+    a: ["alice"],
+    b: ["bob"],
+    c: ["alice"],
+    d: ["bob"],
+    e: ["alice"],
+    eyes: ["me"],
+    heart: ["me", "bob"],
+    tada: ["alice", "bob", "dave"],
+  };
+  const { shown, hidden } = bubbleReactions(reactions, new Set(["eyes", "heart"]));
+  expect(hidden).toBe(2);
+  expect(shown.map(([name]) => name)).toEqual(["heart", "eyes", "tada", "a", "b", "c"]);
 });

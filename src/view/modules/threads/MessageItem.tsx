@@ -20,7 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/too
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
-import { formatTime, isLong } from "./format";
+import { bubbleReactions, formatTime, isLong } from "./format";
 import { CustomStatusEmoji, Markdown, MarkdownPreview } from "./Markdown";
 import { MeetingLink } from "./Meeting";
 import { BotMenu } from "./BotMenu";
@@ -488,10 +488,7 @@ function Reactions({
   className?: string;
 }) {
   const mine = new Set(m.myReactions);
-  const ranked = Object.entries(m.reactions ?? {}).sort(
-    ([left, a], [right, b]) =>
-      Number(mine.has(right)) - Number(mine.has(left)) || b.length - a.length,
-  );
+  const { shown: ranked, hidden } = bubbleReactions(m.reactions, mine);
   if (ranked.length === 0) return null;
   const emoji = (name: string) => <MarkdownPreview text={`:${name}:`} emojis={m.emojis} />;
   return (
@@ -529,6 +526,7 @@ function Reactions({
               {emoji(name)}
             </Button>
           ))}
+          {hidden > 0 && <span className="px-1 text-muted-foreground">+{hidden}</span>}
           <AddReactionButton message={m} action={action} />
         </BubbleReactions>
       </TooltipTrigger>

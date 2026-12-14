@@ -1,5 +1,41 @@
 #import <AppKit/AppKit.h>
 
+static NSEvent *titleBarPress;
+
+// A transparent macOS title bar still lets AppKit start a drag independently
+// of Electrobun. Decide from the initial press, before NSWindow handles it.
+void restrictWindowDrag(NSWindow *window) {
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        __weak NSWindow *main = window;
+        window.movable = NO;
+        NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp;
+        [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent *(NSEvent *event) {
+            titleBarPress = nil;
+            NSWindow *target = main;
+            if (target && event.window == target && event.type == NSEventTypeLeftMouseDown) {
+                // Match the 80 x 40 traffic light area in App.tsx.
+                NSRect controls = NSMakeRect(0, NSHeight(target.frame) - 40, 80, 40);
+                target.movable = NSPointInRect(event.locationInWindow, controls);
+                if (!target.movable && event.locationInWindow.y >= NSMinY(controls)) {
+                    titleBarPress = event;
+                }
+            }
+            return event;
+        }];
+    });
+}
+
+// Only the web view knows which part of the title bar is clear of controls.
+void startWindowDrag(NSWindow *window) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSEvent *press = titleBarPress;
+        titleBarPress = nil;
+        if (press.window != window || !(NSEvent.pressedMouseButtons & 1)) return;
+        window.movable = YES;
+        [window performWindowDragWithEvent:press];
+    });
+}
+
 // Electrobun creates an NSWindow. Only an NSPanel can receive clicks without
 // activating Horse. Keep the browser owned by Electrobun and borrow its view.
 @interface HorsePipPanel : NSPanel

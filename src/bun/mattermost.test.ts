@@ -623,6 +623,7 @@ it("routes a private bot menu and its dialog back through the originating DM", a
 });
 
 it("loads a mentioned user as offline when Mattermost has no status entry", async () => {
+  let emptyAvatar = false;
   const json = (data: unknown, init?: ResponseInit) =>
     Response.json(data, { ...init, headers: { "Content-Type": "application/json" } });
   const server = Bun.serve({
@@ -630,6 +631,8 @@ it("loads a mentioned user as offline when Mattermost has no status entry", asyn
     port: 0,
     fetch(request) {
       const { pathname } = new URL(request.url);
+      if (pathname === "/api/v4/users//image") emptyAvatar = true;
+      if (pathname === "/api/v4/users/usernames") return json([{ id: "", username: "group" }]);
       if (pathname === "/api/v4/users/me") return json({ id: "me" });
       if (pathname === "/api/v4/users/me/teams") return json([]);
       if (pathname === "/api/v4/users/username/alice") return json({ id: "a", username: "alice" });
@@ -657,6 +660,8 @@ it("loads a mentioned user as offline when Mattermost has no status entry", asyn
     noop,
   );
   try {
+    await client.mentionPeople(["group"]);
+    expect(emptyAvatar).toBe(false);
     expect(await client.mention("alice")).toMatchObject({ username: "alice", status: "offline" });
   } finally {
     client.close();
@@ -761,7 +766,7 @@ it("publishes mentions routed into an already listed space while paging Guest", 
     last_viewed_at: 0,
     unread_mentions: mentions,
     reply_count: 1,
-    post: { id, channel_id: "chat", message: id, create_at: at },
+    post: { id, channel_id: id === "0" ? "restricted" : "chat", message: id, create_at: at },
   });
   const json = (data: unknown) =>
     Response.json(data, { headers: { "Content-Type": "application/json" } });
@@ -772,6 +777,11 @@ it("publishes mentions routed into an already listed space while paging Guest", 
       const { pathname, searchParams } = new URL(request.url);
       if (pathname.endsWith("/users/me")) return json({ id: "me", username: "me" });
       if (pathname.endsWith("/teams")) return json([{ id: "team" }]);
+      if (pathname.endsWith("/channels/restricted"))
+        return Response.json(
+          { status_code: 403, id: "api.context.permissions.app_error", message: "Forbidden" },
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        );
       if (pathname.endsWith("/channels/chat")) return json({ name: "chat", type: "O" });
       if (pathname.endsWith("/threads")) {
         if (searchParams.get("unread") === "true") return json({ threads: [] });
@@ -810,6 +820,8 @@ it("publishes mentions routed into an already listed space while paging Guest", 
     expect(imbox.threads).toHaveLength(0);
     const guest = { space: "guest", settled: false };
     const first = await client.threads(guest);
+    expect(first.threads).toHaveLength(30);
+    expect(first.threads[0]?.channel).toBe("Unavailable channel");
     const next = await client.threads({ ...guest, cursor: first.cursor });
     expect(next.threads.map((t) => t.id)).toEqual(["plain"]);
     expect(client.counts().imbox?.open).toBe(1);

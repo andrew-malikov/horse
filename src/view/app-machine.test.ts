@@ -440,6 +440,56 @@ describe("appMachine reconnecting", () => {
 });
 
 describe("appMachine with a live server", () => {
+  it("keeps unchanged channel history bounded across repeated resumes", async () => {
+    const actor = start(noReply, undefined, {
+      posts: async ({ cursor }) => {
+        const at = Number(cursor ?? 100);
+        return {
+          messages: [{ id: String(at), at, text: "post", user: "me", username: "me" }],
+          cursor: at > 1 ? String(at - 1) : undefined,
+        };
+      },
+    });
+    await waitFor(actor, (s) => guest(s)?.length === 2);
+    actor.send({ type: "selectChannel", channelId: "chat" });
+    await waitFor(actor, (s) => !!s.context.messages.chat);
+    for (let i = 0; i < 20; i++) {
+      actor.send({ type: "resume" });
+      // oxlint-disable-next-line no-await-in-loop -- each resume follows a completed refresh
+      await waitFor(actor, (s) => !s.context.fetching.chat);
+    }
+    expect(actor.getSnapshot().context.messages.chat).toHaveLength(1);
+    expect(actor.getSnapshot().context.older.chat).toBe("99");
+    actor.stop();
+  });
+
+  it("keeps older replies behind the cursor when new replies shift a page", async () => {
+    const reply = (id: string, at: number) => ({ id, at, text: id, user: "me", username: "me" });
+    const before = reply("before", 1);
+    const first = reply("first", 2);
+    const second = reply("second", 2);
+    const newest = reply("new", 3);
+    let resumed = false;
+    const actor = start(noReply, undefined, {
+      messages: async ({ cursor }) => {
+        if (cursor === "first") return { messages: [before] };
+        if (cursor === "second") return { messages: [before, first] };
+        return resumed
+          ? { messages: [second, newest], cursor: "second" }
+          : { messages: [first, second], cursor: "first" };
+      },
+    });
+    await waitFor(actor, (s) => !!s.context.messages.a);
+    resumed = true;
+    actor.send({ type: "resume" });
+    const refreshed = await waitFor(actor, (s) => !s.context.fetching.a);
+    expect(refreshed.context.messages.a).toEqual([first, second, newest]);
+    actor.send({ type: "older", id: "a" });
+    const older = await waitFor(actor, (s) => !s.context.fetching.a);
+    expect(older.context.messages.a).toContainEqual(before);
+    actor.stop();
+  });
+
   it("catches up a channel and its inline replies across pages without dropping history or a live post", async () => {
     const msg = (id: string, at: number, text = id): Message => ({
       id,

@@ -6,13 +6,25 @@ import { BrowserWindow } from "electrobun/main/browser-window";
 import type { PipRPC } from "@shared/rpc";
 import { meetingPreviewSize } from "@domain/meeting";
 
-export function meetingPip(main: BrowserWindow, visibility: (visible: boolean) => void) {
-  const panel =
-    process.platform === "darwin"
-      ? dlopen(join(dirname(process.execPath), "../Frameworks/HorsePip.dylib"), {
-          setPipVisible: { args: ["ptr", "bool"], returns: "void" },
-        }).symbols
-      : undefined;
+const macWindow =
+  process.platform === "darwin"
+    ? dlopen(join(dirname(process.execPath), "../Frameworks/HorseWindows.dylib"), {
+        startWindowDrag: { args: ["ptr"], returns: "void" },
+        restrictWindowDrag: { args: ["ptr"], returns: "void" },
+        setPipVisible: { args: ["ptr", "bool"], returns: "void" },
+      }).symbols
+    : undefined;
+
+export function startWindowDrag(main: BrowserWindow) {
+  if (main.ptr) macWindow?.startWindowDrag(main.ptr);
+}
+
+export function configureWindows(main: BrowserWindow, visibility: (visible: boolean) => void) {
+  if (main.ptr) macWindow?.restrictWindowDrag(main.ptr);
+  return meetingPip(main, visibility);
+}
+
+function meetingPip(main: BrowserWindow, visibility: (visible: boolean) => void) {
   let pip: BrowserWindow | undefined;
   let focused = true;
   let enabled = false;
@@ -57,12 +69,12 @@ export function meetingPip(main: BrowserWindow, visibility: (visible: boolean) =
       pip.setAlwaysOnTop(true);
       pip.setVisibleOnAllWorkspaces(true);
       pip.on("close", () => {
-        if (visible && pip?.ptr) panel?.setPipVisible(pip.ptr, false);
+        if (visible && pip?.ptr) macWindow?.setPipVisible(pip.ptr, false);
         pip = undefined;
         setVisible(false);
       });
     }
-    if (panel && pip?.ptr) panel.setPipVisible(pip.ptr, show);
+    if (macWindow && pip?.ptr) macWindow.setPipVisible(pip.ptr, show);
     else if (show) pip?.showInactive();
     else pip?.hide();
     visibility(show);

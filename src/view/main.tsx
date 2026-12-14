@@ -103,6 +103,7 @@ const app = (
       savedMessages: (offset) => rpc.request.savedMessages({ offset }),
       messages: (params) => rpc.request.messages(params),
       resolveLink: (href) => rpc.request.resolveLink(href),
+      startWindowDrag: () => rpc.send.startWindowDrag(undefined),
       activateWindow: () => rpc.send.activateWindow(undefined),
       meetingPip: (onVisibility) => {
         pipVisible = onVisibility;

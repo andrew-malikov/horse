@@ -94,7 +94,7 @@ export function ChannelList() {
           </Button>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {shown?.map((category) => (
           <ChannelCategory
             key={category.name}

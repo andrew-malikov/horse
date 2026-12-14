@@ -19,7 +19,7 @@ import { saveDownload } from "./download";
 import { log, openLog, setDebug } from "../log";
 import { verifyBrowserLogin } from "../mattermost/session";
 import { connectMattermost } from "./mattermost";
-import { meetingPip } from "./meeting-pip";
+import { configureWindows, startWindowDrag } from "./windows";
 import { signIn } from "./sign-in";
 import { openStore } from "./store";
 
@@ -188,6 +188,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
     }),
     messages: {
       activateWindow: () => main.activate(),
+      startWindowDrag: () => startWindowDrag(main),
       meetingPip: (active) => setMeetingPip(active),
       resume,
     },
@@ -203,7 +204,7 @@ const main = new BrowserWindow({
   trafficLightOffset: { x: 4, y: 4 },
 });
 
-const setMeetingPip = meetingPip(main, (visible) => rpc.send.pipVisible(visible));
+const setMeetingPip = configureWindows(main, (visible) => rpc.send.pipVisible(visible));
 
 // The view handles workspace navigation. Other links open in the system browser.
 electrobunEventEmitter.on(

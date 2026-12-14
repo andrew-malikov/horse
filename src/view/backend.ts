@@ -84,6 +84,7 @@ export type Backend = {
   readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;
+  readonly startWindowDrag?: () => void;
   readonly activateWindow?: () => void;
   readonly meetingPip?: (onVisibility: (visible: boolean) => void) => () => void;
   readonly meetingRoom: (href: string) => Promise<MeetingRoom>;
@@ -157,8 +158,8 @@ export type ConversationQuery = {
   id: string;
   channel: boolean;
   cursor?: string;
-  /** During catch-up, page back through the oldest reply or channel post already shown. */
-  through?: number;
+  /** Refresh through the oldest loaded post, or the full history if already loaded. */
+  through?: { id: string; at: number; cursor: string } | null;
 };
 
 export async function fetchConversation(
@@ -166,7 +167,8 @@ export async function fetchConversation(
   { id, channel, cursor, through }: ConversationQuery,
   signal: AbortSignal,
 ): Promise<MessagePage> {
-  const messages: Message[] = [];
+  // Pages arrive newest first. Preserve chronological order even across timestamp ties.
+  const pages: MessagePage["messages"][] = [];
   let thread: MessagePage["thread"];
   for (;;) {
     signal.throwIfAborted();
@@ -176,14 +178,22 @@ export async function fetchConversation(
       : backend.messages({ threadId: id, cursor }));
     if (page.cursor !== undefined && page.cursor === cursor)
       throw new Error("Mattermost returned the same page twice.");
-    messages.push(...page.messages);
     thread = page.thread ?? thread;
+    // A refresh can straddle a page boundary. Leave older posts for explicit pagination.
+    const boundary = through ? page.messages.findIndex((message) => message.id === through.id) : -1;
+    pages.push(boundary < 0 ? page.messages : page.messages.slice(boundary));
     if (
       through === undefined ||
+      boundary >= 0 ||
       page.cursor === undefined ||
-      page.messages.some((message) => message.id !== id && message.at < through)
+      // The oldest loaded post may have been deleted.
+      (through && page.messages.some((message) => message.id !== id && message.at < through.at))
     ) {
-      return { messages, cursor: page.cursor, thread };
+      return {
+        messages: pages.reverse().flat(),
+        cursor: boundary >= 0 ? through?.cursor : page.cursor,
+        thread,
+      };
     }
     cursor = page.cursor;
   }

@@ -105,11 +105,13 @@ export async function connectMattermost(
   const username = cached(async (id) => fullName(await userById(id)));
   const picture = cached((id) => fetchImage(client, client.getProfilePictureUrl(id, 0)));
   // A missing picture leaves the initials in its place.
-  const avatar = (userId: string) =>
-    picture(userId).catch((error) => {
+  const avatar = async (userId: string) => {
+    if (!userId) return undefined;
+    return picture(userId).catch((error) => {
       log.error("mattermost", "avatar", { error });
       return undefined;
     });
+  };
   async function uploadFiles(channel_id: string, uploads: readonly Upload[]) {
     const form = new FormData();
     form.append("channel_id", channel_id);
@@ -247,7 +249,12 @@ export async function connectMattermost(
       unread,
       tags: customTags ? [...new Set([...(tags ?? []), ...customTags])] : tags,
       lastViewedAt: last_viewed_at,
-      ...(await channelOf(post.channel_id)),
+      ...(await channelOf(post.channel_id).catch((error: unknown) => {
+        // Followed threads can outlive access to their channel.
+        if (error instanceof ClientError && error.status_code === 403)
+          return { channel: "Unavailable channel" };
+        throw error;
+      })),
       text: postText(post),
       emojis: await emojis(post),
       replies: reply_count,

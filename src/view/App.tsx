@@ -15,6 +15,7 @@ import { parseChatLink, type Place } from "@domain/thread";
 import { Alert, AlertDescription } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
 import { SidebarProvider } from "./components/ui/sidebar";
+import { WindowDragSpace } from "./WindowDragSpace";
 import { BottomBar } from "./BottomBar";
 import { chime, enableAudio } from "./chime";
 import { pageName, selectedThread } from "./inbox";
@@ -221,8 +222,9 @@ function Layout({ backend }: { backend: Backend }) {
             <main className="relative flex min-w-0 flex-1 flex-col">
               {/* Titlebar: macOS draws the window buttons over the left padding. */}
               <header
-                className={`electrobun-webkit-app-region-drag @container flex shrink-0 items-center pl-20 text-sm font-semibold select-none ${meetingPage ? "min-h-10 flex-wrap" : "h-10"}`}
+                className={`@container relative flex shrink-0 items-center pl-20 text-sm font-semibold select-none ${meetingPage ? "min-h-10 flex-wrap" : "h-10"}`}
               >
+                <div className="electrobun-webkit-app-region-drag absolute top-0 left-0 h-10 w-20" />
                 {channelId && name ? (
                   <button
                     type="button"
@@ -276,7 +278,11 @@ function Layout({ backend }: { backend: Backend }) {
                     className="electrobun-webkit-app-region-no-drag mx-2 flex shrink-0 flex-wrap items-center gap-1 @max-[40rem]:order-last @max-[40rem]:mx-0 @max-[40rem]:basis-full @max-[40rem]:justify-center"
                   />
                 )}
-                {calendarPage && <div ref={setCalendarHeader} className="min-w-0 flex-1" />}
+                {calendarPage ? (
+                  <div ref={setCalendarHeader} className="min-w-0 flex-1" />
+                ) : (
+                  <WindowDragSpace start={backend.startWindowDrag} />
+                )}
                 <div className="electrobun-webkit-app-region-no-drag mr-2 ml-auto flex items-center gap-1">
                   {account && (
                     <TodayMeetings

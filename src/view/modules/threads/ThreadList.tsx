@@ -185,8 +185,7 @@ export function Sidebar({
   const [creating, setCreating] = useState(false);
   return (
     <SidebarRoot side="right" className="absolute h-full">
-      {/* Keeps the window draggable from the sidebar's top edge, level with the titlebar. */}
-      <SidebarHeader className="electrobun-webkit-app-region-drag min-h-10 shrink-0 flex-row items-center justify-start py-1">
+      <SidebarHeader className="min-h-10 shrink-0 flex-row items-center justify-start py-1">
         <ToggleGroup.Root
           type="single"
           value={list}
@@ -304,7 +303,7 @@ export function Sidebar({
             <SettledToggle />
           </div>
         ))}
-      <SidebarContent>
+      <SidebarContent className={list === "spaces" ? "scroll-fade" : undefined}>
         {list === "meet" && (isMobile ? openMobile : open) && (
           <MeetSidebar>
             <TodayCalendar backend={backend} />

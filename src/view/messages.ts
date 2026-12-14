@@ -94,7 +94,12 @@ export function requestMessages(
   if (refresh && event.retry && !loaded && id !== context.page?.id) return;
   if (!refresh && loaded && cursor === undefined) return;
   const channel = !!context.channelHistory[id];
-  const oldest = loaded?.find((message) => channel || message.id !== id);
+  let through;
+  if (refresh && loaded) {
+    const oldest = loaded.find((message) => !message.ephemeral && (channel || message.id !== id));
+    if (cursor === undefined) through = null;
+    else if (oldest) through = { id: oldest.id, at: oldest.at, cursor };
+  }
   return {
     fetching: {
       ...context.fetching,
@@ -109,7 +114,7 @@ export function requestMessages(
       id,
       channel,
       cursor: refresh ? undefined : cursor,
-      through: refresh && loaded ? (oldest?.at ?? -Infinity) : undefined,
+      through,
     },
   };
 }

@@ -81,7 +81,7 @@ export function Conversation({
       <div
         key={id}
         ref={historyRef}
-        className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
+        className="flex min-h-0 flex-1 flex-col-reverse scroll-fade scroll-fade-reverse overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
         inert={!!openRoot}
       >
         <MessageList
@@ -492,7 +492,7 @@ function Replies({
           </SheetHeader>
           <div
             ref={historyRef}
-            className="isolate flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
+            className="isolate flex min-h-0 flex-col-reverse scroll-fade scroll-fade-reverse overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
           >
             <div className="shrink-0 px-5 py-4">
               <ul aria-label="Original message">
