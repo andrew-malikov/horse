@@ -97,15 +97,17 @@ it("lists guest threads newest first across teams, fetching older ones only as t
   );
 });
 
-it("keeps a filed thread where it was put, unsettling it when a new message arrives", () => {
-  // Arrange
-  const store = tempStore();
+it("keeps ordinary replies settled unless reopening on every reply is enabled", () => {
+  const db = openStore(":memory:");
+  const store = db.account("me");
   store.saveThread({ id: "t", lastAt: 1, data: "{}" });
   store.place("t", { space: "imbox", settled: true });
 
-  // Act
-  const resaved = store.saveThread({ id: "t", lastAt: 1, data: "{}" });
-  const replied = store.saveThread({ id: "t", lastAt: 2, data: "{}" });
+  const ordinary = store.saveThread({ id: "t", lastAt: 2, data: "{}" });
+  expect(ordinary).toMatchObject({ space: "imbox", settled: true });
+  db.setPreferences({ reopenOnMentionsOnly: false });
+  const resaved = store.saveThread({ id: "t", lastAt: 2, data: "{}" });
+  const replied = store.saveThread({ id: "t", lastAt: 3, data: "{}" });
 
   // Assert
   expect(resaved).toMatchObject({ space: "imbox", settled: true });
@@ -141,7 +143,7 @@ it("settles inactive threads per account, respecting exclusions and manual reope
   expect(store.thread("kept")?.settled).toBe(true);
   expect(store.saveThread({ ...old, id: "kept", lastAt: now })).toMatchObject({
     space: "imbox",
-    settled: false,
+    settled: true,
   });
   store.autoSettle(Date.now() + month);
   expect(store.thread("old")?.settled).toBe(true);

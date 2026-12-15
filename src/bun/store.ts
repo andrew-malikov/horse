@@ -33,7 +33,7 @@ type Cookies = Pick<Connection, "token" | "session" | "antibot">;
 const noCookies: Cookies = { token: "", session: "", antibot: "" };
 
 const pageSize = 30;
-type MentionListener = (row: Filed, unmatched: boolean) => void;
+type MentionListener = (row: Filed, unmatched: boolean, reopenAfter?: number) => void;
 
 /** A server thread as Horse keeps it: `data` is the server's own JSON, read back as is. */
 export type Stored = {
@@ -182,6 +182,7 @@ export function openStore(path: string) {
       collapsedChannelCategories: JSON.parse(get("collapsedChannelCategories") ?? "[]"),
       channelOrder: JSON.parse(get("channelOrder") ?? "[]"),
       hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
+      reopenOnMentionsOnly: get("reopenOnMentionsOnly") !== "false",
       autoSettle: get("autoSettle") !== "false",
       hideEmpty: get("hideEmpty") === "true",
       server: get("server") ?? "",
@@ -277,13 +278,12 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
       .map(({ spaceId, channels }) => ({ spaceId, channelIds: JSON.parse(channels) }));
   };
 
-  // A thread that got a new message comes back from wherever the user settled it.
   const saveThread = ({ id, lastAt, data, mention }: Stored) => {
     const previous =
       mention &&
       db
-        .query<{ count: number }, [string, string]>(
-          "select coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
+        .query<{ count: number; last_at: number }, [string, string]>(
+          "select last_at, coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
         )
         .get(owner, id);
     const fresh = !!mention && JSON.parse(data).unread_mentions > (previous?.count ?? 0);
@@ -298,7 +298,9 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
            on conflict (owner, id) do update set
              space = case when threads.space = 'guest' and ?5 is not null
                then excluded.space else space end,
-             settled = settled and excluded.last_at <= last_at,
+             settled = settled and (excluded.last_at <= last_at or not exists (
+               select 1 from settings where key = 'reopenOnMentionsOnly' and value = 'false'
+             )),
              last_at = excluded.last_at,
              data = excluded.data
            returning ${columns}`,
@@ -306,7 +308,13 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
         .get(id, owner, lastAt, data, destination ?? null)!,
     );
     // Backfill tags on older caches without routing an already-seen mention.
-    if (mention && (fresh || !row.tags)) onMention?.(row, fresh && !destination);
+    if (mention && (fresh || !row.tags)) {
+      const reopenAfter =
+        fresh && row.settled && previous && lastAt > previous.last_at
+          ? previous.last_at
+          : undefined;
+      onMention?.(row, fresh && !destination, reopenAfter);
+    }
     return row;
   };
   const horizon = (teamId: string) =>

@@ -13,18 +13,23 @@ export type Classify = (
   prompt: string,
 ) => Promise<string>;
 
-function mentionTags(text: string, username: string, groups: ReadonlySet<string>) {
+function matchMention(text: string, username: string, groups: ReadonlySet<string>) {
   const handles = new Set(
     Array.from(
       text.replace(/```[\s\S]*?```|`[^`]*`/g, "").matchAll(/(?<![\w.+-])@([\w.-]*[\w-])/g),
       (match) => match[1]!.toLowerCase(),
     ),
   );
-  if (handles.has(username.toLowerCase())) return [];
-  const tags = [...handles]
-    .filter((name) => groups.has(name) || ["channel", "here", "all"].includes(name))
-    .map((name) => "@" + name);
-  return tags.length ? tags : undefined;
+  if (handles.has(username.toLowerCase())) return { tags: [], text, targeted: true };
+  const names = [...handles].filter(
+    (name) => groups.has(name) || ["channel", "here", "all"].includes(name),
+  );
+  if (!names.length) return;
+  return {
+    tags: names.map((name) => "@" + name),
+    text,
+    targeted: names.some((name) => groups.has(name)),
+  };
 }
 
 export function destinations(spaces: Space[]) {
@@ -49,7 +54,7 @@ export function routingPrompt(
 // so work backwards through unread replies until we find our own handle or group.
 export function mentionReader(client: Client4, me: { id: string; username: string }) {
   let membership: { until: number; names: Set<string> } | undefined;
-  return async (raw: UserThreadWithPost, live?: Post) => {
+  return async (raw: UserThreadWithPost, live?: Post, reopenAfter?: number) => {
     const { id, post: root } = raw;
     if (!membership || membership.until < Date.now()) {
       const groups = await client.getGroupsByUserId(me.id).catch(() => []);
@@ -59,14 +64,20 @@ export function mentionReader(client: Client4, me: { id: string; username: strin
       };
     }
     const groups = membership.names;
-    const match = (post: Post) => {
-      const text = post.message ?? "";
-      const tags = mentionTags(text, me.username, groups);
-      return tags && { tags, text };
-    };
-    if (live && live.create_at === Math.max(raw.last_reply_at, root.create_at))
-      return match(live) ?? { tags: [], text: live.message };
-    if (raw.reply_count && raw.last_reply_at > raw.last_viewed_at) {
+    const match = (post: Post) => matchMention(post.message ?? "", me.username, groups);
+    const since = Math.max(raw.last_viewed_at, reopenAfter ?? 0);
+    let broadcast: ReturnType<typeof match>;
+    if (
+      live &&
+      live.create_at > since &&
+      live.create_at === Math.max(raw.last_reply_at, root.create_at)
+    ) {
+      const found = match(live);
+      if (reopenAfter === undefined || found?.targeted)
+        return found ?? { tags: [], text: live.message, targeted: false };
+      broadcast = found;
+    }
+    if (raw.reply_count && raw.last_reply_at > since) {
       let before: Post | undefined;
       for (;;) {
         // oxlint-disable-next-line no-await-in-loop -- each older page starts at the previous page's last reply
@@ -77,12 +88,13 @@ export function mentionReader(client: Client4, me: { id: string; username: strin
           fromCreateAt: before?.create_at,
         });
         const replies = Object.values(posts)
-          .filter((p) => p.id !== id && p.create_at > raw.last_viewed_at)
+          .filter((p) => p.id !== id && p.create_at > since)
           .sort((a, b) => b.create_at - a.create_at);
         for (const reply of replies) {
           if (reply.user_id === me.id || reply.delete_at) continue;
           const found = match(reply);
-          if (found) return found;
+          if (found && (reopenAfter === undefined || found.targeted)) return found;
+          broadcast ??= found;
         }
         const last = replies.at(-1);
         if (!has_next || !last || last.id === before?.id) break;
@@ -90,7 +102,9 @@ export function mentionReader(client: Client4, me: { id: string; username: strin
       }
     }
     const original =
-      root.create_at > raw.last_viewed_at || !raw.reply_count ? match(root) : undefined;
-    return original ?? { tags: [], text: root.message ?? "" };
+      root.create_at > since || (reopenAfter === undefined && !raw.reply_count)
+        ? match(root)
+        : undefined;
+    return broadcast ?? original ?? { tags: [], text: root.message ?? "", targeted: false };
   };
 }

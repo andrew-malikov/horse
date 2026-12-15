@@ -14,7 +14,15 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
     last_reply_at: 30,
     unread_mentions: 1,
   };
+  const settledReplies = { direct: "@me help", group: "@duty help", broadcast: "@channel news" };
+  const settledThread = (id: string) => ({
+    ...thread,
+    id,
+    post: { ...post, id },
+    unread_mentions: 2,
+  });
   const threads = [
+    ...Object.keys(settledReplies).map(settledThread),
     thread,
     {
       ...thread,
@@ -34,6 +42,15 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
       if (path.endsWith("/teams")) return json([{ id: "team" }]);
       if (path.endsWith("/threads")) return json({ threads });
       if (path.endsWith("/groups")) return json([{ name: "duty" }]);
+      for (const [id, message] of Object.entries(settledReplies)) {
+        if (path.endsWith("/" + id + "/thread"))
+          return json({
+            posts: {
+              old: { ...post, id: "old", message: "@me earlier", create_at: 20 },
+              reply: { ...post, id: "reply", message, create_at: 30 },
+            },
+          });
+      }
       if (path.endsWith("/thread"))
         return json({
           posts: {
@@ -49,6 +66,14 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
   const database = openStore(":memory:");
   const server = fixture.url.origin;
   const store = database.account(JSON.stringify([server, "me"]));
+  for (const id of Object.keys(settledReplies)) {
+    store.saveThread({
+      id,
+      lastAt: 20,
+      data: JSON.stringify({ ...thread, id, last_reply_at: 20 }),
+    });
+    store.place(id, { space: "imbox", settled: true });
+  }
   store.spaces({ type: "describe", id: "imbox", description: "On call", aiEnabled: true });
   const [other] = store.spaces({ type: "add", name: "Other" });
   store.spaces({
@@ -84,7 +109,7 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
       { server, token: "fixture", antibot: "", userAgent: "", session: "" },
       database,
       (t) => {
-        if (t.space === "imbox") routed.resolve(t);
+        if (t.id === "root" && t.space === "imbox") routed.resolve(t);
       },
       noop,
       noop,
@@ -94,6 +119,9 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
     );
     close = connection.close;
     expect((await routed.promise).tags).toEqual(["@duty"]);
+    expect(store.thread("direct")?.settled).toBe(false);
+    expect(store.thread("group")?.settled).toBe(false);
+    expect(store.thread("broadcast")?.settled).toBe(true);
     expect(calls).toHaveLength(1);
     expect(calls[0]![0]).toMatchObject({
       aiProvider: "codex",

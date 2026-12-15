@@ -108,14 +108,14 @@ function ActivityTab({
       aria-label={name}
       aria-description={label || undefined}
       title={label || undefined}
-      className={`relative ${item}`}
+      className={cn(item, "flex items-center gap-1")}
     >
       {name}
       {badge > 0 && (
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute -top-1.5 -right-1 z-10 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none tabular-nums",
+            "pointer-events-none grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none tabular-nums",
             mentions ? "bg-rose-600 text-white" : "bg-muted-foreground text-background",
           )}
         >
@@ -606,7 +606,7 @@ function SpaceList({
       }}
       className={cn(
         sectionClass,
-        space !== guest && "max-h-[40vh] overflow-y-auto",
+        space !== guest && "flex max-h-[40vh] flex-col",
         active && activeClass,
         over && "ring-primary ring-2",
       )}
@@ -662,7 +662,7 @@ function SpaceList({
         )}
       </div>
       {open && list && (
-        <>
+        <div className={space !== guest ? "scroll-fade overflow-y-auto" : undefined}>
           <SidebarMenu>
             {list.threads.map((thread) => {
               const replies = thread.replies;
@@ -736,7 +736,7 @@ function SpaceList({
                 : "More threads"}
             </Button>
           )}
-        </>
+        </div>
       )}
     </section>
   );

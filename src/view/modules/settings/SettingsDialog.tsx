@@ -2,7 +2,7 @@ import { Row } from "./Row";
 import { Checkbox } from "@view/components/ui/checkbox";
 import { Providers } from "./Providers";
 import type { Backend } from "@view/backend";
-import { Bot, Plug, Bell, Bug, Palette, Server, X } from "lucide-react";
+import { Bot, Plug, Bell, MessagesSquare, Bug, Palette, Server, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { defaultUserAgent, type Theme } from "@domain/settings";
@@ -23,6 +23,7 @@ import { cn } from "@view/lib/tw";
 
 const sections = [
   { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "threads", label: "Threads", icon: MessagesSquare },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "mattermost", label: "Mattermost", icon: Server },
   { id: "providers", label: "Providers", icon: Bot },
@@ -109,6 +110,25 @@ export function SettingsDialog({
                       <SelectItem value="dark">Dark</SelectItem>
                     </SelectContent>
                   </Select>
+                </Row>
+              </Card>
+            ) : section.id === "threads" ? (
+              <Card>
+                <Row
+                  id="reopenOnMentionsOnly"
+                  title="Reopen settled threads only on mentions"
+                  description="Only a mention of you or a group you belong to reopens a thread. Turn this off to reopen it on any reply."
+                >
+                  <Checkbox
+                    id="reopenOnMentionsOnly"
+                    checked={settings.reopenOnMentionsOnly !== false}
+                    onCheckedChange={(checked) =>
+                      send({
+                        type: "preferences",
+                        preferences: { reopenOnMentionsOnly: checked === true },
+                      })
+                    }
+                  />
                 </Row>
               </Card>
             ) : section.id === "notifications" ? (

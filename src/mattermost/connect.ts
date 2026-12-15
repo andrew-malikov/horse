@@ -139,10 +139,10 @@ export async function connectMattermost(
   const addressedPosts = new Map<string, Post>();
   let routing = Promise.resolve();
   let pending = Promise.resolve();
-  const store = database.account(owner, (snapshot, unmatched) => {
+  const store = database.account(owner, (snapshot, unmatched, reopenAfter) => {
     const enabled = unmatched && database.routing().aiRouting;
     pending = pending
-      .then(() => handleMention(snapshot, enabled))
+      .then(() => handleMention(snapshot, enabled, reopenAfter))
       .catch((error) => log.error("mattermost", "mention routing", { error }));
   });
   const channelOf = cached(async (id) => describe(await channel(id)));
@@ -315,22 +315,27 @@ export async function connectMattermost(
     if (current(thread.id, filed)) onThread(thread);
   };
   const readMention = mentionReader(client, me);
-  async function handleMention(initial: Filed, enabled: boolean) {
+  async function handleMention(initial: Filed, enabled: boolean, reopenAfter?: number) {
     if (closed) return;
     const raw: UserThreadWithPost = JSON.parse(initial.data);
     const { id } = raw;
     const live = addressedPosts.get(id);
     addressedPosts.delete(id);
-    const { tags, text } = await readMention(raw, live);
+    const { tags, text, targeted } = await readMention(raw, live, reopenAfter);
     const row = store.thread(id);
     if (closed || !row) return;
     const latest: UserThreadWithPost = JSON.parse(row.data);
-    if (latest.unread_mentions > raw.unread_mentions) return;
+    const reopen = reopenAfter !== undefined && targeted && row.settled;
+    if (reopen) store.place(id, { space: row.space, settled: false });
+    if (latest.unread_mentions > raw.unread_mentions) {
+      if (reopen) await publishThread(latest, store.thread(id)!);
+      return;
+    }
     store.tag(id, tags);
-    if (tags.length || row.tags?.length) {
+    if (reopen || tags.length || row.tags?.length) {
       await publishThread(latest, store.thread(id)!);
     }
-    if (enabled && initial.space === guest && !initial.settled) {
+    if (enabled && initial.space === guest && (!initial.settled || reopen)) {
       routing = routing
         .then(() => routeMention(raw, text))
         .catch((error) => log.error("mattermost", "AI routing", { error }));

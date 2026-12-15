@@ -34,6 +34,7 @@ export function isChatZone(server: string) {
 
 /** Choices that apply as soon as they change. */
 export type Preferences = {
+  readonly reopenOnMentionsOnly?: boolean;
   readonly autoSettle?: boolean;
   readonly statusMcp?: boolean;
   readonly spaceMcp?: boolean;
