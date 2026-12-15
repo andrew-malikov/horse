@@ -7,8 +7,7 @@ import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@view/components/ui/popover";
 
-const localTime = (date: Date) =>
-  new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+import { MeetingTime } from "./MeetingTime";
 
 export function ScheduleMeeting({
   backend,
@@ -29,8 +28,8 @@ export function ScheduleMeeting({
 }) {
   const titleInput = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
-  const [from, setFrom] = useState(localTime(new Date(initial.start)));
-  const [to, setTo] = useState(localTime(new Date(initial.end)));
+  const [start, setStart] = useState(initial.start);
+  const [end, setEnd] = useState(initial.end);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [query, setQuery] = useState("");
   const [lookup, setLookup] = useState<{
@@ -42,8 +41,6 @@ export function ScheduleMeeting({
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const start = Date.parse(from);
-  const end = Date.parse(to);
   const valid = start < end;
   const term = query.trim();
 
@@ -141,30 +138,15 @@ export function ScheduleMeeting({
               onChange={(event) => setTitle(event.target.value)}
             />
             <div className="grid gap-2">
-              <label className="grid grid-cols-[3rem_1fr] items-center gap-2">
-                Starts
-                <Input
-                  type="datetime-local"
-                  className="dark:scheme-dark"
-                  required
-                  value={from}
-                  onChange={(event) => {
-                    const next = event.target.value;
-                    if (next && valid) setTo(localTime(new Date(Date.parse(next) + end - start)));
-                    setFrom(next);
-                  }}
-                />
-              </label>
-              <label className="grid grid-cols-[3rem_1fr] items-center gap-2">
-                Ends
-                <Input
-                  type="datetime-local"
-                  className="dark:scheme-dark"
-                  required
-                  value={to}
-                  onChange={(event) => setTo(event.target.value)}
-                />
-              </label>
+              <MeetingTime
+                label="Starts"
+                value={start}
+                onChange={(next) => {
+                  if (valid) setEnd(next + end - start);
+                  setStart(next);
+                }}
+              />
+              <MeetingTime label="Ends" value={end} onChange={setEnd} />
             </div>
             {!valid && (
               <p role="alert" className="text-destructive text-xs">

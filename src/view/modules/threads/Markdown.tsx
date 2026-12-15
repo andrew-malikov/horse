@@ -426,7 +426,10 @@ const components: Components = {
   pre: CodeBlock,
   ul: styled("ul", "list-disc pl-5"),
   ol: styled("ol", "list-decimal pl-5"),
-  blockquote: styled("blockquote", "text-muted-foreground border-l-2 pl-3"),
+  blockquote: styled(
+    "blockquote",
+    "text-muted-foreground relative pl-3.5 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:rounded-full before:bg-border",
+  ),
   table: styled("table", "block overflow-x-auto text-sm"),
   th: styled("th", "border px-2 py-1 text-left font-semibold"),
   td: styled("td", "border px-2 py-1"),

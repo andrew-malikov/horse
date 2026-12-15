@@ -26,6 +26,7 @@ import { Avatar } from "./Avatar";
 import { ChannelDetails } from "./ChannelDetails";
 import { arrangeChannels, moveChannel } from "./channel-order";
 
+const categoryDrag = "application/x-horse-category";
 const channelDrag = "application/x-horse-channel";
 const mentionLabel = (count: number) => `${count} unread ${count === 1 ? "mention" : "mentions"}`;
 
@@ -95,14 +96,23 @@ export function ChannelList() {
         )}
       </div>
       <div className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {shown?.map((category) => (
+        {shown?.map((category, index) => (
           <ChannelCategory
             key={category.name}
             category={category}
             filtering={Boolean(term)}
             onDetails={setDetailsId}
-            onMove={(id, index) => {
-              const next = moveChannel(categories ?? [], order, id, category.name, index);
+            moveCategory={(name, gap) => {
+              const names = shown.map((c) => c.name);
+              const from = names.indexOf(name);
+              const to = index + gap - Number(from < index + gap);
+              if (from < 0 || to < 0 || to >= names.length || from === to) return;
+              names.splice(from, 1);
+              names.splice(to, 0, name);
+              send({ type: "reorderCategories", names });
+            }}
+            onMove={(id, position) => {
+              const next = moveChannel(categories ?? [], order, id, category.name, position);
               if (next !== order)
                 send({ type: "preferences", preferences: { channelOrder: next } });
             }}
@@ -129,9 +139,11 @@ function ChannelCategory({
   category: { name, channels },
   filtering,
   onDetails,
+  moveCategory,
   onMove,
 }: {
   category: Category;
+  moveCategory: (name: string, gap: number) => void;
   filtering: boolean;
   onDetails: (id: string) => void;
   onMove: (id: string, index: number) => void;
@@ -139,9 +151,17 @@ function ChannelCategory({
   const id = useId();
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsedChannelCategories);
   const { send } = AppActor.useActorRef();
-  const [gap, setGap] = useState<number>();
+  const [gap, setGap] = useState<number | "before" | "after">();
   function dragOver(event: DragEvent) {
-    if (filtering || !event.dataTransfer.types.includes(channelDrag)) return;
+    if (filtering) return;
+    if (event.dataTransfer.types.includes(categoryDrag)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      const header = event.currentTarget.querySelector("button")!.getBoundingClientRect();
+      setGap(event.clientY < header.top + header.height / 2 ? "before" : "after");
+      return;
+    }
+    if (!event.dataTransfer.types.includes(channelDrag)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     const rows = event.currentTarget.querySelectorAll("li");
@@ -158,7 +178,13 @@ function ChannelCategory({
     <SidebarGroup
       role="group"
       aria-label={name}
-      className="p-0"
+      className={cn(
+        "p-0",
+        gap === "before" &&
+          "before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary",
+        gap === "after" &&
+          "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-primary",
+      )}
       onDragOver={dragOver}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setGap(undefined);
@@ -168,7 +194,8 @@ function ChannelCategory({
         if (gap === undefined) return;
         event.preventDefault();
         setGap(undefined);
-        onMove(event.dataTransfer.getData(channelDrag), gap);
+        if (typeof gap === "number") onMove(event.dataTransfer.getData(channelDrag), gap);
+        else moveCategory(event.dataTransfer.getData(categoryDrag), gap === "after" ? 1 : 0);
       }}
     >
       {filtering ? (
@@ -176,8 +203,8 @@ function ChannelCategory({
       ) : (
         <SidebarGroupLabel
           asChild
-          className="hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent h-8 gap-1.5 px-2 uppercase"
-          data-active={gap !== undefined && (!open || !channels.length)}
+          className="hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent h-8 min-w-0 cursor-grab active:cursor-grabbing gap-1.5 px-2 uppercase"
+          data-active={typeof gap === "number" && (!open || !channels.length)}
         >
           <button
             type="button"
@@ -185,6 +212,17 @@ function ChannelCategory({
             aria-describedby={mentions > 0 ? `${id}-mentions` : undefined}
             aria-expanded={open}
             aria-controls={id}
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData(categoryDrag, name);
+            }}
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+            onKeyDown={(event) => {
+              if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+              event.preventDefault();
+              moveCategory(name, event.key === "ArrowUp" ? -1 : 2);
+            }}
             onClick={() =>
               send({
                 type: "preferences",

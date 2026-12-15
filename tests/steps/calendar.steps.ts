@@ -70,8 +70,8 @@ Then(
   "the scheduling popover starts at {string} and ends at {string}",
   async ({ page }, start: string, end: string) => {
     const popover = page.getByRole("dialog", { name: "Schedule a meeting" });
-    await expect(popover.getByLabel("Starts")).toHaveValue(new RegExp(`T${start}$`));
-    await expect(popover.getByLabel("Ends")).toHaveValue(new RegExp(`T${end}$`));
+    await expect(popover.getByLabel("Starts")).toContainText(start);
+    await expect(popover.getByLabel("Ends")).toContainText(end);
   },
 );
 
@@ -243,4 +243,26 @@ When("I choose {string} on today's timeline with the keyboard", async ({ page },
     .getByRole("region", { name: "Today's calendar" })
     .getByRole("button", { name: new RegExp(` at ${time}$`) })
     .press("Enter");
+});
+
+When("I move the meeting start to {string}", async ({ page }, time: string) => {
+  await page.getByRole("button", { name: /^Starts / }).click();
+  const [hour, minute] = time.split(":");
+  await page.getByRole("combobox", { name: "Hour" }).click();
+  await page.getByRole("option", { name: hour, exact: true }).click();
+  await page.getByRole("combobox", { name: "Minute" }).click();
+  await page.getByRole("option", { name: minute, exact: true }).click();
+  await page.keyboard.press("Escape");
+});
+
+When("I move the meeting end back one day", async ({ page }) => {
+  await page.getByRole("button", { name: /^Ends / }).click();
+  const picker = page.getByRole("dialog", { name: "Ends" });
+  await picker.getByRole("gridcell", { selected: true }).getByRole("button").press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+});
+
+Then("the scheduler warns that the end precedes the start", async ({ page }) => {
+  await expect(page.getByRole("alert")).toHaveText("End time must be after the start.");
 });

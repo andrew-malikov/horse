@@ -145,6 +145,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       spaces: async (change) => (await mattermost()).spaces(change),
       counts: async () => (await mattermost()).counts(),
       channels: async () => (await mattermost()).channels(),
+      reorderCategories: async (names) => (await mattermost()).reorderCategories(names),
       setChannelMuted: async (params) => (await mattermost()).setChannelMuted(params),
       recordThreadOpen: async (id) => (await mattermost()).recordThreadOpen(id),
       frequentThreads: async () => (await mattermost()).frequentThreads(),
@@ -156,6 +157,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       savedIds: async () => (await mattermost()).savedIds(),
       setSaved: async (params) => (await mattermost()).setSaved(params),
       savedMessages: async ({ offset }) => (await mattermost()).savedMessages(offset),
+      latestReply: async (id) => (await mattermost()).latestReply(id),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
       requestScreenAccess: async () => {
         if (screenCapture.hasAccess() || screenCapture.requestAccess()) return true;

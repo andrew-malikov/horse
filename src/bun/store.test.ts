@@ -242,7 +242,7 @@ it("ranks each account's thread opens over the last two weeks across restarts", 
   expect(reopened.frequentThreadIds("other", now)).toEqual(["private"]);
 });
 
-it("routes new mentions in priority order without replaying them over manual moves", () => {
+it("routes new Guest messages in priority order without replaying them over manual moves", () => {
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
   const store = openStore(path).account("me");
   const [space] = store.spaces({ type: "add", name: "Work" });
@@ -256,6 +256,7 @@ it("routes new mentions in priority order without replaying them over manual mov
       id,
       lastAt,
       data: JSON.stringify({ unread_mentions: count }),
+      activityChannel: channelId,
       mention: count ? { channelId } : undefined,
     });
   expect(arrive("t", "two", 1).space).toBe(work.spaceId);
@@ -264,7 +265,10 @@ it("routes new mentions in priority order without replaying them over manual mov
   expect(arrive("c", "two", 1, "other").space).toBe("guest");
   expect(arrive("d", "two", 0).space).toBe("guest");
   reopened.place("t", { space: "guest", settled: false });
-  expect(arrive("t", "two", 1, "me", 2).space).toBe("guest");
+  expect(arrive("t", "two", 1, "me", 1).space).toBe("guest");
+  expect(arrive("t", "two", 1, "me", 2).space).toBe(work.spaceId);
+  expect(arrive("d", "two", 0, "me", 2).space).toBe(work.spaceId);
+  reopened.place("t", { space: "guest", settled: false });
   reopened.spaceRules([inbox, work]);
   expect(arrive("t", "two", 2, "me", 3).space).toBe("imbox");
   reopened.place("t", { space: work.spaceId, settled: false });

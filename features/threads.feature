@@ -126,6 +126,15 @@ Feature: Read and reply in threads
     When I reload the app
     Then I see the message "Thread list on the right"
 
+  Scenario: Moving a category persists across reloads
+    Given the app is open
+    When I show the "Channels" list
+    And I drag the category "Direct Messages" above "Channels"
+    Then the first channel category is "Direct Messages"
+    When I reload the app
+    And I show the "Channels" list
+    Then the first channel category is "Direct Messages"
+
   Scenario: Filtering finds channels in collapsed categories
     Given the app is open
     When I show the "Channels" list
@@ -953,6 +962,22 @@ Feature: Read and reply in threads
     When I click "Retry saving"
     Then the composer has no send error
     And I see the message "Already posted"
+
+  Scenario: Spaces previews the newest reply below the root
+    Given the app is open
+    Then the thread "Anyone looked at why" previews "Nice, can you open a PR?"
+    When I open the thread "Anyone looked at why"
+    And I reply "The fix is ready"
+    Then the thread "Anyone looked at why" previews "The fix is ready"
+
+  Scenario: Marking a thread reply urgent
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I click "Message importance"
+    And I click "Urgent"
+    And I press Escape
+    And I reply "Please investigate"
+    Then the message "Please investigate" shows "Urgent" in bold
 
   Scenario: Scheduling queues a reply without posting it immediately
     Given Mattermost supports scheduling

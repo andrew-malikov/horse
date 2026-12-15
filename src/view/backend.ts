@@ -71,6 +71,7 @@ export type Backend = {
   readonly spaces: (change?: SpaceChange) => Promise<Space[]>;
   readonly counts: () => Promise<SpaceCounts>;
   readonly channels: () => Promise<Category[]>;
+  readonly reorderCategories: (names: string[]) => Promise<void>;
   readonly setChannelMuted: (params: ChannelMute) => Promise<void>;
   readonly recordThreadOpen: (id: string) => Promise<void>;
   readonly frequentThreads: () => Promise<FrequentThread[]>;
@@ -82,6 +83,7 @@ export type Backend = {
   readonly savedIds: () => Promise<string[]>;
   readonly setSaved: (params: SaveMessages) => Promise<void>;
   readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
+  readonly latestReply: (id: string) => Promise<string>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;
   readonly startWindowDrag?: () => void;
@@ -133,6 +135,7 @@ export type Update =
 
 export const ConversationServices = createContext<Pick<
   Backend,
+  | "latestReply"
   | "searchValues"
   | "activateWindow"
   | "meetingPip"

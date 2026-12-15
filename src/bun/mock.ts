@@ -308,6 +308,7 @@ export function mockBackend(
   }
   const trackedThreads = (): Mocked[] => searchThreads().filter((t) => places[t.id]);
   const channelMentions: Record<string, number> = { design: 1 };
+  let categoryOrder: string[] = [];
   const mutedChannels = new Set<string>();
   const opens = new Map<string, number>();
   const saved = new Set(["t1", designReplyId]);
@@ -500,6 +501,10 @@ export function mockBackend(
       if (roots.length === 0) throw new Error(`No channel ${channelId}`);
       return { messages: roots };
     },
+    latestReply: async (id: string) =>
+      searchThreads()
+        .find((t) => t.id === id)
+        ?.messages.at(-1)?.text ?? "",
     // Three per page, newest first, so the first thread's root post loads on demand.
     messages: async ({
       threadId,
@@ -532,36 +537,39 @@ export function mockBackend(
         thread: { replies: thread.messages.length - 1, place: places[threadId] },
       };
     },
-    channels: async (): Promise<Category[]> => [
-      {
-        name: "Channels",
-        channels: threads.map(({ channel, messages, unread, replyMentions }) => ({
-          id: channel,
-          name: channel,
-          slug: channel === "design" ? "design-team" : channel,
-          kind: "Public channel",
-          teamSlug: "team",
-          lastViewedAt: viewed.get(channel),
-          lastInteractionAt: interactions.get(channel),
-          lastAt: messages.at(-1)?.at ?? 0,
-          unread: !!channelMentions[channel],
-          mentions: (channelMentions[channel] ?? 0) + (unread ? (replyMentions ?? 0) : 0),
-          muted: mutedChannels.has(channel),
-        })),
-      },
-      {
-        name: "Direct Messages",
-        channels: people.map(({ channel }) => ({
-          ...channel,
-          teamSlug: "team",
-          lastViewedAt: viewed.get(channel.id),
-          lastInteractionAt: interactions.get(channel.id),
-          direct: true,
-          mentions: 0,
-          muted: mutedChannels.has(channel.id),
-        })),
-      },
-    ],
+    channels: async (): Promise<Category[]> =>
+      [
+        {
+          name: "Channels",
+          channels: threads.map(({ channel, messages, unread, replyMentions }) => ({
+            id: channel,
+            name: channel,
+            slug: channel === "design" ? "design-team" : channel,
+            kind: "Public channel",
+            teamSlug: "team",
+            lastViewedAt: viewed.get(channel),
+            lastAt: Math.max(messages.at(-1)?.at ?? 0, interactions.get(channel) ?? 0),
+            unread: !!channelMentions[channel],
+            mentions: (channelMentions[channel] ?? 0) + (unread ? (replyMentions ?? 0) : 0),
+            muted: mutedChannels.has(channel),
+          })),
+        },
+        {
+          name: "Direct Messages",
+          channels: people.map(({ channel }) => ({
+            ...channel,
+            teamSlug: "team",
+            lastViewedAt: viewed.get(channel.id),
+            lastAt: Math.max(channel.lastAt, interactions.get(channel.id) ?? 0),
+            direct: true,
+            mentions: 0,
+            muted: mutedChannels.has(channel.id),
+          })),
+        },
+      ].sort((a, b) => categoryOrder.indexOf(a.name) - categoryOrder.indexOf(b.name)),
+    reorderCategories: async (names: string[]) => {
+      categoryOrder = names;
+    },
     setChannelMuted: async ({ channelId, muted }: ChannelMute) => {
       if (muted) mutedChannels.add(channelId);
       else mutedChannels.delete(channelId);

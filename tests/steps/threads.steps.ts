@@ -1274,7 +1274,7 @@ When("I hover over the text {string}", async ({ page }, text: string) => {
 Then(
   "the message {string} shows the image {string}",
   async ({ page }, text: string, name: string) => {
-    const message = page.getByRole("listitem").filter({ hasText: text });
+    const message = messageRow(page, text);
     await expect(message.getByRole("img", { name })).toBeVisible();
   },
 );
@@ -1337,7 +1337,7 @@ Then("the unavailable thread's copy button briefly shows a crying face", async (
 Then(
   "the message {string} shows the file {string}",
   async ({ page }, text: string, name: string) => {
-    const message = page.getByRole("listitem").filter({ hasText: text });
+    const message = messageRow(page, text);
     await expect(message.getByText(name, { exact: true })).toBeVisible();
   },
 );
@@ -1580,7 +1580,7 @@ Then("I can download the attachment without scrolling the channel sideways", asy
 When(
   "I ask the agent {string} about the message {string}",
   async ({ page }, question: string, text: string) => {
-    const message = page.getByRole("listitem").filter({ hasText: text });
+    const message = messageRow(page, text);
     await message.hover();
     await message.getByRole("button", { name: /Ask agent/ }).click();
     await message.getByRole("textbox", { name: "Ask agent" }).fill(question);
@@ -1708,6 +1708,21 @@ Then("I do not see the channel {string}", async ({ page }, name: string) => {
   await expect(channelRow(page, name)).toBeHidden();
 });
 
+When(
+  "I drag the category {string} above {string}",
+  async ({ page }, name: string, target: string) => {
+    await channelRow(page, name).dragTo(channelRow(page, target), {
+      targetPosition: { x: 60, y: 4 },
+    });
+  },
+);
+
+Then("the first channel category is {string}", async ({ page }, name: string) => {
+  await expect(
+    page.getByRole("navigation", { name: "Channels" }).getByRole("group").first(),
+  ).toHaveAccessibleName(name);
+});
+
 When("I toggle the {string} category", async ({ page }, name: string) => {
   await channelRow(page, name).click();
 });
@@ -1748,7 +1763,8 @@ When(
   },
 );
 
-const message = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
+const message = (page: Page, text: string) =>
+  page.getByRole("main").or(threadSheet(page)).getByRole("listitem").filter({ hasText: text });
 
 When("I open the image {string}", async ({ page }, name: string) => {
   await page
@@ -2062,6 +2078,12 @@ Then("the message {string} is unfolded", async ({ page }, text: string) => {
 
 const threadButton = (page: Page, text: string) =>
   page.getByRole("navigation", { name: "Threads" }).getByRole("button", { name: text });
+
+Then("the thread {string} previews {string}", async ({ page }, root: string, preview: string) => {
+  const row = threadButton(page, root);
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText(preview);
+});
 
 Then("I see the thread {string}", async ({ page }, text: string) => {
   await expect(threadButton(page, text)).toBeVisible();

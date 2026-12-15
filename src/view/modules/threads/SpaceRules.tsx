@@ -49,8 +49,8 @@ export function SpaceRules({
         <SheetHeader className="border-b pr-12">
           <SheetTitle>Space rules</SheetTitle>
           <SheetDescription>
-            When someone mentions you in a followed thread in Guest, the first matching rule moves
-            it to a space. Threads in other spaces stay where they are.
+            With each new message in a followed Guest thread, the first matching rule moves it to a
+            space. Threads in other spaces stay where they are.
           </SheetDescription>
         </SheetHeader>
         <RuleEditor
@@ -204,7 +204,7 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
           return (
             <section key={rule.key} className="space-y-3 rounded-xl border bg-card p-3">
               <div className="flex items-center gap-1">
-                <span className="mr-auto font-medium">{index + 1}. Mentioned in</span>
+                <span className="mr-auto font-medium">{index + 1}. Message in</span>
                 <Button
                   variant="ghost"
                   size="icon-xs"

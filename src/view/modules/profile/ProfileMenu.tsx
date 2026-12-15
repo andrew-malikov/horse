@@ -47,7 +47,6 @@ const dndFor: [string, (now: number) => number | undefined][] = [
 export function ProfileMenu({ signIn }: { signIn: SignIn }) {
   const me = AppActor.useSelector((s) => s.context.me);
   const { send } = AppActor.useActorRef();
-  const [open, setOpen] = useState(false);
   if (!me) return null;
 
   const status = (props: { status: Status; dndUntil?: number }) =>
@@ -65,14 +64,10 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
   // Reopening fetches the status anew: it changes on the server too.
   return (
     <DropdownMenu
-      open={open}
       onOpenChange={(next) => {
-        setOpen(next);
         if (next) send({ type: "profile" });
       }}
     >
-      {/* Dims the conversation, the nearest positioned ancestor, while the menu is open. */}
-      {open && <div className="absolute inset-0 z-10 bg-black/50" />}
       <DropdownMenuTrigger
         aria-label="Profile"
         className="focus-visible:ring-ring/50 relative z-20 flex size-8 items-center justify-center rounded-md outline-none focus-visible:ring-[3px]"

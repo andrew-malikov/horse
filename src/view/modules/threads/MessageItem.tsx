@@ -179,6 +179,14 @@ export function MessageItem({
           ) : (
             inImageRow && <div className="flex min-h-6 justify-end">{joinedActions}</div>
           )}
+          {m.priority && (
+            <Badge
+              variant={m.priority === "urgent" ? "destructive" : "secondary"}
+              className="capitalize"
+            >
+              {m.priority}
+            </Badge>
+          )}
           <Bubble variant="ghost" className="w-full gap-0">
             <div
               className={cn(

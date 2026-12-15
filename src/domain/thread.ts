@@ -16,6 +16,7 @@ export type MessageNotification = {
 };
 
 export type Message = {
+  readonly priority?: Reply["priority"];
   readonly id: string;
   readonly channelId?: string;
   readonly user: string;
@@ -150,7 +151,7 @@ export type Space = {
   readonly aiEnabled?: boolean;
 };
 
-/** Route Guest threads on new mentions in these channels. First match wins. */
+/** Route Guest threads on new messages in these channels. First match wins. */
 export type SpaceRule = { readonly channelIds: readonly string[]; readonly spaceId: string };
 
 /** Where unmatched new threads arrive, and where a deleted space's threads go; it can't be renamed, deleted or hidden. */
@@ -239,7 +240,6 @@ export type ListedChannel = Channel & {
   readonly header?: string;
   readonly purpose?: string;
   readonly lastViewedAt?: number;
-  readonly lastInteractionAt?: number;
   readonly unread?: boolean;
   readonly mentions: number;
   readonly muted: boolean;
@@ -320,6 +320,7 @@ export type Reply = {
   text: string;
   files?: readonly Upload[];
   scheduledAt?: number;
+  priority?: "important" | "urgent";
 };
 
 /** A user, as their profile shows them. */

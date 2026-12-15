@@ -37,6 +37,7 @@ type MentionListener = (row: Filed, unmatched: boolean, reopenAfter?: number) =>
 
 /** A server thread as Horse keeps it: `data` is the server's own JSON, read back as is. */
 export type Stored = {
+  readonly activityChannel?: string;
   readonly mention?: { channelId: string };
   readonly id: string;
   readonly lastAt: number;
@@ -165,6 +166,9 @@ export function openStore(path: string) {
         .all(owner)
         .map(({ id }) => id);
     },
+    categoryOrder: (owner: string): string[] => JSON.parse(get("categoryOrder:" + owner) ?? "[]"),
+    setCategoryOrder: (owner: string, names: string[]) =>
+      set("categoryOrder:" + owner, JSON.stringify(names)),
     settings: async (): Promise<Settings> => ({
       aiRouting: get("aiRouting") === "true",
       aiProvider: provider(),
@@ -278,17 +282,23 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
       .map(({ spaceId, channels }) => ({ spaceId, channelIds: JSON.parse(channels) }));
   };
 
-  const saveThread = ({ id, lastAt, data, mention }: Stored) => {
+  const saveThread = ({ id, lastAt, data, mention, activityChannel }: Stored) => {
     const previous =
-      mention &&
-      db
-        .query<{ count: number; last_at: number }, [string, string]>(
-          "select last_at, coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
-        )
-        .get(owner, id);
+      (mention ?? activityChannel) !== undefined
+        ? db
+            .query<{ count: number; last_at: number }, [string, string]>(
+              "select last_at, coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
+            )
+            .get(owner, id)
+        : undefined;
     const fresh = !!mention && JSON.parse(data).unread_mentions > (previous?.count ?? 0);
-    const destination = fresh
-      ? spaceRules().find((rule) => rule.channelIds.includes(mention.channelId))?.spaceId
+    const channelId = fresh
+      ? mention.channelId
+      : lastAt > (previous?.last_at ?? 0)
+        ? activityChannel
+        : undefined;
+    const destination = channelId
+      ? spaceRules().find((rule) => rule.channelIds.includes(channelId))?.spaceId
       : undefined;
     // Replaying an unread thread must not undo a manual move.
     const row = filed(

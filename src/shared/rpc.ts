@@ -88,6 +88,7 @@ export type HorseRPC = {
       counts: { params: void; response: SpaceCounts };
       /** Every channel the user is in, by category, all at once. */
       channels: { params: void; response: Category[] };
+      reorderCategories: { params: string[]; response: void };
       setChannelMuted: { params: ChannelMute; response: void };
       recordThreadOpen: { params: string; response: void };
       frequentThreads: { params: void; response: FrequentThread[] };
@@ -100,6 +101,7 @@ export type HorseRPC = {
       savedIds: { params: void; response: string[] };
       setSaved: { params: SaveMessages; response: void };
       savedMessages: { params: { offset: number }; response: SavedMessagePage };
+      latestReply: { params: string; response: string };
       /** The thread's newest messages, or the ones before `cursor`. */
       messages: {
         params: { threadId: string; cursor?: string };

@@ -16,6 +16,10 @@ Feature: Calendar
     Then I can join "Release planning" from its details
     When I choose "11:15" on today's timeline with the keyboard
     Then the scheduling popover starts at "11:15" and ends at "11:30"
+    When I move the meeting start to "23:55"
+    Then the scheduling popover starts at "23:55" and ends at "00:10"
+    When I move the meeting end back one day
+    Then the scheduler warns that the end precedes the start
 
   Scenario: Reopening the app resumes the calendar in the chosen week mode
     Given the app is open

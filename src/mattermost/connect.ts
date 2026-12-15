@@ -1,7 +1,7 @@
 import { typingUsers } from "./typing";
 import { ClientError } from "@mattermost/client";
 import type { ServerChannel } from "@mattermost/types/channels";
-import type { Post } from "@mattermost/types/posts";
+import { PostPriority, type Post } from "@mattermost/types/posts";
 import type { Reaction } from "@mattermost/types/reactions";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 import { CustomStatusDuration, type UserProfile, type UserStatus } from "@mattermost/types/users";
@@ -42,7 +42,7 @@ import { calendar } from "./calendar";
 import { cached } from "./cached";
 import { destinations, mentionReader, routingPrompt, type Classify } from "./routing";
 import { organizer } from "./organize";
-import { categorize } from "./categories";
+import { categorize, mergeCategoryOrder, teamCategoryOrder } from "./categories";
 import { postText } from "./attachments";
 import { searchMattermost, suggestSearchValues } from "./search";
 import { fetchImage } from "./image";
@@ -262,7 +262,8 @@ export async function connectMattermost(
     } satisfies Thread;
   };
 
-  const stored = (thread: UserThreadWithPost): Stored => ({
+  const stored = (thread: UserThreadWithPost, activity = false): Stored => ({
+    activityChannel: activity ? thread.post.channel_id : undefined,
     id: thread.id,
     lastAt: Math.max(thread.last_reply_at, thread.post.create_at),
     data: JSON.stringify(thread),
@@ -424,7 +425,7 @@ export async function connectMattermost(
         if (thread.post.delete_at) {
           if (store.removeThread(thread.id)) removed.add(thread.id);
         } else {
-          rows.set(thread.id, store.saveThread(stored(thread)));
+          rows.set(thread.id, store.saveThread(stored(thread, true)));
         }
       }
       for (const filed of store.readAllBut([...changed, ...unread.map((thread) => thread.id)])) {
@@ -527,10 +528,9 @@ export async function connectMattermost(
           addressedPosts.set(post.root_id || post.id, post);
           if (addressedPosts.size > 100) addressedPosts.delete(addressedPosts.keys().next().value!);
         }
-        const interaction =
-          post.user_id && !isSystemPost(post) && (post.user_id === me.id || addressed);
-        if (interaction) store.recordChannelInteraction(post.channel_id, post.create_at);
-        if (interaction || addressed || !post.root_id) updates.channelsChanged();
+        if (post.user_id && !isSystemPost(post))
+          store.recordChannelInteraction(post.channel_id, post.create_at);
+        updates.channelsChanged();
         if (!visiblePost(post)) return;
         const followed = post.root_id && store.thread(post.root_id);
         // A mention can arrive before the channel has ever been opened.
@@ -587,7 +587,7 @@ export async function connectMattermost(
           return;
         }
         remember(thread.id);
-        const filed = store.saveThread(stored(thread));
+        const filed = store.saveThread(stored(thread, true));
         if (thread.unread_mentions || Number(data.previous_unread_mentions))
           updates.channelsChanged();
         await publishThread(thread, filed);
@@ -661,7 +661,7 @@ export async function connectMattermost(
           perPage: pageSize,
         });
         return {
-          threads: threads.map(stored),
+          threads: threads.map((thread) => stored(thread)),
           before: threads.length === pageSize ? threads.at(-1)!.id : null,
         };
       },
@@ -958,6 +958,18 @@ export async function connectMattermost(
       if (!filed) throw new Error(`No thread ${threadId}`);
       return toThread(JSON.parse(filed.data), filed);
     },
+    reorderCategories: async (names: string[]) => {
+      await Promise.all(
+        teams.map(async ({ id }) => {
+          const sidebar = await client.getChannelCategories(me.id, id);
+          const order = teamCategoryOrder(sidebar, names);
+          if (order.some((value, i) => value !== sidebar.order[i])) {
+            await client.updateChannelCategoryOrder(me.id, id, order);
+          }
+        }),
+      );
+      if (teams.length > 1) database.setCategoryOrder(owner, names);
+    },
     /** Every channel the user is in across teams, under the sidebar categories they set up. */
     channels: async (): Promise<Category[]> => {
       const [unique, sidebars, memberships] = await Promise.all([
@@ -979,7 +991,7 @@ export async function connectMattermost(
             header: item.header,
             purpose: item.purpose,
             lastViewedAt: member?.last_viewed_at,
-            lastInteractionAt: interactions.get(item.id),
+            lastAt: Math.max(item.last_post_at ?? 0, interactions.get(item.id) ?? 0),
             unread:
               !!member &&
               (item.total_msg_count_root ?? item.total_msg_count) >
@@ -993,7 +1005,10 @@ export async function connectMattermost(
       const ordered = sidebars.flatMap(({ categories, order }) =>
         order.flatMap((id) => categories.filter((c) => c.id === id)),
       );
-      return categorize(ordered, listed);
+      const categories = categorize(ordered, listed);
+      return teams.length > 1
+        ? mergeCategoryOrder(categories, sidebars, database.categoryOrder(owner))
+        : categories;
     },
     setChannelMuted: async ({ channelId, muted: silent }: ChannelMute) => {
       await client.updateChannelNotifyProps({
@@ -1034,6 +1049,13 @@ export async function connectMattermost(
         ),
         cursor: order.length === pageSize ? page[0]!.id : undefined,
       };
+    },
+    latestReply: async (id: string) => {
+      const { posts } = await client.getPaginatedPostThread(id, { direction: "up", perPage: 2 });
+      const last = Object.values(posts)
+        .filter((post) => post.id !== id && !post.delete_at && visiblePost(post))
+        .sort((a, b) => b.create_at - a.create_at)[0];
+      return last ? postText(last).trim().slice(0, 300) || "Attachment" : "";
     },
     /** `cursor` holds the oldest reply loaded so far, to continue before. */
     messages: async (threadId: string, cursor?: string): Promise<MessagePage> => {
@@ -1152,7 +1174,7 @@ export async function connectMattermost(
       if (!response.ok) throw new Error(`Could not download the file (HTTP ${response.status}).`);
       return response;
     },
-    reply: async ({ threadId, text, files: uploads = [], scheduledAt }: Reply) => {
+    reply: async ({ threadId, text, files: uploads = [], scheduledAt, priority }: Reply) => {
       if (
         scheduledAt !== undefined &&
         !(scheduledAt > Date.now() && Number.isSafeInteger(scheduledAt))
@@ -1164,10 +1186,16 @@ export async function connectMattermost(
       if (!channel_id) throw new Error(`No thread ${threadId}`);
       const uploaded = await uploadFiles(channel_id, uploads);
       const file_ids = uploaded.map(({ id }) => id);
-      const post = { channel_id, root_id: top ? "" : threadId, message: text, file_ids };
+      const importance = priority && {
+        priority: priority === "urgent" ? PostPriority.URGENT : PostPriority.IMPORTANT,
+      };
+      const metadata = importance
+        ? { priority: importance, embeds: [], emojis: [], files: [], images: {} }
+        : undefined;
+      const post = { channel_id, root_id: top ? "" : threadId, message: text, file_ids, metadata };
       if (scheduledAt !== undefined) {
         await client.createScheduledPost(
-          { ...post, scheduled_at: scheduledAt },
+          { ...post, priority: importance, scheduled_at: scheduledAt },
           updates.connectionId,
         );
         return null;

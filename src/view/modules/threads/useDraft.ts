@@ -1,4 +1,4 @@
-import type { DraftRequest, SavedDraft } from "@domain/thread";
+import type { Reply, DraftRequest, SavedDraft } from "@domain/thread";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppActor } from "@view/app-machine";
 import { type Backend, useConversationServices } from "@view/backend";
@@ -7,6 +7,7 @@ type Draft = SavedDraft & {
   pendingFileReads: number;
   fileError?: string;
   scheduledAt?: number;
+  priority?: Reply["priority"];
   revision: number;
 };
 export const emptyDraft: Draft = { files: [], pendingFileReads: 0, revision: 0 };

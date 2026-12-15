@@ -1,4 +1,4 @@
-import type { MentionUser, Message, Upload } from "@domain/thread";
+import type { MentionUser, Message, Reply, Upload } from "@domain/thread";
 import { AutoFocusPlugin } from "@lexical/react/LexicalAutoFocusPlugin";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
@@ -34,7 +34,7 @@ import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
 import { ComposerSuggestions } from "./ComposerSuggestions";
-import { ComposerTools, ScheduleButton } from "./ComposerTools";
+import { ComposerTools, DeliveryOptions } from "./ComposerTools";
 import { MeetingSuggestions } from "./Meeting";
 import { usePostAction } from "./MessageActions";
 import { emptyDraft, useDraft, type ReplyDraft, type UpdateDraft } from "./useDraft";
@@ -46,7 +46,8 @@ type ComposerProps = {
   placeholder: string;
   destination: string;
   disabled: boolean;
-  canSchedule: boolean;
+  canSchedule?: boolean;
+  threadReply?: boolean;
   users: FindUsers;
   showMeeting?: boolean;
   allowFiles?: boolean;
@@ -56,6 +57,7 @@ type ComposerProps = {
     files: Upload[],
     scheduledAt: number | undefined,
     onSent: () => void,
+    priority: Reply["priority"],
   ) => boolean;
 };
 
@@ -93,6 +95,7 @@ export function Composer({ id, ...props }: ComposerProps) {
         ...draft.reply,
         destination: props.destination,
         canSchedule: props.canSchedule,
+        threadReply: props.threadReply,
         onSend: props.onSend,
       }}
     />
@@ -136,7 +139,8 @@ export function EditComposer({
   );
 }
 
-type ReplyInput = Pick<ComposerProps, "canSchedule" | "onSend" | "destination"> & ReplyDraft;
+type ReplyInput = Pick<ComposerProps, "canSchedule" | "threadReply" | "onSend" | "destination"> &
+  ReplyDraft;
 
 type EditInput = MessageEdit & {
   pending: boolean;
@@ -179,12 +183,19 @@ function MessageInput({
       return true;
     }
     if (reading || (!text.trim() && files.length === 0)) return false;
-    return reply.onSend(text, files, at, () =>
-      reply.updateDraft(({ revision }) => ({
-        ...emptyDraft,
-        scheduledAt: at,
-        revision: revision + 1,
-      })),
+    // Mattermost only supports native priority on root posts.
+    const labelText = draft.priority === "urgent" ? "Urgent" : "Important";
+    return reply.onSend(
+      reply.threadReply && draft.priority ? `**${labelText}**\n\n${text}` : text,
+      files,
+      at,
+      () =>
+        reply.updateDraft(({ revision }) => ({
+          ...emptyDraft,
+          scheduledAt: at,
+          revision: revision + 1,
+        })),
+      reply.threadReply ? undefined : draft.priority,
     );
   };
   const submitDisabled =
@@ -368,13 +379,20 @@ function MessageInput({
             />
           )}
           <div className="ml-auto flex gap-1">
-            <SubmitButton disabled={submitDisabled} onSend={submit} editing={!!edit} />
-            {reply?.canSchedule && (
-              <ScheduleButton
-                disabled={submitDisabled}
+            {reply && reply.canSchedule !== undefined && (
+              <DeliveryOptions
+                disabled={disabled}
+                canSchedule={reply.canSchedule}
+                threadReply={reply.threadReply}
+                canSubmit={!submitDisabled}
+                priority={draft.priority}
+                onPriority={(priority) =>
+                  reply.updateDraft((current) => ({ ...current, priority }))
+                }
                 onSchedule={(editor, at) => send(editor, submit, at)}
               />
             )}
+            <SubmitButton disabled={submitDisabled} onSend={submit} editing={!!edit} />
           </div>
         </ComposerTools>
         {(reading || reply?.sending) && (

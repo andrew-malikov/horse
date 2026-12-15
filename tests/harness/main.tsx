@@ -32,6 +32,7 @@ declare global {
     horseSpaces: Host["spaces"];
     horseCounts: Host["counts"];
     horseChannels: Host["channels"];
+    horseReorderCategories: Host["reorderCategories"];
     horseSetChannelMuted: Host["setChannelMuted"];
     horseRecordThreadOpen: Host["recordThreadOpen"];
     horseFrequentThreads: Host["frequentThreads"];
@@ -43,6 +44,7 @@ declare global {
     horseSavedIds: Host["savedIds"];
     horseSetSaved: Host["setSaved"];
     horseSavedMessages: Host["savedMessages"];
+    horseLatestReply: Host["latestReply"];
     horseMessages: Host["messages"];
     horseResolveLink: Host["resolveLink"];
     horseRequestScreenAccess: Host["requestScreenAccess"];
@@ -89,6 +91,7 @@ const app = (
       spaces: (change) => window.horseSpaces(change),
       counts: () => window.horseCounts(),
       channels: () => window.horseChannels(),
+      reorderCategories: (names) => window.horseReorderCategories(names),
       setChannelMuted: (p) => window.horseSetChannelMuted(p),
       recordThreadOpen: (id) => window.horseRecordThreadOpen(id),
       frequentThreads: () => window.horseFrequentThreads(),
@@ -100,6 +103,7 @@ const app = (
       savedIds: () => window.horseSavedIds(),
       setSaved: (params) => window.horseSetSaved(params),
       savedMessages: (offset) => window.horseSavedMessages(offset),
+      latestReply: (id) => window.horseLatestReply(id),
       messages: (p) => window.horseMessages(p),
       resolveLink: (href) => window.horseResolveLink(href),
       meetingPip: (onVisibility) => {

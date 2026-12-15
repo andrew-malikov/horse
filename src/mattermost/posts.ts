@@ -136,6 +136,7 @@ export function postReader(
       avatar: await avatar(post.user_id),
       at: post.create_at,
       text: post.message,
+      priority: post.metadata?.priority?.priority || undefined,
       meeting: meeting && { ...meeting, title },
       edited: post.edit_at > 0,
       bot: post.props?.from_bot === "true" || post.props?.from_webhook === "true",

@@ -95,7 +95,7 @@ function TimeSlots({
           className={cn(
             "min-h-0 touch-none outline-none select-none focus-visible:ring-1 focus-visible:ring-inset",
             !visible && "hover:bg-accent focus-visible:bg-accent",
-            (minutes + slotMinutes) % 60 === 0 && "border-b",
+            (minutes + slotMinutes) % 60 === 0 && minutes + slotMinutes < 1440 && "border-b",
           )}
           onFocus={() => setFocusedMinute(minutes)}
           onKeyDown={(event) => {
@@ -297,7 +297,7 @@ export function Calendar({
           </div>,
           header,
         )}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-r-xl border-y border-r">
         {result?.error && (
           <div role="alert" className="text-destructive flex items-center gap-2 px-5 pb-2 text-sm">
             {result.error}
@@ -332,10 +332,10 @@ export function Calendar({
           ref={scroller}
           aria-label="Weekly calendar"
           aria-busy={!result}
-          className="min-h-0 flex-1 scroll-pt-12 overflow-auto"
+          className="scroll-fade min-h-0 flex-1 scroll-pt-12 overflow-auto [--fade-top:0px]!"
         >
           <div className="min-w-[35rem]">
-            <div className="bg-background sticky top-0 z-10 grid border-y" style={grid}>
+            <div className="bg-background sticky top-0 z-10 grid border-b" style={grid}>
               <span />
               {days.map((day) => (
                 <button
@@ -373,7 +373,7 @@ export function Calendar({
         createPortal(
           <>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <nav aria-label="Monthly calendar" className="shrink-0 border-b px-4 pt-2 pb-4">
+              <nav aria-label="Monthly calendar" className="shrink-0 px-4 pt-2 pb-4">
                 <div className="mb-2 flex items-center justify-between text-sm font-semibold">
                   {month.format(date)}
                   <Navigation unit="month" move={moveMonth} />
@@ -524,7 +524,8 @@ function TimeGrid({
         <div
           key={+day}
           className={cn(
-            "relative grid auto-rows-fr overflow-hidden border-l",
+            "relative grid auto-rows-fr overflow-hidden",
+            date ? "border-l" : "pl-px",
             date && +day === +date && "bg-muted/35",
           )}
         >
@@ -615,7 +616,7 @@ export function TodayCalendar({ backend }: { backend: CalendarBackend }) {
   }, [dayStart, scheduled]);
   return (
     <section aria-label="Today's calendar" className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center justify-between border-b px-3 py-2">
+      <header className="flex items-center justify-between px-3 py-2">
         <h2 className="text-sm font-medium">{fullDay.format(today)}</h2>
         {scheduleButton}
       </header>
@@ -632,8 +633,10 @@ export function TodayCalendar({ backend }: { backend: CalendarBackend }) {
           </Button>
         </div>
       )}
-      <div ref={scroller} aria-busy={!result} className="min-h-0 flex-1 overflow-auto">
-        <TimeGrid days={[today]} now={now} events={result?.events ?? []} {...gridProps} />
+      <div className="relative min-h-0 flex-1 overflow-hidden after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:left-14 after:z-10 after:rounded-l-xl after:border-y after:border-l after:border-border after:ring-4 after:ring-background">
+        <div ref={scroller} aria-busy={!result} className="h-full overflow-auto">
+          <TimeGrid days={[today]} now={now} events={result?.events ?? []} {...gridProps} />
+        </div>
       </div>
       {dialog}
     </section>

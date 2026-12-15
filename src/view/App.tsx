@@ -99,6 +99,7 @@ export function App({ backend }: { backend: Backend }) {
           setCustomStatus: fromPromise(({ input }) => backend.setCustomStatus(input)),
           logout: fromPromise(() => backend.logout()),
           channels: fromPromise(() => backend.channels()),
+          reorderCategories: fromPromise(({ input }) => backend.reorderCategories(input)),
           setChannelMuted: fromPromise(({ input }) => backend.setChannelMuted(input)),
           viewChannel: fromPromise(({ input }) => backend.viewChannel(input)),
           resolveDestination: fromPromise(({ input }) =>
@@ -225,6 +226,19 @@ function Layout({ backend }: { backend: Backend }) {
                 className={`@container relative flex shrink-0 items-center pl-20 text-sm font-semibold select-none ${meetingPage ? "min-h-10 flex-wrap" : "h-10"}`}
               >
                 <div className="electrobun-webkit-app-region-drag absolute top-0 left-0 h-10 w-20" />
+                {!showConnectPrompt && (
+                  <div className="electrobun-webkit-app-region-no-drag mr-2 flex shrink-0 items-center">
+                    <PageHistoryButtons />
+                    {meetingPage && <MeetingHeaderControls id={page.id} />}
+                    {page?.kind === "thread" && (details || place) && (
+                      <ThreadSpace threadId={page.id} place={place} />
+                    )}
+                    {showConversation && page && place && (
+                      <SettleButton threadId={page.id} place={place} />
+                    )}
+                    {page?.kind === "thread" && <ThreadBookmark id={page.id} />}
+                  </div>
+                )}
                 {channelId && name ? (
                   <button
                     type="button"
@@ -253,22 +267,9 @@ function Layout({ backend }: { backend: Backend }) {
                   </span>
                 )}
                 {showConversation && replies !== undefined && (
-                  <small className="text-muted-foreground ml-2 shrink-0 font-normal">
+                  <small className="text-muted-foreground ml-2 shrink-0 font-normal @max-[30rem]:sr-only">
                     {replies + 1} messages
                   </small>
-                )}
-                {!showConnectPrompt && (
-                  <div className="electrobun-webkit-app-region-no-drag ml-2 flex shrink-0 items-center">
-                    <PageHistoryButtons />
-                    {meetingPage && <MeetingHeaderControls id={page.id} />}
-                    {page?.kind === "thread" && (details || place) && (
-                      <ThreadSpace threadId={page.id} place={place} />
-                    )}
-                    {showConversation && page && place && (
-                      <SettleButton threadId={page.id} place={place} />
-                    )}
-                    {page?.kind === "thread" && <ThreadBookmark id={page.id} />}
-                  </div>
                 )}
                 {meetingPage && (
                   <div

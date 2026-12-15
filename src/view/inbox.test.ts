@@ -22,20 +22,19 @@ it("counts unread channels once and includes muted channels only for mentions", 
   expect(totals).toEqual({ unread: 3, mentions: 4 });
 });
 
-it("shows the seven most recent interactions across categories, ignoring unrelated posts", () => {
+it("shows the seven most recent unmuted channels by message time across categories", () => {
   const channels = Array.from({ length: 10 }, (_, i) => ({
     id: String(i),
     name: String(i),
-    lastInteractionAt: i || undefined,
     lastViewedAt: 200 - i,
-    lastAt: 100 - i,
-    muted: false,
+    lastAt: i,
+    muted: i === 8,
     mentions: 0,
   }));
   const result = recentChannels([
     { name: "Channels", channels: channels.slice(0, 6) },
     { name: "Direct Messages", channels: channels.slice(6) },
   ]);
-  expect(result.map((c) => c.id)).toEqual(["9", "8", "7", "6", "5", "4", "3"]);
+  expect(result.map((c) => c.id)).toEqual(["9", "7", "6", "5", "4", "3", "2"]);
   expect(recentChannels([{ name: "Channels", channels: channels.slice(0, 1) }])).toEqual([]);
 });

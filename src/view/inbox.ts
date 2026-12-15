@@ -203,7 +203,7 @@ export function channelActivity(categories: readonly Category[] = []) {
 export function recentChannels(categories: readonly Category[] = []) {
   return categories
     .flatMap((category) => category.channels)
-    .filter((channel) => (channel.lastInteractionAt ?? 0) > 0)
-    .sort((a, b) => b.lastInteractionAt! - a.lastInteractionAt!)
+    .filter((channel) => !channel.muted && channel.lastAt > 0)
+    .sort((a, b) => b.lastAt - a.lastAt)
     .slice(0, 7);
 }

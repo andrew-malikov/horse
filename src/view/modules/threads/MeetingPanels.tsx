@@ -275,7 +275,6 @@ export function MeetingChat({
           disabled={sending}
           users={findUsers}
           allowFiles={!!chat}
-          canSchedule={false}
           onSend={(text, files, _, clear) => {
             setSending(true);
             void send(text.trim(), files)

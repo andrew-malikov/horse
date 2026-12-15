@@ -117,6 +117,7 @@ export function Conversation({
           id={id}
           edit={edit}
           active={!openRoot}
+          threadReply={rootText !== undefined}
           destination={root ? `Thread in ${name} · ${root.text || "Original message"}` : name}
         />
       </div>
@@ -167,12 +168,14 @@ function ReplyComposer({
   id,
   destination,
   inThread = false,
+  threadReply = inThread,
   active = true,
   edit,
 }: {
   id: string;
   destination: string;
   inThread?: boolean;
+  threadReply?: boolean;
   active?: boolean;
   edit?: MessageEdit;
 }) {
@@ -209,14 +212,16 @@ function ReplyComposer({
           disabled={!ready}
           showMeeting={active && !replyHidden}
           canSchedule={canSchedule}
+          threadReply={threadReply}
           users={findUsers}
-          onSend={(text, files, scheduledAt, onSent) => {
+          onSend={(text, files, scheduledAt, onSent, priority) => {
             const event = {
               type: "reply",
               threadId: id,
               text,
               files,
               scheduledAt,
+              priority,
               onSent,
             } as const;
             if (!actor.getSnapshot().can(event)) return false;

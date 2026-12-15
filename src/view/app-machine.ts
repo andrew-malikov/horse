@@ -115,6 +115,7 @@ const appSetup = setup({
       | { type: "spaces"; change?: SpaceChange }
       | { type: "settled" }
       | { type: "place"; threadId: string; place: Place; follow?: boolean }
+      | { type: "reorderCategories"; names: string[] }
       | { type: "channels" }
       | ({ type: "setChannelMuted" } & ChannelMute)
       | { type: "viewChannel"; channelId: string }
@@ -173,6 +174,7 @@ const appSetup = setup({
           output: Category[];
         }
       | { type: "xstate.done.actor.resolveDestination"; actorId: string; output: ChatDestination }
+      | { type: "xstate.done.actor.reorderCategories"; actorId: string }
       | { type: `xstate.done.actor.muteChannel.${string}`; actorId: string }
       | { type: `xstate.done.actor.viewChannel.${string}`; actorId: string }
       | {
@@ -237,6 +239,7 @@ const appSetup = setup({
     }),
     stopAccountRequests: enqueueActions(({ enqueue, self }) => {
       enqueue.stopChild("resolveDestination");
+      enqueue.stopChild("reorderCategories");
       enqueue.stopChild("channels");
       enqueue.stopChild(countsId);
       enqueue.stopChild(profileRead);
@@ -295,6 +298,7 @@ const appSetup = setup({
     }),
     logout: fromPromise<void>(async () => {}),
     channels: fromPromise<Category[]>(async () => []),
+    reorderCategories: fromPromise<void, string[]>(async () => {}),
     setChannelMuted: fromPromise<void, ChannelMute>(async () => {}),
     viewChannel: fromPromise<void, { channelId: string }>(async () => {}),
     resolveDestination: fromPromise<ChatDestination, string | SearchTarget>(async () => {
@@ -732,6 +736,21 @@ export const appMachine = appSetup.createMachine({
     "xstate.error.actor.channels": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
+    reorderCategories: {
+      actions: enqueueActions(({ event, enqueue, self }) => {
+        if (running(self, "reorderCategories")) return;
+        enqueue.spawnChild("reorderCategories", { id: "reorderCategories", input: event.names });
+      }),
+    },
+    "xstate.done.actor.reorderCategories": {
+      actions: enqueueActions(({ enqueue }) => enqueue.raise({ type: "channelsChanged" })),
+    },
+    "xstate.error.actor.reorderCategories": {
+      actions: [
+        assign({ error: ({ event }) => String(event.error) }),
+        enqueueActions(({ enqueue }) => enqueue.raise({ type: "channelsChanged" })),
+      ],
+    },
     setChannelMuted: {
       actions: enqueueActions(({ event: { channelId, muted }, enqueue, self }) => {
         const id = `muteChannel.${channelId}`;
@@ -1031,6 +1050,7 @@ export const appMachine = appSetup.createMachine({
                     text: event.text.trim(),
                     files: event.files,
                     scheduledAt: event.scheduledAt,
+                    priority: event.priority,
                   },
                   onSent: event.onSent,
                 }),

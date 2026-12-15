@@ -22,14 +22,14 @@ import {
   SquareCheck,
 } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
-import { type DragEvent, useEffect, useEffectEvent, useState } from "react";
+import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { hasProvider, isChatZone } from "@domain/settings";
 import { webmail } from "../MailView";
 import { guest, type Space } from "@domain/thread";
 import { channelActivity, recentChannels, spaceActivity } from "@view/inbox";
 import { AppActor } from "@view/app-machine";
-import type { Backend } from "@view/backend";
+import { useConversationServices, type Backend } from "@view/backend";
 import { Badge } from "@view/components/ui/badge";
 import { Button } from "@view/components/ui/button";
 import {
@@ -184,7 +184,10 @@ export function Sidebar({
   // The new space's name field shows on top of the list while true.
   const [creating, setCreating] = useState(false);
   return (
-    <SidebarRoot side="right" className="absolute h-full">
+    <SidebarRoot
+      side="right"
+      className="absolute h-full group-data-[side=right]:border-l-0 before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-linear-to-b before:from-transparent before:via-sidebar-border before:via-50% before:to-transparent"
+    >
       <SidebarHeader className="min-h-10 shrink-0 flex-row items-center justify-start py-1">
         <ToggleGroup.Root
           type="single"
@@ -545,6 +548,40 @@ function RecentChannels() {
   );
 }
 
+function LatestReply({ id, lastAt }: { id: string; lastAt: number }) {
+  const latest = AppActor.useSelector((s) => s.context.messages[id]?.at(-1));
+  const loaded =
+    latest && latest.id !== id && latest.at >= lastAt && !latest.ephemeral
+      ? latest.text.trim() || latest.attachments?.[0]?.text || "Attachment"
+      : undefined;
+  const { latestReply } = useConversationServices();
+  const row = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (loaded) return;
+    let active = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting || !active) return;
+      observer.disconnect();
+      void latestReply(id)
+        .then((preview) => {
+          if (active) setText(preview);
+        })
+        .catch(() => {});
+    });
+    observer.observe(row.current!);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [id, latestReply, loaded]);
+  return (
+    <div ref={row} className="text-muted-foreground h-4 truncate text-xs">
+      {(loaded || text) && <MarkdownPreview text={loaded?.slice(0, 300) ?? text} />}
+    </div>
+  );
+}
+
 function SpaceList({
   above,
   below,
@@ -703,6 +740,9 @@ function SpaceList({
                     <div className="truncate font-medium">
                       <MarkdownPreview text={thread.text} emojis={thread.emojis} />
                     </div>
+                    {replies > 0 && (
+                      <LatestReply key={thread.lastAt} id={thread.id} lastAt={thread.lastAt} />
+                    )}
                     {!!thread.tags?.length && (
                       <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
                         {thread.tags?.map((tag) => (

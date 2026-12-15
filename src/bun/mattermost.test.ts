@@ -100,6 +100,7 @@ it("reports unavailable previews and resolves links on the connected server", as
   const missing = "b".repeat(26);
   const longer = "c".repeat(27);
   const requested: string[] = [];
+  let scheduled: unknown;
   let available = false;
   let followed = false;
   const socket =
@@ -164,6 +165,11 @@ it("reports unavailable previews and resolves links on the connected server", as
             last_viewed_at: 11,
             unread_mentions: 0,
             post: { ...reply, id: "root", root_id: "", create_at: 1, message: "The original post" },
+          });
+        case "/api/v4/posts/schedule":
+          return request.json().then((body) => {
+            scheduled = body;
+            return json(body);
           });
         case "/api/v4/channels/source/posts":
           return json({
@@ -297,6 +303,7 @@ it("reports unavailable previews and resolves links on the connected server", as
       name: "~chat",
       messageId: longer,
     });
+    expect(await client.latestReply("root")).toBe(addition.message);
     const page = await client.messages("root");
     expect(page.messages.map(({ id }) => id)).toEqual([longer, "added"]);
     expect(page.messages[1]).toMatchObject({ user: "System", text: addition.message });
@@ -319,6 +326,22 @@ it("reports unavailable previews and resolves links on the connected server", as
         ?.quotes?.find((q) => q.id === longer);
     const notify = await socket.promise;
     expect(await preview()).toMatchObject({ text: "Available now" });
+    const scheduledAt = Date.now() + 3600000;
+    expect(
+      await client.reply({
+        threadId: "source",
+        text: "Report",
+        scheduledAt,
+        priority: "important",
+      }),
+    ).toBeNull();
+    expect(scheduled).toMatchObject({
+      channel_id: "source",
+      root_id: "",
+      message: "Report",
+      scheduled_at: scheduledAt,
+      priority: { priority: "important" },
+    });
     await client.postAction({ type: "edit", id: longer, text: "Edited here" });
     expect(await changed.promise).toContain("source");
     expect(await preview()).toMatchObject({ text: "Edited here" });
@@ -349,6 +372,7 @@ it("reports unavailable previews and resolves links on the connected server", as
     });
     const account = database.account(JSON.stringify([origin, user.id]));
     expect(Object.fromEntries(account.channelInteractions())).toEqual({
+      public: 30,
       team: 30,
       direct: 30,
       group: 30,
