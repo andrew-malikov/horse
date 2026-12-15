@@ -129,6 +129,15 @@
   }
 }
 
+.faded-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  pointer-events: none;
+  background: linear-gradient(transparent, var(--sidebar-border), transparent);
+}
+
 .scroll-fade {
   --fade-top: var(--fade-start);
   --fade-bottom: var(--fade-end);

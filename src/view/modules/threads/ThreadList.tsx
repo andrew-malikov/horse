@@ -186,7 +186,7 @@ export function Sidebar({
   return (
     <SidebarRoot
       side="right"
-      className="absolute h-full group-data-[side=right]:border-l-0 before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-linear-to-b before:from-transparent before:via-sidebar-border before:via-50% before:to-transparent"
+      className="absolute h-full group-data-[side=right]:border-l-0 faded-divider"
     >
       <SidebarHeader className="min-h-10 shrink-0 flex-row items-center justify-start py-1">
         <ToggleGroup.Root

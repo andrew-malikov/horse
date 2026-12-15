@@ -62,13 +62,14 @@ export function useReadingPosition(
   link: ChatDestination | null,
   messages: readonly Message[] | undefined,
   scroller: RefObject<HTMLDivElement | null>,
+  active: boolean,
 ) {
   const actor = AppActor.useActorRef();
   const ready =
     !!messages && (link?.kind !== "thread" || messages.some((m) => m.id === link.messageId));
   useLayoutEffect(() => {
     const list = scroller.current;
-    if (!list || !ready) return;
+    if (!active || !list || !ready) return;
     const page = actor.getSnapshot().context.page;
     if (page?.kind !== "channel" && page?.kind !== "thread") return;
     const find = (messageId: string) =>
@@ -148,5 +149,5 @@ export function useReadingPosition(
       list.removeEventListener("scrollend", remember);
       list.removeEventListener("click", remember, true);
     };
-  }, [actor, id, link, ready, scroller]);
+  }, [active, actor, id, link, ready, scroller]);
 }

@@ -1,16 +1,8 @@
-import { ThreadSpace } from "@view/modules/threads/ThreadSpace";
-import {
-  Archive,
-  ArchiveRestore,
-  Clock,
-  AlarmClockOff,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { fromCallback, fromPromise } from "xstate";
 
-import { parseChatLink, type Place } from "@domain/thread";
+import { parseChatLink } from "@domain/thread";
 
 import { Alert, AlertDescription } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
@@ -18,7 +10,7 @@ import { SidebarProvider } from "./components/ui/sidebar";
 import { WindowDragSpace } from "./WindowDragSpace";
 import { BottomBar } from "./BottomBar";
 import { chime, enableAudio } from "./chime";
-import { pageName, selectedThread } from "./inbox";
+import { pageName } from "./inbox";
 import { AppActor, appMachine } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { accountKey, lastPage, remember } from "./preferences";
@@ -32,14 +24,15 @@ import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
 import { useSignIn } from "./modules/settings/useSignIn";
 import { useTheme } from "./modules/settings/theme";
-import { Conversation } from "./modules/threads/Conversation";
+import { ThreadHeader } from "./modules/threads/ThreadHeader";
+import { ConversationStrip, useConversationColumns } from "./modules/threads/ConversationStrip";
 import {
   MeetingHeaderControls,
   MeetingHeaderStatus,
   MeetingProvider,
   MeetingSurfaces,
 } from "./modules/threads/Meeting";
-import { SavedPostsProvider, ThreadBookmark } from "./modules/threads/SavedPosts";
+import { SavedPostsProvider } from "./modules/threads/SavedPosts";
 import { Sidebar } from "./modules/threads/ThreadList";
 import { LookUpMention } from "./modules/threads/QuickLook";
 
@@ -159,21 +152,15 @@ function Layout({ backend }: { backend: Backend }) {
   const conversationName = AppActor.useSelector(({ context }) =>
     pageName(context, conversation ?? null),
   );
-  const selected = AppActor.useSelector(({ context }) =>
-    selectedThread({ lists: context.lists, page: conversation ?? null }),
-  );
-  const details = AppActor.useSelector(({ context }) =>
-    conversation?.kind === "thread" ? context.threadDetails[conversation.id] : undefined,
-  );
+  const [columns, measureWorkspace] = useConversationColumns();
   const channelId = AppActor.useSelector(({ context }) =>
     page?.kind === "thread"
       ? context.messages[page.id]?.find((message) => message.channelId)?.channelId
       : undefined,
   );
   const bot = useBotForm(backend, account, page?.kind === "channel" ? page.id : channelId);
-  const replies = selected?.replies ?? details?.replies;
-  const place = selected ?? details?.place;
   const showConversation = !calendarPage && !meetingPage && !mailPage;
+  const showWindowTitle = !showConversation || !page || columns === 1;
   const name = !showConversation ? page.name : conversationName;
   useEffect(() => {
     if (!account || page?.kind === "meeting" || mailPage) return;
@@ -220,7 +207,7 @@ function Layout({ backend }: { backend: Backend }) {
       <SavedPostsProvider backend={backend} account={account}>
         <MeetingProvider key={String(showConnectPrompt)} meetingRoom={meetingRoom}>
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
-            <main className="relative flex min-w-0 flex-1 flex-col">
+            <main ref={measureWorkspace} className="relative flex min-w-0 flex-1 flex-col">
               {/* Titlebar: macOS draws the window buttons over the left padding. */}
               <header
                 className={`@container relative flex shrink-0 items-center pl-20 text-sm font-semibold select-none ${meetingPage ? "min-h-10 flex-wrap" : "h-10"}`}
@@ -230,47 +217,24 @@ function Layout({ backend }: { backend: Backend }) {
                   <div className="electrobun-webkit-app-region-no-drag mr-2 flex shrink-0 items-center">
                     <PageHistoryButtons />
                     {meetingPage && <MeetingHeaderControls id={page.id} />}
-                    {page?.kind === "thread" && (details || place) && (
-                      <ThreadSpace threadId={page.id} place={place} />
-                    )}
-                    {showConversation && page && place && (
-                      <SettleButton threadId={page.id} place={place} />
-                    )}
-                    {page?.kind === "thread" && <ThreadBookmark id={page.id} />}
                   </div>
                 )}
-                {channelId && name ? (
-                  <button
-                    type="button"
-                    className="electrobun-webkit-app-region-no-drag truncate hover:underline"
-                    onClick={() =>
-                      actor.send({
-                        type: "selectChannel",
-                        channelId,
-                        link: { kind: "channel", id: channelId, name },
-                      })
-                    }
-                  >
-                    {name}
-                  </button>
-                ) : (
-                  <span
-                    className={
-                      calendarPage
-                        ? "truncate @max-[34rem]:sr-only"
-                        : meetingPage
-                          ? "truncate max-w-[calc(100cqw-35rem)] @max-[40rem]:sr-only"
-                          : "truncate"
-                    }
-                  >
-                    {name ?? "Horse"}
-                  </span>
-                )}
-                {showConversation && replies !== undefined && (
-                  <small className="text-muted-foreground ml-2 shrink-0 font-normal @max-[30rem]:sr-only">
-                    {replies + 1} messages
-                  </small>
-                )}
+                {showWindowTitle &&
+                  (page?.kind === "thread" && name ? (
+                    <ThreadHeader chat={page} name={name} />
+                  ) : (
+                    <span
+                      className={
+                        calendarPage
+                          ? "truncate @max-[34rem]:sr-only"
+                          : meetingPage
+                            ? "truncate max-w-[calc(100cqw-35rem)] @max-[40rem]:sr-only"
+                            : "truncate"
+                      }
+                    >
+                      {name ?? "Horse"}
+                    </span>
+                  ))}
                 {meetingPage && (
                   <div
                     ref={setMeetingHeader}
@@ -318,18 +282,10 @@ function Layout({ backend }: { backend: Backend }) {
                   )}
                   {account && <MailView key={account} active={mailPage} />}
                   <div className={showConversation ? "contents" : "hidden"}>
-                    {conversation && conversationName ? (
+                    {conversationName &&
+                    (conversation?.kind === "thread" || conversation?.kind === "channel") ? (
                       <BotPrompt value={bot.prompt}>
-                        <Conversation
-                          id={conversation.id}
-                          name={conversationName}
-                          link={conversation.link ?? null}
-                          rootText={
-                            conversation.kind === "thread"
-                              ? (details?.rootText ?? selected?.text ?? null)
-                              : undefined
-                          }
-                        />
+                        <ConversationStrip key={account} current={conversation} columns={columns} />
                       </BotPrompt>
                     ) : (
                       <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
@@ -394,49 +350,6 @@ function PageHistoryButtons() {
         onClick={() => send({ type: "go", direction: "forward" })}
       >
         <ChevronRight />
-      </Button>
-    </>
-  );
-}
-
-function SettleButton({ threadId, place }: { threadId: string; place: Place }) {
-  const { send } = AppActor.useActorRef();
-  const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
-  const label = place.keepOpen
-    ? "Allow auto-settling after 30 days"
-    : "Disable auto-settling for this thread";
-  return (
-    <>
-      {autoSettle && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          title={label}
-          onClick={() =>
-            send({
-              type: "place",
-              threadId,
-              place: { space: place.space, settled: place.settled, keepOpen: !place.keepOpen },
-            })
-          }
-        >
-          {place.keepOpen ? <AlarmClockOff /> : <Clock />}
-        </Button>
-      )}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={place.settled ? "Unsettle" : "Settle"}
-        onClick={() =>
-          send({
-            type: "place",
-            threadId,
-            place: { space: place.space, settled: !place.settled },
-          })
-        }
-      >
-        {place.settled ? <ArchiveRestore /> : <Archive />}
       </Button>
     </>
   );

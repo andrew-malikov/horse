@@ -39,12 +39,17 @@ export function Conversation({
   name,
   link,
   rootText,
+  active,
+  wide,
 }: {
   id: string;
   name: string;
   link: ChatDestination | null;
   rootText?: string | null;
+  active: boolean;
+  wide: boolean;
 }) {
+  const { send } = AppActor.useActorRef();
   // Undefined while they load.
   const messages = AppActor.useSelector((s) => s.context.messages[id]);
   const root =
@@ -67,8 +72,12 @@ export function Conversation({
     messages?.some((m) => m.id === thread.rootId)
       ? thread.rootId
       : undefined;
-  if (thread && !openRoot) setThread(null);
-  useReadingPosition(id, link, messages, scroller);
+  if (thread && (!openRoot || !active)) setThread(null);
+  // Widening a window with an open sheet should keep the reader in that thread.
+  useLayoutEffect(() => {
+    if (wide && active && openRoot) send({ type: "select", threadId: openRoot, name });
+  }, [wide, active, openRoot, send, name]);
+  useReadingPosition(id, link, messages, scroller, active);
 
   return (
     <section
@@ -98,8 +107,10 @@ export function Conversation({
               ? {
                   pane,
                   open: openRoot === m.id,
-                  onOpen: (open) =>
-                    setThread(open ? { conversationId: id, rootId: m.id, link } : null),
+                  onOpen: (open) => {
+                    if (wide && open) send({ type: "select", threadId: m.id, name });
+                    else setThread(open ? { conversationId: id, rootId: m.id, link } : null);
+                  },
                 }
               : undefined
           }
@@ -116,7 +127,7 @@ export function Conversation({
           key={id}
           id={id}
           edit={edit}
-          active={!openRoot}
+          active={active && !openRoot}
           threadReply={rootText !== undefined}
           destination={root ? `Thread in ${name} · ${root.text || "Original message"}` : name}
         />

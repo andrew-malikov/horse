@@ -190,6 +190,15 @@ export function MeetingSuggestions() {
 function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
   const { volume, levels, audioMuted, videoMuted, audioDisabled, videoDisabled } =
     useSyncExternalStore(activity.subscribe, activity.snapshot);
+  const track = useRef<HTMLSpanElement>(null);
+  const [bars, setBars] = useState(levels.length);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setBars(Math.max(levels.length, Math.round(entry.contentRect.width / 4)));
+    });
+    observer.observe(track.current!);
+    return () => observer.disconnect();
+  }, [levels.length]);
   const sound = volume ? "Mute meeting sound" : "Restore meeting sound";
   const mic = audioMuted ? "Unmute microphone" : "Mute microphone";
   const camera = videoMuted ? "Turn on camera" : "Turn off camera";
@@ -228,20 +237,28 @@ function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
         {volume ? <Volume2 /> : <VolumeX />}
       </Button>
       <span
+        ref={track}
         title={`Meeting volume · ${volume}%`}
         className="relative me-2 flex h-8 min-w-0 flex-1 items-center gap-px rounded-sm focus-within:ring-2 focus-within:ring-ring"
       >
-        {levels.map((level, i) => (
-          <span
-            // oxlint-disable-next-line react/no-array-index-key -- Each bar is a fixed position in the waveform.
-            key={i}
-            className={cn(
-              "flex-1 rounded-full transition-[height] duration-100",
-              (i * 100) / levels.length < volume ? "bg-foreground/80" : "bg-muted-foreground/30",
-            )}
-            style={{ height: 3 + level * 21 }}
-          />
-        ))}
+        {Array.from({ length: bars }, (_, i) => {
+          // Interpolate the same audio history at roughly 3px per bar plus a 1px gap.
+          const position = (i * (levels.length - 1)) / (bars - 1);
+          const left = Math.floor(position);
+          const start = levels[left]!;
+          const level = start + ((levels[left + 1] ?? start) - start) * (position - left);
+          return (
+            <span
+              // oxlint-disable-next-line react/no-array-index-key -- Each bar is a fixed position in the waveform.
+              key={i}
+              className={cn(
+                "flex-1 rounded-full transition-[height] duration-100",
+                (i * 100) / bars < volume ? "bg-foreground/80" : "bg-muted-foreground/30",
+              )}
+              style={{ height: 3 + level * 21 }}
+            />
+          );
+        })}
         <span
           className="bg-foreground absolute h-4 w-0.5 -translate-x-1/2 rounded-full"
           style={{ left: volume + "%" }}

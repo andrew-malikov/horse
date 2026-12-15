@@ -548,6 +548,42 @@ Feature: Read and reply in threads
     When I reply "By the entrance?"
     Then the replies show the message "By the entrance?"
 
+  Scenario: Saving a thread from a neighboring pane
+    Given the app is open
+    When I set the window width to 1900
+    And I open the thread "Thread list on the right"
+    And I show more threads in the "Guest" space
+    And I open the thread "Who's writing the release notes"
+    Then I can see all three conversation panes
+    When I click "Save thread" in the pane titled "Thread list on the right"
+    Then the pane titled "Thread list on the right" offers "Unsave thread"
+    And the pane titled "Who's writing the release notes" offers "Save thread"
+
+  Scenario: Wide windows keep a channel beside its thread
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I draft the reply "Channel draft"
+    And I set the window width to 1700
+    And I click "2 replies"
+    Then the channel draft "Channel draft" is beside the thread containing "deploy-fix"
+    When I scroll left through the conversations
+    Then the conversation containing "Anyone looked at why" is in view
+    When I set the window width to 1100
+    Then only the conversation containing "deploy-fix" is open
+    When I set the window width to 1700
+    Then the channel draft "Channel draft" is beside the thread containing "deploy-fix"
+
+  Scenario: Widening a window while reading replies keeps the thread open
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I draft the reply "Channel draft"
+    And I click "2 replies"
+    Then the thread sheet shows the original message "Can you look at my deploy script?"
+    When I set the window width to 1700
+    Then the channel draft "Channel draft" is beside the thread containing "deploy-fix"
+
   Scenario: Track a thread from a channel
     Given the app is open
     When I show the "Channels" list

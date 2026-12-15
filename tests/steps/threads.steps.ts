@@ -2537,3 +2537,58 @@ Then("the bottom bar shows {string}", async ({ page }, text: string) => {
     page.getByRole("contentinfo").getByRole("status").filter({ hasText: "typing" }),
   ).toHaveText(text);
 });
+
+When("I set the window width to {int}", async ({ page }, width: number) => {
+  await page.setViewportSize({ width, height: 850 });
+});
+
+Then(
+  "the channel draft {string} is beside the thread containing {string}",
+  async ({ page }, draft: string, text: string) => {
+    const panes = page.locator("main section[aria-label]");
+    const channel = panes.filter({ hasText: draft });
+    const thread = panes.filter({ hasText: text });
+    await expect(channel).toBeInViewport({ ratio: 0.95 });
+    await expect(thread).toBeInViewport({ ratio: 0.95 });
+    expect((await channel.boundingBox())!.x).toBeLessThan((await thread.boundingBox())!.x);
+  },
+);
+
+Then("only the conversation containing {string} is open", async ({ page }, text: string) => {
+  const panes = page.locator("main section[aria-label]");
+  await expect(panes).toHaveCount(1);
+  await expect(panes).toContainText(text);
+});
+
+When("I scroll left through the conversations", async ({ page }) => {
+  await page.mouse.move(350, 350);
+  await page.mouse.wheel(-900, 0);
+});
+
+Then("the conversation containing {string} is in view", async ({ page }, text: string) => {
+  await expect(page.locator("main section[aria-label]").filter({ hasText: text })).toBeInViewport({
+    ratio: 0.95,
+  });
+});
+
+Then("I can see all three conversation panes", async ({ page }) => {
+  const panes = page.locator("main section[aria-label]");
+  await expect(panes).toHaveCount(3);
+  await Promise.all(
+    (await panes.all()).map((pane) => expect(pane).toBeInViewport({ ratio: 0.95 })),
+  );
+});
+
+const paneAction = (page: Page, title: string, name: string) =>
+  page.locator("main header").filter({ hasText: title }).getByRole("button", { name, exact: true });
+
+When(
+  "I click {string} in the pane titled {string}",
+  async ({ page }, name: string, title: string) => {
+    await paneAction(page, title, name).click();
+  },
+);
+
+Then("the pane titled {string} offers {string}", async ({ page }, title: string, name: string) => {
+  await expect(paneAction(page, title, name)).toBeVisible();
+});
