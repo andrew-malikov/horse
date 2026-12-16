@@ -741,7 +741,6 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
   }, [firstMeeting]);
 
   if (!selection || !firstMeeting) return null;
-  const actionClass = inSidebar ? "size-8" : "text-muted-foreground size-11";
   return (
     <ul
       ref={row}
@@ -756,11 +755,11 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
         <li
           key={id}
           className={cn(
-            "bg-card flex min-w-0 shrink-0 flex-col overflow-hidden border shadow-xs",
-            inSidebar ? "rounded-xl" : "basis-[min(100%,32rem)] rounded-2xl",
+            "bg-card flex min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border shadow-xs",
+            !inSidebar && "basis-[min(100%,16rem)]",
           )}
         >
-          <div className={cn("flex min-w-0 items-center", inSidebar ? "p-1" : "p-2")}>
+          <div className="flex min-w-0 items-center p-1">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-sm">
               <Video aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
               <div className="min-w-0 flex-1">
@@ -770,7 +769,7 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
                   </p>
                 ) : (
                   <>
-                    <p className="truncate font-semibold">
+                    <p className="truncate text-xs font-semibold">
                       <span className="text-muted-foreground">Prepare to join · </span>
                       {source && <span className="text-muted-foreground">{source.channel} · </span>}
                       {source?.preview ?? title ?? "Chatzone Meet"}
@@ -786,7 +785,7 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
               type="button"
               variant="ghost"
               size="icon"
-              className={actionClass}
+              className="size-8 text-muted-foreground"
               aria-label="Dismiss meeting"
               title="Dismiss meeting"
               onClick={() => selection.dismiss(id)}

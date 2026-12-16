@@ -193,6 +193,7 @@ When("I open the meeting {string} in the browser", async ({ page }, title: strin
 });
 
 Then("I can scroll horizontally between pending meetings", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
   const row = pendingMeetings(page);
   const cards = row.getByRole("listitem");
   await expect(cards.getByRole("group", { name: "Video preview" })).toHaveCount(2);
@@ -2375,6 +2376,8 @@ When("I dismiss mention suggestions with Escape", async ({ page }) => {
 
 Then("Dave's notification shows the emoji", async ({ page }) => {
   const notice = page.getByRole("button", { name: /Dave mentioned you/ });
+  await expect(notice).toContainText("Feels odd at first");
+  await expect(notice).not.toContainText("####");
   await expect(notice.getByRole("img", { name: ":ship_it:" })).toBeVisible();
   await expect(notice).toContainText("⚡ :unknown_emoji:");
 });
@@ -2390,7 +2393,7 @@ When("Dave mentions me in the design thread", async ({ page }) => {
             senderId: "dave",
             kind: "mention",
             at: Date.now(),
-            text: "Feels odd at first :ship_it: :zap: :unknown_emoji:",
+            text: "#### Feels **odd** at first :ship_it: :zap: :unknown_emoji:",
             conversationId: "e".repeat(26),
             postId: "f".repeat(26),
           },

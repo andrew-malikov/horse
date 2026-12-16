@@ -1,6 +1,7 @@
 import { AtSign, Bell, CalendarPlus, MessageCircle, MessagesSquare } from "lucide-react";
 import { useEffect, useState } from "react";
-import { standardEmoji } from "@shared/emoji";
+import { MarkdownPreview } from "./modules/threads/Markdown";
+import { emojiNames, standardEmoji } from "@shared/emoji";
 import { useConversationServices } from "./backend";
 import { AppActor } from "./app-machine";
 import { Button } from "./components/ui/button";
@@ -32,41 +33,25 @@ function heading(item: Notice) {
   }
 }
 
-function NotificationEmoji({ name }: { name: string }) {
+function NotificationText({ text }: { text: string }) {
   const { emojiImage } = useConversationServices();
-  const [src, setSrc] = useState<string>();
+  const [emojis, setEmojis] = useState<Record<string, string>>({});
   useEffect(() => {
     let active = true;
-    void emojiImage(name).then(
-      (image) => {
-        if (active) setSrc(image);
-      },
-      () => {},
-    );
+    for (const name of emojiNames(text)) {
+      if (standardEmoji(name)) continue;
+      void emojiImage(name).then(
+        (src) => {
+          if (active && src) setEmojis((current) => ({ ...current, [name]: src }));
+        },
+        () => {},
+      );
+    }
     return () => {
       active = false;
     };
-  }, [emojiImage, name]);
-  const label = `:${name}:`;
-  return src ? (
-    <img className="inline h-[1.25em] align-text-bottom" src={src} alt={label} title={label} />
-  ) : (
-    label
-  );
-}
-
-function notificationText(text: string) {
-  const parts = [];
-  let start = 0;
-  for (const match of text.matchAll(/:([\w+-]+):/g)) {
-    const name = match[1]!;
-    parts.push(
-      text.slice(start, match.index),
-      standardEmoji(name) ?? <NotificationEmoji key={match.index} name={name} />,
-    );
-    start = match.index + match[0].length;
-  }
-  return [...parts, text.slice(start)];
+  }, [emojiImage, text]);
+  return <MarkdownPreview text={text} emojis={emojis} />;
 }
 
 export function Notifications() {
@@ -153,9 +138,11 @@ export function Notifications() {
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{heading(item)}</span>
                       <span className="text-muted-foreground line-clamp-2 wrap-anywhere">
-                        {item.kind === "meeting"
-                          ? item.event.title + " · " + date.format(item.event.start)
-                          : notificationText(item.text)}
+                        {item.kind === "meeting" ? (
+                          item.event.title + " · " + date.format(item.event.start)
+                        ) : (
+                          <NotificationText text={item.text} />
+                        )}
                       </span>
                       <time className="text-muted-foreground mt-1 block text-xs">
                         {date.format(item.at)}

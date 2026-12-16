@@ -117,7 +117,7 @@ Feature: Calendar
     When I dismiss today's meetings
     And another meeting "Design review" is added today
     And a minute passes in chat
-    Then the header flags a new meeting among 2 meetings
+    Then the header flags one new meeting
     When I open today's meeting badge
     Then today's popover lists "Design review" at "14:00 – 14:30"
     And today's popover hides "Release planning"
@@ -126,11 +126,11 @@ Feature: Calendar
     When I toggle past meetings
     Then today's popover hides "Release planning"
     When I dismiss today's meetings
-    Then the header shows 2 meetings without a new meeting alert
+    Then the header shows one meeting without a new meeting alert
     When I show the "Calendar" list
     Then the meeting badge is hidden
     When I show the "Channels" list
-    Then the header shows 2 meetings without a new meeting alert
+    Then the header shows one meeting without a new meeting alert
     When today's meetings are cancelled
     And the window regains focus
     Then the meeting badge is hidden

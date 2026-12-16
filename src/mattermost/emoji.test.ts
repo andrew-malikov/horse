@@ -2,7 +2,8 @@ import { Client4 } from "@mattermost/client";
 import type { Post } from "@mattermost/types/posts";
 import { expect, it } from "vitest";
 
-import { customEmojis, emojiNames } from "./emoji";
+import { emojiNames } from "@shared/emoji";
+import { customEmojis } from "./emoji";
 
 it("finds each shortcode once, including ones that are just numbers between colons", () => {
   expect(emojiNames(":opszone_p2: [PROD] :+1: at 10:30:00 :opszone_p2:")).toEqual([

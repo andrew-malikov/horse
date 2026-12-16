@@ -65,9 +65,9 @@ function MeetingBadge({
     remember(storageKey, JSON.stringify({ day, ids: seen }));
   }, [storageKey, day, seen]);
 
-  const count = events.length;
   const upcoming = events.filter((event) => event.end > now);
-  if (!upcoming.length) return null;
+  const count = upcoming.length;
+  if (!count) return null;
   const past = events.filter((event) => event.end <= now);
   const unread = events.some((event) => !seen.includes(event.id));
   return (

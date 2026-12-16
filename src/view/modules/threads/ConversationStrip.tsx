@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
 import { pageName, selectedThread, type Page } from "@view/inbox";
+import { MarkdownPreview } from "./Markdown";
 import { ThreadHeader } from "./ThreadHeader";
 import { Conversation } from "./Conversation";
 
@@ -85,7 +86,14 @@ function ChatPane({
         null)
       : undefined,
   );
+  const emojis = AppActor.useSelector(({ context }) =>
+    wide && chat.kind === "thread"
+      ? (context.messages[chat.id]?.find((m) => m.id === chat.id)?.emojis ??
+        selectedThread({ lists: context.lists, page: chat })?.emojis)
+      : undefined,
+  );
   const title = rootText === undefined ? name : rootText || "Thread in " + name;
+  const preview = rootText ? <MarkdownPreview text={rootText} emojis={emojis} /> : title;
   return (
     <>
       {wide && (
@@ -93,7 +101,7 @@ function ChatPane({
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {active ? (
               <span className="truncate font-semibold" title={title}>
-                {title}
+                {preview}
               </span>
             ) : (
               <button
@@ -106,7 +114,7 @@ function ChatPane({
                     : send({ type: "selectChannel", channelId: chat.id, link: chat.link })
                 }
               >
-                {title}
+                {preview}
               </button>
             )}
             {chat.kind === "thread" && <ThreadHeader chat={chat} name={name} compact />}

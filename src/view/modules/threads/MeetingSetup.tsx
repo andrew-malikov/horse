@@ -28,13 +28,7 @@ export function MeetingSetup({
   const camera = usePreviewInput("video", selected.videoInput);
   const microphone = usePreviewInput("audio", selected.audioInput);
   return (
-    <section
-      aria-label="Prepare to join"
-      className={cn(
-        "@container",
-        inSidebar ? "[--device-height:--spacing(8)]" : "[--device-height:--spacing(10)]",
-      )}
-    >
+    <section aria-label="Prepare to join" className="[--device-height:--spacing(8)]">
       <div
         role="group"
         aria-label="Video preview"
@@ -56,14 +50,8 @@ export function MeetingSetup({
             }}
           />
         ) : (
-          <div
-            className={cn(
-              "text-muted-foreground flex items-center gap-2 pb-9",
-              inSidebar ? "text-xs" : "flex-col text-sm",
-            )}
-            role="status"
-          >
-            <VideoOff aria-hidden="true" className={inSidebar ? "size-4" : "size-7"} />
+          <div className="text-muted-foreground flex items-center gap-2 pb-9 text-xs" role="status">
+            <VideoOff aria-hidden="true" className="size-4" />
             {camera.waiting
               ? "Starting camera…"
               : camera.failed
@@ -75,12 +63,7 @@ export function MeetingSetup({
         <Button
           type="button"
           disabled={camera.waiting || microphone.waiting}
-          className={cn(
-            "absolute bottom-2 shadow-xs",
-            inSidebar
-              ? "right-2 h-8 px-3 text-xs"
-              : "right-2 h-11 @min-[20rem]:bottom-4 @min-[20rem]:right-auto @min-[20rem]:left-1/2 @min-[20rem]:-translate-x-1/2 @min-[24rem]:bottom-6",
-          )}
+          className="absolute right-2 bottom-2 h-8 px-3 text-xs shadow-xs"
           onClick={() =>
             onConnect({
               audioMuted: !microphone.stream,
@@ -101,12 +84,7 @@ export function MeetingSetup({
           if (key === "videoInput") camera.reset();
           select(key, id);
         }}
-        className={cn(
-          "bg-muted/60 border-t",
-          inSidebar
-            ? "grid-cols-3 divide-x [&_button]:w-8 [&_select]:cursor-pointer [&_select]:pe-5 [&_select]:text-[11px] [&_label>svg:last-child]:end-1"
-            : "divide-y @min-[24rem]:grid-cols-3 @min-[24rem]:divide-x @min-[24rem]:divide-y-0",
-        )}
+        className="bg-muted/60 grid-cols-3 divide-x border-t [&_button]:w-8 [&_select]:cursor-pointer [&_select]:pe-5 [&_select]:text-[11px] [&_label>svg:last-child]:end-1"
       />
       {microphone.failed && (
         <p role="status" className="text-muted-foreground border-t px-3 py-2 text-xs">

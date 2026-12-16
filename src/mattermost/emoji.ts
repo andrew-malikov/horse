@@ -2,17 +2,12 @@ import type { Client4 } from "@mattermost/client";
 import type { CustomEmoji } from "@mattermost/types/emojis";
 import type { Post } from "@mattermost/types/posts";
 import type { CustomEmojiPreview } from "@domain/thread";
-import { standardEmoji } from "@shared/emoji";
+import { emojiNames, standardEmoji } from "@shared/emoji";
 
 import { postAttachments, postText } from "./attachments";
 import { cached } from "./cached";
 import { fetchImage } from "./image";
 import { log } from "../log";
-
-/** The `:name:` shortcodes in a text, each once. */
-export const emojiNames = (text: string) => [
-  ...new Set(Array.from(text.matchAll(/:([\w+-]+):/g), ([, name]) => name!)),
-];
 
 /** Shares authenticated emoji images between posts and the reaction picker. */
 export function customEmojis(client: Client4) {

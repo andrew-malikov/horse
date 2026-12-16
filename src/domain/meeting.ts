@@ -32,7 +32,7 @@ export function parseMeetingLink(href: unknown): Meeting | undefined {
   if (id) return { id: id.toLowerCase(), href: url.href };
 }
 
-export const meetingPreviewSize = { width: 384, height: 216 };
+export const meetingPreviewSize = { width: 288, height: 162 };
 
 export type MeetingRoom = {
   server: string;

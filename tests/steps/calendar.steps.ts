@@ -188,16 +188,13 @@ When("another meeting {string} is added today", async ({ page }, title: string) 
   }, title);
 });
 
-Then("the header flags a new meeting among {int} meetings", async ({ page }, count: number) => {
-  await expect(badge(page)).toHaveAccessibleName(count + " meetings New meetings today");
+Then("the header flags one new meeting", async ({ page }) => {
+  await expect(badge(page)).toHaveAccessibleName("1 meeting New meetings today");
 });
 
-Then(
-  "the header shows {int} meetings without a new meeting alert",
-  async ({ page }, count: number) => {
-    await expect(badge(page)).toHaveAccessibleName(count + " meetings");
-  },
-);
+Then("the header shows one meeting without a new meeting alert", async ({ page }) => {
+  await expect(badge(page)).toHaveAccessibleName("1 meeting");
+});
 
 Then("the meeting badge is hidden", async ({ page }) => {
   await expect(badge(page)).toBeHidden();
