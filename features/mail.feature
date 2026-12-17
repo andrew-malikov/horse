@@ -5,7 +5,10 @@ Feature: Work email
     When I open the thread "Anyone looked at why"
     And I show the "Calendar" list
     And I show the "Email" list
-    Then I can open my work inbox in the browser
+    And I connect my work inbox
+    Then I see the email preview "Here is the agenda."
+    When I select the email "Design review"
+    Then I see the email preview "Review the new designs."
     When I show the "Spaces" list
     Then I see the message "Looks like the integration tests"
 

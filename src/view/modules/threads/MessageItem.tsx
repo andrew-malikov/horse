@@ -222,7 +222,7 @@ export function MessageItem({
                 className={cn(
                   "mt-2 flex items-start gap-2",
                   scrollFiles
-                    ? "-ms-15.5 -me-5 overflow-x-auto ps-15.5 pe-5 pb-1 *:shrink-0"
+                    ? "scroll-fade-x -ms-15.5 -me-5 overflow-x-auto ps-15.5 pe-5 pb-1 *:shrink-0"
                     : "flex-wrap",
                 )}
               >

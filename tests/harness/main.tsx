@@ -38,6 +38,8 @@ declare global {
     horseFrequentThreads: Host["frequentThreads"];
     horseViewChannel: Host["viewChannel"];
     horsePosts: Host["posts"];
+    horseInbox: Host["inbox"];
+    horseMailPreview: Host["mailPreview"];
     horseCalendarEvents: Host["calendarEvents"];
     horseCalendarDetails: Host["calendarDetails"];
     horseCalendarGuests: Host["calendarGuests"];
@@ -98,6 +100,8 @@ const app = (
       frequentThreads: () => window.horseFrequentThreads(),
       viewChannel: (p) => window.horseViewChannel(p),
       posts: (p) => window.horsePosts(p),
+      inbox: (params) => window.horseInbox(params),
+      mailPreview: (id) => window.horseMailPreview(id),
       calendarEvents: (params) => window.horseCalendarEvents(params),
       calendarDetails: (params) => window.horseCalendarDetails(params),
       calendarGuests: (params) => window.horseCalendarGuests(params),

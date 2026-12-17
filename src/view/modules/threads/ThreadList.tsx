@@ -11,6 +11,9 @@ import {
 } from "@view/components/ui/sidebar";
 import {
   Archive,
+  CalendarDays,
+  Mail,
+  Video,
   Timer,
   Sparkles,
   ChevronRight,
@@ -25,7 +28,6 @@ import { ToggleGroup } from "radix-ui";
 import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { hasProvider, isChatZone } from "@domain/settings";
-import { webmail } from "../MailView";
 import { guest, type Space } from "@domain/thread";
 import { channelActivity, recentChannels, spaceActivity } from "@view/inbox";
 import { AppActor } from "@view/app-machine";
@@ -128,7 +130,7 @@ function ActivityTab({
 
 export function Sidebar({
   backend,
-  calendarRef,
+  workspaceRef,
 }: {
   backend: Pick<
     Backend,
@@ -139,7 +141,7 @@ export function Sidebar({
     | "calendarGuests"
     | "scheduleMeeting"
   >;
-  calendarRef: (node: HTMLDivElement | null) => void;
+  workspaceRef: (node: HTMLDivElement | null) => void;
 }) {
   const { send } = AppActor.useActorRef();
   const channels = AppActor.useSelector((s) => s.context.channels);
@@ -212,20 +214,38 @@ export function Sidebar({
           aria-label="List"
           className={cn(
             "electrobun-webkit-app-region-no-drag bg-sidebar-accent flex min-w-0 overflow-x-auto rounded-md p-0.5 text-xs",
-            hasMail && "text-[11px]",
+            hasMail && "flex-1 [&>button]:flex-1 [&>button]:justify-center",
           )}
         >
           <ActivityTab value="spaces" {...spaceActivity(counts)} />
           <ActivityTab value="channels" {...channelActivity(channels)} />
-          <ToggleGroup.Item value="calendar" disabled={!connected} className={item}>
-            Calendar
+          <ToggleGroup.Item
+            value="calendar"
+            disabled={!connected}
+            aria-label="Calendar"
+            title="Calendar"
+            className={item}
+          >
+            {hasMail ? <CalendarDays className="mx-auto size-4" /> : "Calendar"}
           </ToggleGroup.Item>
-          <ToggleGroup.Item value="meet" disabled={!connected} className={item}>
-            Meetings
+          <ToggleGroup.Item
+            value="meet"
+            disabled={!connected}
+            aria-label="Meetings"
+            title="Meetings"
+            className={item}
+          >
+            {hasMail ? <Video className="mx-auto size-4" /> : "Meetings"}
           </ToggleGroup.Item>
           {hasMail && (
-            <ToggleGroup.Item value="mail" disabled={!connected} className={item}>
-              Email
+            <ToggleGroup.Item
+              value="mail"
+              disabled={!connected}
+              aria-label="Email"
+              title="Email"
+              className={item}
+            >
+              <Mail className="mx-auto size-4" />
             </ToggleGroup.Item>
           )}
         </ToggleGroup.Root>
@@ -317,25 +337,8 @@ export function Sidebar({
             <TodayCalendar backend={backend} />
           </MeetSidebar>
         )}
-        {mail && (
-          <section aria-label="Work email" className="space-y-2 p-3 text-sm">
-            <h2 className="font-semibold">Outlook</h2>
-            <p className="text-muted-foreground">
-              Sign in with your work account in Outlook. Horse keeps this sign-in separate from
-              ChatZone.
-            </p>
-            <a
-              className="underline underline-offset-4"
-              href={webmail}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open in browser
-            </a>
-          </section>
-        )}
-        {calendar && (
-          <div ref={calendarRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
+        {(calendar || mail) && (
+          <div ref={workspaceRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
         )}
         {list === "spaces" && (
           <ThreadList

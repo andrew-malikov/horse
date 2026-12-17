@@ -133,7 +133,7 @@ function Layout({ backend }: { backend: Backend }) {
   const { meetingRoom } = backend;
   const [meetingHeader, setMeetingHeader] = useState<HTMLDivElement | null>(null);
   const [calendarHeader, setCalendarHeader] = useState<HTMLDivElement | null>(null);
-  const [calendarSidebar, setCalendarSidebar] = useState<HTMLDivElement | null>(null);
+  const [workspaceSidebar, setWorkspaceSidebar] = useState<HTMLDivElement | null>(null);
   const actor = AppActor.useActorRef();
   const page = AppActor.useSelector((s) => s.context.page);
   const account = AppActor.useSelector((s) =>
@@ -277,10 +277,12 @@ function Layout({ backend }: { backend: Backend }) {
                       account={account}
                       backend={backend}
                       header={calendarHeader}
-                      sidebar={calendarSidebar}
+                      sidebar={workspaceSidebar}
                     />
                   )}
-                  {account && <MailView key={account} active={mailPage} />}
+                  {account && mailPage && (
+                    <MailView key={account} sidebar={workspaceSidebar} backend={backend} />
+                  )}
                   <div className={showConversation ? "contents" : "hidden"}>
                     {conversationName &&
                     (conversation?.kind === "thread" || conversation?.kind === "channel") ? (
@@ -303,7 +305,7 @@ function Layout({ backend }: { backend: Backend }) {
                 </Alert>
               )}
             </main>
-            {!showConnectPrompt && <Sidebar backend={backend} calendarRef={setCalendarSidebar} />}
+            {!showConnectPrompt && <Sidebar backend={backend} workspaceRef={setWorkspaceSidebar} />}
           </div>
           <BottomBar
             sidebar={!showConnectPrompt}

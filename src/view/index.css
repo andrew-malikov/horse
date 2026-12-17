@@ -138,10 +138,8 @@
   background: linear-gradient(transparent, var(--sidebar-border), transparent);
 }
 
-.scroll-fade {
-  --fade-top: var(--fade-start);
-  --fade-bottom: var(--fade-end);
-  --visible-bottom: 100%;
+.scroll-fade,
+.scroll-fade-x {
   animation:
     fade-start linear both,
     fade-end linear both;
@@ -149,6 +147,23 @@
   animation-range:
     0px 16px,
     calc(100% - 16px) 100%;
+}
+
+.scroll-fade-x {
+  animation-timeline: scroll(self x);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-start),
+    black calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+
+.scroll-fade {
+  --fade-top: var(--fade-start);
+  --fade-bottom: var(--fade-end);
+  --visible-bottom: 100%;
   mask-image: linear-gradient(
     transparent,
     black var(--fade-top),

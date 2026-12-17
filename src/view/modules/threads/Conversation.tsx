@@ -325,7 +325,8 @@ function MessageList({
               aria-label={inImageRow ? "Image previews" : undefined}
               tabIndex={inImageRow ? 0 : undefined}
               className={cn(
-                inImageRow && "-mx-5 flex items-start gap-2 overflow-x-auto pe-5 pb-1",
+                inImageRow &&
+                  "scroll-fade-x -mx-5 flex items-start gap-2 overflow-x-auto pe-5 pb-1",
                 inImageRow && (grouped ? "ps-15.5" : "ps-5"),
               )}
             >

@@ -1,3 +1,4 @@
+import type { InboxRequest } from "@domain/mail";
 import { originalPreview } from "@domain/file";
 import {
   emptyHistory,
@@ -347,7 +348,27 @@ export function mockBackend(
   };
 
   const events: (CalendarEvent & { notes: string })[] = [];
+  let email = "";
   return {
+    inbox: async (params: InboxRequest) => {
+      if (params === "disconnect") email = "";
+      else if (params.login) email = params.login.email;
+      if (!email) return null;
+      return {
+        email,
+        messages: ["Planning notes", "Design review"].map((subject, index) => ({
+          id: String(index),
+          subject,
+          sender: "Alice",
+          address: "alice@ozon.ru",
+          received: "2026-04-14T10:00:00Z",
+          unread: true,
+          attachments: false,
+        })),
+      };
+    },
+    mailPreview: async (id: string) =>
+      id === "0" ? "Here is the agenda." : "Review the new designs.",
     calendarEvents: async ({ start, end }: CalendarRange) =>
       events.filter((event) => event.start < end && event.end > start),
     calendarDetails: async ({ id }: { id: string }) => ({

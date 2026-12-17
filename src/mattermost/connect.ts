@@ -10,7 +10,7 @@ import { CustomStatusDuration, type UserProfile, type UserStatus } from "@matter
 import { parseMeetingLink, type MeetingAction, type MeetingResult } from "@domain/meeting";
 import { openRoom, enableGuests } from "../jitsi/room";
 import type { SearchTarget, SearchValueQuery } from "@domain/search";
-import type { Connection } from "@domain/settings";
+import { isChatZone, type Connection } from "@domain/settings";
 import { guest, parseChatLink, parsePermalink } from "@domain/thread";
 import type {
   Category,
@@ -687,6 +687,7 @@ export async function connectMattermost(
   );
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
+    mailOwner: isChatZone(url) ? owner : undefined,
     online: () => updates.online,
     resume: updates.resume,
     asks: store.asks,

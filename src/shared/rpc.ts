@@ -1,3 +1,4 @@
+import type { Inbox, InboxRequest } from "@domain/mail";
 import { type HistoryRequest, type NotificationHistory } from "@domain/notifications";
 import type { MeetingAction, MeetingResult, MeetingRoom } from "@domain/meeting";
 import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
@@ -96,6 +97,8 @@ export type HorseRPC = {
       viewChannel: { params: { channelId: string }; response: void };
       /** A channel's newest top-level posts, or the ones before `cursor`; their replies load by `messages`. */
       posts: { params: { channelId: string; cursor?: string }; response: MessagePage };
+      inbox: { params: InboxRequest; response: Inbox | null };
+      mailPreview: { params: string; response: string };
       calendarEvents: { params: CalendarRange; response: CalendarEvent[] };
       calendarDetails: { params: { id: string }; response: CalendarDetails };
       calendarGuests: { params: GuestSearch; response: Guest[] };

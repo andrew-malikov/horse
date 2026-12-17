@@ -824,7 +824,7 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
       tabIndex={!inSidebar && selection.pending.length > 1 ? 0 : undefined}
       className={cn(
         "flex gap-2",
-        inSidebar ? "flex-col" : "mb-2 max-h-[50dvh] items-start overflow-auto px-5",
+        inSidebar ? "flex-col" : "scroll-fade-x mb-2 max-h-[50dvh] items-start overflow-auto px-5",
       )}
     >
       {selection.pending.map(({ id, href, title, source }) => (

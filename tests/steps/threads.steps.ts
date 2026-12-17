@@ -2543,10 +2543,19 @@ Given("I am connected to ChatZone", ({ page }) =>
   open(page, mockBackend({ server: "https://chatzone.o3t.ru", token: "mock" })),
 );
 
-Then("I can open my work inbox in the browser", async ({ page }) => {
-  await expect(
-    page.getByRole("main").getByRole("link", { name: "Open Outlook in browser" }),
-  ).toHaveAttribute("href", "https://owa.ozon.ru/owa/#path=/mail");
+When("I connect my work inbox", async ({ page }) => {
+  await page.getByLabel("Work email", { exact: true }).fill("reader@ozon.ru");
+  await page.getByLabel("Exchange password").fill("fixture:only");
+  await page.getByRole("button", { name: "Connect inbox" }).click();
+});
+When("I select the email {string}", async ({ page }, subject: string) => {
+  await page
+    .getByRole("region", { name: "Inbox" })
+    .getByRole("button", { name: new RegExp(subject) })
+    .click();
+});
+Then("I see the email preview {string}", async ({ page }, body: string) => {
+  await expect(page.getByRole("article", { name: "Email preview" })).toContainText(body);
 });
 
 Then("the work email mode is unavailable", async ({ page }) => {

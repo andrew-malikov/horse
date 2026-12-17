@@ -21,6 +21,7 @@ import { verifyBrowserLogin } from "../mattermost/session";
 import { connectMattermost } from "./mattermost";
 import { configureWindows, playVideo, startWindowDrag, videoPoster } from "./windows";
 import { signIn } from "./sign-in";
+import { mailbox } from "./mail";
 import { openStore } from "./store";
 
 const channel = await Updater.localInfo.channel();
@@ -151,6 +152,8 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       frequentThreads: async () => (await mattermost()).frequentThreads(),
       viewChannel: async ({ channelId }) => (await mattermost()).viewChannel(channelId),
       posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
+      inbox: async (params) => mailbox((await mattermost()).mailOwner).inbox(params),
+      mailPreview: async (id) => mailbox((await mattermost()).mailOwner).preview(id),
       calendarEvents: async (params) => (await mattermost()).calendarEvents(params),
       calendarDetails: async (params) => (await mattermost()).calendarDetails(params),
       calendarGuests: async (params) => (await mattermost()).calendarGuests(params),
