@@ -368,7 +368,13 @@ export function mockBackend(
       };
     },
     mailPreview: async (id: string) =>
-      id === "0" ? "Here is the agenda." : "Review the new designs.",
+      id === "0"
+        ? {
+            html: true,
+            content:
+              '<p>Here is the <strong>agenda.</strong></p><a href="https://example.org/agenda">View agenda</a>',
+          }
+        : { html: false, content: "Review the new designs." },
     calendarEvents: async ({ start, end }: CalendarRange) =>
       events.filter((event) => event.start < end && event.end > start),
     calendarDetails: async ({ id }: { id: string }) => ({

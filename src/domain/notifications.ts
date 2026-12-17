@@ -1,9 +1,14 @@
 import type { CalendarEvent } from "@domain/calendar";
 import type { MessageNotification } from "@domain/thread";
 
-export type Notice = MessageNotification | { kind: "meeting"; event: CalendarEvent; at: number };
+export type MailNotice = { kind: "mail"; id: string; sender: string; subject: string; at: number };
+export type Notice =
+  | MailNotice
+  | MessageNotification
+  | { kind: "meeting"; event: CalendarEvent; at: number };
 
 export function noticeId(item: Notice) {
+  if (item.kind === "mail") return "mail:" + item.id;
   return item.kind === "meeting" ? "meeting:" + item.event.id : item.postId;
 }
 

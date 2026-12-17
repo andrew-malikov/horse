@@ -2555,7 +2555,132 @@ When("I select the email {string}", async ({ page }, subject: string) => {
     .click();
 });
 Then("I see the email preview {string}", async ({ page }, body: string) => {
-  await expect(page.getByRole("article", { name: "Email preview" })).toContainText(body);
+  await expect(
+    page
+      .getByRole("region", { name: "Open emails" })
+      .getByRole("article")
+      .filter({ hasText: body }),
+  ).toBeInViewport();
+});
+
+Given("the first email contains embedded and external logos", async ({ page }) => {
+  const logo = await page.evaluate(() => {
+    const image = document.createElement("canvas").toDataURL();
+    window.horseMailPreview = async () => ({
+      html: true,
+      content: `<img src="${image}" alt="Embedded">
+        <a href="https://example.org/"><img src="https://example.org/logo.png" alt="logo"></a>
+        <a href="https://example.org/"><img src="cid:missing" alt="logo"></a>`,
+    });
+    return image;
+  });
+  await page.route("https://example.org/logo.png", (route) =>
+    route.fulfill({ contentType: "image/png", body: Buffer.from(logo.split(",")[1]!, "base64") }),
+  );
+});
+
+Then("only the embedded logo is shown until I load external images", async ({ page }) => {
+  const email = page.getByRole("article", { name: "Planning notes" });
+  await expect(email.getByRole("img", { name: "Embedded" })).toBeVisible();
+  await expect(email.getByRole("link")).toHaveCount(0);
+  const request = page.waitForRequest("https://example.org/logo.png");
+  await email.getByRole("button", { name: "Load external images" }).click();
+  expect((await request).headers().referer).toBeUndefined();
+  await expect(email.getByRole("img", { name: "logo" })).toBeVisible();
+  await expect(email.getByRole("link")).toHaveCount(1);
+});
+
+Given("the first email contains an author and a wide report", async ({ page }) => {
+  await page.evaluate(() => {
+    const avatar = document.createElement("canvas");
+    avatar.width = avatar.height = 256;
+    window.horseMailPreview = async () => ({
+      html: true,
+      images: { avatar: avatar.toDataURL() },
+      content: `<table role="presentation">
+        <tr><td><img alt="Author" src="cid:avatar"></td><td>Alice edited this page</td></tr>
+        <tr><td colspan="2">&nbsp;</td></tr>
+        <tr><td colspan="2"><table><tr>
+          <th>Команда</th><th>Владельцы</th><th>Сервис</th><th>Ручки</th>
+          <th>Предварительный анализ</th><th>Ответ</th><th>Комментарий</th>
+          <th>Валидация</th><th>Что сделано</th>
+        </tr></table></td></tr>
+      </table>`,
+    });
+  });
+});
+
+Then("the author stays compact and I can scroll the report independently", async ({ page }) => {
+  const email = page.getByRole("article", { name: "Planning notes" });
+  const avatar = email.getByRole("img", { name: "Author" });
+  await expect(avatar).toBeVisible();
+  expect((await avatar.boundingBox())!.height).toBeLessThanOrEqual(40);
+  const first = email.getByRole("columnheader", { name: "Команда" });
+  const last = email.getByRole("columnheader", { name: "Что сделано" });
+  await expect(first).toBeInViewport();
+  expect((await first.boundingBox())!.width).toBeGreaterThan(75);
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect(avatar).toBeInViewport();
+});
+
+Given(
+  "the first email contains a {string} meeting invitation",
+  async ({ page }, format: string) => {
+    await page.evaluate(
+      ({ href, kind }) => {
+        window.horseMailPreview = async () => ({
+          html: kind !== "plain text",
+          content:
+            kind === "linked HTML"
+              ? `<p>Ссылка на звонок: <a href="${href}"><span>${href}</span></a></p>`
+              : kind === "split HTML"
+                ? `<p>Встреча в <a href="${href}"></a><span><a href="${href}">${href}</a></span></p>`
+                : `Ссылка на звонок: ${href}`,
+        });
+      },
+      { href: meetingUrl, kind: format },
+    );
+  },
+);
+
+When("I open the meeting link in the email", async ({ page }) => {
+  const email = page.getByRole("article", { name: "Planning notes" });
+  const link = email.getByRole("link", { name: "Chatzone Meet" });
+  await expect(link).toHaveAttribute("href", meetingUrl);
+  await link.click();
+});
+
+Then("I can prepare to join the meeting in mail", async ({ page }) => {
+  await expect(meetingRow(page, "Chatzone Meet")).toBeInViewport();
+  await expect(page.getByRole("region", { name: "Open emails" })).toBeVisible();
+});
+
+Then("I can follow the agenda link", async ({ page }) => {
+  await expect(page.getByRole("link", { name: "View agenda" })).toHaveAttribute(
+    "href",
+    "https://example.org/agenda",
+  );
+});
+
+Then("I can scroll back to the agenda and compare both emails", async ({ page }) => {
+  const strip = page.getByRole("region", { name: "Open emails" });
+  const agenda = strip.getByRole("article", { name: "Planning notes" });
+  const review = strip.getByRole("article", { name: "Design review" });
+  await page.setViewportSize({ width: 980, height: 700 });
+  await expect(review).toBeInViewport({ ratio: 0.9 });
+  await expect(agenda).not.toBeInViewport();
+  await strip.evaluate((row) => (row.scrollLeft = 0));
+  await expect(agenda).toBeInViewport({ ratio: 0.9 });
+  await expect(
+    page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: /Planning notes/ }),
+  ).toHaveAttribute("aria-current", "true");
+  await page.setViewportSize({ width: 1500, height: 700 });
+  await expect(agenda).toBeInViewport({ ratio: 0.9 });
+  await expect(review).toBeInViewport({ ratio: 0.9 });
+  await page.getByRole("button", { name: "Close Planning notes" }).click();
+  await expect(agenda).toHaveCount(0);
+  await expect(review).toBeInViewport();
 });
 
 Then("the work email mode is unavailable", async ({ page }) => {
@@ -2694,4 +2819,51 @@ When(
 
 Then("the pane titled {string} offers {string}", async ({ page }, title: string, name: string) => {
   await expect(paneAction(page, title, name)).toBeVisible();
+});
+
+When("Exchange returns 502 on the next inbox load", async ({ page }) => {
+  await page.evaluate(() => {
+    const inbox = window.horseInbox;
+    window.horseInbox = async () => {
+      window.horseInbox = inbox;
+      throw new Error("Exchange returned HTTP 502.");
+    };
+  });
+});
+
+Then("I can retry without signing in again", async ({ page }) => {
+  await expect(page.getByRole("alert")).toContainText("502");
+  await expect(page.getByLabel("Exchange password")).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry" }).click();
+});
+
+Given("I am connected to ChatZone with a running clock", async ({ page }) => {
+  await page.clock.install();
+  await open(page, mockBackend({ server: "https://chatzone.o3t.ru", token: "mock" }));
+});
+
+When("a new email arrives and a minute passes", async ({ page }) => {
+  await page.evaluate(() => {
+    const inbox = window.horseInbox;
+    const preview = window.horseMailPreview;
+    window.horseInbox = async (params) => {
+      const result = await inbox(params);
+      if (result)
+        result.messages.unshift({
+          ...result.messages[0]!,
+          id: "budget",
+          subject: "Budget update",
+          received: new Date().toISOString(),
+        });
+      return result;
+    };
+    window.horseMailPreview = async (id) =>
+      id === "budget" ? { html: false, content: "The budget is ready." } : preview(id);
+  });
+  await page.clock.fastForward(60_000);
+});
+
+When("I open the new email notification", async ({ page }) => {
+  await page.getByRole("button", { name: "Notifications, new activity" }).click();
+  await page.getByRole("button", { name: /Alice sent an email.*Budget update/ }).click();
 });

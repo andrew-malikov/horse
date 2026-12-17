@@ -1,5 +1,5 @@
 import type { CalendarEvent } from "@domain/calendar";
-import { addNotice, emptyHistory, recentHistory } from "@domain/notifications";
+import { addNotice, emptyHistory, type MailNotice, recentHistory } from "@domain/notifications";
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
 import type { SearchTarget } from "@domain/search";
 import {
@@ -104,7 +104,8 @@ const appSetup = setup({
       | { type: "select"; threadId: string; name?: string; link?: ChatDestination }
       | { type: "selectChannel"; channelId: string; link?: ChatDestination }
       | { type: "openCalendar"; appointment?: Pick<CalendarEvent, "id" | "start"> }
-      | { type: "openMail" }
+      | { type: "openMail"; mailId?: string }
+      | { type: "mailReceived"; notices: MailNotice[] }
       | { type: "leaveWorkspace" }
       | { type: "openMeeting"; id: string; name: string }
       | { type: "closeMeeting"; id: string }
@@ -411,7 +412,9 @@ export const appMachine = appSetup.createMachine({
     },
     openMail: {
       actions: [
-        assign(({ context }) => visitPage(context, { kind: "mail", id: "mail", name: "Email" })),
+        assign(({ context, event }) =>
+          visitPage(context, { kind: "mail", id: "mail", name: "Email", mailId: event.mailId }),
+        ),
         openPage,
       ],
     },
@@ -820,6 +823,17 @@ export const appMachine = appSetup.createMachine({
     notificationsSeen: {
       guard: ({ context }) => context.notificationsUnread,
       actions: [assign({ notificationsUnread: false }), "saveNotifications"],
+    },
+    mailReceived: {
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        const notices = event.notices.reduceRight(
+          (items, item) => addNotice(items, item),
+          context.notices,
+        );
+        if (notices === context.notices) return;
+        enqueue.assign({ notices, notificationsUnread: true });
+        enqueue("saveNotifications");
+      }),
     },
     meetingScheduled: {
       actions: enqueueActions(({ context, event, enqueue }) => {

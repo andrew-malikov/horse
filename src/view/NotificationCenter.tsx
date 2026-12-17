@@ -1,4 +1,4 @@
-import { AtSign, Bell, CalendarPlus, MessageCircle, MessagesSquare } from "lucide-react";
+import { AtSign, Bell, CalendarPlus, Mail, MessageCircle, MessagesSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MarkdownPreview } from "./modules/threads/Markdown";
 import { emojiNames, standardEmoji } from "@shared/emoji";
@@ -13,6 +13,7 @@ const icons = {
   direct: MessageCircle,
   reply: MessagesSquare,
   meeting: CalendarPlus,
+  mail: Mail,
 };
 const date = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -22,6 +23,8 @@ const date = new Intl.DateTimeFormat(undefined, {
 });
 function heading(item: Notice) {
   switch (item.kind) {
+    case "mail":
+      return item.sender + " sent an email";
     case "meeting":
       return "Meeting scheduled";
     case "mention":
@@ -122,7 +125,8 @@ export function Notifications() {
                     onClick={() => {
                       setOpen(false);
                       send({ type: "notificationsSeen" });
-                      if (item.kind === "meeting")
+                      if (item.kind === "mail") send({ type: "openMail", mailId: item.id });
+                      else if (item.kind === "meeting")
                         send({
                           type: "openCalendar",
                           appointment: { id: item.event.id, start: item.event.start },
@@ -138,7 +142,9 @@ export function Notifications() {
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{heading(item)}</span>
                       <span className="text-muted-foreground line-clamp-2 wrap-anywhere">
-                        {item.kind === "meeting" ? (
+                        {item.kind === "mail" ? (
+                          item.subject
+                        ) : item.kind === "meeting" ? (
                           item.event.title + " · " + date.format(item.event.start)
                         ) : (
                           <NotificationText text={item.text} />

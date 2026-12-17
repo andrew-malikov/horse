@@ -1,4 +1,4 @@
-import type { Inbox, InboxRequest } from "@domain/mail";
+import type { Inbox, InboxRequest, MailBody } from "@domain/mail";
 import { type HistoryRequest, type NotificationHistory } from "@domain/notifications";
 import type { MeetingAction, MeetingResult, MeetingRoom } from "@domain/meeting";
 import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
@@ -80,7 +80,7 @@ export type Backend = {
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly inbox: (params: InboxRequest) => Promise<Inbox | null>;
-  readonly mailPreview: (id: string) => Promise<string>;
+  readonly mailPreview: (id: string) => Promise<MailBody>;
   readonly calendarEvents: (params: CalendarRange) => Promise<CalendarEvent[]>;
   readonly calendarDetails: (params: { id: string }) => Promise<CalendarDetails>;
   readonly calendarGuests: (params: GuestSearch) => Promise<Guest[]>;

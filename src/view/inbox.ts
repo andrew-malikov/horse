@@ -26,6 +26,7 @@ export type Page =
       id: string;
       name: string;
       link?: never;
+      mailId?: string;
       appointment?: { id: string; start: number };
     };
 export type PageHistory = Record<"back" | "forward", readonly Page[]>;

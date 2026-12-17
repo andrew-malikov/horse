@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { fromCallback, fromPromise } from "xstate";
 
+import { isChatZone } from "@domain/settings";
 import { parseChatLink } from "@domain/thread";
 
 import { Alert, AlertDescription } from "./components/ui/alert";
@@ -140,6 +141,7 @@ function Layout({ backend }: { backend: Backend }) {
     s.matches("ready") && s.context.me ? accountKey(s.context.settings.server, s.context.me) : null,
   );
   const calendarPage = page?.kind === "calendar";
+  const hasMail = AppActor.useSelector((s) => isChatZone(s.context.settings.server));
   const mailPage = page?.kind === "mail";
   const meetingPage = page?.kind === "meeting";
   const conversation = AppActor.useSelector(({ context }) =>
@@ -280,8 +282,14 @@ function Layout({ backend }: { backend: Backend }) {
                       sidebar={workspaceSidebar}
                     />
                   )}
-                  {account && mailPage && (
-                    <MailView key={account} sidebar={workspaceSidebar} backend={backend} />
+                  {account && hasMail && (
+                    <MailView
+                      target={mailPage ? page : null}
+                      columns={columns}
+                      key={account}
+                      sidebar={workspaceSidebar}
+                      backend={backend}
+                    />
                   )}
                   <div className={showConversation ? "contents" : "hidden"}>
                     {conversationName &&

@@ -6,13 +6,17 @@ import {
   Mail,
   Paperclip,
   RefreshCw,
+  X,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Inbox, InboxRequest, MailSummary } from "@domain/mail";
+import type { MailBody, MailSummary } from "@domain/mail";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
+import { useMailbox } from "./useMailbox";
+import { MailContent } from "./MailContent";
+import { PendingMeetings } from "./threads/Meeting";
 import { Avatar } from "./threads/Avatar";
 import { formatTime } from "./threads/format";
 import { SidebarMenuButton, useSidebar } from "@view/components/ui/sidebar";
@@ -21,20 +25,40 @@ type MailBackend = Pick<Backend, "inbox" | "mailPreview">;
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const shortTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
-function Preview({ message, load }: { message: MailSummary; load: MailBackend["mailPreview"] }) {
-  const [text, setText] = useState<string>();
+function Preview({
+  message,
+  load,
+  close,
+}: {
+  close?: () => void;
+  message: MailSummary;
+  load: MailBackend["mailPreview"];
+}) {
+  const [body, setBody] = useState<MailBody>();
   const [failed, setFailed] = useState(false);
   const fetchBody = useCallback(() => {
-    void load(message.id).then(setText, () => setFailed(true));
+    void load(message.id).then(setBody, () => setFailed(true));
   }, [message.id, load]);
   useEffect(fetchBody, [fetchBody]);
   return (
     <article
-      aria-label="Email preview"
+      aria-label={message.subject}
       className="scroll-fade min-h-0 flex-1 overflow-y-auto px-5 py-4 select-text"
     >
       <div className="mx-auto max-w-2xl wrap-anywhere">
-        <h1 className="text-lg font-semibold tracking-tight">{message.subject}</h1>
+        <div className="flex items-start gap-2">
+          <h1 className="flex-1 text-lg font-semibold tracking-tight">{message.subject}</h1>
+          {close && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={"Close " + message.subject}
+              onClick={close}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
         <div className="mt-4 mb-5 flex items-start gap-2.5 text-sm">
           <Avatar name={message.sender} className="mt-0.5 rounded-lg" />
           <div className="min-w-0 flex-1">
@@ -64,64 +88,55 @@ function Preview({ message, load }: { message: MailSummary; load: MailBackend["m
               Retry
             </Button>
           </div>
+        ) : body ? (
+          <MailContent body={body} />
         ) : (
-          <div className="text-sm leading-relaxed whitespace-pre-wrap">
-            {text === undefined ? "Loading email…" : text || "This email has no text."}
-          </div>
+          <p className="text-muted-foreground text-sm">Loading email…</p>
         )}
       </div>
     </article>
   );
 }
 
-export function MailView({
-  backend,
-  sidebar,
-}: {
+type MailProps = {
+  columns: number;
   backend: MailBackend;
   sidebar: HTMLDivElement | null;
-}) {
-  const { isMobile, setOpenMobile } = useSidebar();
-  const [inbox, setInbox] = useState<Inbox | null>();
-  const [selected, select] = useState<string>();
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
-  const message = inbox?.messages.find((row) => row.id === selected) ?? inbox?.messages[0];
+};
 
-  const request = useCallback(
-    (params: InboxRequest) => {
-      void backend
-        .inbox(params)
-        .then(
-          (page) => {
-            if (page && params !== "disconnect" && params.offset) {
-              setInbox((previous) => {
-                const rows = new Map(previous?.messages.map((row) => [row.id, row]));
-                for (const row of page.messages) rows.set(row.id, row);
-                return { ...page, messages: [...rows.values()] };
-              });
-            } else {
-              setInbox(page);
-              if (!page) select(undefined);
-            }
-          },
-          (reason) => {
-            setError(reason instanceof Error ? reason.message : "Couldn’t load your inbox.");
-            setInbox((previous) => previous ?? null);
-          },
-        )
-        .finally(() => setBusy(false));
+export function MailView({
+  target,
+  backend,
+  columns,
+  sidebar,
+}: MailProps & { target: { mailId?: string } | null }) {
+  const { isMobile, setOpenMobile } = useSidebar();
+  const strip = useRef<HTMLDivElement>(null);
+  const { inbox, recent, setRecent, selected, select, busy, error, load, signIn } = useMailbox(
+    backend.inbox,
+    !!target,
+  );
+  const open = useCallback(
+    (id: string) => {
+      setRecent((previous) => (previous.includes(id) ? previous : [...previous.slice(-5), id]));
+      select(id);
     },
-    [backend],
+    [setRecent, select],
   );
   useEffect(() => {
-    void request({});
-  }, [request]);
-  function load(params: InboxRequest) {
-    setBusy(true);
-    setError("");
-    void request(params);
-  }
+    if (target?.mailId) open(target.mailId);
+  }, [target, open]);
+  const panes = recent.flatMap((id) => inbox?.messages.find((row) => row.id === id) ?? []);
+  const active = panes.find((row) => row.id === selected) ?? panes.at(-1);
+  const visible = Math.min(columns, panes.length);
+  useLayoutEffect(() => {
+    const element = strip.current;
+    if (!element || recent.length <= visible) return;
+    const index = recent.indexOf(active?.id ?? "");
+    element.children[index]?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [active?.id, recent, visible, strip]);
+
+  if (!target) return null;
   return (
     <>
       {sidebar &&
@@ -132,7 +147,8 @@ export function MailView({
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-semibold">Inbox</h2>
                 <p className="text-muted-foreground truncate text-xs">
-                  {inbox?.email ?? (busy ? "Connecting…" : "Not connected")}
+                  {inbox?.email ??
+                    (busy ? "Connecting…" : inbox === null ? "Not connected" : "Unavailable")}
                 </p>
               </div>
               {inbox && (
@@ -175,11 +191,11 @@ export function MailView({
                   return (
                     <SidebarMenuButton
                       key={row.id}
-                      isActive={row.id === message?.id}
-                      aria-current={row.id === message?.id}
+                      isActive={row.id === active?.id}
+                      aria-current={row.id === active?.id}
                       className="h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
                       onClick={() => {
-                        select(row.id);
+                        open(row.id);
                         if (isMobile) setOpenMobile(false);
                       }}
                     >
@@ -227,8 +243,45 @@ export function MailView({
           </>,
           sidebar,
         )}
-      {message ? (
-        <Preview key={message.id} message={message} load={backend.mailPreview} />
+      {active ? (
+        <div
+          ref={strip}
+          role="region"
+          aria-label="Open emails"
+          className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
+          onScrollEnd={(event) => {
+            const row = event.currentTarget;
+            const first = Math.round(row.scrollLeft / (row.clientWidth / visible));
+            const index = recent.indexOf(active.id);
+            if (index < first || index >= first + visible) select(recent[first]);
+          }}
+        >
+          {panes.map((message) => (
+            <div
+              key={message.id}
+              className="faded-divider first:before:hidden relative flex min-w-0 shrink-0 snap-end flex-col"
+              style={{ width: 100 / visible + "%" }}
+            >
+              <Preview
+                message={message}
+                load={backend.mailPreview}
+                close={
+                  panes.length > 1
+                    ? () => setRecent((previous) => previous.filter((id) => id !== message.id))
+                    : undefined
+                }
+              />
+            </div>
+          ))}
+        </div>
+      ) : inbox === undefined && error ? (
+        <div className="m-auto grid justify-items-center gap-3 text-sm">
+          <p role="alert">{error}</p>
+          <Button onClick={() => load({})}>Retry</Button>
+          <Button variant="ghost" onClick={signIn}>
+            Sign in again
+          </Button>
+        </div>
       ) : inbox === null ? (
         <form
           className="scroll-fade m-auto flex min-h-0 w-full max-w-sm flex-col gap-4 overflow-y-auto p-6 text-sm"
@@ -297,6 +350,7 @@ export function MailView({
           {busy ? "Loading inbox…" : "Your inbox is empty."}
         </p>
       )}
+      <PendingMeetings />
     </>
   );
 }
