@@ -26,7 +26,7 @@ Feature: Read and reply in threads
     And I click "Select"
     And I select "Anyone looked at why" in Saved
     And I load more saved messages
-    And I select "Feels odd at first" in Saved
+    And I Shift-click "Feels odd at first" in Saved
     And I click "Unsave (2)"
     Then Saved is empty
     When I press Escape
@@ -161,6 +161,26 @@ Feature: Read and reply in threads
     Then the "Channels" tab reports ""
     And the "Spaces" tab reports "1 unread thread"
 
+  Scenario: Muting a range of channels in reverse order
+    Given the app is open
+    When I show the "Channels" list
+    And I click "Select"
+    And I select the channel "agents"
+    And I Shift-click the channel "town-square"
+    And I click "Mute (3)"
+    Then "town-square" has the channel status "Muted."
+    And "design" has the channel status "Muted. 2 unread mentions"
+    And "agents" has the channel status "Muted."
+    And "alice" has the channel status ""
+    When I click "Select"
+    And I filter channels for "d"
+    And I select the channel "design"
+    And I Shift-click the channel "alice"
+    And I click "Unmute"
+    And I clear the channel filter
+    Then "design" has the channel status "2 unread mentions"
+    And "agents" has the channel status "Muted."
+
   Scenario: Muting a channel preserves its mention badge
     Given the app is open
     When I show the "Channels" list
@@ -249,6 +269,19 @@ Feature: Read and reply in threads
     And I open the full meeting
     Then I can invite someone when the other participant leaves
     And I can create a breakout room
+
+  Scenario: Fix blocked camera access before joining
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    Then I can retry the camera preview after allowing access
+
+  Scenario: Recover from a disconnected microphone
+    Given the conversation has a MeetZone post and a pasted meeting link
+    And my saved microphone is disconnected
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I open the full meeting
+    Then I can recover from the missing microphone by choosing the default
 
   Scenario: Meeting devices and picture-in-picture survive a reload
     Given the conversation has a MeetZone post and a pasted meeting link
@@ -891,6 +924,12 @@ Feature: Read and reply in threads
     And I reply "See the recording"
     Then I can expand the animation, play the recording and read the end of the log
 
+  Scenario: Copy an image from a message or its full-size viewer
+    Given the app is open
+    Then I can copy the image "failures.png" to the clipboard
+    When I open the image "failures.png"
+    Then I can copy the image "failures.png" to the clipboard
+
   Scenario: Opening an image shows it full size
     Given the app is open
     When I open the image "failures.png"
@@ -942,6 +981,12 @@ Feature: Read and reply in threads
     And I send the reply
     Then the conversation shows the file "notes.txt"
     And the conversation does not show the image "screenshot.png"
+
+  Scenario: Replace a reply draft with Ctrl+A
+    Given the app is open
+    When I draft the reply "first draft"
+    And I select the whole reply with Ctrl+A and type "second draft"
+    Then the reply draft contains "second draft"
 
   Scenario: Custom emoji in a draft from typing and picker search
     Given the app is open

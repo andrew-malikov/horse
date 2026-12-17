@@ -4,6 +4,7 @@ export type MessageFile = {
   /** Ordinary image previews only need src. */
   readonly kind?: "gif" | "text" | "video";
   readonly src?: string;
+  readonly originalSrc?: string;
 };
 
 /** These previews need the original file, even when Mattermost offers a still image. */

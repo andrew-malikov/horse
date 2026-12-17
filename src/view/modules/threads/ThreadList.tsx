@@ -1,3 +1,4 @@
+import { useSelection } from "@view/lib/useSelection";
 import { Notifications } from "@view/NotificationCenter";
 import { Checkbox } from "@view/components/ui/checkbox";
 import {
@@ -80,10 +81,10 @@ const toggleClass =
   "text-sidebar-foreground flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2.5 text-sm font-semibold";
 
 const recent = { id: "recent-channels", name: "Recent channels" };
-type SelectionProps = {
+type SelectionProps<T> = {
   selection: string[] | null;
   move: (space: string, items: string[]) => void;
-  toggleItem: (id: string) => void;
+  toggleItem: (id: string, range: T) => void;
 };
 
 function ActivityTab({
@@ -134,6 +135,7 @@ export function Sidebar({
 }: {
   backend: Pick<
     Backend,
+    | "setChannelMuted"
     | "routingOptions"
     | "spaceRules"
     | "calendarEvents"
@@ -174,14 +176,8 @@ export function Sidebar({
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
   const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
-  const [selection, select] = useState<string[] | null>(null);
+  const { selection, select, toggleItem } = useSelection();
   const settled = AppActor.useSelector((s) => s.context.settled);
-  const toggleItem = (id: string) => {
-    if (selection)
-      select(
-        selection.includes(id) ? selection.filter((entry) => entry !== id) : [...selection, id],
-      );
-  };
   const move = (space: string, items: string[]) => {
     for (const threadId of items) send({ type: "place", threadId, place: { space, settled } });
     select(null);
@@ -349,7 +345,7 @@ export function Sidebar({
             onCreated={() => setCreating(false)}
           />
         )}
-        {list === "channels" && <ChannelList />}
+        {list === "channels" && <ChannelList setChannelMuted={backend.setChannelMuted} />}
       </SidebarContent>
     </SidebarRoot>
   );
@@ -428,18 +424,25 @@ function ThreadList({
   selection,
   move,
   toggleItem,
-}: SelectionProps & { creating: boolean; onCreated: () => void }) {
+}: SelectionProps<string[] | undefined> & { creating: boolean; onCreated: () => void }) {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const settled = AppActor.useSelector((s) => s.context.settled);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const { send } = AppActor.useActorRef();
   const lists = AppActor.useSelector((s) => s.context.lists);
   const hideEmpty = AppActor.useSelector((s) => s.context.settings.hideEmpty);
+  const collapsed = AppActor.useSelector((s) => s.context.settings.collapsed);
   const available = spaces.filter((s) => !hidden.includes(s.id));
   const shown = available.filter((space) => {
     const list = lists[space.id];
     return !hideEmpty || list?.failed || list?.threads.length !== 0;
   });
+
+  function visibleThreads() {
+    return shown.flatMap(({ id }) =>
+      collapsed.includes(id) ? [] : (lists[id]?.threads.map((thread) => thread.id) ?? []),
+    );
+  }
 
   return (
     <nav aria-label="Threads" className="flex flex-col gap-3 p-2">
@@ -459,7 +462,7 @@ function ThreadList({
           space={space}
           selection={selection}
           move={move}
-          toggleItem={toggleItem}
+          toggleItem={(id, shift) => toggleItem(id, shift ? visibleThreads() : undefined)}
           settled={settled}
           above={shown[index - 1]?.id}
           below={shown[index + 1]?.id}
@@ -598,7 +601,7 @@ function SpaceList({
   selection,
   move,
   toggleItem,
-}: SelectionProps &
+}: SelectionProps<boolean> &
   Neighbors & {
     space: Space;
     settled: boolean;
@@ -721,9 +724,9 @@ function SpaceList({
                     onDragStart={(event) => startDrag(event, "threads", thread.id)}
                     isActive={checked ?? thread.id === selectedId}
                     aria-current={thread.id === selectedId}
-                    onClick={() =>
+                    onClick={(event) =>
                       selection
-                        ? toggleItem(thread.id)
+                        ? toggleItem(thread.id, event.shiftKey)
                         : send({ type: "select", threadId: thread.id })
                     }
                     className="h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"

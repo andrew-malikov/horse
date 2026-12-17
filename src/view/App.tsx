@@ -186,6 +186,27 @@ function Layout({ backend }: { backend: Backend }) {
     <SidebarProvider
       className="relative h-screen flex-col"
       style={{ "--sidebar-width": "320px" } as CSSProperties}
+      onKeyDown={(event) => {
+        // macOS maps Ctrl+A to the start of the line.
+        if (
+          event.defaultPrevented ||
+          !event.ctrlKey ||
+          event.metaKey ||
+          event.altKey ||
+          event.shiftKey ||
+          event.nativeEvent.isComposing ||
+          event.key.toLowerCase() !== "a" ||
+          !navigator.platform.startsWith("Mac")
+        )
+          return;
+        const field = event.target;
+        if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+          field.select();
+        } else if (field instanceof HTMLElement && field.isContentEditable) {
+          field.ownerDocument.getSelection()?.selectAllChildren(field);
+        } else return;
+        event.preventDefault();
+      }}
       onClick={(event) => {
         if (
           event.defaultPrevented ||

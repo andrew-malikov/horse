@@ -73,7 +73,6 @@ function CommandDialog({
 
 function CommandInput({
   className,
-  onKeyDown,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
@@ -85,21 +84,6 @@ function CommandInput({
           "flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
-        onKeyDown={(event) => {
-          if (
-            event.ctrlKey &&
-            !event.metaKey &&
-            !event.altKey &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing &&
-            event.key.toLowerCase() === "a"
-          ) {
-            event.preventDefault();
-            event.currentTarget.select();
-            return;
-          }
-          onKeyDown?.(event);
-        }}
         {...props}
       />
     </div>

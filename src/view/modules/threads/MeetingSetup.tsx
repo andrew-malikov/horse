@@ -52,11 +52,7 @@ export function MeetingSetup({
         ) : (
           <div className="text-muted-foreground flex items-center gap-2 pb-9 text-xs" role="status">
             <VideoOff aria-hidden="true" className="size-4" />
-            {camera.waiting
-              ? "Starting camera…"
-              : camera.failed
-                ? "Camera unavailable"
-                : "Camera is off"}
+            {camera.waiting ? "Starting camera…" : "Camera is off"}
           </div>
         )}
         {previewActions}
@@ -84,12 +80,19 @@ export function MeetingSetup({
           if (key === "videoInput") camera.reset();
           select(key, id);
         }}
-        className="bg-muted/60 grid-cols-3 divide-x border-t [&_button]:w-8 [&_select]:cursor-pointer [&_select]:pe-5 [&_select]:text-[11px] [&_label>svg:last-child]:end-1"
+        className="gap-1 p-1 [&>div]:gap-1 [&_button]:w-8"
       />
-      {microphone.failed && (
-        <p role="status" className="text-muted-foreground border-t px-3 py-2 text-xs">
-          Microphone unavailable
-        </p>
+      {[microphone.error, camera.error].map(
+        (message) =>
+          message && (
+            <p
+              key={message}
+              role="status"
+              className="text-muted-foreground border-t px-3 py-2 text-xs"
+            >
+              {message}
+            </p>
+          ),
       )}
     </section>
   );
@@ -178,7 +181,7 @@ function DeviceToggle({
       type="button"
       variant="ghost"
       size="icon"
-      className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground h-(--device-height) rounded-none border-e focus-visible:ring-inset"
+      className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground h-(--device-height) rounded-xl focus-visible:ring-inset"
       aria-label={label}
       aria-pressed={active}
       title={input.waiting ? `Cancel ${name} setup` : `Turn ${name} ${active ? "off" : "on"}`}
@@ -223,12 +226,12 @@ function DeviceSelect({
       {Icon && (
         <Icon
           aria-hidden="true"
-          className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2"
+          className="pointer-events-none absolute start-2 top-1/2 size-4 -translate-y-1/2"
         />
       )}
       <span className="sr-only">{label} device</span>
       <select
-        className={`text-foreground hover:bg-accent/50 focus-visible:ring-ring size-full appearance-none truncate bg-transparent pe-6 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset ${Icon ? "ps-8" : "ps-2"}`}
+        className={`text-foreground hover:bg-accent/50 focus-visible:ring-ring size-full cursor-pointer appearance-none truncate rounded-xl bg-transparent disabled:cursor-default pe-6 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset ${Icon ? "ps-11" : "ps-2"}`}
         disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}

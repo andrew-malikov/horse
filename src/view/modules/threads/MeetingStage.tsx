@@ -365,9 +365,9 @@ export function MeetingStage({
             <ChevronDown />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-60 p-1">
+        <PopoverContent className="w-64 rounded-2xl p-1.5 shadow-lg">
           <MeetingDevices
-            className="divide-y [--device-height:2.5rem]"
+            className="gap-1 [--device-height:2.25rem] [&>div]:gap-1"
             selected={selected}
             microphone={{
               active: !audioMuted,

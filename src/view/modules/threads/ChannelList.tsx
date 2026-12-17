@@ -1,4 +1,4 @@
-import { BellOff, ChevronRight, Ellipsis, Search, X } from "lucide-react";
+import { BellOff, ChevronRight, Ellipsis, Search, Square, SquareCheck, X } from "lucide-react";
 import { type DragEvent, useId, useMemo, useRef, useState } from "react";
 
 import type { Category, ListedChannel } from "@domain/thread";
@@ -20,6 +20,8 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
+import type { Backend } from "@view/backend";
+import { useSelection } from "@view/lib/useSelection";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
@@ -30,7 +32,17 @@ const categoryDrag = "application/x-horse-category";
 const channelDrag = "application/x-horse-channel";
 const mentionLabel = (count: number) => `${count} unread ${count === 1 ? "mention" : "mentions"}`;
 
-export function ChannelList() {
+type ChannelSelection = {
+  ids: string[];
+  busy: boolean;
+  toggle: (id: string, shift: boolean) => void;
+};
+
+export function ChannelList({ setChannelMuted }: Pick<Backend, "setChannelMuted">) {
+  const { selection, select, toggleItem } = useSelection();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const collapsed = AppActor.useSelector((s) => s.context.settings.collapsedChannelCategories);
   const source = AppActor.useSelector((s) => s.context.channels);
   const order = AppActor.useSelector((s) => s.context.settings.channelOrder);
   const categories = useMemo(() => source && arrangeChannels(source, order), [source, order]);
@@ -54,52 +66,130 @@ export function ChannelList() {
       })
     : categories;
 
+  function visibleChannels() {
+    return shown?.flatMap(({ name, channels }) =>
+      !term && collapsed.includes(name) ? [] : channels.map((channel) => channel.id),
+    );
+  }
+
+  const picking: ChannelSelection | undefined = selection
+    ? {
+        ids: selection,
+        busy,
+        toggle: (id, shift) => toggleItem(id, shift ? visibleChannels() : undefined),
+      }
+    : undefined;
+
+  async function applyMute(ids: string[], muted: boolean) {
+    setBusy(true);
+    setFailed(false);
+    const selected = new Set(ids);
+    const changes =
+      categories?.flatMap(({ channels }) =>
+        channels.filter((channel) => selected.has(channel.id) && channel.muted !== muted),
+      ) ?? [];
+    const results = await Promise.allSettled(
+      changes.map(({ id }) => setChannelMuted({ channelId: id, muted })),
+    );
+    const failures = changes.flatMap(({ id }, i) =>
+      results[i]?.status === "rejected" ? [id] : [],
+    );
+    send({ type: "channelsChanged" });
+    select(failures.length ? failures : null);
+    setFailed(!!failures.length);
+    setBusy(false);
+  }
+
   return (
     <nav
       ref={setPane}
       aria-label="Channels"
       className="flex min-h-0 flex-1 flex-col [contain:paint]"
     >
-      <div className="relative mx-2 mt-1 mb-2">
-        <Search
-          aria-hidden="true"
-          className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
-        />
-        <Input
-          ref={input}
-          aria-label="Filter channels"
-          placeholder="Filter channels"
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && query) {
-              event.stopPropagation();
-              setQuery("");
-            }
-          }}
-          className="px-8"
-        />
-        {query && (
+      <div className="mx-2 mt-1 mb-2 flex items-center gap-1">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            aria-hidden="true"
+            className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
+          />
+          <Input
+            ref={input}
+            aria-label="Filter channels"
+            placeholder="Filter channels"
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && query) {
+                event.stopPropagation();
+                setQuery("");
+              }
+            }}
+            className="px-8"
+          />
+          {query && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Clear filter"
+              className="absolute top-1 right-1"
+              onClick={() => {
+                setQuery("");
+                input.current?.focus();
+              }}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+        {!selection && (
           <Button
-            type="button"
             variant="ghost"
-            size="icon-xs"
-            aria-label="Clear filter"
-            className="absolute top-1 right-1"
+            size="icon-sm"
+            aria-label="Select"
+            title="Select channels"
             onClick={() => {
-              setQuery("");
-              input.current?.focus();
+              setFailed(false);
+              select([]);
             }}
           >
-            <X />
+            <SquareCheck />
           </Button>
         )}
       </div>
+      {selection && (
+        <div className="flex items-center gap-1 px-2 pb-2">
+          <Button size="xs" variant="ghost" disabled={busy} onClick={() => select(null)}>
+            Cancel
+          </Button>
+          <Button
+            size="xs"
+            disabled={busy || !selection.length}
+            onClick={() => void applyMute(selection, true)}
+          >
+            Mute ({selection.length})
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={busy || !selection.length}
+            onClick={() => void applyMute(selection, false)}
+          >
+            Unmute
+          </Button>
+        </div>
+      )}
+      {selection && failed && (
+        <p role="alert" className="px-3 pb-2 text-sm">
+          Couldn’t update the remaining channels. Try again.
+        </p>
+      )}
       <div className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {shown?.map((category, index) => (
           <ChannelCategory
             key={category.name}
             category={category}
+            picking={picking}
             filtering={Boolean(term)}
             onDetails={setDetailsId}
             moveCategory={(name, gap) => {
@@ -137,12 +227,14 @@ export function ChannelList() {
 
 function ChannelCategory({
   category: { name, channels },
+  picking,
   filtering,
   onDetails,
   moveCategory,
   onMove,
 }: {
   category: Category;
+  picking?: ChannelSelection;
   moveCategory: (name: string, gap: number) => void;
   filtering: boolean;
   onDetails: (id: string) => void;
@@ -261,7 +353,8 @@ function ChannelCategory({
               >
                 <ChannelRow
                   channel={channel}
-                  draggable={!filtering}
+                  picking={picking}
+                  draggable={!filtering && !picking}
                   onDetails={() => onDetails(channel.id)}
                 />
               </SidebarMenuItem>
@@ -275,10 +368,12 @@ function ChannelCategory({
 
 function ChannelRow({
   channel,
+  picking,
   draggable,
   onDetails,
 }: {
   channel: ListedChannel;
+  picking?: ChannelSelection;
   draggable: boolean;
   onDetails: () => void;
 }) {
@@ -288,6 +383,8 @@ function ChannelRow({
   );
   const { send } = AppActor.useActorRef();
   const { name, avatar, mentions, muted } = channel;
+  const checked = picking?.ids.includes(channel.id);
+  const Mark = checked ? SquareCheck : Square;
   const unread = !!channel.unread && !muted;
   const hasStatus = muted || mentions > 0 || unread;
 
@@ -299,17 +396,24 @@ function ChannelRow({
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(channelDrag, channel.id);
         }}
-        isActive={active}
+        isActive={checked ?? active}
+        aria-pressed={checked}
+        disabled={picking?.busy}
         aria-label={name}
         aria-describedby={hasStatus ? id : undefined}
         aria-current={active}
-        onClick={() => send({ type: "selectChannel", channelId: channel.id })}
+        onClick={(event) =>
+          picking
+            ? picking.toggle(channel.id, event.shiftKey)
+            : send({ type: "selectChannel", channelId: channel.id })
+        }
         className={cn(
           "h-8 gap-2 rounded-lg pl-3",
           muted && mentions === 0 && "text-muted-foreground",
           (mentions > 0 || unread) && "font-semibold data-[active=true]:font-semibold",
         )}
       >
+        {picking && <Mark aria-hidden="true" />}
         <Avatar name={name} src={avatar} className="size-[18px] text-[10px]" />
         <span className="truncate">{name}</span>
         {muted && <BellOff aria-hidden="true" className="text-muted-foreground" />}
@@ -321,21 +425,25 @@ function ChannelRow({
           {mentions > 0 ? mentionLabel(mentions) : unread && "Unread"}
         </span>
       )}
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <SidebarMenuAction showOnHover aria-label={`${name} actions`}>
-            <Ellipsis />
-          </SidebarMenuAction>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={onDetails}>Channel details</DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => send({ type: "setChannelMuted", channelId: channel.id, muted: !muted })}
-          >
-            {muted ? "Unmute channel" : "Mute channel"}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {!picking && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuAction showOnHover aria-label={`${name} actions`}>
+              <Ellipsis />
+            </SidebarMenuAction>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={onDetails}>Channel details</DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                send({ type: "setChannelMuted", channelId: channel.id, muted: !muted })
+              }
+            >
+              {muted ? "Unmute channel" : "Mute channel"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   );
 }

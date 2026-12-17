@@ -48,9 +48,9 @@ export function postReader(
         const { id, name, has_preview_image } = file;
         try {
           const source = original(file);
-          if (source) return source;
-          if (!has_preview_image) return { id, name };
-          return { id, name, src: await preview(id) };
+          if (source?.kind) return source;
+          if (!has_preview_image) return source ?? { id, name };
+          return { id, name, src: await preview(id), originalSrc: source?.src };
         } catch (error) {
           log.error("mattermost", "preview", { error });
           return { id, name };

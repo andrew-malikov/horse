@@ -1,3 +1,4 @@
+import { useSelection } from "@view/lib/useSelection";
 import { ArrowLeft, BookmarkMinus, Square, SquareCheck, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { DraftSummary, SavedMessage } from "@domain/thread";
@@ -46,7 +47,7 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
   const lists = AppActor.useSelector((s) => s.context.lists);
   const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId);
   const [query, setQuery] = useState("");
-  const [selection, select] = useState<string[] | null>(null);
+  const { selection, select, toggleItem } = useSelection();
   const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState(false);
   const [messages, setMessages] = useState<readonly CollectionItem[]>([]);
@@ -195,11 +196,17 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
               <CommandItem
                 value={id}
                 disabled={discarding || (!!selection && drafts && sending === id)}
-                onSelect={() =>
-                  selection
-                    ? select(checked ? selection.filter((item) => item !== id) : [...selection, id])
-                    : open(id)
-                }
+                onClickCapture={(event) => {
+                  // cmdk's onSelect drops the click modifiers.
+                  if (!selection || !event.shiftKey || discarding || (drafts && sending === id))
+                    return;
+                  event.stopPropagation();
+                  toggleItem(
+                    id,
+                    rows.filter((row) => !drafts || row.id !== sending).map((row) => row.id),
+                  );
+                }}
+                onSelect={() => (selection ? toggleItem(id) : open(id))}
               >
                 {selection && <Check aria-label={checked ? "Selected" : "Unselected"} />}
                 <div className={selection ? "min-w-0 flex-1" : "min-w-0 flex-1 pr-8"}>

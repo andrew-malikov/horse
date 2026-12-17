@@ -34,7 +34,10 @@ function track(video,local){
 const alice={getDisplayName:()=>"Alice Liddell",getProperty:()=>0,getTracks:()=>tracks};
 const tracks=[track(true,false),track(false,false)];
 const bob={getDisplayName:()=>"Bob Smith",getProperty:()=>0,getTracks:()=>[]};
-sdk.createLocalTracks=async ({devices})=>[track(devices[0]==="video",true)];
+sdk.createLocalTracks=async ({devices,micDeviceId})=>{
+ if(devices[0]==="audio" && micDeviceId==="unplugged") throw Object.assign(new Error(),{name:"gum.constraint_failed"});
+ return [track(devices[0]==="video",true)];
+};
 sdk.JitsiConnection=class{
  callbacks={};
  addEventListener(key,callback){this.callbacks[key]=callback}

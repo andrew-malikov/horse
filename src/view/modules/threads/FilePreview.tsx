@@ -10,7 +10,33 @@ import {
   DialogTrigger,
 } from "@view/components/ui/dialog";
 import { useConversationServices } from "@view/backend";
+import { CopyButton } from "./CopyButton";
 import { DownloadButton } from "./MessageActions";
+
+async function imagePng(src: string) {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.src = src;
+  await image.decode();
+  const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+  canvas.getContext("2d")!.drawImage(image, 0, 0);
+  return canvas.convertToBlob();
+}
+
+function CopyImage({ src, name, expanded }: { src: string; name: string; expanded?: boolean }) {
+  return (
+    <CopyButton
+      label={`Copy image ${name}`}
+      size={expanded ? "icon" : "icon-xs"}
+      className={
+        expanded
+          ? "bg-secondary text-secondary-foreground absolute -top-10 right-10 size-8 rounded-full"
+          : undefined
+      }
+      value={() => new ClipboardItem({ "image/png": imagePng(src) })}
+    />
+  );
+}
 
 export function FilePreview({ file }: { file: MessageFile }) {
   const { name, kind, src } = file;
@@ -30,13 +56,16 @@ export function FilePreview({ file }: { file: MessageFile }) {
           {open ? <ChevronDown /> : <ChevronRight />}
           <span className="truncate">{name}</span>
         </Button>
+        {kind !== "text" && kind !== "video" && (
+          <CopyImage src={file.originalSrc ?? src} name={name} />
+        )}
         <DownloadButton file={file} iconOnly />
       </div>
       {open &&
         (kind === "video" ? (
           <VideoPreview key={src} id={file.id} src={src} name={name} />
         ) : (
-          <Preview key={src} src={src} name={name} kind={kind} />
+          <Preview key={src} src={src} name={name} kind={kind} originalSrc={file.originalSrc} />
         ))}
     </div>
   );
@@ -96,7 +125,12 @@ async function readText(src: string, signal: AbortSignal) {
   return text + decoder.decode();
 }
 
-function Preview({ src, name, kind }: { src: string; name: string; kind: MessageFile["kind"] }) {
+function Preview({
+  src,
+  name,
+  kind,
+  originalSrc,
+}: Pick<MessageFile, "kind" | "name" | "originalSrc"> & { src: string }) {
   const [text, setText] = useState<string>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -168,11 +202,14 @@ function Preview({ src, name, kind }: { src: string; name: string; kind: Message
           />
         ) : (
           <img
-            src={src}
+            src={originalSrc ?? src}
             alt={name}
             className="max-h-[calc(100vh-6rem)] max-w-full rounded-md object-contain"
             style={kind === "gif" ? { width: "90vw" } : undefined}
           />
+        )}
+        {kind !== "text" && kind !== "video" && (
+          <CopyImage src={originalSrc ?? src} name={name} expanded />
         )}
         <DialogClose asChild>
           <Button

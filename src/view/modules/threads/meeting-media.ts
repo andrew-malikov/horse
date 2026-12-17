@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { inputError } from "../../../jitsi/input-error";
 import { preference, remember } from "@view/preferences";
 import type { MeetingOptions } from "./meeting-session";
 
@@ -24,7 +25,7 @@ export function useDeviceSelection(initial?: Devices) {
 export function usePreviewInput(kind: "audio" | "video", deviceId?: string) {
   const [enabled, setEnabled] = useState(false);
   const [stream, setStream] = useState<MediaStream>();
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState("");
   const media = navigator.mediaDevices;
 
   useEffect(() => {
@@ -51,9 +52,9 @@ export function usePreviewInput(kind: "audio" | "video", deviceId?: string) {
           );
         }
       },
-      () => {
+      (cause) => {
         if (!active) return;
-        setFailed(true);
+        setError(inputError(kind, deviceId, cause, "preview"));
         setEnabled(false);
       },
     );
@@ -67,14 +68,14 @@ export function usePreviewInput(kind: "audio" | "video", deviceId?: string) {
     available: Boolean(media?.getUserMedia),
     waiting: enabled && !stream,
     stream,
-    failed,
+    error,
     toggle: () => {
-      setFailed(false);
+      setError("");
       setStream(undefined);
       setEnabled((current) => !current);
     },
     reset: () => {
-      setFailed(false);
+      setError("");
       setStream(undefined);
     },
   };

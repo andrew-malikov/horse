@@ -249,9 +249,16 @@ ApplicationMenu.setApplicationMenu([
   {
     label: "Edit",
     submenu: [
+      { role: "cut" },
+      { role: "copy" },
       { role: "paste" },
+      { role: "selectAll" },
       ...(process.platform === "darwin"
-        ? [{ label: "Paste with Control", role: "paste", accelerator: "Control+V" }]
+        ? [
+            { label: "Cut with Control", role: "cut", accelerator: "Control+X" },
+            { label: "Copy with Control", role: "copy", accelerator: "Control+C" },
+            { label: "Paste with Control", role: "paste", accelerator: "Control+V" },
+          ]
         : []),
     ],
   },

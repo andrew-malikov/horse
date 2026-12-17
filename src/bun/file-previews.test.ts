@@ -1,6 +1,24 @@
 import { expect, it } from "bun:test";
 import { filePreviews } from "./file-previews";
 
+it("fetches the original image only when its URL is used", async () => {
+  const requests: string[] = [];
+  const previews = filePreviews(async (id) => {
+    requests.push(id);
+    return new Response("original");
+  });
+  try {
+    const image = previews.preview({ id: "photo", name: "photo.jpg", mime_type: "image/jpeg" })!;
+    expect(requests).toEqual([]);
+    const response = await fetch(image.src);
+    expect(response.headers.get("content-type")).toBe("image/jpeg");
+    expect(await response.text()).toBe("original");
+    expect(requests).toEqual(["photo"]);
+  } finally {
+    previews.close();
+  }
+});
+
 it("streams video ranges only for issued preview URLs", async () => {
   const requests: [string, string | null][] = [];
   const previews = filePreviews(async (id, options) => {

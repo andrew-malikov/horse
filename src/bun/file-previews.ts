@@ -36,8 +36,9 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
   }
   return {
     preview({ id, name, mime_type }: { id: string; name: string; mime_type?: string }) {
+      const image = mime_type?.match(/^image\/(png|jpeg|webp|avif|bmp)$/i)?.[0];
       const kind = originalPreview(name, mime_type);
-      if (!kind || closed) return;
+      if ((!kind && !image) || closed) return;
       let src = urls.get(id)?.src;
       if (!src) {
         server ??= start();
@@ -47,10 +48,12 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
             ? "text/plain"
             : kind === "gif"
               ? "image/gif"
-              : (mime_type?.match(/^video\/[\w.+-]+/i)?.[0] ?? Bun.file(name.toLowerCase()).type);
+              : (image ??
+                mime_type?.match(/^video\/[\w.+-]+/i)?.[0] ??
+                Bun.file(name.toLowerCase()).type);
         files.set(path, { id, type });
         src = new URL(path, server.url).href;
-        urls.set(id, { src, kind });
+        urls.set(id, { src, kind: kind ?? "image" });
       }
       return { id, name, kind, src };
     },

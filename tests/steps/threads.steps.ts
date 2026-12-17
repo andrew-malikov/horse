@@ -280,6 +280,44 @@ When("I connect to {string}", async ({ page }, title: string) => {
   await meetingRow(page, title).getByRole("button", { name: "Connect" }).click();
 });
 
+Then("I can retry the camera preview after allowing access", async ({ page }) => {
+  await page.evaluate(() => {
+    const media = navigator.mediaDevices;
+    const capture = media.getUserMedia;
+    media.getUserMedia = async () => {
+      media.getUserMedia = capture;
+      throw new DOMException("Blocked", "NotAllowedError");
+    };
+  });
+  const row = meetingRow(page, "Release planning");
+  const camera = row.getByRole("button", { name: "Camera", pressed: false });
+  await camera.click();
+  const guidance = row.getByText(/camera.*privacy settings/i);
+  await expect(guidance).toBeVisible();
+  await expect(row.getByRole("button", { name: "Connect" })).toBeEnabled();
+  await camera.click();
+  await expect(row.getByLabel("Camera preview")).toBeVisible();
+  await expect(guidance).toBeHidden();
+});
+
+Given("my saved microphone is disconnected", async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem("horse.meeting.audioInput", "unplugged"));
+});
+
+Then("I can recover from the missing microphone by choosing the default", async ({ page }) => {
+  const actions = callActions(page);
+  const unmute = actions.getByRole("button", { name: "Unmute microphone" });
+  await unmute.click();
+  await expect(page.getByText("Selected microphone unavailable", { exact: false })).toBeVisible();
+  await expect(unmute).toBeVisible();
+  await actions.getByRole("button", { name: "Meeting devices" }).click();
+  const devices = page.getByRole("group", { name: "Meeting devices" });
+  await devices.getByLabel("Microphone device").selectOption("");
+  await page.keyboard.press("Escape");
+  await unmute.click();
+  await expect(actions.getByRole("button", { name: "Mute microphone", exact: true })).toBeVisible();
+});
+
 When("I choose a microphone before joining and disable picture-in-picture", async ({ page }) => {
   await meetingRow(page, "Release planning").getByLabel("Microphone device").selectOption("mic");
   await page.getByRole("button", { name: "Picture-in-picture", pressed: true }).click();
@@ -1064,6 +1102,11 @@ When("I draft the reply {string}", async ({ page }, text: string) => {
   await page.getByRole("textbox", { name: "Reply" }).fill(text);
 });
 
+When("I select the whole reply with Ctrl+A and type {string}", async ({ page }, text: string) => {
+  await page.getByRole("textbox", { name: "Reply" }).press("Control+a");
+  await page.keyboard.insertText(text);
+});
+
 const delayedReply = new WeakMap<Page, () => void>();
 
 Given("the first reply is delayed", ({ page }) => {
@@ -1746,6 +1789,16 @@ Then("I see the channel {string}", async ({ page }, name: string) => {
   await expect(channelRow(page, name)).toBeVisible();
 });
 
+When("I select the channel {string}", async ({ page }, name: string) => {
+  const row = channelRow(page, name);
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+});
+
+When("I Shift-click the channel {string}", async ({ page }, name: string) => {
+  await channelRow(page, name).click({ modifiers: ["Shift"] });
+});
+
 When("I open the channel {string}", async ({ page }, name: string) => {
   await channelRow(page, name).click();
 });
@@ -1811,6 +1864,22 @@ When(
 
 const message = (page: Page, text: string) =>
   page.getByRole("main").or(threadSheet(page)).getByRole("listitem").filter({ hasText: text });
+
+Then("I can copy the image {string} to the clipboard", async ({ page }, name: string) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => navigator.clipboard.writeText("before copy"));
+  await page.getByRole("button", { name: `Copy image ${name}`, exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const [item] = await navigator.clipboard.read();
+        if (!item?.types.includes("image/png")) return;
+        const image = await createImageBitmap(await item.getType("image/png"));
+        return [image.width, image.height];
+      }),
+    )
+    .toEqual([320, 120]);
+});
 
 When("I open the image {string}", async ({ page }, name: string) => {
   await page
@@ -2315,6 +2384,11 @@ When("I unsave {string} from Saved", async ({ page }, text) => {
 });
 When("I select {string} in Saved", async ({ page }, text) => {
   await savedList(page).getByRole("option", { name: text }).click();
+});
+When("I Shift-click {string} in Saved", async ({ page }, text) => {
+  await savedList(page)
+    .getByRole("option", { name: text })
+    .click({ modifiers: ["Shift"] });
 });
 Then("Saved is empty", async ({ page }) => {
   await expect(savedList(page).getByText("No saved messages.")).toBeVisible();

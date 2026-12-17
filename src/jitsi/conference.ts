@@ -10,6 +10,7 @@ import type {
   MeetingEvent,
   MeetingSession,
 } from "@view/modules/threads/meeting-session";
+import { inputError } from "./input-error";
 import { loadJitsi } from "./sdk";
 
 export const reactions = {
@@ -470,19 +471,25 @@ export class ConferenceCall {
           if (this.local.get(device) === next) void this.toggle(device);
         });
       }
-    } catch {
+    } catch (error) {
       if (next) {
         next.getTrack()?.stop();
         await next.dispose().catch(() => {});
       }
-      if (!this.closed)
+      if (this.closed) return;
+      if (device === "desktop") {
+        this.events.error("Screen sharing could not be changed.");
+      } else if (previous || next) {
+        const input = device === "audio" ? "microphone" : "camera";
         this.events.error(
-          device === "desktop"
-            ? "Screen sharing could not be changed."
-            : "Check your " +
-                (device === "audio" ? "microphone" : "camera") +
-                " permissions and device.",
+          previous
+            ? `Couldn’t disconnect your ${input} from the call. Try rejoining.`
+            : `Couldn’t connect your ${input} to the call. Try again.`,
         );
+      } else {
+        const id = device === "audio" ? devices.audioInput : devices.videoInput;
+        this.events.error(inputError(device, id, error, "call"));
+      }
     } finally {
       if (next) this.publishing.delete(next);
       this.pending.delete(device);

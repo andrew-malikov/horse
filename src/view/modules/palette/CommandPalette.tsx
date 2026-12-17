@@ -55,13 +55,19 @@ export function CommandPalette({
 
   useEffect(() => {
     let pressed = doublePress(400);
+    const reset = () => {
+      pressed = doublePress(400);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      // Any other key in between, like typing a capital letter, starts over.
-      if (event.key !== "Shift") pressed = doublePress(400);
+      if (event.key !== "Shift") reset();
       else if (!event.repeat && pressed()) setPage((current) => current ?? "commands");
     };
     addEventListener("keydown", onKeyDown);
-    return () => removeEventListener("keydown", onKeyDown);
+    addEventListener("pointerdown", reset, true);
+    return () => {
+      removeEventListener("keydown", onKeyDown);
+      removeEventListener("pointerdown", reset, true);
+    };
   }, []);
 
   const close = () => {
