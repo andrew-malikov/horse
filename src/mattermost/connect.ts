@@ -1,3 +1,4 @@
+import { filePreviews } from "../bun/file-previews";
 import { typingUsers } from "./typing";
 import { ClientError } from "@mattermost/client";
 import type { ServerChannel } from "@mattermost/types/channels";
@@ -146,6 +147,9 @@ export async function connectMattermost(
       .catch((error) => log.error("mattermost", "mention routing", { error }));
   });
   const channelOf = cached(async (id) => describe(await channel(id)));
+  const download = (id: string, options: RequestInit = {}) =>
+    authenticatedRequest(client.getFileUrl(encodeURIComponent(id), 0), options);
+  const previews = filePreviews(download);
   const {
     quotes,
     toMessage,
@@ -157,13 +161,20 @@ export async function connectMattermost(
     linked,
     quotedIn,
     postLocations,
-  } = postReader(client, url, me.id, { userById, username, avatar, channelOf });
-  async function sentMessage(sent: Post, uploaded: { id: string; name: string }[]) {
+  } = postReader(client, url, me.id, {
+    userById,
+    username,
+    avatar,
+    channelOf,
+    original: previews.preview,
+  });
+  async function sentMessage(sent: Post, uploaded: Awaited<ReturnType<typeof uploadFiles>>) {
     try {
-      const message = await toMessage(sent);
-      return uploaded.length && !message.files?.length
-        ? { ...message, files: uploaded.map(({ id, name }) => ({ id, name })) }
-        : message;
+      return await toMessage(
+        uploaded.length && !sent.metadata?.files?.length
+          ? { ...sent, metadata: { ...sent.metadata, files: uploaded } }
+          : sent,
+      );
     } catch (error) {
       // The post already exists. A failed preview or profile lookup must not prompt a resend.
       log.error("mattermost", "sent post details", { error });
@@ -1167,10 +1178,9 @@ export async function connectMattermost(
     },
     emojiImage,
     reactionEmojis,
+    videoUrl: previews.videoUrl,
     download: async (id: string) => {
-      const response = await session.fetch(client.getFileUrl(encodeURIComponent(id), 0), {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await download(id);
       if (!response.ok) throw new Error(`Could not download the file (HTTP ${response.status}).`);
       return response;
     },
@@ -1223,6 +1233,7 @@ export async function connectMattermost(
     mention: directory(client, url, authenticatedRequest, toProfile),
     close: () => {
       closed = true;
+      previews.close();
       clearInterval(settling);
       typing.clear();
       updates.close();

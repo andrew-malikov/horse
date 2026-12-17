@@ -1,3 +1,5 @@
+import type { MessageFile } from "@domain/file";
+import type { FileInfo } from "@mattermost/types/files";
 import { type Client4, ClientError } from "@mattermost/client";
 import type { Post } from "@mattermost/types/posts";
 import type { UserProfile } from "@mattermost/types/users";
@@ -26,10 +28,12 @@ export function postReader(
     username,
     avatar,
     channelOf,
+    original,
   }: {
     userById: (id: string) => Promise<UserProfile>;
     username: (id: string) => Promise<string>;
     avatar: (id: string) => Promise<string | undefined>;
+    original: (file: FileInfo) => MessageFile | undefined;
     channelOf: (id: string) => Promise<{ channel: string }>;
   },
 ) {
@@ -40,9 +44,12 @@ export function postReader(
   // A file without a preview, like a PDF, or whose preview fails to load, shows by name only.
   const files = (post: Post) =>
     Promise.all(
-      (post.metadata?.files ?? []).map(async ({ id, name, has_preview_image }) => {
-        if (!has_preview_image) return { id, name };
+      (post.metadata?.files ?? []).map(async (file) => {
+        const { id, name, has_preview_image } = file;
         try {
+          const source = original(file);
+          if (source) return source;
+          if (!has_preview_image) return { id, name };
           return { id, name, src: await preview(id) };
         } catch (error) {
           log.error("mattermost", "preview", { error });

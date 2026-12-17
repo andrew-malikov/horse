@@ -58,11 +58,20 @@ void startWindowDrag(NSWindow *window) {
 }
 @end
 
-void setPipVisible(NSWindow *host, bool visible) {
+// Report the panel's state after showing or just before hiding it.
+bool setPipVisible(NSWindow *host, bool visible) {
+    __block bool onScreen = false;
     dispatch_sync(dispatch_get_main_queue(), ^{
         static HorsePipPanel *panel;
         if (visible) {
-            panel = [[HorsePipPanel alloc] initWithContentRect:host.frame
+            // The hidden host remembers the last drag, even across display changes.
+            NSRect frame = host.frame;
+            NSScreen *screen = host.screen ?: NSScreen.mainScreen;
+            if (screen && !NSPointInRect(NSMakePoint(NSMidX(frame), NSMidY(frame)), screen.visibleFrame)) {
+                NSRect area = screen.visibleFrame;
+                frame.origin = NSMakePoint(NSMaxX(area) - NSWidth(frame) - 24, NSMinY(area) + 24);
+            }
+            panel = [[HorsePipPanel alloc] initWithContentRect:frame
                 styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                 backing:NSBackingStoreBuffered defer:NO];
             panel.hidesOnDeactivate = NO;
@@ -73,7 +82,9 @@ void setPipVisible(NSWindow *host, bool visible) {
             host.contentView = nil;
             panel.contentView = content;
             [panel orderFrontRegardless];
-        } else if (panel) {
+        }
+        onScreen = panel.visible && panel.onActiveSpace && panel.screen != nil;
+        if (!visible && panel) {
             [panel orderOut:nil];
             [host setFrameOrigin:panel.frame.origin];
             NSView *content = panel.contentView;
@@ -82,4 +93,5 @@ void setPipVisible(NSWindow *host, bool visible) {
             panel = nil;
         }
     });
+    return onScreen;
 }

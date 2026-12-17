@@ -21,7 +21,11 @@ const paint=canvas.getContext("2d");
 paint.fillStyle="#25b541";
 setInterval(()=>paint.fillRect(0,0,canvas.width,canvas.height),100);
 const desktop=document.createElement("canvas");
-navigator.mediaDevices.getDisplayMedia=async()=>desktop.captureStream(12);
+navigator.mediaDevices.getDisplayMedia=async()=>{
+ const screen=desktop.captureStream(12);
+ window.addEventListener("fixture-end-capture",()=>screen.getVideoTracks()[0].stop(),{once:true});
+ return screen;
+};
 function track(video,local){
  const media=local?canvas.captureStream(15):stream;
  return {isVideoTrack:()=>video,isLocal:()=>local,isMuted:()=>false,getVideoType:()=>video?"camera":undefined,getTrack:()=>media.getVideoTracks()[0],getId:()=>video?"video":"audio",
@@ -48,7 +52,16 @@ sdk.JitsiConnection=class{
  function record(active){handlers[e.RECORDER_STATE_CHANGED]({getStatus:()=>active?"on":"off",getID:()=>"recording"})}
 
  const speak=(event)=>{ if(event.detail==="alice")return handlers[e.TRACK_AUDIO_LEVEL_CHANGED]("alice",0.7); handlers[e.USER_JOINED]("bob",bob);handlers[e.TRACK_AUDIO_LEVEL_CHANGED]("bob",0.8) };
+ const knock=()=>{
+ handlers[e.LOBBY_USER_JOINED]("a","Amy");
+ handlers[e.LOBBY_USER_JOINED]("b","Ben");
+ handlers[e.LOBBY_USER_JOINED]("c","Cara");
+ handlers[e.LOBBY_USER_LEFT]("c");
+ };
  return {
+ isModerator:()=>true,
+ lobbyApproveAccess(id){if(id==="a")handlers[e.LOBBY_USER_LEFT](id)},
+ lobbyDenyAccess(id){if(id==="b")handlers[e.LOBBY_USER_LEFT](id)},
  room:{roomjid:id+"@"+(options.customDomain||"muc.meet.jitsi"),focusMucJid:"focus",connection:{addHandler(fn){presence=fn},deleteHandler(){},async sendIQ2(iq){
  const command=iq.firstElementChild;
  // Strophe serializes attributes, not namespaceURI.
@@ -66,7 +79,23 @@ sdk.JitsiConnection=class{
  }}},
  async startRecording(){record(true)},async stopRecording(){throw Error("Missing session_id")},
  on(key,fn){handlers[key]=fn},setDisplayName(){},myUserId:()=>"me",getParticipants:()=>[],getParticipantById:id=>id==="alice"?alice:bob,
- async addTrack(){},async removeTrack(){},setLocalParticipantProperty(){},sendEndpointMessage(){},sendMessage(){},
+ async addTrack(track){
+ if(track.getVideoType()!=="desktop")return;
+ track.setConference(this);
+ this._setTrackMuteStatus(track,false);
+ },
+ _setTrackMuteStatus(track,muted){
+ document.body.toggleAttribute("data-peer-sees-screen",!muted);
+ },
+ async _removeLocalTrackFromPc(){},
+ _sendBridgeVideoTypeMessage(){},
+ async removeTrack(track){
+ if(track.getVideoType()!=="desktop")return;
+ // JitsiConference.replaceTrack skips the mute notification for inactive streams.
+ if(!track.isMuted())track._sendMuteStatus(true);
+ track.setConference(null);
+ },
+ setLocalParticipantProperty(){},sendEndpointMessage(){},sendMessage(){},
  join(){
  if(failure==="closed")return handlers[e.CONFERENCE_LEFT]();
  if(failure==="unavailable")return;
@@ -77,10 +106,30 @@ sdk.JitsiConnection=class{
  handlers[e.TRACK_AUDIO_LEVEL_CHANGED]("alice",0.7);
  for(let i=1;i<=3;i++)handlers[e.MESSAGE_RECEIVED]("alice","Hello "+i);
  handlers[q.LOCAL_STATS_UPDATED]({connectionQuality:95,jvbRTT:24,packetLoss:{total:0}});
+ window.addEventListener("fixture-share",()=>{
+ const slide=document.createElement("canvas");
+ slide.width=slide.height=200;
+ const context=slide.getContext("2d");
+ context.fillStyle="blue";
+ const media=slide.captureStream(12);
+ const paintSlide=setInterval(()=>context.fillRect(0,0,200,200),100);
+ tracks.push({...track(true,false),getVideoType:()=>"desktop",getId:()=>"slides",attach(el){el.srcObject=media}});
+ handlers[e.TRACK_ADDED]();
+ window.addEventListener("fixture-stop-share",()=>{
+ clearInterval(paintSlide);
+ tracks.pop();
+ handlers[e.TRACK_REMOVED]();
+ },{once:true});
+ },{once:true});
+ window.addEventListener("fixture-comment",()=>{
+ handlers[e.MESSAGE_RECEIVED]("alice","See the chart");
+ handlers[e.ENDPOINT_MESSAGE_RECEIVED](alice,{name:"endpoint-reaction",reactions:["clap"]});
+ },{once:true});
  window.addEventListener("fixture-speaker",speak);
+ window.addEventListener("fixture-knock",knock,{once:true});
  window.addEventListener("fixture-alone",()=>handlers[e.USER_LEFT]("alice"),{once:true});
  },
- async leave(){await new Promise(resolve=>setTimeout(resolve,10));connection.left=id;handlers[e.CONFERENCE_LEFT]();window.removeEventListener("fixture-speaker",speak)}
+ async leave(){await new Promise(resolve=>setTimeout(resolve,10));connection.left=id;handlers[e.CONFERENCE_LEFT]();window.removeEventListener("fixture-speaker",speak);window.removeEventListener("fixture-knock",knock)}
  }
  }
 };

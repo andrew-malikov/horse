@@ -19,7 +19,7 @@ import { saveDownload } from "./download";
 import { log, openLog, setDebug } from "../log";
 import { verifyBrowserLogin } from "../mattermost/session";
 import { connectMattermost } from "./mattermost";
-import { configureWindows, startWindowDrag } from "./windows";
+import { configureWindows, playVideo, startWindowDrag, videoPoster } from "./windows";
 import { signIn } from "./sign-in";
 import { openStore } from "./store";
 
@@ -152,6 +152,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       viewChannel: async ({ channelId }) => (await mattermost()).viewChannel(channelId),
       posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
       calendarEvents: async (params) => (await mattermost()).calendarEvents(params),
+      calendarDetails: async (params) => (await mattermost()).calendarDetails(params),
       calendarGuests: async (params) => (await mattermost()).calendarGuests(params),
       scheduleMeeting: async (params) => (await mattermost()).scheduleMeeting(params),
       savedIds: async () => (await mattermost()).savedIds(),
@@ -178,6 +179,8 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       postAction: async (params) => (await mattermost()).postAction(params),
       emojiImage: async (name) => (await mattermost()).emojiImage(name),
       reactionEmojis: async (term) => (await mattermost()).reactionEmojis(term),
+      videoPoster: async (id) => videoPoster((await mattermost()).videoUrl(id)),
+      playVideo: async (id): Promise<void> => playVideo(main, (await mattermost()).videoUrl(id)),
       download: async ({ id, name }) =>
         saveDownload(paths.downloads, name, await (await mattermost()).download(id)),
       notificationHistory: store.notificationHistory,

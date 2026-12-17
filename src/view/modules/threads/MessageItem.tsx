@@ -1,19 +1,13 @@
 import { hasProvider } from "@domain/settings";
 import type { Ask, CustomStatus, Message } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
-import { Bot, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, MessageSquare, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { AppActor, isPending } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
 import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
 import { Button } from "@view/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from "@view/components/ui/dialog";
+import { FilePreview } from "./FilePreview";
 import { SheetTrigger } from "@view/components/ui/sheet";
 import { Textarea } from "@view/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/tooltip";
@@ -24,7 +18,7 @@ import { bubbleReactions, formatTime, isLong } from "./format";
 import { CustomStatusEmoji, Markdown, MarkdownPreview } from "./Markdown";
 import { MeetingLink } from "./Meeting";
 import { BotMenu } from "./BotMenu";
-import { AddReactionButton, DownloadButton, MessageActions, usePostAction } from "./MessageActions";
+import { AddReactionButton, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
 
 function AuthorStatus({ status }: { status: CustomStatus }) {
@@ -217,7 +211,13 @@ export function MessageItem({
             {m.files && m.files.length > 0 && (
               <div
                 role={scrollFiles ? "group" : undefined}
-                aria-label={scrollFiles ? "Image previews" : undefined}
+                aria-label={
+                  scrollFiles
+                    ? m.files.some((file) => file.kind === "text" || file.kind === "video")
+                      ? "File previews"
+                      : "Image previews"
+                    : undefined
+                }
                 tabIndex={scrollFiles ? 0 : undefined}
                 className={cn(
                   "mt-2 flex items-start gap-2",
@@ -226,13 +226,9 @@ export function MessageItem({
                     : "flex-wrap",
                 )}
               >
-                {m.files.map((file) =>
-                  file.src === undefined ? (
-                    <DownloadButton key={file.id} file={file} />
-                  ) : (
-                    <ImagePreview key={file.id} id={file.id} name={file.name} src={file.src} />
-                  ),
-                )}
+                {m.files.map((file) => (
+                  <FilePreview key={file.id} file={file} />
+                ))}
               </div>
             )}
             {!replies && <Reactions message={m} action={action} className="mt-1.5" />}
@@ -284,57 +280,6 @@ export function MessageItem({
         </div>
       )}
     </li>
-  );
-}
-
-/** An attached image under its name, which folds it away; the image opens full size. */
-function ImagePreview({ id, name, src }: { id: string; name: string; src: string }) {
-  const [open, setOpen] = useState(true);
-  return (
-    <div className="flex max-w-full flex-col items-start gap-1">
-      <div className="flex max-w-full items-center gap-1">
-        <Button
-          variant="ghost"
-          size="xs"
-          aria-expanded={open}
-          className="text-muted-foreground min-w-0 shrink"
-          onClick={() => setOpen(!open)}
-          title={name}
-        >
-          {open ? <ChevronDown /> : <ChevronRight />}
-          <span className="truncate">{name}</span>
-        </Button>
-        <DownloadButton file={{ id, name }} iconOnly />
-      </div>
-      {open && (
-        <Dialog>
-          <DialogTrigger
-            aria-label={`View ${name}`}
-            className="max-w-full cursor-zoom-in overflow-hidden rounded-md border"
-          >
-            <img src={src} alt={name} className="max-h-72 max-w-full object-contain" />
-          </DialogTrigger>
-          {/* Just the picture; its close button floats above its corner, off the image. */}
-          <DialogContent
-            showCloseButton={false}
-            className="w-max max-w-[95vw] border-0 bg-transparent p-0 shadow-none sm:max-w-[95vw]"
-          >
-            <DialogTitle className="sr-only">{name}</DialogTitle>
-            <img src={src} alt={name} className="max-h-[calc(100vh-6rem)] max-w-full rounded-md" />
-            <DialogClose asChild>
-              <Button
-                variant="secondary"
-                size="icon-sm"
-                aria-label="Close"
-                className="absolute -top-10 right-0 rounded-full"
-              >
-                <X />
-              </Button>
-            </DialogClose>
-          </DialogContent>
-        </Dialog>
-      )}
-    </div>
   );
 }
 

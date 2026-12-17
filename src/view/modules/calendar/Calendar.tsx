@@ -358,6 +358,7 @@ export function Calendar({
               ))}
             </div>
             <TimeGrid
+              backend={backend}
               days={days}
               now={now}
               date={date}
@@ -372,7 +373,7 @@ export function Calendar({
       {sidebar &&
         createPortal(
           <>
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto">
               <nav aria-label="Monthly calendar" className="shrink-0 px-4 pt-2 pb-4">
                 <div className="mb-2 flex items-center justify-between text-sm font-semibold">
                   {month.format(date)}
@@ -428,12 +429,12 @@ export function Calendar({
                       selected === event.id && "bg-sidebar-accent",
                     )}
                   >
-                    <AgendaItem event={event} />
+                    <AgendaItem event={event} details={backend.calendarDetails} />
                   </article>
                 ))}
               </section>
             </div>
-            <CalendarMeetings />
+            <CalendarMeetings resizable />
           </>,
           sidebar,
         )}
@@ -442,7 +443,10 @@ export function Calendar({
   );
 }
 
-type CalendarBackend = Pick<Backend, "calendarEvents" | "calendarGuests" | "scheduleMeeting">;
+type CalendarBackend = Pick<
+  Backend,
+  "calendarEvents" | "calendarDetails" | "calendarGuests" | "scheduleMeeting"
+>;
 
 function useScheduling(
   backend: CalendarBackend,
@@ -493,6 +497,7 @@ function useScheduling(
 const columnsFor = (days: Date[]) => `3.5rem repeat(${days.length}, minmax(0, 1fr))`;
 
 function TimeGrid({
+  backend,
   days,
   now,
   date,
@@ -503,6 +508,7 @@ function TimeGrid({
   schedule,
   setSchedule,
 }: {
+  backend: CalendarBackend;
   days: Date[];
   now: Date;
   date?: Date;
@@ -578,8 +584,12 @@ function TimeGrid({
             return (
               <Popover key={event.id}>
                 <PopoverTrigger asChild>{block}</PopoverTrigger>
-                <PopoverContent side="left" aria-label={event.title} className="text-sm">
-                  <AgendaItem event={event} />
+                <PopoverContent
+                  side="left"
+                  aria-label={event.title}
+                  className="max-h-[70dvh] overflow-y-auto text-sm"
+                >
+                  <AgendaItem event={event} details={backend.calendarDetails} />
                 </PopoverContent>
               </Popover>
             );
@@ -634,8 +644,14 @@ export function TodayCalendar({ backend }: { backend: CalendarBackend }) {
         </div>
       )}
       <div className="relative min-h-0 flex-1 overflow-hidden after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:left-14 after:z-10 after:rounded-l-xl after:border-y after:border-l after:border-border after:ring-4 after:ring-background">
-        <div ref={scroller} aria-busy={!result} className="h-full overflow-auto">
-          <TimeGrid days={[today]} now={now} events={result?.events ?? []} {...gridProps} />
+        <div ref={scroller} aria-busy={!result} className="scroll-fade h-full overflow-auto">
+          <TimeGrid
+            backend={backend}
+            days={[today]}
+            now={now}
+            events={result?.events ?? []}
+            {...gridProps}
+          />
         </div>
       </div>
       {dialog}

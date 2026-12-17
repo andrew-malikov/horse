@@ -63,10 +63,10 @@ function Media({
   volume = 1,
   output,
   resize,
-  cameras,
+  videos,
   participant,
 }: {
-  cameras?: Map<string | null, HTMLVideoElement>;
+  videos?: Map<string | null, HTMLVideoElement>;
   participant?: string | null;
   resize?: (el: HTMLVideoElement) => void;
   track: Track;
@@ -83,12 +83,12 @@ function Media({
     };
   }, [track]);
   useEffect(() => {
-    if (!cameras || participant === undefined) return;
-    cameras.set(participant, ref.current!);
+    if (!videos || participant === undefined) return;
+    videos.set(participant, ref.current!);
     return () => {
-      cameras.delete(participant);
+      videos.delete(participant);
     };
-  }, [cameras, participant]);
+  }, [videos, participant]);
   useEffect(() => {
     const element = ref.current!;
     element.volume = volume;
@@ -137,6 +137,7 @@ function Control({
 }
 
 export function MeetingStage({
+  requests,
   session,
   room,
   pip,
@@ -146,6 +147,7 @@ export function MeetingStage({
 }: {
   session: MeetingSession;
   room: MeetingRoom;
+  requests: HTMLDivElement | null;
   pip?: MeetingSession;
   onEvent: (event: MeetingEvent) => void;
   header: HTMLDivElement | null;
@@ -188,13 +190,14 @@ export function MeetingStage({
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
   const [cameras] = useState(() => new Map<string | null, HTMLVideoElement>());
+  const [screens] = useState(() => new Map<string | null, HTMLVideoElement>());
   const { activateWindow } = useConversationServices();
   const [confirmShare, setConfirmShare] = useState(false);
   const requestShare = useCallback(() => {
     setConfirmShare(true);
     activateWindow?.();
   }, [activateWindow]);
-  usePipSource(pip, call, cameras, requestShare);
+  usePipSource(pip, call, cameras, screens, requestShare, messages.at(-1), reaction);
   if (!call?.joined)
     return (
       <div
@@ -273,7 +276,7 @@ export function MeetingStage({
             {video ? (
               <Media
                 track={video}
-                cameras={screen ? undefined : cameras}
+                videos={screen ? screens : cameras}
                 participant={id}
                 resize={(el) => {
                   if (!el.videoWidth || !el.videoHeight) return;
@@ -484,6 +487,30 @@ export function MeetingStage({
       role="group"
       className="@container relative flex size-full min-h-0 flex-col"
     >
+      {requests &&
+        call.lobby.size > 0 &&
+        createPortal(
+          Array.from(call.lobby, ([id, name]) => (
+            <div
+              key={id}
+              className="bg-popover text-popover-foreground rounded-xl border p-3 text-sm"
+            >
+              <p role="status" className="wrap-anywhere">
+                <strong dir="auto">{name}</strong> wants to join{" "}
+                {session.meeting.title || session.meeting.id}
+              </p>
+              <div className="mt-2 flex justify-end gap-2">
+                <Button size="sm" variant="ghost" onClick={() => call.answerGuest(id, false)}>
+                  Deny
+                </Button>
+                <Button size="sm" onClick={() => call.answerGuest(id, true)}>
+                  Admit
+                </Button>
+              </div>
+            </div>
+          )),
+          requests,
+        )}
       {confirmShare && (
         <Dialog open onOpenChange={setConfirmShare}>
           <DialogContent className="sm:max-w-sm">

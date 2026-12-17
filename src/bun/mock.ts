@@ -1,3 +1,4 @@
+import { originalPreview } from "@domain/file";
 import {
   emptyHistory,
   recentHistory,
@@ -85,13 +86,17 @@ const team: Pick<
   { name: "Me Myself", username: "me" },
 ];
 
-/** A posted message's files; images preview as themselves. */
+/** Uploaded files already have local data URLs. */
 const uploaded = (files: readonly Upload[] = []) =>
-  files.map(({ name, data }) => ({
-    id: crypto.randomUUID(),
-    name,
-    src: data.startsWith("data:image/") ? data : undefined,
-  }));
+  files.map(({ name, data }) => {
+    const kind = originalPreview(name, data.slice(5, data.indexOf(",")));
+    return {
+      id: crypto.randomUUID(),
+      name,
+      kind,
+      src: kind || data.startsWith("data:image/") ? data : undefined,
+    };
+  });
 
 type Mocked = {
   id: string;
@@ -341,16 +346,19 @@ export function mockBackend(
     customStatus: { emoji: "palm_tree", text: "On holiday" },
   };
 
-  const events: CalendarEvent[] = [];
+  const events: (CalendarEvent & { notes: string })[] = [];
   return {
     calendarEvents: async ({ start, end }: CalendarRange) =>
       events.filter((event) => event.start < end && event.end > start),
+    calendarDetails: async ({ id }: { id: string }) => ({
+      description: events.find((event) => event.id === id)?.notes ?? "",
+    }),
     calendarGuests: async ({ query }: GuestSearch) =>
       team
         .filter((person) => person.name.toLowerCase().includes(query.toLowerCase()))
         .map(({ name, username }) => ({ name, email: username + "@example.com" })),
-    scheduleMeeting: async ({ title, start, end }: MeetingDraft) => {
-      events.push({ id: crypto.randomUUID(), title, start, end });
+    scheduleMeeting: async ({ title, start, end, notes }: MeetingDraft) => {
+      events.push({ id: crypto.randomUUID(), title, start, end, notes });
     },
     savedIds: async () => [...saved],
     setSaved: async ({ ids, saved: active }: SaveMessages) => {

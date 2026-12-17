@@ -8,6 +8,11 @@ export type CalendarEvent = CalendarRange & {
   meeting?: Meeting;
   cancelled?: boolean;
 };
+export type CalendarDetails = {
+  organizer?: string;
+  description: string;
+  html?: boolean;
+};
 export type Guest = { name: string; email: string };
 export type GuestSearch = CalendarRange & { query: string };
 export type MeetingDraft = CalendarRange & {

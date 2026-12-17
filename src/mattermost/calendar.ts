@@ -1,4 +1,5 @@
 import type {
+  CalendarDetails,
   CalendarEvent,
   CalendarRange,
   Guest,
@@ -23,7 +24,7 @@ type Participant = {
 
 export function calendar(
   request: (path: string, options: RequestInit) => Promise<Response>,
-  organizer: string,
+  organizerEmail: string,
   escapeHTML: (text: string) => string,
 ) {
   async function send(path: string, body?: object) {
@@ -57,6 +58,23 @@ export function calendar(
         cancelled: view.isCancelled,
       }));
     },
+    async calendarDetails({ id }: { id: string }): Promise<CalendarDetails> {
+      const params = new URLSearchParams({ "itemId.id": id });
+      const response = await send(`event?${params}`);
+      const {
+        body,
+        organizer,
+      }: {
+        body?: { data: string; type: string };
+        organizer?: Participant["user"];
+      } = await response.json();
+      return {
+        organizer:
+          [organizer?.firstName, organizer?.lastName].filter(Boolean).join(" ") || organizer?.email,
+        description: body?.data ?? "",
+        html: body?.type === "BODY_HTML",
+      };
+    },
     async calendarGuests({ start, end, query }: GuestSearch): Promise<Guest[]> {
       const params = new URLSearchParams({
         "interval.start": new Date(start).toISOString(),
@@ -66,7 +84,7 @@ export function calendar(
       const response = await send(`event/participant-search?${params}`);
       const { attendees }: { attendees?: Participant[] } = await response.json();
       return (attendees ?? []).flatMap(({ user }) =>
-        user?.email && user.email !== organizer
+        user?.email && user.email !== organizerEmail
           ? [
               {
                 email: user.email,
@@ -85,7 +103,7 @@ export function calendar(
         end: new Date(end).toISOString(),
         allDay: false,
         body: { data: html, type: "BODY_HTML" },
-        attendeesRequired: [...new Set([organizer, ...guests].filter(Boolean))],
+        attendeesRequired: [...new Set([organizerEmail, ...guests].filter(Boolean))],
         isRecurring: false,
         endRecurrence: null,
         interval: 1,

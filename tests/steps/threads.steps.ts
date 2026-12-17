@@ -387,6 +387,21 @@ Then("I can use chat alongside the full meeting", async ({ page }) => {
     .fill("Same running call");
 });
 
+When("guests request to join the meeting", async ({ page }) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-knock")));
+});
+
+Then("I can admit one guest and deny another", async ({ page }) => {
+  const request = (name: string) => page.getByText(name + " wants to join Release planning");
+  await expect(request("Amy")).toBeVisible();
+  await expect(request("Ben")).toBeVisible();
+  await expect(request("Cara")).toHaveCount(0);
+  await page.getByRole("button", { name: "Admit", exact: true }).first().click();
+  await expect(request("Amy")).toHaveCount(0);
+  await page.getByRole("button", { name: "Deny", exact: true }).click();
+  await expect(request("Ben")).toHaveCount(0);
+});
+
 Then("I can invite someone when the other participant leaves", async ({ page }) => {
   const stage = meetingPage(page);
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-alone")));
@@ -484,7 +499,16 @@ Then("I can share and stop sharing my screen", async ({ page }) => {
   const stage = meetingPage(page);
   await callActions(page).getByRole("button", { name: "Share screen" }).click();
   await expect(stage.getByText("You · Screen")).toBeVisible();
+  const peerScreen = page.locator("body[data-peer-sees-screen]");
+  await expect(peerScreen).toHaveCount(1);
   await callActions(page).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(peerScreen).toHaveCount(0);
+  await expect(stage.getByText("You · Screen")).toBeHidden();
+
+  await callActions(page).getByRole("button", { name: "Share screen" }).click();
+  await expect(peerScreen).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-end-capture")));
+  await expect(peerScreen).toHaveCount(0);
   await expect(stage.getByText("You · Screen")).toBeHidden();
 });
 Then("I can switch layouts and control recording and summaries", async ({ page }) => {
@@ -618,31 +642,52 @@ Then("I can share and stop sharing from the floating camera preview", async ({ p
   await expect(disabled).toBeVisible();
 });
 
-Then("the floating meeting follows a speaker without video", async ({ page }) => {
-  const popup = page.waitForEvent("popup");
-  await page.evaluate(() => {
-    window.open("/#pip");
-  });
-  const pip = await popup;
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
-  await expect(pip.locator("canvas")).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new Event("fixture-speaker")));
-  await expect(pip.getByText("Bob Smith")).toBeVisible();
-  await expect(pip.getByText("BS", { exact: true })).toBeVisible();
-  await expect(pip.locator("canvas")).toBeHidden();
-  const toggle = page.getByRole("button", { name: "Picture-in-picture", exact: true });
-  await toggle.click();
-  await expect(pip.getByText("Bob Smith")).toBeHidden();
-  await toggle.click();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
-  await expect(pip.getByText("Bob Smith")).toBeVisible();
-  await pip.getByRole("button", { name: "Back to Horse" }).click();
-  await expect(pip.getByText("Bob Smith")).toBeHidden();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
-  await expect(pip.getByText("Bob Smith")).toBeVisible();
-  await pip.close();
-});
+Then(
+  "the floating meeting shows a shared screen, chat and reactions before returning to the speaker",
+  async ({ page }) => {
+    const popup = page.waitForEvent("popup");
+    await page.evaluate(() => {
+      window.open("/#pip");
+    });
+    const pip = await popup;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+    await expect(pip.locator("canvas")).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-speaker")));
+    await expect(pip.getByText("Bob Smith")).toBeVisible();
+    await expect(pip.getByText("BS", { exact: true })).toBeVisible();
+    await pip.setViewportSize({ width: 288, height: 162 });
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-share")));
+    await expect(pip.getByText("Alice Liddell · Screen")).toBeVisible();
+    await expect
+      .poll(() =>
+        pip.locator("canvas").evaluate((el: HTMLCanvasElement) => {
+          const context = el.getContext("2d")!;
+          return [10, 144].map((x) => context.getImageData(x, 80, 1, 1).data[2]);
+        }),
+      )
+      .toEqual([0, 255]);
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-comment")));
+    await expect(pip.getByText("Alice Liddell See the chart")).toBeVisible();
+    await expect(pip.getByText("Alice Liddell 👏")).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-stop-share")));
+    await expect(pip.getByText("Bob Smith")).toBeVisible();
+    await expect(pip.locator("canvas")).toBeHidden();
+    await expect(pip.getByText("Alice Liddell 👏")).toBeHidden();
+    await expect(pip.getByText("Alice Liddell See the chart")).toBeHidden({ timeout: 7000 });
+    const toggle = page.getByRole("button", { name: "Picture-in-picture", exact: true });
+    await toggle.click();
+    await expect(pip.getByText("Bob Smith")).toBeHidden();
+    await toggle.click();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+    await expect(pip.getByText("Bob Smith")).toBeVisible();
+    await pip.getByRole("button", { name: "Back to Horse" }).click();
+    await expect(pip.getByText("Bob Smith")).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+    await expect(pip.getByText("Bob Smith")).toBeVisible();
+    await pip.close();
+  },
+);
 
 When("I open the full meeting {string}", async ({ page }, title: string) => {
   await currentMeeting(page)
@@ -1824,6 +1869,52 @@ When("I paste a screenshot into the reply", async ({ page }) => {
   );
   await page.getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+v");
 });
+
+When("I attach a GIF, a video and a long log", async ({ page }) => {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  await (await chooser).setFiles(["tests/fixtures/animation.gif", "tests/fixtures/clip.webm"]);
+  await expect(page.getByRole("button", { name: "Remove clip.webm" })).toBeVisible();
+  const log = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  await (
+    await log
+  ).setFiles({
+    name: "trace.log",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Started\n" + "x".repeat(2000) + "\n<end>"),
+  });
+  await expect(page.getByRole("button", { name: "Remove trace.log" })).toBeVisible();
+});
+
+Then(
+  "I can expand the animation, play the recording and read the end of the log",
+  async ({ page }) => {
+    const row = page.getByRole("group", { name: "File previews" });
+    await expectPaneWidth(row);
+    const dialog = page.getByRole("dialog");
+    await row.getByRole("button", { name: "View animation.gif" }).click();
+    await expect
+      .poll(() =>
+        dialog
+          .getByRole("img")
+          .evaluate(
+            (image: HTMLImageElement) => image.naturalWidth > 0 && image.width > image.naturalWidth,
+          ),
+      )
+      .toBe(true);
+    await page.keyboard.press("Escape");
+    await row.getByRole("button", { name: "View clip.webm" }).click();
+    await expect
+      .poll(() => dialog.locator("video").evaluate((video: HTMLVideoElement) => video.currentTime))
+      .toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    const log = row.getByRole("button", { name: "View trace.log" });
+    await expect(log).toContainText("Started");
+    await log.click();
+    await expect(dialog).toContainText("<end>");
+  },
+);
 
 When("I attach the image {string}", async ({ page }, name: string) => {
   const chooser = page.waitForEvent("filechooser");

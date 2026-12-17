@@ -132,7 +132,12 @@ export function Sidebar({
 }: {
   backend: Pick<
     Backend,
-    "routingOptions" | "spaceRules" | "calendarEvents" | "calendarGuests" | "scheduleMeeting"
+    | "routingOptions"
+    | "spaceRules"
+    | "calendarEvents"
+    | "calendarDetails"
+    | "calendarGuests"
+    | "scheduleMeeting"
   >;
   calendarRef: (node: HTMLDivElement | null) => void;
 }) {
@@ -306,7 +311,7 @@ export function Sidebar({
             <SettledToggle />
           </div>
         ))}
-      <SidebarContent className={list === "spaces" ? "scroll-fade" : undefined}>
+      <SidebarContent className={list === "spaces" || list === "meet" ? "scroll-fade" : undefined}>
         {list === "meet" && (isMobile ? openMobile : open) && (
           <MeetSidebar>
             <TodayCalendar backend={backend} />

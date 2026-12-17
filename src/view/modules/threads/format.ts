@@ -62,7 +62,8 @@ export function messageRows(messages: readonly Message[], firstUnread?: string) 
       !message.meeting &&
       !message.attachments?.length &&
       message.files?.length === 1 &&
-      message.files[0]?.src !== undefined;
+      message.files[0]?.src !== undefined &&
+      (!message.files[0].kind || message.files[0].kind === "gif");
     const row = rows.at(-1);
     if (
       row &&

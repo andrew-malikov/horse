@@ -1,0 +1,22 @@
+export type MessageFile = {
+  readonly id: string;
+  readonly name: string;
+  /** Ordinary image previews only need src. */
+  readonly kind?: "gif" | "text" | "video";
+  readonly src?: string;
+};
+
+/** These previews need the original file, even when Mattermost offers a still image. */
+export function originalPreview(name: string, mime = ""): MessageFile["kind"] {
+  const type = mime.split(";")[0]!.toLowerCase();
+  if (type === "image/gif" || /\.gif$/i.test(name)) return "gif";
+  if (type.startsWith("video/") || /\.(mp4|m4v|mov|webm|ogv|mkv)$/i.test(name)) return "video";
+  if (
+    type.startsWith("text/") ||
+    /^application\/(json|xml|javascript|yaml|[^/]+\+(json|xml))$/.test(type) ||
+    /\.(txt|log|md|markdown|csv|tsv|jsonl?|xml|ya?ml|toml|ini|diff|patch|sql|sh|py|js|tsx?|jsx|css|html|rs|go|java|c|cpp|h)$/i.test(
+      name,
+    )
+  )
+    return "text";
+}

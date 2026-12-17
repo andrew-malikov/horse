@@ -6,5 +6,5 @@ if (process.env.ELECTROBUN_OS === "macos") {
   const app = readdirSync(dir).find((name) => name.endsWith(".app"));
   if (!app) throw new Error("Missing Horse app bundle");
   const library = join(dir, app, "Contents/Frameworks/HorseWindows.dylib");
-  await Bun.$`xcrun clang -fobjc-arc -dynamiclib -framework AppKit src/bun/windows.m -o ${library}`;
+  await Bun.$`xcrun clang -fobjc-arc -dynamiclib -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia src/bun/windows.m src/bun/video.m -o ${library}`;
 }

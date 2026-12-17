@@ -10,6 +10,11 @@ Given("{string} is on today's calendar", async ({ page }, title: string) => {
     const start = date.setHours(10, 0, 0, 0);
     const end = date.setHours(10, 30);
     const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    window.horseCalendarDetails = async () => ({
+      organizer: "Alice Liddell",
+      html: true,
+      description: "<p>Review scope &amp; timing</p><p>Assign owners</p>",
+    });
     window.horseCalendarEvents = async () => [
       {
         id,
@@ -262,4 +267,37 @@ When("I move the meeting end back one day", async ({ page }) => {
 
 Then("the scheduler warns that the end precedes the start", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText("End time must be after the start.");
+});
+
+Then("I can expand and collapse the invitation for {string}", async ({ page }, title: string) => {
+  const agenda = page.getByRole("region", { name: "Daily agenda" });
+  const card = agenda.getByRole("button", { name: new RegExp(title) });
+  const notes = agenda.getByText("Review scope & timing Assign owners");
+  await expect(notes).toBeHidden();
+  await card.click();
+  await expect(notes).toBeVisible();
+  await expect(agenda.getByText("Organized by Alice Liddell")).toBeVisible();
+  await card.click();
+  await expect(notes).toBeHidden();
+  await expect(agenda.getByRole("link", { name: "Join meeting" })).toBeVisible();
+});
+
+Then("the calendar remembers the size of pending meetings", async ({ page }) => {
+  const divider = page.getByRole("separator", { name: "Resize pending meetings" });
+  const meetings = page.getByRole("region", { name: "Meetings", exact: true });
+  const height = () => meetings.evaluate((node) => node.clientHeight);
+  const initial = await height();
+  await divider.hover();
+  const box = (await divider.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 60);
+  await page.mouse.up();
+  await expect.poll(height).toBe(initial - 60);
+  await page.getByRole("radio", { name: "Channels" }).click();
+  await page.getByRole("radio", { name: "Calendar" }).click();
+  await expect.poll(height).toBe(initial - 60);
+  await divider.press("ArrowUp");
+  await expect.poll(height).toBe(initial - 36);
+  await divider.dblclick();
+  await expect.poll(height).toBe(initial);
 });

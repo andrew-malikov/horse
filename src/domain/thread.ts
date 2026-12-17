@@ -1,3 +1,4 @@
+import type { MessageFile } from "./file";
 import type { Meeting } from "./meeting";
 
 export type CustomEmojiPreview = {
@@ -52,12 +53,7 @@ export type Message = {
   }[];
   /** Images of the custom emoji the text and reactions use, as data URIs by name. */
   readonly emojis?: Readonly<Record<string, string>>;
-  /** Attached files; `src` is the preview as a data URI, for files that have one. */
-  readonly files?: readonly {
-    readonly id: string;
-    readonly name: string;
-    readonly src?: string;
-  }[];
+  readonly files?: readonly MessageFile[];
   /** Who reacted with each emoji, by emoji name, in the order they were first used. */
   readonly reactions?: Readonly<Record<string, readonly string[]>>;
   readonly myReactions?: readonly string[];

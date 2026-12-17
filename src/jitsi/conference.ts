@@ -33,6 +33,17 @@ type Events = {
   chat: () => void;
 };
 
+async function stopSharing(track: LocalTrack) {
+  // Jitsi skips the mute notification on removal if capture has already ended.
+  // Explicitly mute the desktop so peers retire its tile even after a system stop.
+  track.getTrack().stop();
+  try {
+    await track.mute();
+  } finally {
+    await track.dispose();
+  }
+}
+
 const calls = new Set<ConferenceCall>();
 
 export async function leaveMeetings() {
@@ -63,6 +74,13 @@ export class ConferenceCall {
   joinedAt = 0;
   rooms: { jid: string; name: string; count: number }[] = [];
   currentRoom = { jid: "", name: "Main" };
+  readonly lobby = new Map<string, string>();
+  answerGuest(id: string, admit: boolean) {
+    const call = this.conference;
+    if (this.closed || !call?.isModerator() || !this.lobby.has(id)) return;
+    if (admit) call.lobbyApproveAccess(id);
+    else call.lobbyDenyAccess(id);
+  }
   remoteStats = new Map<string, ConnectionStats>();
   async switchRoom(jid: string) {
     const target = this.rooms.find((room) => room.jid === jid);
@@ -81,6 +99,7 @@ export class ConferenceCall {
     ];
     this.currentRoom = target;
     this.remoteStats.clear();
+    this.lobby.clear();
     this.recording = false;
     this.summary = false;
     this.raised = false;
@@ -227,6 +246,19 @@ export class ConferenceCall {
       }
       changed();
     });
+    call.on(e.LOBBY_USER_JOINED, (id: string, name?: string) => {
+      if (this.closed || call !== this.conference || !call.isModerator()) return;
+      this.lobby.set(id, name?.trim() || "A guest");
+      changed();
+    });
+    call.on(e.LOBBY_USER_LEFT, (id: string) => {
+      if (!this.closed && call === this.conference && this.lobby.delete(id)) changed();
+    });
+    call.on(e.USER_ROLE_CHANGED, () => {
+      if (this.closed || call !== this.conference) return;
+      if (!call.isModerator()) this.lobby.clear();
+      changed();
+    });
     call.on(e.USER_JOINED, (id: string, p: Participant) =>
       notify({ name: "participant-joined", id, displayName: p.getDisplayName() }),
     );
@@ -257,7 +289,6 @@ export class ConferenceCall {
       e.TRACK_REMOVED,
       e.TRACK_MUTE_CHANGED,
       e.PARTICIPANT_PROPERTY_CHANGED,
-      e.USER_ROLE_CHANGED,
     ])
       call.on(event, changed);
     call.on(connectionQuality.LOCAL_STATS_UPDATED, (stats) =>
@@ -352,8 +383,9 @@ export class ConferenceCall {
     let next: LocalTrack | undefined;
     try {
       if (previous) {
-        previous.getTrack()?.stop();
         this.local.delete(device);
+        if (device === "desktop") return await stopSharing(previous);
+        previous.getTrack()?.stop();
         try {
           await call.removeTrack(previous);
         } finally {
@@ -429,6 +461,7 @@ export class ConferenceCall {
           return;
         }
         if (next.getTrack().readyState === "ended") {
+          if (device === "desktop") return await stopSharing(next);
           await next.dispose();
           return;
         }

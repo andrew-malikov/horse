@@ -97,6 +97,7 @@ const app = (
       viewChannel: (params) => rpc.request.viewChannel(params),
       posts: (params) => rpc.request.posts(params),
       calendarEvents: (params) => rpc.request.calendarEvents(params),
+      calendarDetails: (params) => rpc.request.calendarDetails(params),
       calendarGuests: (params) => rpc.request.calendarGuests(params),
       scheduleMeeting: (params) => rpc.request.scheduleMeeting(params),
       savedIds: () => rpc.request.savedIds(),
@@ -129,6 +130,10 @@ const app = (
       postAction: (params) => rpc.request.postAction(params),
       emojiImage: (name) => rpc.request.emojiImage(name),
       reactionEmojis: (term) => rpc.request.reactionEmojis(term),
+      videoPoster: navigator.platform.startsWith("Mac")
+        ? (id) => rpc.request.videoPoster(id)
+        : undefined,
+      playVideo: (id) => rpc.request.playVideo(id),
       download: (params) => rpc.request.download(params),
       notificationHistory: (params) => rpc.request.notificationHistory(params),
       listDrafts: (owner) => rpc.request.listDrafts({ owner }),

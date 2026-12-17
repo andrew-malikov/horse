@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  Ellipsis,
   ChevronRight,
   Maximize2,
   MessageSquare,
@@ -513,19 +514,30 @@ export function MeetingSurfaces({
       setFloating(false);
     };
   }, [active, meetingPip]);
-  return Array.from(selection?.sessions ?? [], ([id, session]) => (
-    <MeetingSurface
-      key={id}
-      sidebar={id === (visibleId ?? selection?.pinnedId) ? (selection?.sidebar ?? null) : null}
-      header={id === visibleId ? header : null}
-      visible={id === visibleId}
-      pip={floating && active && pinned === session}
-      session={session}
-    />
-  ));
+  const [requests, setRequests] = useState<HTMLDivElement | null>(null);
+  return (
+    <>
+      <div
+        ref={setRequests}
+        className="fixed right-4 bottom-4 z-50 flex max-h-[75vh] w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-auto rounded-xl shadow-lg empty:hidden"
+      />
+      {Array.from(selection?.sessions ?? [], ([id, session]) => (
+        <MeetingSurface
+          requests={requests}
+          key={id}
+          sidebar={id === (visibleId ?? selection?.pinnedId) ? (selection?.sidebar ?? null) : null}
+          header={id === visibleId ? header : null}
+          visible={id === visibleId}
+          pip={floating && active && pinned === session}
+          session={session}
+        />
+      ))}
+    </>
+  );
 }
 
 function MeetingSurface({
+  requests,
   sidebar,
   header,
   visible,
@@ -534,6 +546,7 @@ function MeetingSurface({
 }: {
   sidebar: HTMLDivElement | null;
   header: HTMLDivElement | null;
+  requests: HTMLDivElement | null;
   visible: boolean;
   pip: boolean;
   session: MeetingSession;
@@ -553,6 +566,7 @@ function MeetingSurface({
       {room ? (
         <div className="min-h-0 flex-1">
           <MeetingStage
+            requests={requests}
             key={attempt}
             pip={pip ? session : undefined}
             session={session}
@@ -706,7 +720,17 @@ export function MeetingLink({
   );
 }
 
-export function CalendarMeetings({ exclude }: { exclude?: string }) {
+const heightKey = "horse.calendar.meetingsHeight";
+
+export function CalendarMeetings({
+  exclude,
+  resizable = false,
+}: {
+  exclude?: string;
+  resizable?: boolean;
+}) {
+  const [height, setHeight] = useState(() => Number(preference(heightKey)) || undefined);
+  const drag = useRef({ y: 0, height: 0 });
   const selection = useContext(MeetingSelection);
   const container = useRef<HTMLDivElement>(null);
   const newest = selection?.pending[0];
@@ -717,18 +741,70 @@ export function CalendarMeetings({ exclude }: { exclude?: string }) {
   if (!selection) return null;
   const sessions = Array.from(selection.sessions).filter(([id]) => id !== exclude);
   if (!newest && !sessions.length) return null;
+  function resize(value: number, save: boolean) {
+    const panel = container.current!;
+    const limit = Math.min(panel.scrollHeight, panel.parentElement!.clientHeight * 0.75);
+    const next = Math.min(limit, Math.max(112, Math.round(value)));
+    setHeight(next);
+    if (save) remember(heightKey, String(next));
+  }
+
   return (
-    <div
-      ref={container}
-      role="region"
-      aria-label="Meetings"
-      className="flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto p-2 [&>*]:shrink-0"
-    >
-      {sessions.map(([id, session]) => (
-        <MeetingSuggestion key={id} session={session} compact />
-      ))}
-      <PendingMeetings inSidebar />
-    </div>
+    <>
+      {resizable && (
+        <div
+          role="separator"
+          aria-label="Resize pending meetings"
+          title="Drag to resize · Double-click to reset"
+          aria-orientation="horizontal"
+          tabIndex={0}
+          className="text-muted-foreground hover:text-foreground focus-visible:text-foreground flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center gap-2 px-3 select-none before:h-px before:flex-1 before:bg-gradient-to-r before:from-transparent before:to-sidebar-border after:h-px after:flex-1 after:bg-gradient-to-l after:from-transparent after:to-sidebar-border"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { y: event.clientY, height: container.current!.clientHeight };
+          }}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId))
+              resize(drag.current.height + drag.current.y - event.clientY, false);
+          }}
+          onPointerUp={(event) => {
+            if (
+              event.currentTarget.hasPointerCapture(event.pointerId) &&
+              event.clientY !== drag.current.y
+            )
+              resize(drag.current.height + drag.current.y - event.clientY, true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            resize(container.current!.clientHeight + (event.key === "ArrowUp" ? 24 : -24), true);
+          }}
+          onDoubleClick={() => {
+            setHeight(undefined);
+            remember(heightKey, null);
+          }}
+        >
+          <Ellipsis aria-hidden="true" className="size-5" />
+        </div>
+      )}
+      <div
+        ref={container}
+        role="region"
+        aria-label="Meetings"
+        style={
+          resizable
+            ? { maxHeight: height ? `min(75%, max(112px, ${height}px))` : "min(75%, 50dvh)" }
+            : undefined
+        }
+        className="scroll-fade flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto p-2 [&>*]:shrink-0"
+      >
+        {sessions.map(([id, session]) => (
+          <MeetingSuggestion key={id} session={session} compact />
+        ))}
+        <PendingMeetings inSidebar />
+      </div>
+    </>
   );
 }
 

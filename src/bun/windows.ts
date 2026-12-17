@@ -1,19 +1,49 @@
-import { dlopen } from "bun:ffi";
+import { CString, dlopen, JSCallback, type Pointer } from "bun:ffi";
 import { dirname, join } from "node:path";
 import { BrowserView } from "electrobun/main/browser-view";
 import { BrowserWindow } from "electrobun/main/browser-window";
 
 import type { PipRPC } from "@shared/rpc";
 import { meetingPreviewSize } from "@domain/meeting";
+import { log } from "../log";
 
 const macWindow =
   process.platform === "darwin"
     ? dlopen(join(dirname(process.execPath), "../Frameworks/HorseWindows.dylib"), {
+        videoPoster: { args: ["cstring", "u32", "function"], returns: "void" },
+        free: { args: ["ptr"], returns: "void" },
+        playVideo: { args: ["ptr", "cstring"], returns: "void" },
         startWindowDrag: { args: ["ptr"], returns: "void" },
         restrictWindowDrag: { args: ["ptr"], returns: "void" },
-        setPipVisible: { args: ["ptr", "bool"], returns: "void" },
+        setPipVisible: { args: ["ptr", "bool"], returns: "bool" },
       }).symbols
     : undefined;
+
+let nextPoster = 0;
+const pending = new Map<number, (image: string | null) => void>();
+const posterReady = new JSCallback(
+  (id: number, data: Pointer | null) => {
+    const image = data ? "data:image/jpeg;base64," + new CString(data).toString() : null;
+    if (data) macWindow!.free(data);
+    pending.get(id)?.(image);
+    pending.delete(id);
+  },
+  { args: ["u32", "ptr"], returns: "void", threadsafe: true },
+);
+
+export function videoPoster(src: string) {
+  if (!macWindow) return null;
+  const id = ++nextPoster;
+  const { promise, resolve } = Promise.withResolvers<string | null>();
+  pending.set(id, resolve);
+  macWindow.videoPoster(Buffer.from(src + "\0"), id, posterReady.ptr);
+  return promise;
+}
+
+export function playVideo(main: BrowserWindow, src: string) {
+  if (!main.ptr || !macWindow) throw new Error("Native video unavailable");
+  macWindow.playVideo(main.ptr, Buffer.from(src + "\0"));
+}
 
 export function startWindowDrag(main: BrowserWindow) {
   if (main.ptr) macWindow?.startWindowDrag(main.ptr);
@@ -32,7 +62,6 @@ function meetingPip(main: BrowserWindow, visibility: (visible: boolean) => void)
 
   const setVisible = (show: boolean) => {
     if (visible === show) return;
-    visible = show;
     if (show && !pip) {
       const frame = main.getFrame();
       const size = {
@@ -74,9 +103,12 @@ function meetingPip(main: BrowserWindow, visibility: (visible: boolean) => void)
         setVisible(false);
       });
     }
-    if (macWindow && pip?.ptr) macWindow.setPipVisible(pip.ptr, show);
+    let onScreen;
+    if (macWindow && pip?.ptr) onScreen = macWindow.setPipVisible(pip.ptr, show);
     else if (show) pip?.showInactive();
     else pip?.hide();
+    visible = show;
+    log.info("pip", show ? "Show" : "Hide", { enabled, focused, onScreen });
     visibility(show);
   };
 
@@ -94,6 +126,7 @@ function meetingPip(main: BrowserWindow, visibility: (visible: boolean) => void)
   });
   return (active: boolean) => {
     enabled = active;
+    log.info("pip", active ? "Enabled for meeting" : "Disabled for meeting", { focused, visible });
     setVisible(enabled && !focused);
   };
 }

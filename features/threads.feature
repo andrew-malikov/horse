@@ -234,6 +234,14 @@ Feature: Read and reply in threads
     And I show the "Meetings" list
     Then the full meeting still has its previous state
 
+  Scenario: Moderate guest requests while the meeting is collapsed
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    Then the composer shows the collapsed meeting
+    When guests request to join the meeting
+    Then I can admit one guest and deny another
+
   Scenario: Invite a teammate and create a breakout room in an empty meeting
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"
@@ -292,7 +300,7 @@ Feature: Read and reply in threads
     When I prepare to join "Release planning"
     And I connect to "Release planning"
     Then the composer shows the collapsed meeting
-    And the floating meeting follows a speaker without video
+    And the floating meeting shows a shared screen, chat and reactions before returning to the speaker
 
   Scenario: Closing Horse leaves all connected meetings
     Given the conversation has a MeetZone post and a pasted meeting link
@@ -876,6 +884,12 @@ Feature: Read and reply in threads
     When I show the "Channels" list
     And I open the channel "design"
     Then I can download the attachment without scrolling the channel sideways
+
+  Scenario: Expanding different files in one reply
+    Given the app is open
+    When I attach a GIF, a video and a long log
+    And I reply "See the recording"
+    Then I can expand the animation, play the recording and read the end of the log
 
   Scenario: Opening an image shows it full size
     Given the app is open

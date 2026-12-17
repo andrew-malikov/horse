@@ -57,6 +57,12 @@ Feature: Calendar
     When I click "Next week"
     Then "Design review" appears in the week and daily agenda
 
+  Scenario: Read the invitation without preparing to join
+    Given the app is open
+    And "Release planning" is on today's calendar
+    When I show the "Calendar" list
+    Then I can expand and collapse the invitation for "Release planning"
+
   Scenario: A pending meeting sits below the calendar agenda
     Given the app is open
     And "Release planning" is on today's calendar
@@ -78,6 +84,7 @@ Feature: Calendar
     And I prepare to join "Pasted meeting"
     And I show the "Calendar" list
     Then I can scroll down to the earlier meeting without moving the agenda
+    And the calendar remembers the size of pending meetings
     When I dismiss the pending meeting "Release planning"
     And I dismiss the pending meeting "Pasted meeting"
     Then the daily agenda has no meetings

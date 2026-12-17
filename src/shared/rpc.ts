@@ -2,6 +2,7 @@ import { type HistoryRequest, type NotificationHistory } from "@domain/notificat
 import type { MeetingAction, MeetingResult, MeetingRoom } from "@domain/meeting";
 import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
 import type {
+  CalendarDetails,
   CalendarEvent,
   CalendarRange,
   Guest,
@@ -96,6 +97,7 @@ export type HorseRPC = {
       /** A channel's newest top-level posts, or the ones before `cursor`; their replies load by `messages`. */
       posts: { params: { channelId: string; cursor?: string }; response: MessagePage };
       calendarEvents: { params: CalendarRange; response: CalendarEvent[] };
+      calendarDetails: { params: { id: string }; response: CalendarDetails };
       calendarGuests: { params: GuestSearch; response: Guest[] };
       scheduleMeeting: { params: MeetingDraft; response: void };
       savedIds: { params: void; response: string[] };
@@ -124,6 +126,8 @@ export type HorseRPC = {
       postAction: { params: PostAction; response: void };
       emojiImage: { params: string; response: string | undefined };
       reactionEmojis: { params: string; response: CustomEmojiPreview[] };
+      videoPoster: { params: string; response: string | null };
+      playVideo: { params: string; response: void };
       download: { params: FileDownload; response: string };
       notificationHistory: { params: HistoryRequest; response: NotificationHistory };
       listDrafts: { params: { owner: string }; response: DraftSummary[] };

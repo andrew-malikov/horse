@@ -4,6 +4,7 @@ import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
 import { createContext, useContext } from "react";
 
 import type {
+  CalendarDetails,
   CalendarEvent,
   CalendarRange,
   Guest,
@@ -78,6 +79,7 @@ export type Backend = {
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly calendarEvents: (params: CalendarRange) => Promise<CalendarEvent[]>;
+  readonly calendarDetails: (params: { id: string }) => Promise<CalendarDetails>;
   readonly calendarGuests: (params: GuestSearch) => Promise<Guest[]>;
   readonly scheduleMeeting: (params: MeetingDraft) => Promise<void>;
   readonly savedIds: () => Promise<string[]>;
@@ -104,6 +106,8 @@ export type Backend = {
   readonly postAction: (params: PostAction) => Promise<void>;
   readonly emojiImage: (name: string) => Promise<string | undefined>;
   readonly reactionEmojis: (term: string) => Promise<CustomEmojiPreview[]>;
+  readonly videoPoster?: (id: string) => Promise<string | null>;
+  readonly playVideo?: (id: string) => Promise<void>;
   readonly download: (params: FileDownload) => Promise<string>;
   readonly notificationHistory: (params: HistoryRequest) => Promise<NotificationHistory>;
   readonly listDrafts: (owner: string) => Promise<DraftSummary[]>;
@@ -144,6 +148,8 @@ export const ConversationServices = createContext<Pick<
   | "postAction"
   | "emojiImage"
   | "reactionEmojis"
+  | "videoPoster"
+  | "playVideo"
   | "download"
   | "draft"
   | "mentionPeople"
