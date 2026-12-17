@@ -198,6 +198,40 @@ export function spaceTools(
     async ({ edits }) => result({ updated: await (await current()).editThreads(edits) }),
   );
   server.registerTool(
+    "create_space",
+    {
+      description: "Create a Horse space and return it with its ID.",
+      inputSchema: { name: z.string().trim().min(1) },
+      annotations: { destructiveHint: false },
+    },
+    async ({ name }) => {
+      const [space] = (await current()).spaces({ type: "add", name });
+      changed();
+      return result(space);
+    },
+  );
+  function editableSpace(account: Workspace, spaceId: string) {
+    const space = account.spaces().find((s) => s.id === spaceId);
+    if (!space || space.id === guest) throw new Error("Choose an existing space other than Guest");
+    return space;
+  }
+  server.registerTool(
+    "delete_space",
+    {
+      description:
+        "Delete a non-Guest Horse space. Its threads move to Guest and keep their settled state. Routing rules targeting this space are removed.",
+      inputSchema: { spaceId: id },
+      annotations: { destructiveHint: true },
+    },
+    async ({ spaceId }) => {
+      const account = await current();
+      editableSpace(account, spaceId);
+      account.spaces({ type: "delete", id: spaceId });
+      changed();
+      return result({ deleted: spaceId });
+    },
+  );
+  server.registerTool(
     "edit_space",
     {
       description:
@@ -210,9 +244,7 @@ export function spaceTools(
     },
     async ({ spaceId, description, tags }) => {
       const account = await current();
-      const space = account.spaces().find((s) => s.id === spaceId);
-      if (!space || space.id === guest)
-        throw new Error("Choose an existing space other than Guest");
+      const space = editableSpace(account, spaceId);
       if (description === undefined && tags === undefined)
         throw new Error("Specify description or tags");
       const spaces = account.spaces({

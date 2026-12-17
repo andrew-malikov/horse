@@ -143,8 +143,11 @@ it("routes 100 recent Guest threads over the local socket and rejects stale batc
     expect(page.threads).toHaveLength(100);
     expect(page.threads[0]).toMatchObject({ id: "105", channel: "ops", text: "Handoff 105" });
     expect((await call("list_threads", { cursor: page.cursor })).threads).toHaveLength(5);
-    await call("edit_space", { spaceId: "imbox", tags: ["ops"], description: "Handoffs" });
+    const space = await call("create_space", { name: "Operations" });
+    expect(space.name).toBe("Operations");
+    await call("edit_space", { spaceId: space.id, tags: ["ops"], description: "Handoffs" });
     expect((await call("list_spaces"))[0]).toMatchObject({
+      id: space.id,
       description: "Handoffs",
       tags: ["ops"],
     });
@@ -152,7 +155,7 @@ it("routes 100 recent Guest threads over the local socket and rejects stale batc
     const edits = page.threads.map(({ id }: { id: string }) => ({
       threadId: id,
       fromSpaceId: "guest",
-      spaceId: "imbox",
+      spaceId: space.id,
       tags: ["review"],
     }));
     await expect(
@@ -162,18 +165,23 @@ it("routes 100 recent Guest threads over the local socket and rejects stale batc
     expect((await call("edit_threads", { edits })).updated).toHaveLength(100);
     expect(updates).toBe(100);
     await call("edit_threads", { edits: [{ threadId: "105", settled: true }] });
-    expect((await call("list_threads", { spaceId: "imbox", settled: true })).threads).toMatchObject(
-      [{ id: "105", settled: true }],
-    );
+    expect(
+      (await call("list_threads", { spaceId: space.id, settled: true })).threads,
+    ).toMatchObject([{ id: "105", settled: true }]);
     await call("edit_threads", { edits: [{ threadId: "105", settled: false }] });
     expect(store.thread("105")?.settled).toBe(false);
     expect(store.thread("105")).toMatchObject({
-      space: "imbox",
+      space: space.id,
       customTags: ["review"],
       tags: ["@oncall"],
     });
     await expect(call("edit_threads", { edits })).rejects.toThrow("changed source");
     expect((await call("list_threads")).threads).toHaveLength(5);
+    await expect(call("delete_space", { spaceId: "guest" })).rejects.toThrow("Guest");
+    await call("delete_space", { spaceId: space.id });
+    expect(await call("list_spaces")).not.toContainEqual(expect.objectContaining({ id: space.id }));
+    expect(store.thread("105")).toMatchObject({ space: "guest", customTags: ["review"] });
+    await expect(call("delete_space", { spaceId: space.id })).rejects.toThrow("existing space");
   } finally {
     await client.close();
     stop();

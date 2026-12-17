@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import type { Message, Upload } from "@domain/thread";
-import { ConferenceCall, reactions } from "../../../jitsi/conference";
+import { ConferenceCall, reactions, type Reaction } from "../../../jitsi/conference";
 import type { MeetingRoom } from "@domain/meeting";
 import { useConversationServices } from "@view/backend";
 import { AppActor } from "@view/app-machine";
-import { chime } from "@view/chime";
+import { reactionChime } from "@view/chime";
 import type { MeetingSession, MeetingEvent } from "./meeting-session";
 
 export type MeetingMessage = Message & { participantId?: string };
@@ -49,9 +49,9 @@ export function useCall(
         .catch(() => {});
     }
   });
-  const react = useEffectEvent((name: string, emoji: string) => {
-    setReaction(name + "  " + emoji);
-    if (sounds) chime("reaction" + emoji);
+  const react = useEffectEvent((name: string, key: Reaction) => {
+    setReaction(name + "  " + reactions[key]);
+    if (sounds) reactionChime(key);
   });
   const start = useEffectEvent(() => {
     const next = new ConferenceCall(session, room, {
@@ -61,7 +61,7 @@ export function useCall(
       error: setError,
       message: append,
       chat: () => setPanel("chat"),
-      reaction: (name, key) => react(name, reactions[key]),
+      reaction: react,
     });
     void next.start().then(() => setCall(next));
     return () => {
