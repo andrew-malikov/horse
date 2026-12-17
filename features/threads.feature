@@ -435,8 +435,14 @@ Feature: Read and reply in threads
     And the window is short
     Then following "Design reply" and going back restores its position
 
+  Scenario: Reading a large conversation keeps only a window of messages mounted
+    Given a direct message has 1000 earlier messages
+    When I show the "Channels" list
+    And I open the channel "alice"
+    Then I can scroll through the entire history without mounting every message
+
   Scenario: Back restores the reading position in a direct message
-    Given a direct message has a long history
+    Given a direct message has 40 earlier messages
     When I show the "Channels" list
     And I open the channel "alice"
     Then following "Design reply" and going back restores its position
@@ -863,7 +869,7 @@ Feature: Read and reply in threads
     Then "deploy-fix" shows the custom reaction "ship_it"
 
   Scenario: Editing and deleting my own post in a direct message
-    Given a direct message has a long history
+    Given a direct message has 40 earlier messages
     When I show the "Channels" list
     And I open the channel "alice"
     And I reply "I am on my way"
@@ -1138,6 +1144,16 @@ Feature: Read and reply in threads
     When I open the thread "Thread list on the right"
     And I turn on soft wrap in the message "Here's the layout"
     Then the code in the message "Here's the layout" fits without scrolling
+
+  Scenario: A short channel message with a tall attachment folds as one message
+    Given a channel post has a tall attachment
+    When I show the "Channels" list
+    And I open the channel "design"
+    Then the message "Build report" is folded
+    When I click "Show more"
+    Then the message "Build report" is unfolded
+    When I click "Show less"
+    Then the message "Build report" is folded
 
   Scenario: A long message folds until expanded
     Given the app is open

@@ -29,9 +29,15 @@ export function padComposer(element: HTMLElement | null) {
 export function useHistoryScroller(
   id: string | undefined,
   scrollerRef: RefObject<HTMLDivElement | null>,
+  channel = false,
 ) {
   const cursor = AppActor.useSelector((s) => (id ? s.context.older[id] : undefined));
   const { send } = AppActor.useActorRef();
+  useLayoutEffect(() => {
+    if (!id) return;
+    send({ type: "historyMounted", id, channel });
+    return () => send({ type: "historyClosed", id });
+  }, [send, id, channel]);
   return useCallback(
     (element: HTMLDivElement | null) => {
       scrollerRef.current = element;

@@ -80,8 +80,51 @@ export function messageRows(messages: readonly Message[], firstUnread?: string) 
   return rows;
 }
 
-/** Too long to show in full until the user expands it: many characters or many lines. */
-export const isLong = (text: string) => text.length > 512 || text.split("\n").length > 20;
+export const messageBodyLimit = 320;
+export const mediaPreviewLimit = 224;
+
+// Approximate wrapped lines before the row mounts. The virtualizer replaces
+// this estimate with the measured height, including any expanded content.
+function textHeight(text: string) {
+  if (!text) return 0;
+  const lineHeight = 20;
+  const columns = 80;
+  const maxLines = Math.floor(messageBodyLimit / lineHeight);
+  if (text.length > columns * maxLines) return messageBodyLimit + lineHeight;
+  let lines = 0;
+  for (const line of text.split("\n", maxLines + 1)) {
+    lines += Math.max(1, Math.ceil(line.length / columns));
+  }
+  return lines * lineHeight;
+}
+
+export function estimateRowHeight({ posts, grouped }: ReturnType<typeof messageRows>[number]) {
+  const m = posts[0]!;
+  if (m.systemType) return 34;
+  const header = grouped ? 2 : 38;
+  const footer = m.replies || Object.keys(m.reactions ?? {}).length ? 30 : 0;
+  let body = textHeight(m.text);
+  for (const card of m.attachments ?? []) {
+    body += 32 + textHeight(card.text) + (card.actions?.length ? 40 : 0);
+  }
+  if (m.meeting) body += 40;
+  if (m.quotes?.length) body += 64;
+  if (m.files?.length) {
+    // Files and grouped images share a horizontal strip.
+    let preview = 0;
+    for (const post of posts) {
+      for (const file of post.files ?? []) {
+        if (!file.src) continue;
+        const height = file.kind === "text" ? 120 : (file.dimensions?.height ?? mediaPreviewLimit);
+        preview = Math.max(preview, Math.min(height, mediaPreviewLimit));
+      }
+    }
+    body += 36 + preview;
+  }
+  // Even a one-line continuation has a 24px actions button.
+  const collapsed = body > messageBodyLimit ? messageBodyLimit + 28 : body;
+  return header + (grouped ? Math.max(24, collapsed) : collapsed) + footer;
+}
 
 /** When something set for a while ends: the time today, the weekday within a week, else the date. */
 /** The time now in the zone, with its offset, like "11:55 PM GMT+3"; undefined for a zone the browser doesn't know. */

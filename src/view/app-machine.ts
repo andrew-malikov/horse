@@ -52,7 +52,13 @@ import {
   threadPage,
   visitPage,
 } from "./inbox";
-import { type MessageRequest, requestMessages, loadedMessages, receive } from "./messages";
+import {
+  type MessageRequest,
+  requestMessages,
+  loadedMessages,
+  receive,
+  trimHistory,
+} from "./messages";
 import {
   type Account,
   type Loaded,
@@ -126,7 +132,8 @@ const appSetup = setup({
       | { type: "status"; status: Status; dndUntil?: number }
       | { type: "setCustomStatus"; status?: CustomStatus }
       | { type: "logout" }
-      /** Loads the conversation, a thread or a channel, or its next older page. */
+      | { type: "historyMounted"; id: string; channel?: boolean }
+      | { type: "historyClosed"; id: string }
       | MessageRequest
       | ReplyEvent
       | { type: "ask"; messageId: string; text: string }
@@ -590,11 +597,15 @@ export const appMachine = appSetup.createMachine({
       }),
     },
     position: {
-      actions: enqueueActions(({ context: { page }, event: { id, anchor }, enqueue }) => {
+      actions: enqueueActions(({ context: { page, messages }, event: { id, anchor }, enqueue }) => {
         if (!page || page.id !== id || (page.kind !== "thread" && page.kind !== "channel")) return;
         if (!anchor && atLatest(page)) return;
-        enqueue.assign({ page: { ...page, anchor } });
-        if (anchor) return;
+        if (anchor) {
+          const at = messages[id]?.find((m) => m.id === anchor.messageId)?.at;
+          enqueue.assign({ page: { ...page, anchor: { ...anchor, at } } });
+          return;
+        }
+        enqueue.assign({ page: { ...page, anchor: null } });
         if (page.kind === "channel") enqueue.raise({ type: "viewChannel", channelId: id });
         else enqueue("open");
       }),
@@ -692,6 +703,29 @@ export const appMachine = appSetup.createMachine({
     "xstate.error.actor.counts": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
+    historyMounted: {
+      actions: enqueueActions(({ context, event, enqueue }) => {
+        const { id } = event;
+        enqueue.assign({
+          mounted: [...context.mounted, id],
+          inactive: context.inactive.filter((entry) => entry !== id),
+        });
+        // Widening the window may bring back a pane whose history was evicted.
+        if (id !== context.page?.id && !context.messages[id] && !context.fetching[id]) {
+          if (event.channel)
+            enqueue.assign({ channelHistory: { ...context.channelHistory, [id]: true } });
+          enqueue.raise({ type: "older", id });
+        }
+      }),
+    },
+    historyClosed: {
+      actions: assign(({ context, event }) => {
+        const index = context.mounted.indexOf(event.id);
+        if (index < 0) return {};
+        const mounted = context.mounted.toSpliced(index, 1);
+        return { mounted, ...trimHistory({ ...context, mounted }) };
+      }),
+    },
     older: { actions: "fetchMessages" },
     refreshMessages: { actions: "fetchMessages" },
     "xstate.done.actor.messages.*": {
@@ -701,6 +735,7 @@ export const appMachine = appSetup.createMachine({
         if (!result) return;
         const { fetch, loaded, messages, changes } = result;
         enqueue.assign(changes);
+        enqueue.assign(({ context: updated }) => trimHistory(updated));
         if (fetch.invalidated) enqueue.raise({ type: "refreshMessages", id });
         else if (!loaded && id === context.page?.id && context.page.kind === "channel")
           enqueue.raise({ type: "viewChannel", channelId: id });

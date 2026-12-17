@@ -1005,7 +1005,7 @@ Given("an unavailable thread becomes available on the second retry", ({ page }) 
   });
 });
 
-Given("a direct message has a long history", ({ page }) => {
+Given("a direct message has {int} earlier messages", ({ page }, count: number) => {
   const backend = mockBackend();
   return open(page, {
     ...backend,
@@ -1013,15 +1013,36 @@ Given("a direct message has a long history", ({ page }) => {
       const result = await backend.posts(params);
       const oldest = result.messages[0];
       if (params.channelId !== "dm-alice" || !oldest) return result;
-      const history = Array.from({ length: 40 }, (_, i) => ({
+      const history = Array.from({ length: count }, (_, i) => ({
         ...oldest,
         id: `history-${i}`,
-        at: oldest.at - (40 - i) * 60_000,
+        at: oldest.at - (count - i) * 60_000,
         text: i === 15 ? `[Design reply](/team/pl/${"f".repeat(26)})` : `Earlier message ${i}`,
       }));
       return { ...result, messages: [...history, ...result.messages] };
     },
   });
+});
+
+Then("I can scroll through the entire history without mounting every message", async ({ page }) => {
+  const main = page.getByRole("main");
+  const rows = main.locator("[data-message-id]");
+  const latest = main.getByText("Earlier message 999", { exact: true });
+  const first = main.getByText("Earlier message 0", { exact: true });
+  await expect(latest).toBeInViewport();
+  const scroll = async (fraction: number) =>
+    rows.first().evaluate((row, part) => {
+      const list = row.closest("ol")!.parentElement!;
+      list.scrollTop = -part * (list.scrollHeight - list.clientHeight);
+    }, fraction);
+  await scroll(0.5);
+  await expect(main.getByText(/^Earlier message 5[0-9]{2}$/).first()).toBeAttached();
+  expect(await rows.count()).toBeLessThan(100);
+  await scroll(1);
+  await expect(first).toBeInViewport();
+  expect(await rows.count()).toBeLessThan(100);
+  await scroll(0);
+  await expect(latest).toBeInViewport();
 });
 
 Given("a direct message has consecutive replies by the same author", ({ page }) => {
@@ -1634,6 +1655,20 @@ Then("I see {string} was saved to Downloads", async ({ page }, name) => {
 });
 
 const longFilename = `report_${"abcdef0123456789".repeat(11)}.txt`;
+
+Given("a channel post has a tall attachment", async ({ page }) => {
+  const backend = mockBackend();
+  await open(page, {
+    ...backend,
+    posts: async (params) => {
+      const result = await backend.posts(params);
+      const [post, ...rest] = result.messages;
+      if (!post || params.channelId !== "design") return result;
+      const attachments = [{ text: "Passed\n".repeat(30) }];
+      return { ...result, messages: [{ ...post, text: "Build report", attachments }, ...rest] };
+    },
+  });
+});
 
 Given("a channel post has a long attachment name", async ({ page }) => {
   const backend = mockBackend();

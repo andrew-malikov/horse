@@ -11,7 +11,7 @@ type List = {
 };
 /** The threads listed per space id; a space gets its list once first expanded. */
 export type Lists = Record<string, List>;
-export type Anchor = { messageId: string; offset: number };
+export type Anchor = { messageId: string; offset: number; at?: number };
 export type Page =
   | {
       kind: "thread" | "channel";

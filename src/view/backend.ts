@@ -170,8 +170,8 @@ export type ConversationQuery = {
   id: string;
   channel: boolean;
   cursor?: string;
-  /** Refresh through the oldest loaded post, or the full history if already loaded. */
-  through?: { id: string; at: number; cursor: string } | null;
+  /** Restore a visit through its anchor, refresh through a cached cursor, or reload all (null). */
+  through?: { id: string; at: number; cursor?: string } | null;
 };
 
 export async function fetchConversation(
@@ -193,7 +193,9 @@ export async function fetchConversation(
     thread = page.thread ?? thread;
     // A refresh can straddle a page boundary. Leave older posts for explicit pagination.
     const boundary = through ? page.messages.findIndex((message) => message.id === through.id) : -1;
-    pages.push(boundary < 0 ? page.messages : page.messages.slice(boundary));
+    pages.push(
+      boundary < 0 || through?.cursor === undefined ? page.messages : page.messages.slice(boundary),
+    );
     if (
       through === undefined ||
       boundary >= 0 ||
@@ -203,7 +205,7 @@ export async function fetchConversation(
     ) {
       return {
         messages: pages.reverse().flat(),
-        cursor: boundary >= 0 ? through?.cursor : page.cursor,
+        cursor: boundary >= 0 ? (through?.cursor ?? page.cursor) : page.cursor,
         thread,
       };
     }

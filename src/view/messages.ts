@@ -1,4 +1,5 @@
 import type { Message, MessagePage, ThreadDetails } from "@domain/thread";
+import type { Page } from "./inbox";
 
 export type Fetch = {
   refresh: boolean;
@@ -27,36 +28,34 @@ const append = (
   const thread = messages[threadId];
   // An unloaded thread gets the message with the rest when it is opened.
   if (!thread || thread.some((m) => m.id === message.id)) return messages;
-  return { ...messages, [threadId]: merge(thread, [message]) };
+  const latest = thread.at(-1);
+  if (!latest || latest.at <= message.at) return { ...messages, [threadId]: [...thread, message] };
+  const index = thread.findIndex((post) => post.at > message.at);
+  return { ...messages, [threadId]: thread.toSpliced(index, 0, message) };
 };
 
 /** Keeps a post delivered during a request, including before the first page appears. */
-export const receive = (
-  {
-    messages,
-    fetching,
-  }: {
-    messages: Record<string, readonly Message[]>;
-    fetching: Record<string, Fetch>;
-  },
-  id: string,
-  message: Message,
-) => {
+export function receive(context: HistoryContext, id: string, message: Message) {
+  const { fetching } = context;
   const active = fetching[id];
+  const messages = append(context.messages, id, message);
   return {
-    messages: append(messages, id, message),
+    messages,
     fetching: active
       ? { ...fetching, [id]: { ...active, arrivals: merge(active.arrivals, [message]) } }
       : fetching,
+    ...(context.inactive.includes(id) && trimHistory({ ...context, messages })),
   };
-};
+}
 
 /** Joins a page into the messages loaded so far, each once, oldest first; pages may overlap. */
 const merge = (loaded: readonly Message[], page: readonly Message[]) =>
   [...new Map([...loaded, ...page].map((m) => [m.id, m])).values()].sort((a, b) => a.at - b.at);
 
 export type MessageState = {
-  /** Messages of the threads opened so far, keyed by thread id. */
+  mounted: readonly string[];
+  /** Most recently closed first. Background refreshes do not count as visits. */
+  inactive: readonly string[];
   messages: Record<string, readonly Message[]>;
   threadDetails: Record<string, ThreadDetails>;
   /** Where each loaded thread's older messages start; undefined once its root post is in. */
@@ -65,14 +64,13 @@ export type MessageState = {
   fetching: Record<string, Fetch>;
 };
 
+type HistoryContext = MessageState & { page: Page | null };
+
 export type MessageRequest =
   | { type: "older"; id: string }
   | { type: "refreshMessages"; id: string; retry?: boolean };
 
-export function requestMessages(
-  context: MessageState & { page: { id: string } | null },
-  event: MessageRequest,
-) {
+export function requestMessages(context: HistoryContext, event: MessageRequest) {
   const { id } = event;
   const refresh = event.type === "refreshMessages";
   const loaded = context.messages[id];
@@ -95,7 +93,15 @@ export function requestMessages(
   if (!refresh && loaded && cursor === undefined) return;
   const channel = !!context.channelHistory[id];
   let through;
-  if (refresh && loaded) {
+  const { page } = context;
+  if (
+    !loaded &&
+    page?.id === id &&
+    (page.kind === "channel" || page.kind === "thread") &&
+    page.anchor?.at !== undefined
+  ) {
+    through = { id: page.anchor.messageId, at: page.anchor.at };
+  } else if (refresh && loaded) {
     const oldest = loaded.find((message) => !message.ephemeral && (channel || message.id !== id));
     if (cursor === undefined) through = null;
     else if (oldest) through = { id: oldest.id, at: oldest.at, cursor };
@@ -137,5 +143,41 @@ export function loadedMessages(context: MessageState, id: string, page: MessageP
         ? { threadDetails: { ...context.threadDetails, [id]: page.thread } }
         : {}),
     },
+  };
+}
+
+// Keep mounted panes and in-flight requests intact. A single deep history
+// should not consume the entire cache after the reader leaves it.
+export function trimHistory(context: HistoryContext) {
+  const { mounted, fetching, page } = context;
+  const inactive = [...context.inactive];
+  for (const id of Object.keys(context.messages)) {
+    if (!mounted.includes(id) && !inactive.includes(id)) inactive.unshift(id);
+  }
+  let remaining = 2000;
+  const expired = inactive.filter((id, index) => {
+    if (id === page?.id || fetching[id]) return false;
+    const count = context.messages[id]?.length ?? 0;
+    if (index >= 12 || count > remaining) return true;
+    remaining -= count;
+    return false;
+  });
+  if (!expired.length) return { inactive };
+  const messages = { ...context.messages };
+  const older = { ...context.older };
+  const channelHistory = { ...context.channelHistory };
+  const threadDetails = { ...context.threadDetails };
+  for (const id of expired) {
+    delete messages[id];
+    delete older[id];
+    delete channelHistory[id];
+    delete threadDetails[id];
+  }
+  return {
+    messages,
+    older,
+    channelHistory,
+    threadDetails,
+    inactive: inactive.filter((id) => !expired.includes(id)),
   };
 }

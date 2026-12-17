@@ -45,12 +45,13 @@ export function postReader(
   const files = (post: Post) =>
     Promise.all(
       (post.metadata?.files ?? []).map(async (file) => {
-        const { id, name, has_preview_image } = file;
+        const { id, name, has_preview_image, width, height } = file;
+        const dimensions = width > 0 && height > 0 ? { width, height } : undefined;
         try {
           const source = original(file);
-          if (source?.kind) return source;
-          if (!has_preview_image) return source ?? { id, name };
-          return { id, name, src: await preview(id), originalSrc: source?.src };
+          if (source?.kind || !has_preview_image)
+            return { id, name, dimensions, kind: source?.kind, src: source?.src };
+          return { id, name, dimensions, src: await preview(id), originalSrc: source?.src };
         } catch (error) {
           log.error("mattermost", "preview", { error });
           return { id, name };

@@ -58,6 +58,8 @@ const emptyInbox = {
   page: null,
   pageHistory: emptyPageHistory,
   messages: {},
+  inactive: [],
+  mounted: [],
   threadDetails: {},
   older: {},
   channelHistory: {},

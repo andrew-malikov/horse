@@ -2,7 +2,15 @@ import { hasProvider } from "@domain/settings";
 import type { Ask, CustomStatus, Message } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { Bot, ChevronDown, ChevronUp, MessageSquare, X } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { AppActor, isPending } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
 import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
@@ -14,7 +22,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/too
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
-import { bubbleReactions, formatTime, isLong } from "./format";
+import { bubbleReactions, formatTime, messageBodyLimit } from "./format";
 import { CustomStatusEmoji, Markdown, MarkdownPreview } from "./Markdown";
 import { MeetingLink } from "./Meeting";
 import { BotMenu } from "./BotMenu";
@@ -78,8 +86,6 @@ export function MessageItem({
   const asked = conversation.length > 0;
   // Open by default once the agent has been asked, until the user collapses it.
   const open = available && (expanded ?? asked);
-  const long = isLong(m.text);
-  const [full, setFull] = useState(false);
   const agentTrigger = useRef<HTMLButtonElement>(null);
   const action = usePostAction();
   const scrollFiles = (m.files?.filter((file) => file.src !== undefined).length ?? 0) > 1;
@@ -182,55 +188,38 @@ export function MessageItem({
             </Badge>
           )}
           <Bubble variant="ghost" className="w-full gap-0">
-            <div
-              className={cn(
-                long &&
-                  !full &&
-                  "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
-              )}
-            >
+            <MessageBody>
               <Markdown text={m.text} emojis={m.emojis} quotes={m.quotes} channelId={m.channelId} />
-            </div>
-            {m.meeting && (
-              <div className="mt-1">
-                <MeetingLink meeting={m.meeting} />
-              </div>
-            )}
-            {long && (
-              <Button
-                variant="secondary"
-                size="xs"
-                aria-expanded={full}
-                className="mt-1 self-center rounded-full"
-                onClick={() => setFull(!full)}
-              >
-                {full ? "Show less" : "Show more"}
-              </Button>
-            )}
-            <MessageAttachments message={m} action={action} />
-            {m.files && m.files.length > 0 && (
-              <div
-                role={scrollFiles ? "group" : undefined}
-                aria-label={
-                  scrollFiles
-                    ? m.files.some((file) => file.kind === "text" || file.kind === "video")
-                      ? "File previews"
-                      : "Image previews"
-                    : undefined
-                }
-                tabIndex={scrollFiles ? 0 : undefined}
-                className={cn(
-                  "mt-2 flex items-start gap-2",
-                  scrollFiles
-                    ? "scroll-fade-x -ms-15.5 -me-5 overflow-x-auto ps-15.5 pe-5 pb-1 *:shrink-0"
-                    : "flex-wrap",
-                )}
-              >
-                {m.files.map((file) => (
-                  <FilePreview key={file.id} file={file} />
-                ))}
-              </div>
-            )}
+              {m.meeting && (
+                <div className="mt-1">
+                  <MeetingLink meeting={m.meeting} />
+                </div>
+              )}
+              <MessageAttachments message={m} action={action} />
+              {m.files && m.files.length > 0 && (
+                <div
+                  role={scrollFiles ? "group" : undefined}
+                  aria-label={
+                    scrollFiles
+                      ? m.files.some((file) => file.kind === "text" || file.kind === "video")
+                        ? "File previews"
+                        : "Image previews"
+                      : undefined
+                  }
+                  tabIndex={scrollFiles ? 0 : undefined}
+                  className={cn(
+                    "mt-2 flex items-start gap-2",
+                    scrollFiles
+                      ? "scroll-fade-x -ms-15.5 -me-5 overflow-x-auto ps-15.5 pe-5 pb-1 *:shrink-0"
+                      : "flex-wrap",
+                  )}
+                >
+                  {m.files.map((file) => (
+                    <FilePreview key={file.id} file={file} />
+                  ))}
+                </div>
+              )}
+            </MessageBody>
             {!replies && <Reactions message={m} action={action} className="mt-1.5" />}
             {action.error && (
               <p role="alert" className="text-destructive text-xs">
@@ -280,6 +269,55 @@ export function MessageItem({
         </div>
       )}
     </li>
+  );
+}
+
+function MessageBody({ children }: { children: ReactNode }) {
+  const [long, setLong] = useState(false);
+  const [full, setFull] = useState(false);
+  // Observe the unclipped content so wrapping and late previews can both
+  // add and remove the disclosure without measuring every row on scroll.
+  const measure = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setLong(entry.contentRect.height > messageBodyLimit);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <>
+      <div
+        style={{ maxHeight: full ? undefined : messageBodyLimit }}
+        className={cn(
+          "overflow-y-clip",
+          long && !full && "[mask-image:linear-gradient(to_bottom,black_80%,transparent)]",
+        )}
+        onFocus={(event) => {
+          if (
+            long &&
+            event.target.getBoundingClientRect().bottom >
+              event.currentTarget.getBoundingClientRect().bottom
+          )
+            setFull(true);
+        }}
+      >
+        <div ref={measure} className="flex flex-col">
+          {children}
+        </div>
+      </div>
+      {long && (
+        <Button
+          variant="secondary"
+          size="xs"
+          aria-expanded={full}
+          className="mt-1 self-center rounded-full"
+          onClick={() => setFull(!full)}
+        >
+          {full ? "Show less" : "Show more"}
+        </Button>
+      )}
+    </>
   );
 }
 

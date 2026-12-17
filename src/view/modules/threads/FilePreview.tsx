@@ -11,6 +11,7 @@ import {
 } from "@view/components/ui/dialog";
 import { useConversationServices } from "@view/backend";
 import { CopyButton } from "./CopyButton";
+import { mediaPreviewLimit } from "./format";
 import { DownloadButton } from "./MessageActions";
 
 async function imagePng(src: string) {
@@ -65,7 +66,7 @@ export function FilePreview({ file }: { file: MessageFile }) {
         (kind === "video" ? (
           <VideoPreview key={src} id={file.id} src={src} name={name} />
         ) : (
-          <Preview key={src} src={src} name={name} kind={kind} originalSrc={file.originalSrc} />
+          <Preview key={src} {...file} src={src} />
         ))}
     </div>
   );
@@ -105,7 +106,12 @@ function VideoPreview({ id, src, name }: { id: string; src: string; name: string
       className="relative max-w-full cursor-pointer overflow-hidden rounded-md border"
       onClick={() => void playVideo(id).catch(() => setPoster(null))}
     >
-      <img src={poster} alt="" className="max-h-72 max-w-full object-contain" />
+      <img
+        src={poster}
+        alt=""
+        style={{ maxHeight: mediaPreviewLimit }}
+        className="max-w-full object-contain"
+      />
       <PlayIcon />
     </button>
   );
@@ -130,7 +136,8 @@ function Preview({
   name,
   kind,
   originalSrc,
-}: Pick<MessageFile, "kind" | "name" | "originalSrc"> & { src: string }) {
+  dimensions,
+}: Pick<MessageFile, "kind" | "name" | "originalSrc" | "dimensions"> & { src: string }) {
   const [text, setText] = useState<string>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -164,7 +171,8 @@ function Preview({
               preload="metadata"
               src={src}
               onError={() => setFailed(true)}
-              className="max-h-72 max-w-full bg-black"
+              style={{ maxHeight: mediaPreviewLimit }}
+              className="max-w-full bg-black"
             />
             <PlayIcon />
           </>
@@ -173,8 +181,14 @@ function Preview({
             src={src}
             alt={name}
             loading="lazy"
+            width={
+              dimensions &&
+              Math.round(dimensions.width * Math.min(1, mediaPreviewLimit / dimensions.height))
+            }
+            height={dimensions && Math.min(dimensions.height, mediaPreviewLimit)}
             onError={() => setFailed(true)}
-            className="max-h-72 max-w-full object-contain"
+            style={{ maxHeight: mediaPreviewLimit }}
+            className="max-w-full object-contain"
           />
         )}
       </DialogTrigger>

@@ -25,10 +25,11 @@ import {
 import { cn } from "@view/lib/tw";
 
 import { Composer, EditComposer, type MessageEdit } from "./Composer";
-import { formatTime, messageRows, systemSummary } from "./format";
+import { formatTime, systemSummary } from "./format";
 import { MarkdownPreview } from "./Markdown";
 import { MeetingSource, PendingMeetings } from "./Meeting";
 import { MessageItem, type MessageItemProps } from "./MessageItem";
+import { useMessageWindow } from "./useMessageWindow";
 import { useFirstUnread } from "./useFirstUnread";
 import { BotPrompt } from "./BotDialogs";
 import { padComposer, useHistoryScroller, useReadingPosition } from "./useHistoryScroller";
@@ -65,7 +66,7 @@ export function Conversation({
     link: ChatDestination | null;
   } | null>(null);
   const { edit, onEdit, scroller } = useMessageEdit(id, messages);
-  const historyRef = useHistoryScroller(id, scroller);
+  const historyRef = useHistoryScroller(id, scroller, root === undefined);
   const openRoot =
     thread?.conversationId === id &&
     thread.link === link &&
@@ -89,6 +90,7 @@ export function Conversation({
           composer's height so messages slide under the composer yet the last one stays reachable. */}
       <div
         key={id}
+        data-history
         ref={historyRef}
         className="flex min-h-0 flex-1 flex-col-reverse scroll-fade scroll-fade-reverse overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
         inert={!!openRoot}
@@ -96,6 +98,8 @@ export function Conversation({
         <MessageList
           id={id}
           messages={messages}
+          editing={edit?.message.id}
+          openRoot={openRoot}
           channel={name}
           root={root}
           className="px-5 py-4"
@@ -265,6 +269,8 @@ function rootPreview(root: RootPreview) {
 }
 
 function MessageList({
+  editing,
+  openRoot,
   id,
   messages,
   channel,
@@ -278,6 +284,8 @@ function MessageList({
 }: {
   id: string;
   messages: readonly Message[] | undefined;
+  editing?: string;
+  openRoot?: string;
   channel?: string;
   root?: RootPreview;
   label?: string;
@@ -288,11 +296,20 @@ function MessageList({
   replies?: (message: Message) => ReplyControls | undefined;
 }) {
   const { list, firstUnread, watchDivider, dividerVisible, jump } = useFirstUnread(id, messages);
+  const { measure, visible, before } = useMessageWindow(
+    id,
+    list,
+    messages,
+    firstUnread,
+    editing,
+    openRoot,
+  );
   return (
-    <ol ref={list} aria-label={label} className={cn("flex flex-col", className)}>
-      {messageRows(messages ?? [], firstUnread).map(({ posts, imageOnly, grouped }) => {
+    <ol ref={list} aria-label={label} className={cn("flex shrink-0 flex-col", className)}>
+      {before > 0 && <li role="presentation" style={{ height: before }} />}
+      {visible.map(({ row: { posts, imageOnly, grouped }, index: rowIndex, gap }) => {
         const inImageRow = imageOnly && posts.length > 1;
-        const spacing = grouped ? "mt-0.5" : "mt-3.5 first:mt-0";
+        const spacing = grouped ? "mt-0.5" : "mt-3.5";
         const renderItem = (m: Message, index: number) => {
           const item = (
             <ConversationItem
@@ -336,17 +353,22 @@ function MessageList({
         );
         return (
           <Fragment key={posts[0]!.id}>
-            {posts[0]!.id === firstUnread && (
-              <li
-                ref={watchDivider}
-                role="separator"
-                aria-label="New messages"
-                className="text-primary mt-3 flex items-center gap-3 text-xs font-medium first:mt-0 before:h-px before:flex-1 before:bg-current after:h-px after:flex-1 after:bg-current"
-              >
-                New messages
-              </li>
-            )}
-            {row}
+            <li role="presentation" data-index={rowIndex} ref={measure}>
+              <ul className="flex flex-col">
+                {posts[0]!.id === firstUnread && (
+                  <li
+                    ref={watchDivider}
+                    role="separator"
+                    aria-label="New messages"
+                    className="text-primary mt-3 flex items-center gap-3 text-xs font-medium first:mt-0 before:h-px before:flex-1 before:bg-current after:h-px after:flex-1 after:bg-current"
+                  >
+                    New messages
+                  </li>
+                )}
+                {row}
+              </ul>
+            </li>
+            {gap > 0 && <li role="presentation" style={{ height: gap }} />}
           </Fragment>
         );
       })}
@@ -508,6 +530,7 @@ function Replies({
             </SheetClose>
           </SheetHeader>
           <div
+            data-history
             ref={historyRef}
             className="isolate flex min-h-0 flex-col-reverse scroll-fade scroll-fade-reverse overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
           >
@@ -552,6 +575,7 @@ function Replies({
               <MessageList
                 id={root.id}
                 messages={replies}
+                editing={edit?.message.id}
                 label={`Replies to ${root.user}`}
                 className="mt-4"
                 expanded={expanded}

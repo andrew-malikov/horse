@@ -440,6 +440,73 @@ describe("appMachine reconnecting", () => {
 });
 
 describe("appMachine with a live server", () => {
+  it.each([false, true])(
+    "restores an evicted channel without fetching beyond the saved position (deleted: %s)",
+    async (deleted) => {
+      let returning = false;
+      const post = (at: number) => ({
+        id: String(at),
+        at,
+        text: "post",
+        user: "me",
+        username: "me",
+      });
+      const actor = start(noReply, undefined, {
+        posts: async ({ cursor }) => {
+          if (!cursor) return { messages: [post(2000)], cursor: "older" };
+          if (cursor !== "older") throw new Error("Read past the saved position");
+          const messages = Array.from({ length: 2000 }, (_, i) => post(i));
+          return {
+            messages: returning && deleted ? messages.filter((m) => m.id !== "5") : messages,
+            cursor: "before",
+          };
+        },
+      });
+      await waitFor(actor, (s) => !!s.context.messages.a);
+      actor.send({ type: "selectChannel", channelId: "chat" });
+      actor.send({ type: "historyMounted", id: "chat" });
+      await waitFor(actor, (s) => !!s.context.messages.chat);
+      actor.send({ type: "older", id: "chat" });
+      await waitFor(actor, (s) => s.context.messages.chat?.length === 2001);
+      actor.send({ type: "position", id: "chat", anchor: { messageId: "5", offset: 10 } });
+      actor.send({ type: "select", threadId: "b" });
+      await waitFor(actor, (s) => !!s.context.messages.b);
+      expect(actor.getSnapshot().context.messages.chat).toHaveLength(2001);
+      actor.send({ type: "historyClosed", id: "chat" });
+      expect(actor.getSnapshot().context.messages.chat).toBeUndefined();
+      returning = true;
+      actor.send({ type: "go", direction: "back" });
+      const restored = await waitFor(actor, (s) => !s.context.fetching.chat);
+      expect(restored.context.messages.chat?.[0]?.id).toBe("0");
+      expect(restored.context.messages.chat?.some((m) => m.id === "5")).toBe(!deleted);
+      expect(restored.context.older.chat).toBe("before");
+      actor.stop();
+    },
+  );
+
+  it("keeps out-of-order deliveries chronological and stable across timestamp ties", async () => {
+    const actor = start(noReply);
+    await waitFor(actor, (s) => !!s.context.messages.a);
+    for (const [id, at] of [
+      ["last", 3],
+      ["first", 1],
+      ["same", 1],
+      ["middle", 2],
+    ] as const)
+      actor.send({
+        type: "message",
+        threadId: "a",
+        message: { id, at, text: id, user: "me", username: "me" },
+      });
+    expect(actor.getSnapshot().context.messages.a?.map((m) => m.id)).toEqual([
+      "first",
+      "same",
+      "middle",
+      "last",
+    ]);
+    actor.stop();
+  });
+
   it("keeps unchanged channel history bounded across repeated resumes", async () => {
     const actor = start(noReply, undefined, {
       posts: async ({ cursor }) => {
