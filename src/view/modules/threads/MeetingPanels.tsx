@@ -214,12 +214,14 @@ export function BreakoutRooms({ call }: { call: ConferenceCall }) {
 
 export function MeetingChat({
   messages,
+  avatars,
   chat,
   id,
   send,
   onError,
 }: {
   messages: MeetingMessage[];
+  avatars: ReadonlyMap<string, string>;
   chat: MeetingRoom["chat"];
   id: string;
   send: (text: string, files: Upload[]) => Promise<void>;
@@ -257,7 +259,11 @@ export function MeetingChat({
             return (
               <MessageItem
                 key={message.id}
-                message={message}
+                message={
+                  message.participantId && !message.avatar
+                    ? { ...message, avatar: avatars.get(message.participantId) }
+                    : message
+                }
                 grouped={grouped}
                 className={grouped ? "mt-0.5" : "mt-3.5 first:mt-0"}
               />
@@ -268,6 +274,7 @@ export function MeetingChat({
       <div className="p-2 [&_[data-slot=reply-composer]]:m-0 [&_[data-slot=reply-composer]]:bg-muted [&_[contenteditable]]:max-h-32">
         <Composer
           id={"meeting:" + id + ":" + destination}
+          typingId={destination}
           label="Meeting message"
           formattingAbove
           placeholder={chat?.thread ? "Reply to this thread…" : "Message…"}

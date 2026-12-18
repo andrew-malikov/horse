@@ -148,6 +148,18 @@ it("reports unavailable previews and resolves links on the connected server", as
           return json(user);
         case "/api/v4/users/me/teams":
           return json([]);
+        case "/api/v4/users/autocomplete": {
+          const person = { id: "me", first_name: "Ada", last_name: "Lee" };
+          return json({
+            users:
+              url.searchParams.get("name") === "Ada Lee"
+                ? [person]
+                : [
+                    { ...person, first_name: "Sam" },
+                    { ...person, id: "other", first_name: "Sam" },
+                  ],
+          });
+        }
         case "/api/v4/users/me/image":
           return new Response("", { headers: { "Content-Type": "image/png" } });
         case "/api/v4/channels/chat":
@@ -281,6 +293,12 @@ it("reports unavailable previews and resolves links on the connected server", as
       channelId: "chat",
       text: "Available now",
     });
+    expect((await client.meetingAction({ type: "avatar", name: "Ada Lee" })).avatar).toContain(
+      "data:image/png",
+    );
+    expect(
+      (await client.meetingAction({ type: "avatar", name: "Sam Lee" })).avatar,
+    ).toBeUndefined();
     const standalone = await client.meetingAction({ type: "quotes", text: href });
     expect(standalone.quotes).toMatchObject([{ text: "Available now", username: "me" }]);
     const chat = await client.meetingAction({ type: "chat", channel: "source" });
@@ -703,6 +721,7 @@ it("resolves a duty group's main team even when nobody is on duty", async () => 
       const { pathname, searchParams } = new URL(request.url);
       if (pathname === "/api/v4/users/me") return json({ id: "me" });
       if (pathname === "/api/v4/users/me/teams") return json([]);
+      if (pathname === "/api/v4/users/autocomplete") return json({ users: [] });
       if (pathname === "/api/v4/groups" && searchParams.get("q") === "day_duty") {
         return json([
           {
@@ -737,6 +756,10 @@ it("resolves a duty group's main team even when nobody is on duty", async () => 
     noop,
   );
   try {
+    expect(await client.users("day_duty", "thread")).toEqual([
+      { username: "day_duty", name: "Shipping" },
+    ]);
+    expect(await client.users("day_duty", "")).toEqual([]);
     expect(await client.mention("day_duty")).toMatchObject({
       description: "Weekdays",
       mainGroup: { handle: "shipping", name: "Shipping team" },

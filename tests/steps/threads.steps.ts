@@ -1225,6 +1225,13 @@ When("I reply {string}", async ({ page }, text: string) => {
   await page.getByRole("textbox", { name: "Reply" }).press("Enter");
 });
 
+When("I complete {string} in a reply", async ({ page }, handle: string) => {
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.pressSequentially(handle);
+  await page.getByRole("option", { name: "Release rotation" }).click();
+  await reply.press("Enter");
+});
+
 When("I mention {string} in a reply", async ({ page }, name: string) => {
   const reply = page.getByRole("textbox", { name: "Reply" });
   await reply.pressSequentially("@" + name.slice(0, 2));
@@ -2869,9 +2876,10 @@ When("Alice is typing in the build thread and Dave in the design thread", async 
   });
 });
 
-Then("the bottom bar shows {string}", async ({ page }, text: string) => {
+Then("the composer in {string} shows {string}", async ({ page }, title: string, text: string) => {
+  const pane = page.locator("main section[aria-label]").filter({ hasText: title });
   await expect(
-    page.getByRole("contentinfo").getByRole("status").filter({ hasText: "typing" }),
+    pane.locator('[data-slot="reply-composer"]').getByRole("status").filter({ hasText: "typing" }),
   ).toHaveText(text);
 });
 
@@ -2961,6 +2969,7 @@ When("a new email arrives and a minute passes", async ({ page }) => {
         result.messages.unshift({
           ...result.messages[0]!,
           id: "budget",
+          unread: true,
           subject: "Budget update",
           received: new Date().toISOString(),
         });
@@ -2975,4 +2984,18 @@ When("a new email arrives and a minute passes", async ({ page }) => {
 When("I open the new email notification", async ({ page }) => {
   await page.getByRole("button", { name: "Notifications, new activity" }).click();
   await page.getByRole("button", { name: /Alice sent an email.*Budget update/ }).click();
+});
+
+Then("only {string} is unread", async ({ page }, subject: string) => {
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  const unread = inbox.getByRole("img", { name: "Unread" });
+  await expect(unread).toHaveCount(1);
+  await expect(
+    inbox.getByRole("button").filter({ has: page.getByRole("img", { name: "Unread" }) }),
+  ).toContainText(subject);
+});
+
+Then("the inbox has no unread emails", async ({ page }) => {
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  await expect(inbox.getByRole("img", { name: "Unread" })).toHaveCount(0);
 });

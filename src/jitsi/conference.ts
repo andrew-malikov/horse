@@ -28,6 +28,7 @@ type Events = {
   requestScreenAccess: () => Promise<boolean>;
   notify: (event: MeetingEvent) => void;
   changed: () => void;
+  avatar: (name: string, userId?: string) => Promise<string | undefined>;
   message: (text: string, participant?: { id: string; name: string }) => void;
   reaction: (name: string, reaction: Reaction) => void;
   error: (message: string) => void;
@@ -82,6 +83,7 @@ export class ConferenceCall {
     if (admit) call.lobbyApproveAccess(id);
     else call.lobbyDenyAccess(id);
   }
+  avatars = new Map<string, string>();
   remoteStats = new Map<string, ConnectionStats>();
   async switchRoom(jid: string) {
     const target = this.rooms.find((room) => room.jid === jid);
@@ -99,6 +101,7 @@ export class ConferenceCall {
       { ...this.currentRoom, count: previous.getParticipants().length },
     ];
     this.currentRoom = target;
+    this.avatars.clear();
     this.remoteStats.clear();
     this.lobby.clear();
     this.recording = false;
@@ -260,10 +263,19 @@ export class ConferenceCall {
       if (!call.isModerator()) this.lobby.clear();
       changed();
     });
-    call.on(e.USER_JOINED, (id: string, p: Participant) =>
-      notify({ name: "participant-joined", id, displayName: p.getDisplayName() }),
-    );
+    call.on(e.USER_JOINED, (id: string, p: Participant) => {
+      const name = p.getDisplayName();
+      notify({ name: "participant-joined", id, displayName: name });
+      const identity = p.getIdentity() as { user?: { id?: string } } | undefined;
+      void this.events.avatar(name || "Guest", identity?.user?.id).then((src) => {
+        if (!src || this.closed || call !== this.conference || call.getParticipantById(id) !== p)
+          return;
+        this.avatars.set(id, src);
+        changed();
+      });
+    });
     call.on(e.USER_LEFT, (id: string) => {
+      this.avatars.delete(id);
       this.remoteStats.delete(id);
       notify({ name: "participant-left", id });
     });

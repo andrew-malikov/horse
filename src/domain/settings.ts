@@ -32,10 +32,17 @@ export function isChatZone(server: string) {
   );
 }
 
+export const defaultAutoSettleDays = 30;
+
+export function settleInterval(days = defaultAutoSettleDays) {
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
+
 /** Choices that apply as soon as they change. */
 export type Preferences = {
   readonly reopenOnMentionsOnly?: boolean;
   readonly autoSettle?: boolean;
+  readonly autoSettleDays?: number;
   readonly statusMcp?: boolean;
   readonly spaceMcp?: boolean;
   readonly channelMcp?: boolean;

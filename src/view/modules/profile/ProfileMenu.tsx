@@ -76,45 +76,25 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         {/* Who I am reads as a card; the groups below are set apart by space and a heading, not lines. */}
-        <div className="bg-muted/50 rounded-sm">
-          <div className="flex items-center gap-2 p-2 text-sm">
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{me.name}</p>
-              <p className="text-muted-foreground truncate">@{me.username}</p>
-            </div>
-            <DropdownMenuItem
-              asChild
-              disabled={!!signIn.progress}
-              onSelect={() => void signIn.start()}
-            >
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Log In"
-                title={signIn.progress ?? "Log In"}
-              >
-                <LogIn />
-              </Button>
-            </DropdownMenuItem>
+        <div className="bg-muted/50 flex items-center gap-2 rounded-sm p-2 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{me.name}</p>
+            <p className="text-muted-foreground truncate">@{me.username}</p>
           </div>
-          {me.customStatus && (
-            <div className="px-2 pb-2 text-sm">
-              <div className="flex items-center gap-2">
-                {me.customStatus.emoji && (
-                  <span className="leading-none">
-                    <CustomStatusEmoji {...me.customStatus} />
-                  </span>
-                )}
-                <p className="min-w-0 flex-1 truncate">{me.customStatus.text}</p>
-              </div>
-              {me.customStatus.until && (
-                <p className="text-muted-foreground flex items-center gap-1 text-xs">
-                  <Clock className="size-3" />
-                  Until {formatUntil(me.customStatus.until)}
-                </p>
-              )}
-            </div>
-          )}
+          <DropdownMenuItem
+            asChild
+            disabled={!!signIn.progress}
+            onSelect={() => void signIn.start()}
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Log In"
+              title={signIn.progress ?? "Log In"}
+            >
+              <LogIn />
+            </Button>
+          </DropdownMenuItem>
         </div>
         <DropdownMenuGroup className="mt-1">
           <DropdownMenuLabel>Status</DropdownMenuLabel>

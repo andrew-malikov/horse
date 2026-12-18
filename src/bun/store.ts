@@ -7,7 +7,13 @@ import {
 import { Database } from "bun:sqlite";
 import { secrets } from "bun";
 
-import type { Connection, Preferences, Settings, Theme } from "@domain/settings";
+import {
+  defaultAutoSettleDays,
+  type Connection,
+  type Preferences,
+  type Settings,
+  type Theme,
+} from "@domain/settings";
 import {
   type Ask,
   type DraftRequest,
@@ -85,6 +91,10 @@ export function openStore(path: string) {
   const set = (key: string, value: string) =>
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
 
+  const autoSettleDays = () => {
+    const days = Number(get("autoSettleDays"));
+    return Number.isSafeInteger(days) && days > 0 ? days : defaultAutoSettleDays;
+  };
   const provider = () =>
     get("aiProvider") === "claude" ? ("claude" as const) : ("codex" as const);
   const models = (): NonNullable<Preferences["aiModels"]> => JSON.parse(get("aiModels") ?? "{}");
@@ -188,6 +198,7 @@ export function openStore(path: string) {
       hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
       reopenOnMentionsOnly: get("reopenOnMentionsOnly") !== "false",
       autoSettle: get("autoSettle") !== "false",
+      autoSettleDays: autoSettleDays(),
       hideEmpty: get("hideEmpty") === "true",
       server: get("server") ?? "",
       userAgent: get("userAgent") ?? "",
@@ -213,11 +224,17 @@ export function openStore(path: string) {
       set("server", server);
       set("userAgent", userAgent);
     },
-    account: (owner: string, onMention?: MentionListener) => accountStore(db, owner, onMention),
+    account: (owner: string, onMention?: MentionListener) =>
+      accountStore(db, owner, autoSettleDays, onMention),
   };
 }
 
-function accountStore(db: Database, owner: string, onMention?: MentionListener) {
+function accountStore(
+  db: Database,
+  owner: string,
+  autoSettleDays: () => number,
+  onMention?: MentionListener,
+) {
   db.transaction(() => {
     if (db.query("select 1 from spaces where owner = ?").get(owner)) return;
     defaultSpaces.forEach(({ id, name }, position) =>
@@ -404,7 +421,7 @@ function accountStore(db: Database, owner: string, onMention?: MentionListener) 
   return {
     spaceRules,
     autoSettle: (now = Date.now()) => {
-      const cutoff = now - 30 * 24 * 60 * 60 * 1000;
+      const cutoff = now - autoSettleDays() * 24 * 60 * 60 * 1000;
       return db
         .query<{ id: string }, [string, number]>(
           `update threads set settled = 1

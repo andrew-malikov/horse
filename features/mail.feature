@@ -75,3 +75,16 @@ Feature: Work email
     When a new email arrives and a minute passes
     And I open the new email notification
     Then I see the email preview "The budget is ready."
+
+  Scenario: Opening mail clears only its unread dot and survives a refresh
+    Given I am connected to ChatZone
+    When I show the "Email" list
+    And I connect my work inbox
+    Then I see the email preview "Here is the agenda."
+    And only "Design review" is unread
+    When I select the email "Design review"
+    Then the inbox has no unread emails
+    When I show the "Spaces" list
+    And I show the "Email" list
+    Then I see the email preview "Review the new designs."
+    And the inbox has no unread emails

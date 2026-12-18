@@ -79,3 +79,10 @@ test("a temporary 502 recovers on the next inbox read", async () => {
   );
   expect((await mail.inbox()).messages).toEqual([]);
 });
+
+test("marking mail read respects the Exchange result even on HTTP success", async () => {
+  await fixture("UpdateItem", "").markRead("message");
+  await expect(fixture("UpdateItem", "", "ErrorAccessDenied").markRead("message")).rejects.toThrow(
+    "Exchange",
+  );
+});

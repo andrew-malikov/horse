@@ -704,6 +704,16 @@ export async function connectMattermost(
       return room;
     },
     meetingAction: async (action: MeetingAction): Promise<MeetingResult> => {
+      if (action.type === "avatar") {
+        if (action.userId && /^[a-z0-9]{26}$/.test(action.userId))
+          return { avatar: await avatar(action.userId) };
+        // Standalone conferences may expose only a display name. Never pick the first fuzzy match.
+        const name = action.name.trim();
+        if (!name || name === "Guest") return {};
+        const { users, out_of_channel = [] } = await client.autocompleteUsers(name, "", "");
+        const matches = [...users, ...out_of_channel].filter((user) => fullName(user) === name);
+        return matches.length === 1 ? { avatar: await avatar(matches[0]!.id) } : {};
+      }
       if (action.type === "quotes") return { quotes: await quotes(action.text) };
       if (action.type === "guests")
         return enableGuests(url, action.href, action.token, session.fetch);
@@ -1220,18 +1230,27 @@ export async function connectMattermost(
       const channel_id = direct.has(id) ? id : channels.get(id);
       // The server wants a team with a channel; direct and group messages have none, so any of ours.
       const team_id = channel_id && ((await channel(channel_id)).team_id || teamIds[0]!);
-      const { users, out_of_channel = [] } = await client.autocompleteUsers(
-        term,
-        team_id ?? "",
-        channel_id ?? "",
-      );
-      return Promise.all([...users, ...out_of_channel].map(toMentionUser));
+      // The meeting invite picker has no conversation and accepts people only.
+      const [people, groups] = await Promise.all([
+        client
+          .autocompleteUsers(term, team_id ?? "", channel_id ?? "")
+          .then(({ users, out_of_channel = [] }) =>
+            Promise.all([...users, ...out_of_channel].map(toMentionUser)),
+          ),
+        id && term
+          ? client.searchGroups({ q: term, filter_allow_reference: true }).catch(() => [])
+          : [],
+      ]);
+      return [
+        ...people,
+        ...groups.map(({ name, display_name }) => ({ username: name, name: display_name || name })),
+      ];
     },
     mentionPeople: async (handles: string[]) => {
       const users = await client.getProfilesByUsernames(handles);
       return Promise.all(users.filter((user) => !user.is_bot).map(toMentionUser));
     },
-    mention: directory(client, url, authenticatedRequest, toProfile),
+    mention: directory(client, url, authenticatedRequest, toProfile, toMentionUser),
     close: () => {
       closed = true;
       previews.close();

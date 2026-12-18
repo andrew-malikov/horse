@@ -79,7 +79,7 @@ Then("my custom status expires at one in the afternoon", async ({ page }) => {
   const time = await page.evaluate(() =>
     new Date(2026, 5, 15, 13).toLocaleTimeString(undefined, { timeStyle: "short" }),
   );
-  await expect(page.getByRole("menu")).toContainText("Until " + time);
+  await expect(page.getByRole("combobox", { name: "Clear after" })).toContainText("Until " + time);
 });
 
 When("I remove the {string} preset", async ({ page }, text: string) => {

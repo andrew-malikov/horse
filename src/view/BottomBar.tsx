@@ -18,7 +18,6 @@ export function BottomBar({ sidebar, onSettings }: { sidebar: boolean; onSetting
         <Settings />
       </Button>
       <ConnectionStatus />
-      <TypingStatus />
       <div className="flex-1" />
       <MeetingPipToggle />
       {sidebar && (
@@ -49,19 +48,6 @@ function ConnectionStatus() {
         className={`size-1.5 rounded-full ${status === "Connected" ? "bg-emerald-500" : status === "Disconnected" ? "bg-current" : "bg-amber-500"}`}
       />
       {status}
-    </span>
-  );
-}
-
-function TypingStatus() {
-  const names = AppActor.useSelector(({ context: { page, typing } }) =>
-    page?.kind === "channel" || page?.kind === "thread" ? typing[page.id] : undefined,
-  );
-  if (!names?.length) return null;
-  const who = names.length > 2 ? "Several people" : names.join(" and ");
-  return (
-    <span role="status" className="ml-3 truncate border-l pl-3 text-xs">
-      {who} {names.length === 1 ? "is" : "are"} typing…
     </span>
   );
 }

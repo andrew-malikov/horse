@@ -349,6 +349,7 @@ export function mockBackend(
 
   const events: (CalendarEvent & { notes: string })[] = [];
   let email = "";
+  const readMail = new Set<string>();
   return {
     inbox: async (params: InboxRequest) => {
       if (params === "disconnect") email = "";
@@ -362,10 +363,13 @@ export function mockBackend(
           sender: "Alice",
           address: "alice@ozon.ru",
           received: "2026-04-14T10:00:00Z",
-          unread: true,
+          unread: !readMail.has(String(index)),
           attachments: false,
         })),
       };
+    },
+    markMailRead: async (id: string) => {
+      readMail.add(id);
     },
     mailPreview: async (id: string) =>
       id === "0"
@@ -806,8 +810,11 @@ export function mockBackend(
       customReaction.name.startsWith(term) ? [customReaction] : [],
     download: async ({ name }: FileDownload) => name,
     canSchedule: async () => false,
-    users: async (term: string) =>
-      team.filter((u) =>
+    users: async (term: string, id?: string) =>
+      (id && term
+        ? team.concat({ name: "Release rotation", username: "release_duty" })
+        : team
+      ).filter((u) =>
         [u.username, ...u.name.split(" ")].some((part) =>
           part.toLowerCase().startsWith(term.toLowerCase()),
         ),

@@ -43,9 +43,15 @@ export type MeetingRoom = {
 };
 
 export type MeetingAction =
+  | { type: "avatar"; userId?: string; name: string }
   | { type: "quotes"; text: string }
   | { type: "guests"; href: string; token: string }
   | { type: "invite"; href: string; userId: string }
   | { type: "chat"; channel: string; thread?: string; text?: string; files?: Upload[] };
 
-export type MeetingResult = { guestsUntil?: number; messages?: Message[]; quotes?: Quote[] };
+export type MeetingResult = {
+  avatar?: string;
+  guestsUntil?: number;
+  messages?: Message[];
+  quotes?: Quote[];
+};

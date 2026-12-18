@@ -98,6 +98,7 @@ export type HorseRPC = {
       /** A channel's newest top-level posts, or the ones before `cursor`; their replies load by `messages`. */
       posts: { params: { channelId: string; cursor?: string }; response: MessagePage };
       inbox: { params: InboxRequest; response: Inbox | null };
+      markMailRead: { params: string; response: void };
       mailPreview: { params: string; response: MailBody };
       calendarEvents: { params: CalendarRange; response: CalendarEvent[] };
       calendarDetails: { params: { id: string }; response: CalendarDetails };

@@ -39,6 +39,7 @@ declare global {
     horseViewChannel: Host["viewChannel"];
     horsePosts: Host["posts"];
     horseInbox: Host["inbox"];
+    horseMarkMailRead: Host["markMailRead"];
     horseMailPreview: Host["mailPreview"];
     horseCalendarEvents: Host["calendarEvents"];
     horseCalendarDetails: Host["calendarDetails"];
@@ -101,6 +102,7 @@ const app = (
       viewChannel: (p) => window.horseViewChannel(p),
       posts: (p) => window.horsePosts(p),
       inbox: (params) => window.horseInbox(params),
+      markMailRead: (id) => window.horseMarkMailRead(id),
       mailPreview: (id) => window.horseMailPreview(id),
       calendarEvents: (params) => window.horseCalendarEvents(params),
       calendarDetails: (params) => window.horseCalendarDetails(params),

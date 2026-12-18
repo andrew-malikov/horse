@@ -136,6 +136,37 @@ function Control({
   );
 }
 
+function ParticipantVolume({
+  name,
+  value,
+  onChange,
+}: {
+  name: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const label = "Adjust volume for " + name;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button size="icon-xs" variant="ghost" aria-label={label} title={label}>
+          {value ? <Volume2 /> : <VolumeX />}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-48 items-center gap-2 px-3 py-2">
+        <Slider
+          aria-label={name + " volume"}
+          value={[value]}
+          onValueChange={([next]) => onChange(next!)}
+        />
+        <span className="text-muted-foreground w-10 shrink-0 text-right text-xs tabular-nums">
+          {value}%
+        </span>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function MeetingStage({
   requests,
   session,
@@ -294,7 +325,7 @@ export function MeetingStage({
             ) : (
               <Avatar
                 name={display}
-                src={id === null ? me?.avatar : undefined}
+                src={id === null ? me?.avatar : call.avatars.get(id)}
                 className="aspect-square h-auto w-1/5 max-w-28 rounded-full bg-black/30 text-xl text-white [&_span]:text-white!"
               />
             )}
@@ -690,16 +721,17 @@ export function MeetingStage({
                           >
                             <Avatar
                               name={p.name}
-                              src={p.id === null ? me?.avatar : undefined}
+                              src={p.id === null ? me?.avatar : call.avatars.get(p.id)}
                               className="size-7 rounded-full text-xs"
                             />
-                            <span className="flex-1 truncate">{p.name}</span>
+                            <span title={p.name} className="flex-1 truncate">
+                              {p.name}
+                            </span>
                             {p.id && (
-                              <Slider
-                                className="w-20"
-                                aria-label={p.name + " volume"}
-                                value={[silenced[p.id] ? 0 : Math.round((gains[p.id] ?? 1) * 100)]}
-                                onValueChange={([value]) => {
+                              <ParticipantVolume
+                                name={p.name}
+                                value={silenced[p.id] ? 0 : Math.round((gains[p.id] ?? 1) * 100)}
+                                onChange={(value) => {
                                   setSilenced((current) => ({ ...current, [p.id!]: value === 0 }));
                                   if (value)
                                     setGains((current) => ({ ...current, [p.id!]: value / 100 }));
@@ -721,6 +753,7 @@ export function MeetingStage({
                 ) : (
                   <MeetingChat
                     messages={messages}
+                    avatars={call.avatars}
                     chat={room.chat}
                     id={session.meeting.id}
                     send={send}

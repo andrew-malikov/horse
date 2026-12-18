@@ -97,6 +97,7 @@ const app = (
       viewChannel: (params) => rpc.request.viewChannel(params),
       posts: (params) => rpc.request.posts(params),
       inbox: (params) => rpc.request.inbox(params),
+      markMailRead: (id) => rpc.request.markMailRead(id),
       mailPreview: (id) => rpc.request.mailPreview(id),
       calendarEvents: (params) => rpc.request.calendarEvents(params),
       calendarDetails: (params) => rpc.request.calendarDetails(params),

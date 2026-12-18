@@ -1,3 +1,4 @@
+import { settleInterval } from "@domain/settings";
 import { AlarmClockOff, Archive, ArchiveRestore, Clock } from "lucide-react";
 import type { Place } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
@@ -79,9 +80,10 @@ export function ThreadHeader({
 
 function SettleButton({ threadId, place }: { threadId: string; place: Place }) {
   const { send } = AppActor.useActorRef();
+  const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
   const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
   const label = place.keepOpen
-    ? "Allow auto-settling after 30 days"
+    ? `Allow auto-settling after ${interval}`
     : "Disable auto-settling for this thread";
   return (
     <>

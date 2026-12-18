@@ -27,7 +27,11 @@ export function MeetingGallery({
   return (
     <div
       ref={ref}
-      className={strip ? "flex h-28 max-h-[30%] gap-2 overflow-x-auto" : "relative min-h-0 flex-1"}
+      className={
+        strip
+          ? "scroll-fade-x flex h-28 max-h-[30%] gap-2 overflow-x-auto"
+          : "relative min-h-0 flex-1"
+      }
     >
       {items.map(({ key, content }, i) => (
         <div

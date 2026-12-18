@@ -95,10 +95,18 @@ export function usePipSource(
     // Read the playing gallery tile. A detached autoplay video can stall in background CEF.
     const surface = new OffscreenCanvas(meetingPreviewSize.width, meetingPreviewSize.height);
     const context = surface.getContext("2d", { willReadFrequently: true });
-    const capture = ({ speaker, screen }: Preview) => {
+    const capture = ({ speaker, screen }: Preview, density: number) => {
       if (!context) return;
       const video = (screen ? screens : cameras).get(speaker);
       if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      const ratio = Math.min(2, density);
+      const width = Math.round(meetingPreviewSize.width * ratio);
+      const height = Math.round(meetingPreviewSize.height * ratio);
+      if (surface.width !== width || surface.height !== height) {
+        surface.width = width;
+        surface.height = height;
+      }
+      context.imageSmoothingQuality = "high";
       const scale = (screen ? Math.min : Math.max)(
         surface.width / video.videoWidth,
         surface.height / video.videoHeight,
@@ -115,7 +123,7 @@ export function usePipSource(
       if (data.attempt !== attempt) return;
       if (data.requestFrame) {
         publish();
-        channel.postMessage({ frame: capture(previous!), attempt });
+        channel.postMessage({ frame: capture(previous!, data.density ?? 1), attempt });
       }
       if (data.device === "audio" || data.device === "video") activity.toggleMedia(data.device);
       if (data.device === "desktop" && data.sharing === call.sharing)
@@ -144,7 +152,11 @@ export function MeetingPip({ onBack, onClose }: { onBack: () => void; onClose: (
     const timer = setInterval(() => {
       if (!current || pending) return;
       pending = true;
-      channel.postMessage({ attempt: current.attempt, requestFrame: true });
+      channel.postMessage({
+        attempt: current.attempt,
+        requestFrame: true,
+        density: window.devicePixelRatio,
+      });
     }, 1000 / 30);
     let timeout: ReturnType<typeof setTimeout>;
     const surface = canvas.current!;

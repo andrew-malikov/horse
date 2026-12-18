@@ -9,7 +9,10 @@ import {
 import type { Backend } from "@view/backend";
 import { AppActor } from "@view/app-machine";
 
-export function useMailbox(read: Backend["inbox"], visible: boolean) {
+export function useMailbox(
+  { inbox: read, markMailRead }: Pick<Backend, "inbox" | "markMailRead">,
+  visible: boolean,
+) {
   const { send } = AppActor.useActorRef();
   const [inbox, setInbox] = useState<Inbox | null>();
   const [recent, setRecent] = useState<string[]>([]);
@@ -111,5 +114,26 @@ export function useMailbox(read: Backend["inbox"], visible: boolean) {
     select(undefined);
   }
 
-  return { inbox, recent, setRecent, selected, select, busy, error, load, signIn };
+  const markRead = useCallback(
+    (id: string) => {
+      void markMailRead(id)
+        .then(() => {
+          setInbox(
+            (page) =>
+              page && {
+                ...page,
+                messages: page.messages.map((row) =>
+                  row.id === id ? { ...row, unread: false } : row,
+                ),
+              },
+          );
+        })
+        .catch(() => {
+          // Keep the unread indicator and allow another attempt on reopen.
+        });
+    },
+    [markMailRead],
+  );
+
+  return { markRead, inbox, recent, setRecent, selected, select, busy, error, load, signIn };
 }

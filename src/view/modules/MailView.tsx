@@ -21,15 +21,17 @@ import { Avatar } from "./threads/Avatar";
 import { formatTime } from "./threads/format";
 import { SidebarMenuButton, useSidebar } from "@view/components/ui/sidebar";
 
-type MailBackend = Pick<Backend, "inbox" | "mailPreview">;
+type MailBackend = Pick<Backend, "inbox" | "mailPreview" | "markMailRead">;
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const shortTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 function Preview({
   message,
   load,
+  markRead,
   close,
 }: {
+  markRead?: (id: string) => void;
   close?: () => void;
   message: MailSummary;
   load: MailBackend["mailPreview"];
@@ -40,6 +42,9 @@ function Preview({
     void load(message.id).then(setBody, () => setFailed(true));
   }, [message.id, load]);
   useEffect(fetchBody, [fetchBody]);
+  useEffect(() => {
+    if (body && message.unread) markRead?.(message.id);
+  }, [body, message.unread, message.id, markRead]);
   return (
     <article
       aria-label={message.subject}
@@ -112,10 +117,8 @@ export function MailView({
 }: MailProps & { target: { mailId?: string } | null }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const strip = useRef<HTMLDivElement>(null);
-  const { inbox, recent, setRecent, selected, select, busy, error, load, signIn } = useMailbox(
-    backend.inbox,
-    !!target,
-  );
+  const { markRead, inbox, recent, setRecent, selected, select, busy, error, load, signIn } =
+    useMailbox(backend, !!target);
   const open = useCallback(
     (id: string) => {
       setRecent((previous) => (previous.includes(id) ? previous : [...previous.slice(-5), id]));
@@ -265,6 +268,7 @@ export function MailView({
               <Preview
                 message={message}
                 load={backend.mailPreview}
+                markRead={message.id === active?.id ? markRead : undefined}
                 close={
                   panes.length > 1
                     ? () => setRecent((previous) => previous.filter((id) => id !== message.id))

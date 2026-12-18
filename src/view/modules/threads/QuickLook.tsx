@@ -4,10 +4,10 @@ import { type ReactNode, createContext, useContext, useRef, useState } from "rea
 
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 
-import { StatusDot } from "./Avatar";
+import { Avatar, StatusDot } from "./Avatar";
 import { CopyButton } from "./CopyButton";
 import { formatLocalTime, formatUntil } from "./format";
-import { CustomStatusEmoji } from "./Markdown";
+import { CustomStatusEmoji, Markdown } from "./Markdown";
 
 /** The app supplies the lookup for people and groups. */
 export const LookUpMention = createContext<(handle: string) => Promise<MentionTarget>>(async () => {
@@ -178,7 +178,7 @@ function GroupCard({ group }: { group: Extract<MentionTarget, { handle: string }
         <p className="text-base font-semibold">{group.name}</p>
         <Handle name={group.handle} />
       </header>
-      {group.description && <p className="whitespace-pre-wrap">{group.description}</p>}
+      {group.description && <Markdown text={group.description} />}
       {mainGroup && (
         <QuickLook handle={mainGroup.handle}>
           <button
@@ -196,7 +196,7 @@ function GroupCard({ group }: { group: Extract<MentionTarget, { handle: string }
       )}
       {!!group.hierarchy?.length && <p>{group.hierarchy.join(" / ")}</p>}
       {!!group.owners?.length && (
-        <p>Owned by {group.owners.map((name) => "@" + name).join(", ")}</p>
+        <Markdown text={"Owned by " + group.owners.map((name) => "@" + name).join(", ")} />
       )}
       <section className="border-t pt-3">
         <p className="text-muted-foreground text-xs font-medium tabular-nums">
@@ -211,14 +211,21 @@ function GroupCard({ group }: { group: Extract<MentionTarget, { handle: string }
               aria-label="Group members"
               className="mt-1 max-h-56 overflow-y-auto overscroll-contain"
             >
-              {members.map(({ name, username }) => (
+              {members.map(({ name, username, avatar }) => (
                 <li key={username}>
                   <QuickLook handle={username}>
                     <button
-                      className="hover:bg-muted block w-full rounded py-1 text-left"
+                      className="hover:bg-muted flex w-full items-center gap-1 rounded py-1 text-left"
+                      title={name + " @" + username}
                       type="button"
                     >
-                      {name} <span className="text-muted-foreground text-xs">@{username}</span>
+                      <Avatar
+                        name={name}
+                        src={avatar}
+                        className="mr-1 size-5 rounded-full text-[9px]"
+                      />
+                      <span className="truncate">{name}</span>{" "}
+                      <span className="text-muted-foreground truncate text-xs">@{username}</span>
                     </button>
                   </QuickLook>
                 </li>

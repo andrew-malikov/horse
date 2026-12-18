@@ -31,9 +31,9 @@ function track(video,local){
  return {isVideoTrack:()=>video,isLocal:()=>local,isMuted:()=>false,getVideoType:()=>video?"camera":undefined,getTrack:()=>media.getVideoTracks()[0],getId:()=>video?"video":"audio",
  attach(el){if(video)el.srcObject=media;else el.dataset.fixtureAudio=""},detach(el){el.srcObject=null},on(){},async dispose(){}}
 }
-const alice={getDisplayName:()=>"Alice Liddell",getProperty:()=>0,getTracks:()=>tracks};
+const alice={getIdentity:()=>undefined,getDisplayName:()=>"Alice Liddell",getProperty:()=>0,getTracks:()=>tracks};
 const tracks=[track(true,false),track(false,false)];
-const bob={getDisplayName:()=>"Bob Smith",getProperty:()=>0,getTracks:()=>[]};
+const bob={getIdentity:()=>undefined,getDisplayName:()=>"Bob Smith",getProperty:()=>0,getTracks:()=>[]};
 sdk.createLocalTracks=async ({devices,micDeviceId})=>{
  if(devices[0]==="audio" && micDeviceId==="unplugged") throw Object.assign(new Error(),{name:"gum.constraint_failed"});
  return [track(devices[0]==="video",true)];

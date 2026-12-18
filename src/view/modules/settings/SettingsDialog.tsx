@@ -5,7 +5,7 @@ import type { Backend } from "@view/backend";
 import { Bot, Plug, Bell, MessagesSquare, Bug, Palette, Server, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { defaultUserAgent, type Theme } from "@domain/settings";
+import { defaultAutoSettleDays, defaultUserAgent, type Theme } from "@domain/settings";
 import { chime } from "@view/chime";
 import { AppActor } from "@view/app-machine";
 import type { SignIn } from "./useSignIn";
@@ -48,6 +48,7 @@ export function SettingsDialog({
   const [manual, setManual] = useState(false);
   const busy = !!signIn.progress;
   const settings = AppActor.useSelector((s) => s.context.settings);
+  const days = settings.autoSettleDays ?? defaultAutoSettleDays;
   const username = AppActor.useSelector(
     (s) => s.matches({ ready: "idle" }) && s.context.me?.username,
   );
@@ -114,6 +115,31 @@ export function SettingsDialog({
               </Card>
             ) : section.id === "threads" ? (
               <Card>
+                <Row
+                  id="autoSettleDays"
+                  title="Auto-settle after (days)"
+                  description="Days of inactivity before a thread settles. Use the timer in the sidebar to turn auto-settling on or off."
+                >
+                  <Input
+                    id="autoSettleDays"
+                    className="w-24"
+                    type="number"
+                    min={1}
+                    required
+                    defaultValue={days}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                    onBlur={({ currentTarget: input }) => {
+                      const value = input.valueAsNumber;
+                      if (!input.validity.valid || !Number.isSafeInteger(value)) {
+                        input.value = String(days);
+                      } else if (value !== days) {
+                        send({ type: "preferences", preferences: { autoSettleDays: value } });
+                      }
+                    }}
+                  />
+                </Row>
                 <Row
                   id="reopenOnMentionsOnly"
                   title="Reopen settled threads only on mentions"

@@ -28,7 +28,7 @@ import {
 import { ToggleGroup } from "radix-ui";
 import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { hasProvider, isChatZone } from "@domain/settings";
+import { hasProvider, isChatZone, settleInterval } from "@domain/settings";
 import { guest, type Space } from "@domain/thread";
 import { channelActivity, recentChannels, spaceActivity } from "@view/inbox";
 import { AppActor } from "@view/app-machine";
@@ -52,6 +52,15 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetDescription,
+  SheetTitle,
+  SheetFooter,
+  SheetClose,
+} from "@view/components/ui/sheet";
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
@@ -174,6 +183,7 @@ export function Sidebar({
     if (meeting) revealSidebar();
   }, [meeting]);
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
+  const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
   const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
   const { selection, select, toggleItem } = useSelection();
@@ -314,8 +324,8 @@ export function Sidebar({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Auto-settle after 30 days"
-              title="Auto-settle after 30 days"
+              aria-label={`Auto-settle after ${interval}`}
+              title={`Auto-settle after ${interval} · Configure in Settings → Threads`}
               aria-pressed={autoSettle}
               className="aria-pressed:bg-sidebar-accent aria-pressed:text-primary"
               onClick={() =>
@@ -848,15 +858,17 @@ function SpaceMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogTitle>{name}</DialogTitle>
-          <DialogDescription>
-            Describe which threads belong here.
-            {available && " AI routing skips spaces without a description."}
-          </DialogDescription>
+      <Sheet open={editing} onOpenChange={setEditing}>
+        <SheetContent side="left" className="gap-0 sm:max-w-md">
+          <SheetHeader className="border-b pr-12">
+            <SheetTitle>{name}</SheetTitle>
+            <SheetDescription>
+              Describe which threads belong here.
+              {available && " AI routing skips spaces without a description."}
+            </SheetDescription>
+          </SheetHeader>
           <form
-            className="grid gap-4 text-sm"
+            className="flex min-h-0 flex-1 flex-col text-sm"
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
@@ -880,39 +892,41 @@ function SpaceMenu({
               setEditing(false);
             }}
           >
-            <textarea
-              className="min-h-24 rounded-md border bg-transparent p-2"
-              aria-label="Space description"
-              name="description"
-              placeholder="e.g. On-call handoffs and supply incidents"
-              defaultValue={details?.description}
-            />
-            <label className="grid gap-1">
-              Tags
-              <input
-                className="rounded-md border bg-transparent p-2"
-                name="tags"
-                placeholder="Comma-separated tags"
-                defaultValue={details?.tags?.join(", ")}
+            <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
+              <textarea
+                className="min-h-24 rounded-md border bg-transparent p-2"
+                aria-label="Space description"
+                name="description"
+                placeholder="e.g. On-call handoffs and supply incidents"
+                defaultValue={details?.description}
               />
-            </label>
-            {available && (
-              <label className="flex items-center gap-2">
-                <Checkbox name="ai" defaultChecked={details?.aiEnabled} />
-                Include in AI routing
+              <label className="grid gap-1">
+                Tags
+                <input
+                  className="rounded-md border bg-transparent p-2"
+                  name="tags"
+                  placeholder="Comma-separated tags"
+                  defaultValue={details?.tags?.join(", ")}
+                />
               </label>
-            )}
-            <DialogFooter>
-              <DialogClose asChild>
+              {available && (
+                <label className="flex items-center gap-2">
+                  <Checkbox name="ai" defaultChecked={details?.aiEnabled} />
+                  Include in AI routing
+                </label>
+              )}
+            </div>
+            <SheetFooter className="flex-row justify-end border-t">
+              <SheetClose asChild>
                 <Button type="button" variant="ghost">
                   Cancel
                 </Button>
-              </DialogClose>
+              </SheetClose>
               <Button type="submit">Save</Button>
-            </DialogFooter>
+            </SheetFooter>
           </form>
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
       <Dialog open={deleting} onOpenChange={setDeleting}>
         <DialogContent showCloseButton={false} className="sm:max-w-sm">
           <DialogTitle>Delete {name}?</DialogTitle>

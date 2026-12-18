@@ -133,14 +133,18 @@ export function MessageItem({
           {!grouped ? (
             <div className="text-muted-foreground flex min-h-6 items-center gap-1.5 text-xs">
               {!m.username ? (
-                <span className="text-foreground text-sm font-semibold wrap-anywhere">
+                <span
+                  title={m.user}
+                  className="text-foreground max-w-[32ch] truncate text-sm font-semibold"
+                >
                   {m.user}
                 </span>
               ) : (
                 <QuickLook handle={m.username}>
                   <button
                     type="button"
-                    className="text-foreground text-sm font-semibold hover:underline"
+                    title={m.user}
+                    className="text-foreground max-w-[32ch] truncate text-left text-sm font-semibold hover:underline"
                   >
                     {m.user}
                   </button>
@@ -153,7 +157,7 @@ export function MessageItem({
                 </Badge>
               )}
               <span>
-                {formatTime(m.at)}
+                <span className="whitespace-nowrap">{formatTime(m.at)}</span>
                 {m.edited && " (edited)"}
                 {m.ephemeral && " · Only visible to you"}
               </span>

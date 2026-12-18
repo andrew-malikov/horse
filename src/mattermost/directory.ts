@@ -2,7 +2,7 @@ import { isChatZone } from "@domain/settings";
 import type { Group } from "@mattermost/types/groups";
 import { type Client4, ClientError } from "@mattermost/client";
 import type { UserProfile, UserStatus } from "@mattermost/types/users";
-import type { MentionTarget, Profile } from "@domain/thread";
+import type { MentionTarget, MentionUser, Profile } from "@domain/thread";
 import { log } from "../log";
 
 /** Full name when the profile has one, the username otherwise. */
@@ -27,6 +27,7 @@ export function directory(
   url: string,
   authenticatedRequest: (url: string, options: RequestInit) => Promise<Response>,
   toProfile: (user: UserProfile, status: UserStatus, includeAvatar: boolean) => Promise<Profile>,
+  toMentionUser: (user: UserProfile) => Promise<MentionUser>,
 ) {
   type DirectoryGroup = Group & {
     managed_by?: string;
@@ -112,7 +113,7 @@ export function directory(
       owners: props?.team_owners,
       hierarchy: props?.hierarchy,
       memberCount: group.member_count ?? members?.length ?? 0,
-      members: members?.map((member) => ({ username: member.username, name: fullName(member) })),
+      members: members && (await Promise.all(members.map(toMentionUser))),
     };
   };
 }

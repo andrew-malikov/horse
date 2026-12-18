@@ -149,6 +149,18 @@ it("settles inactive threads per account, respecting exclusions and manual reope
   expect(store.thread("old")?.settled).toBe(true);
 });
 
+it("uses the current inactivity interval without reconnecting", () => {
+  const db = openStore(":memory:");
+  const store = db.account("a");
+  const week = 7 * 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  store.saveThread({ id: "t", lastAt: now - week, data: "{}" });
+  expect(store.autoSettle(now)).toEqual([]);
+  db.setPreferences({ autoSettleDays: 7 });
+  expect(store.autoSettle(now - 1)).toEqual([]);
+  expect(store.autoSettle(now)).toEqual(["t"]);
+});
+
 it("counts open, settled, and unread threads per space for the current server", () => {
   // Arrange
   const database = openStore(":memory:");

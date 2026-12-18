@@ -1167,6 +1167,11 @@ Feature: Read and reply in threads
     When I reply "Ship it"
     Then I see the message "Ship it"
 
+  Scenario: Completing a group handle after an underscore
+    Given the app is open
+    When I complete "@release_d" in a reply
+    Then I see the message "@release_duty"
+
   Scenario: Mentioning someone sends their username
     Given the app is open
     When I mention "Alice Liddell" in a reply
@@ -1271,10 +1276,11 @@ Feature: Read and reply in threads
     And I click "Providers"
     Then the routing model is "sonnet" for "Claude"
 
-  Scenario: Typing follows the conversation I am reading
+  Scenario: Typing appears in each open conversation
     Given the app is open
-    When I open the thread "Anyone looked at why"
+    When I set the window width to 1900
+    And I open the thread "Anyone looked at why"
+    And I open the thread "Thread list on the right"
     And Alice is typing in the build thread and Dave in the design thread
-    Then the bottom bar shows "Alice is typing…"
-    When I open the thread "Thread list on the right"
-    Then the bottom bar shows "Dave is typing…"
+    Then the composer in "Anyone looked at why" shows "Alice is typing…"
+    And the composer in "Thread list on the right" shows "Dave is typing…"

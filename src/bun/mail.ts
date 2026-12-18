@@ -65,7 +65,10 @@ export function exchange(
   login: MailLogin,
   request: (url: string, options: RequestInit) => Promise<Response> = fetch,
 ) {
-  async function call(operation: "FindItem" | "GetItem" | "GetAttachment", content: string) {
+  async function call(
+    operation: "FindItem" | "GetItem" | "GetAttachment" | "UpdateItem",
+    content: string,
+  ) {
     const signal = AbortSignal.timeout(20000);
     const send = () =>
       request("https://mailsec.o3t.ru/EWS/Exchange.asmx", {
@@ -78,7 +81,7 @@ export function exchange(
             "Basic " + Buffer.from(login.email + ":" + login.password).toString("base64"),
         },
         body: `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
-      <s:Header><t:RequestServerVersion Version="Exchange2010_SP2"/></s:Header>
+      <s:Header><t:RequestServerVersion Version="${operation === "UpdateItem" ? "Exchange2013" : "Exchange2010_SP2"}"/></s:Header>
       <s:Body>${content}</s:Body></s:Envelope>`,
       }).catch(() => {
         throw new Error("Could not reach Exchange. Check your work network and try again.");
@@ -167,6 +170,16 @@ export function exchange(
           root["@_IncludesLastItemInRange"] === "false" ? root["@_IndexedPagingOffset"] : undefined,
       };
     },
+    async markRead(id: string) {
+      await call(
+        "UpdateItem",
+        `<m:UpdateItem ConflictResolution="AlwaysOverwrite" MessageDisposition="SaveOnly" SuppressReadReceipts="true">
+        <m:ItemChanges><t:ItemChange><t:ItemId Id="${Bun.escapeHTML(id)}"/>
+        <t:Updates><t:SetItemField><t:FieldURI FieldURI="message:IsRead"/>
+        <t:Message><t:IsRead>true</t:IsRead></t:Message></t:SetItemField></t:Updates>
+        </t:ItemChange></m:ItemChanges></m:UpdateItem>`,
+      );
+    },
     async preview(id: string): Promise<MailBody> {
       const result = await call(
         "GetItem",
@@ -195,6 +208,11 @@ export function mailbox(owner: string | undefined) {
     const value = await secrets.get(key);
     return value ? JSON.parse(value) : null;
   }
+  async function client() {
+    const login = await saved();
+    if (!login) throw new Error("Sign in to Exchange again.");
+    return exchange(login);
+  }
   return {
     async inbox(params: InboxRequest) {
       if (params === "disconnect") {
@@ -208,9 +226,10 @@ export function mailbox(owner: string | undefined) {
       return page;
     },
     async preview(id: string) {
-      const login = await saved();
-      if (!login) throw new Error("Sign in to Exchange again.");
-      return exchange(login).preview(id);
+      return (await client()).preview(id);
+    },
+    async markRead(id: string) {
+      return (await client()).markRead(id);
     },
   };
 }

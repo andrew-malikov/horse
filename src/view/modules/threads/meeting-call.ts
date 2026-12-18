@@ -36,7 +36,7 @@ export function useCall(
       text,
       user: participant?.name ?? me?.name ?? "You",
       username: participant ? "" : (me?.username ?? ""),
-      avatar: participant ? undefined : me?.avatar,
+      avatar: participant ? call?.avatars.get(participant.id) : me?.avatar,
     };
     setMessages((list) => [...list.slice(-99), message]);
     if (!reading && participant) activity.setUnread(activity.snapshot().unread + 1);
@@ -59,6 +59,11 @@ export function useCall(
       notify,
       changed: refresh,
       error: setError,
+      avatar: async (name, userId) =>
+        meetingAction({ type: "avatar", name, userId }).then(
+          (result) => result.avatar,
+          () => undefined,
+        ),
       message: append,
       chat: () => setPanel("chat"),
       reaction: react,

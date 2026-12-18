@@ -80,6 +80,7 @@ export type Backend = {
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly inbox: (params: InboxRequest) => Promise<Inbox | null>;
+  readonly markMailRead: (id: string) => Promise<void>;
   readonly mailPreview: (id: string) => Promise<MailBody>;
   readonly calendarEvents: (params: CalendarRange) => Promise<CalendarEvent[]>;
   readonly calendarDetails: (params: { id: string }) => Promise<CalendarDetails>;

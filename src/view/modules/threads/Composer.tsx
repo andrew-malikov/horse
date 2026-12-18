@@ -10,6 +10,7 @@ import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
 import {
   LexicalTypeaheadMenuPlugin,
   MenuOption,
+  PUNCTUATION,
   useBasicTypeaheadTriggerMatch,
 } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import {
@@ -29,6 +30,7 @@ import {
 import { ArrowUp, ArrowUpRight, Paperclip, Pencil, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 
@@ -42,6 +44,7 @@ import { emptyDraft, useDraft, type ReplyDraft, type UpdateDraft } from "./useDr
 type FindUsers = (term: string) => Promise<MentionUser[]>;
 type ComposerProps = {
   id: string;
+  typingId?: string;
   label: string;
   placeholder: string;
   destination: string;
@@ -93,12 +96,24 @@ export function Composer({ id, ...props }: ComposerProps) {
       formattingAbove={props.formattingAbove}
       reply={{
         ...draft.reply,
+        typingId: props.typingId ?? id,
         destination: props.destination,
         canSchedule: props.canSchedule,
         threadReply: props.threadReply,
         onSend: props.onSend,
       }}
     />
+  );
+}
+
+function TypingStatus({ id }: { id: string }) {
+  const names = AppActor.useSelector(({ context }) => context.typing[id]);
+  if (!names?.length) return null;
+  const who = names.length > 2 ? "Several people" : names.join(" and ");
+  return (
+    <span role="status" className="text-muted-foreground min-w-0 truncate px-1 text-xs">
+      {who} {names.length === 1 ? "is" : "are"} typing…
+    </span>
   );
 }
 
@@ -140,7 +155,7 @@ export function EditComposer({
 }
 
 type ReplyInput = Pick<ComposerProps, "canSchedule" | "threadReply" | "onSend" | "destination"> &
-  ReplyDraft;
+  ReplyDraft & { typingId: string };
 
 type EditInput = MessageEdit & {
   pending: boolean;
@@ -378,6 +393,7 @@ function MessageInput({
               }}
             />
           )}
+          {reply && <TypingStatus id={reply.typingId} />}
           <div className="ml-auto flex gap-1">
             {reply && reply.canSchedule !== undefined && (
               <DeliveryOptions
@@ -588,7 +604,10 @@ function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null })
   const [editor] = useLexicalComposerContext();
   const [query, setQuery] = useState<string | null>(null);
   const [found, setFound] = useState<MentionUser[]>([]);
-  const trigger = useBasicTypeaheadTriggerMatch("@", { minLength: 0 });
+  const trigger = useBasicTypeaheadTriggerMatch("@", {
+    minLength: 0,
+    punctuation: PUNCTUATION.replace("_", "").replace("\\-", "").replace("\\.", ""),
+  });
   const options = useMemo(() => found.map((user) => new UserOption(user)), [found]);
 
   useEffect(() => {

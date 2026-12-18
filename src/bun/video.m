@@ -20,10 +20,11 @@ void videoPoster(const char *src, unsigned int request, void (*done)(unsigned in
 }
 
 static char presentationSizeContext;
+static const CGFloat headerHeight = 40;
 
 static NSRect videoLimits(NSWindow *host) {
     NSSize bounds = host.contentView.bounds.size;
-    return NSMakeRect(0, 0, MIN(960, bounds.width * 0.95), MIN(720, bounds.height * 0.9));
+    return NSMakeRect(0, 0, MIN(960, bounds.width * 0.95), MIN(720, MAX(1, bounds.height * 0.9 - headerHeight)));
 }
 
 @interface HorseVideoSheet : NSPanel
@@ -42,7 +43,7 @@ static NSRect videoLimits(NSWindow *host) {
         CGSize size = self.video.player.currentItem.presentationSize;
         if (!self.sheetParent || size.width <= 0 || size.height <= 0) return;
         NSSize fit = AVMakeRectWithAspectRatioInsideRect(size, videoLimits(self.sheetParent)).size;
-        [self setContentSize:NSMakeSize(round(fit.width), round(fit.height))];
+        [self setContentSize:NSMakeSize(round(fit.width), round(fit.height) + headerHeight)];
     });
 }
 
@@ -57,7 +58,8 @@ void playVideo(NSWindow *host, const char *src) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (host.attachedSheet) return;
             NSRect frame = videoLimits(host);
-            HorseVideoSheet *sheet = [[HorseVideoSheet alloc] initWithContentRect:frame
+            NSRect bounds = NSMakeRect(0, 0, frame.size.width, frame.size.height + headerHeight);
+            HorseVideoSheet *sheet = [[HorseVideoSheet alloc] initWithContentRect:bounds
                 styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView
                 backing:NSBackingStoreBuffered defer:NO];
             sheet.titlebarAppearsTransparent = YES;
@@ -65,7 +67,8 @@ void playVideo(NSWindow *host, const char *src) {
             sheet.video = [[AVPlayerView alloc] initWithFrame:frame];
             sheet.video.showsFullScreenToggleButton = YES;
             sheet.video.player = [AVPlayer playerWithURL:url];
-            sheet.contentView = sheet.video;
+            sheet.video.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            [sheet.contentView addSubview:sheet.video];
             NSButton *close = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"xmark.circle.fill"
                 accessibilityDescription:@"Close video"] target:sheet action:@selector(cancelOperation:)];
             close.translatesAutoresizingMaskIntoConstraints = NO;
@@ -73,16 +76,23 @@ void playVideo(NSWindow *host, const char *src) {
             close.bordered = NO;
             close.contentTintColor = NSColor.whiteColor;
             close.keyEquivalent = @"\e";
-            NSView *overlay = sheet.video.contentOverlayView;
-            [overlay addSubview:close];
+            NSView *content = sheet.contentView;
+            [content addSubview:close];
             [NSLayoutConstraint activateConstraints:@[
-                [close.topAnchor constraintEqualToAnchor:overlay.topAnchor constant:12],
-                [close.trailingAnchor constraintEqualToAnchor:overlay.trailingAnchor constant:-12],
+                [close.topAnchor constraintEqualToAnchor:content.topAnchor constant:4],
+                [close.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-8],
                 [close.widthAnchor constraintEqualToConstant:32],
                 [close.heightAnchor constraintEqualToConstant:32],
             ]];
             AVPlayerItem *item = sheet.video.player.currentItem;
+            id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
+                handler:^NSEvent *(NSEvent *event) {
+                    if (event.window != host || host.attachedSheet != sheet) return event;
+                    [host endSheet:sheet];
+                    return nil;
+                }];
             [host beginSheet:sheet completionHandler:^(NSModalResponse result) {
+                [NSEvent removeMonitor:monitor];
                 [item removeObserver:sheet forKeyPath:@"presentationSize" context:&presentationSizeContext];
                 [sheet.video.player pause];
                 sheet.video.player = nil;
