@@ -161,9 +161,7 @@ When("I prepare to join {string}", async ({ page }, title: string) => {
   const frameCount = await frames.count();
   await link.click();
   const meeting = meetingRow(page, title);
-  const setup = meeting.getByRole("region", { name: "Prepare to join" });
-  await expect(setup.getByText("Camera is off")).toBeVisible();
-  await expect(meeting.getByRole("button", { name: "Connect" })).toBeEnabled();
+  await expect(meeting).toBeVisible();
   await expect(frames).toHaveCount(frameCount);
   expect(page.context().pages()).toEqual(pages);
 });
@@ -180,6 +178,13 @@ Then("the meeting {string} shows {string} and {string}", async ({ page }, title,
 
 When("I open the meeting {string} in the browser", async ({ page }, title: string) => {
   const row = meetingRow(page, title);
+  const header = row.getByRole("button", { name: /^Prepare to join/ });
+  const link = page.getByRole("link", { name: title, exact: true });
+  await expect(row.getByRole("region", { name: "Prepare to join" })).toBeHidden();
+  const before = await link.boundingBox();
+  await header.click();
+  await expect(row.getByText("Camera is off")).toBeVisible();
+  expect(await link.boundingBox()).toEqual(before);
   const popupPromise = page.waitForEvent("popup");
   await row
     .getByRole("group", { name: "Video preview" })
@@ -189,6 +194,8 @@ When("I open the meeting {string} in the browser", async ({ page }, title: strin
   await expect(popup).toHaveURL(meetingUrl);
   await expect(popup.getByText("Meeting fixture")).toBeVisible();
   await popup.close();
+  await header.click();
+  await expect(row.getByText("Camera is off")).toBeHidden();
   await expect(page.locator('[role="group"][aria-label="Meeting video"]')).toHaveCount(0);
 });
 
@@ -196,8 +203,9 @@ Then("I can scroll horizontally between pending meetings", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   const row = pendingMeetings(page);
   const cards = row.getByRole("listitem");
-  await expect(cards.getByRole("group", { name: "Video preview" })).toHaveCount(2);
-  await expect(cards.getByRole("group", { name: "Meeting devices" })).toHaveCount(2);
+  await expect(
+    cards.getByRole("button", { name: /^Prepare to join/, expanded: false }),
+  ).toHaveCount(2);
   await expectPaneWidth(row);
   const [bounds, first, second] = await Promise.all([
     row.boundingBox(),
@@ -242,8 +250,8 @@ Then("I can preview and dismiss a meeting without connecting", async ({ page }) 
   const details = meeting.getByRole("region", { name: "Prepare to join" });
   const preview = details.getByRole("group", { name: "Video preview" });
   const connect = preview.getByRole("button", { name: "Connect" });
-  await expect(meeting.getByText(/^Prepare to join ·/)).toBeVisible();
-  await expect(meeting.getByRole("button", { name: "Meeting details" })).toHaveCount(0);
+  await other.getByRole("button", { name: /^Prepare to join/ }).click();
+  await meeting.getByRole("button", { name: /^Prepare to join/ }).click();
   const devices = details.getByRole("group", { name: "Meeting devices" });
   const [previewBounds, deviceBounds] = await Promise.all([
     preview.boundingBox(),
@@ -276,8 +284,17 @@ Then("I can preview and dismiss a meeting without connecting", async ({ page }) 
   await expect(other.getByText("Camera is off")).toBeVisible();
 });
 
+async function openSetup(page: Page, title: string) {
+  const row = meetingRow(page, title);
+  await expect(row).toBeVisible();
+  const header = row.getByRole("button", { name: /^Prepare to join/, expanded: false });
+  if (await header.isVisible()) await header.click();
+  return row;
+}
+
 When("I connect to {string}", async ({ page }, title: string) => {
-  await meetingRow(page, title).getByRole("button", { name: "Connect" }).click();
+  const row = await openSetup(page, title);
+  await row.getByRole("button", { name: "Connect" }).click();
 });
 
 Then("I can retry the camera preview after allowing access", async ({ page }) => {
@@ -289,7 +306,7 @@ Then("I can retry the camera preview after allowing access", async ({ page }) =>
       throw new DOMException("Blocked", "NotAllowedError");
     };
   });
-  const row = meetingRow(page, "Release planning");
+  const row = await openSetup(page, "Release planning");
   const camera = row.getByRole("button", { name: "Camera", pressed: false });
   await camera.click();
   const guidance = row.getByText(/camera.*privacy settings/i);
@@ -319,7 +336,8 @@ Then("I can recover from the missing microphone by choosing the default", async 
 });
 
 When("I choose a microphone before joining and disable picture-in-picture", async ({ page }) => {
-  await meetingRow(page, "Release planning").getByLabel("Microphone device").selectOption("mic");
+  const row = await openSetup(page, "Release planning");
+  await row.getByLabel("Microphone device").selectOption("mic");
   await page.getByRole("button", { name: "Picture-in-picture", pressed: true }).click();
 });
 
@@ -346,7 +364,7 @@ Then("my meeting preferences are restored after reloading", async ({ page }) => 
     page.getByRole("button", { name: "Picture-in-picture", pressed: false }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Release planning", exact: true }).click();
-  const row = meetingRow(page, "Release planning");
+  const row = await openSetup(page, "Release planning");
   await expect(row.getByLabel("Microphone device")).toHaveValue("mic");
   await expect(row.getByLabel("Speaker device")).toHaveValue("headphones");
   await expect(row.getByLabel("Camera device")).toHaveValue("webcam");
@@ -359,7 +377,7 @@ When("the conference times out", async ({ page }) => {
 });
 
 When("I connect with my camera on to {string}", async ({ page }, title: string) => {
-  const row = meetingRow(page, title);
+  const row = await openSetup(page, title);
   await row.getByRole("button", { name: "Camera", exact: true }).click();
   await expect(row.getByLabel("Camera preview")).toBeVisible();
   await row.getByRole("button", { name: "Connect" }).click();
@@ -559,9 +577,11 @@ Then("I can switch layouts and control recording and summaries", async ({ page }
   await expect(page.getByRole("dialog").getByText("48 ms")).toBeVisible();
   await page.keyboard.press("Escape");
   await meetSidebar(page).getByRole("button", { name: "Participants", exact: true }).click();
-  const slider = meetSidebar(page).getByRole("slider", { name: "Alice Liddell volume" });
+  await meetSidebar(page).getByRole("button", { name: "Adjust volume for Alice Liddell" }).click();
+  const slider = page.getByRole("slider", { name: "Alice Liddell volume" });
   await slider.press("End");
   await slider.press("ArrowLeft");
+  await page.keyboard.press("Escape");
   const audio = stage.locator("[data-fixture-audio]");
   await expect(audio).toHaveJSProperty("volume", 0.99);
   await meetSidebar(page).getByRole("button", { name: "Participants", pressed: true }).click();

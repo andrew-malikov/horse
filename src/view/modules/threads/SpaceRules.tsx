@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, Check, ListFilter, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ListFilter, Plus, Trash2, X } from "lucide-react";
+import { type ComponentProps, useEffect, useState } from "react";
 
 import { hasProvider, type RoutingOptions } from "@domain/settings";
 import type { SpaceRule } from "@domain/thread";
@@ -49,8 +49,8 @@ export function SpaceRules({
         <SheetHeader className="border-b pr-12">
           <SheetTitle>Space rules</SheetTitle>
           <SheetDescription>
-            With each new message in a followed Guest thread, the first matching rule moves it to a
-            space. Threads in other spaces stay where they are.
+            When a followed Guest thread gets a new message, the first matching rule moves it.
+            Threads in other spaces stay put.
           </SheetDescription>
         </SheetHeader>
         <RuleEditor
@@ -137,16 +137,17 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
         className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm"
       >
         {available && (
-          <div className="space-y-2 border-b pb-4">
-            <h3 className="font-medium">AI routing · {settings.aiRouting ? "On" : "Off"}</h3>
-            <p className="text-muted-foreground">
-              Use the sparkles button in Spaces to toggle. Unmatched mentions send the channel, root
-              post, mention and opted-in space descriptions to your ACP provider. Configure each
-              space under Description & AI.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Using {provider === "codex" ? "Codex" : "Claude"}. Change provider in Settings →
-              Providers.
+          <div className="space-y-3 rounded-xl border bg-card p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-medium">AI routing</h3>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                {settings.aiRouting ? "On" : "Off"}
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              For unmatched mentions, Horse sends the channel, root post, mention and opted-in space
+              descriptions to {provider === "codex" ? "Codex" : "Claude"}. Choose a provider in
+              Settings → Providers.
             </p>
             {routingOptions && (
               <>
@@ -178,8 +179,13 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
                 )}
               </>
             )}
+            <p className="text-xs text-muted-foreground">
+              Toggle routing with the sparkles button in Spaces. Opt in under Description & AI for
+              each space.
+            </p>
           </div>
         )}
+        <h3 className="font-medium">Channel rules</h3>
         {!rules.length && <p className="text-muted-foreground">No channel rules yet.</p>}
         {rules.map((rule, index) => {
           const { channelIds, spaceId } = rule;
@@ -287,8 +293,7 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
               )}
               <label className="flex items-center gap-3">
                 Move to
-                <select
-                  className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2"
+                <RuleSelect
                   value={spaceId}
                   onChange={(event) => update({ spaceId: event.target.value })}
                 >
@@ -298,7 +303,7 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
                       {hidden.includes(space.id) && " (hidden)"}
                     </option>
                   ))}
-                </select>
+                </RuleSelect>
               </label>
             </section>
           );
@@ -341,6 +346,21 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
   );
 }
 
+function RuleSelect(props: ComponentProps<"select">) {
+  return (
+    <span className="relative min-w-0 flex-1">
+      <select
+        className="h-8 w-full appearance-none truncate rounded-md border border-input bg-background pl-2.5 pr-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:text-muted-foreground dark:bg-input/30"
+        {...props}
+      />
+      <ChevronDown
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+    </span>
+  );
+}
+
 function RoutingSelect({
   label,
   choices,
@@ -355,8 +375,7 @@ function RoutingSelect({
   return (
     <label className="flex items-center gap-3">
       <span className="w-12">{label}</span>
-      <select
-        className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 disabled:text-muted-foreground"
+      <RuleSelect
         disabled={!value && !choices?.length}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -373,7 +392,7 @@ function RoutingSelect({
             {choice.name}
           </option>
         ))}
-      </select>
+      </RuleSelect>
     </label>
   );
 }

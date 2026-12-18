@@ -817,70 +817,109 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
   }, [firstMeeting]);
 
   if (!selection || !firstMeeting) return null;
-  return (
+  const cards = (
     <ul
       ref={row}
       aria-label="Pending meetings"
       tabIndex={!inSidebar && selection.pending.length > 1 ? 0 : undefined}
       className={cn(
         "flex gap-2",
-        inSidebar ? "flex-col" : "scroll-fade-x mb-2 max-h-[50dvh] items-start overflow-auto px-5",
+        inSidebar
+          ? "flex-col"
+          : "scroll-fade-x pointer-events-none absolute inset-x-0 bottom-0 max-h-[50dvh] items-end-safe overflow-auto px-5",
       )}
     >
-      {selection.pending.map(({ id, href, title, source }) => (
-        <li
-          key={id}
-          className={cn(
-            "bg-card flex min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border shadow-xs",
-            !inSidebar && "basis-[min(100%,16rem)]",
-          )}
-        >
-          <div className="flex min-w-0 items-center p-1">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-sm">
-              <Video aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
-              <div className="min-w-0 flex-1">
-                {inSidebar ? (
-                  <p className="truncate text-xs font-semibold" title={title}>
-                    {title ?? source?.preview ?? "Chatzone Meet"}
-                  </p>
-                ) : (
-                  <>
-                    <p className="truncate text-xs font-semibold">
-                      <span className="text-muted-foreground">Prepare to join · </span>
-                      {source && <span className="text-muted-foreground">{source.channel} · </span>}
-                      {source?.preview ?? title ?? "Chatzone Meet"}
-                    </p>
-                    {source?.preview && title && (
-                      <p className="text-muted-foreground truncate text-xs">{title}</p>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-8 text-muted-foreground"
-              aria-label="Dismiss meeting"
-              title="Dismiss meeting"
-              onClick={() => selection.dismiss(id)}
-            >
-              <X aria-hidden="true" />
-            </Button>
-          </div>
-          <MeetingSetup
-            inSidebar={inSidebar}
-            previewActions={
-              <div className="bg-background/85 absolute bottom-2 left-2 flex rounded-lg backdrop-blur-sm">
-                <OpenMeetingInBrowser href={href} className="size-8 text-foreground" />
-                <CopyButton label="Copy meeting link" value={href} className="size-8" />
-              </div>
-            }
-            onConnect={(options) => selection.connect({ id, href, title, source }, options)}
-          />
-        </li>
+      {selection.pending.map((meeting) => (
+        <PendingCard
+          key={meeting.id}
+          meeting={meeting}
+          selection={selection}
+          inSidebar={inSidebar}
+        />
       ))}
     </ul>
+  );
+  // Reserve only the header so opening setup doesn't resize the reversed message scroller.
+  return inSidebar ? (
+    cards
+  ) : (
+    <div className="relative mb-2 h-[calc(2.5rem+2px)] shrink-0">{cards}</div>
+  );
+}
+
+function PendingCard({
+  meeting,
+  selection,
+  inSidebar,
+}: {
+  meeting: PendingMeeting;
+  selection: MeetingSelection;
+  inSidebar: boolean;
+}) {
+  const { id, href, title, source } = meeting;
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <li
+      className={cn(
+        "bg-card flex min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border shadow-xs",
+        !inSidebar && "pointer-events-auto basis-[min(100%,16rem)]",
+      )}
+    >
+      <div className="flex min-w-0 items-center p-1">
+        {inSidebar ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-sm">
+            <Video aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+            <p className="truncate text-xs font-semibold" title={title}>
+              {title ?? source?.preview ?? "Chatzone Meet"}
+            </p>
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+            className="hover:bg-accent flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left"
+          >
+            <ChevronRight
+              aria-hidden
+              className={cn("text-muted-foreground size-4 shrink-0", expanded && "rotate-90")}
+            />
+            <span className="min-w-0 flex-1 text-xs">
+              <span className="block truncate font-semibold">
+                <span className="text-muted-foreground">Prepare to join · </span>
+                {source && <span className="text-muted-foreground">{source.channel} · </span>}
+                {source?.preview ?? title ?? "Chatzone Meet"}
+              </span>
+              {source?.preview && title && (
+                <span className="text-muted-foreground block truncate">{title}</span>
+              )}
+            </span>
+          </button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground"
+          aria-label="Dismiss meeting"
+          title="Dismiss meeting"
+          onClick={() => selection.dismiss(id)}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+      {(inSidebar || expanded) && (
+        <MeetingSetup
+          inSidebar={inSidebar}
+          previewActions={
+            <div className="bg-background/85 absolute bottom-2 left-2 flex rounded-lg backdrop-blur-sm">
+              <OpenMeetingInBrowser href={href} className="size-8 text-foreground" />
+              <CopyButton label="Copy meeting link" value={href} className="size-8" />
+            </div>
+          }
+          onConnect={(options) => selection.connect(meeting, options)}
+        />
+      )}
+    </li>
   );
 }

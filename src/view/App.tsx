@@ -27,6 +27,7 @@ import { useSignIn } from "./modules/settings/useSignIn";
 import { useTheme } from "./modules/settings/theme";
 import { ThreadHeader } from "./modules/threads/ThreadHeader";
 import { ConversationStrip, useConversationColumns } from "./modules/threads/ConversationStrip";
+import { PreparedDraft, type DraftInsertion } from "./modules/threads/PreparedDraft";
 import {
   MeetingHeaderControls,
   MeetingHeaderStatus,
@@ -136,6 +137,7 @@ function Layout({ backend }: { backend: Backend }) {
   const [calendarHeader, setCalendarHeader] = useState<HTMLDivElement | null>(null);
   const [workspaceSidebar, setWorkspaceSidebar] = useState<HTMLDivElement | null>(null);
   const actor = AppActor.useActorRef();
+  const [insertion, setInsertion] = useState<DraftInsertion | null>(null);
   const page = AppActor.useSelector((s) => s.context.page);
   const account = AppActor.useSelector((s) =>
     s.matches("ready") && s.context.me ? accountKey(s.context.settings.server, s.context.me) : null,
@@ -316,7 +318,21 @@ function Layout({ backend }: { backend: Backend }) {
                     {conversationName &&
                     (conversation?.kind === "thread" || conversation?.kind === "channel") ? (
                       <BotPrompt value={bot.prompt}>
-                        <ConversationStrip key={account} current={conversation} columns={columns} />
+                        <PreparedDraft
+                          value={
+                            insertion?.account === account &&
+                            page?.kind === "channel" &&
+                            page.id === insertion.channelId
+                              ? insertion
+                              : null
+                          }
+                        >
+                          <ConversationStrip
+                            key={account}
+                            current={conversation}
+                            columns={columns}
+                          />
+                        </PreparedDraft>
                       </BotPrompt>
                     ) : (
                       <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
@@ -341,7 +357,15 @@ function Layout({ backend }: { backend: Backend }) {
             onSettings={() => setSettingsSection("appearance")}
           />
         </MeetingProvider>
-        <CommandPalette backend={backend} onSettings={() => setSettingsSection("appearance")} />
+        <CommandPalette
+          backend={backend}
+          onSettings={(section = "appearance") => setSettingsSection(section)}
+          onDraft={(draft) => {
+            if (!account) return;
+            setInsertion({ ...draft, account, done: () => setInsertion(null) });
+            actor.send({ type: "selectChannel", channelId: draft.channelId });
+          }}
+        />
         <SettingsDialog
           backend={backend}
           signIn={signIn}

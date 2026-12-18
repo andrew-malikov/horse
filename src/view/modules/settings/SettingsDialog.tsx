@@ -2,7 +2,17 @@ import { Row } from "./Row";
 import { Checkbox } from "@view/components/ui/checkbox";
 import { Providers } from "./Providers";
 import type { Backend } from "@view/backend";
-import { Bot, Plug, Bell, MessagesSquare, Bug, Palette, Server, X } from "lucide-react";
+import {
+  Bot,
+  Plug,
+  Bell,
+  MessagesSquare,
+  Bug,
+  Palette,
+  Server,
+  GitPullRequest,
+  X,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { defaultAutoSettleDays, defaultUserAgent, type Theme } from "@domain/settings";
@@ -26,6 +36,7 @@ const sections = [
   { id: "threads", label: "Threads", icon: MessagesSquare },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "mattermost", label: "Mattermost", icon: Server },
+  { id: "gitlab", label: "GitLab", icon: GitPullRequest },
   { id: "providers", label: "Providers", icon: Bot },
   { id: "mcp", label: "MCP", icon: Plug },
   { id: "advanced", label: "Advanced", icon: Bug },
@@ -176,6 +187,8 @@ export function SettingsDialog({
                   />
                 </Row>
               </Card>
+            ) : section.id === "gitlab" ? (
+              <GitLab backend={backend} savedServer={settings.gitlabServer ?? ""} />
             ) : section.id === "providers" ? (
               <Providers backend={backend} />
             ) : section.id === "mcp" ? (
@@ -211,9 +224,22 @@ export function SettingsDialog({
                     />
                   </Row>
                   <Row
+                    id="reviewMcp"
+                    title="GitLab reviews"
+                    description="Let local agents manage review presets and prepare review requests from GitLab merge request links."
+                  >
+                    <Checkbox
+                      id="reviewMcp"
+                      checked={!!settings.reviewMcp}
+                      onCheckedChange={(checked) =>
+                        send({ type: "preferences", preferences: { reviewMcp: checked === true } })
+                      }
+                    />
+                  </Row>
+                  <Row
                     id="spaceMcp"
                     title="Spaces and threads"
-                    description="Let local agents create, edit and delete spaces, list joined channels, read followed thread previews, and move, tag and settle threads."
+                    description="Let local agents create, edit and delete spaces, list, create and edit channel routing rules, list joined channels, read followed thread previews, and move, tag and settle threads."
                   >
                     <Checkbox
                       id="spaceMcp"
@@ -414,6 +440,128 @@ export function SettingsDialog({
         </SheetClose>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function GitLab({ backend, savedServer }: { backend: Backend; savedServer: string }) {
+  const { send } = AppActor.useActorRef();
+  const [server, setServer] = useState(savedServer);
+  const [token, setToken] = useState("");
+  const [clear, setClear] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    const address = server.trim().replace(/\/+$/, "");
+    if (server.trim()) {
+      const url = URL.canParse(address) ? new URL(address) : null;
+      if (
+        !url ||
+        !/^https:\/\//i.test(address) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+      ) {
+        setError("Enter an HTTPS server URL without credentials, query or fragment.");
+        return;
+      }
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const value = clear ? "" : token.trim() || undefined;
+      await backend.gitlab(
+        value === undefined ? { server: address } : { server: address, token: value },
+      );
+      send({ type: "preferences", preferences: { gitlabServer: address } });
+      setServer(address);
+      setToken("");
+      setClear(false);
+      setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save GitLab settings.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+      onChange={() => {
+        setSaved(false);
+        setError("");
+      }}
+    >
+      <Card>
+        <Row
+          id="gitlabServer"
+          title="GitLab server"
+          description="Use HTTPS. Leave blank and save to remove the server and token."
+        >
+          <Input
+            id="gitlabServer"
+            type="url"
+            placeholder="https://gitlab.com"
+            className="h-8 w-full @lg:w-60"
+            disabled={saving}
+            value={server}
+            onChange={(event) => {
+              setServer(event.target.value);
+              setToken("");
+              setClear(false);
+            }}
+          />
+        </Row>
+        <Row
+          id="gitlabToken"
+          title="Access token (optional)"
+          description="Leave blank to keep the saved token for this server. Changing servers removes it."
+        >
+          <Input
+            id="gitlabToken"
+            type="password"
+            autoComplete="new-password"
+            className="h-8 w-full @lg:w-60"
+            disabled={saving || clear || !server.trim()}
+            value={token}
+            onChange={(event) => setToken(event.target.value)}
+          />
+        </Row>
+        {savedServer && server === savedServer && (
+          <Row
+            id="clearGitlabToken"
+            title="Remove saved token"
+            description="Keep the server without a token."
+          >
+            <Checkbox
+              id="clearGitlabToken"
+              checked={clear}
+              disabled={saving}
+              onCheckedChange={(checked) => {
+                setClear(checked === true);
+                setToken("");
+                setSaved(false);
+                setError("");
+              }}
+            />
+          </Row>
+        )}
+        <div className="flex items-center gap-2 py-4">
+          <p role="status" className={cn("flex-1 text-xs", error && "text-destructive")}>
+            {error || (saved && "Saved")}
+          </p>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </Card>
+    </form>
   );
 }
 

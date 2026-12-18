@@ -1,3 +1,4 @@
+import { gitlabServer, type GitLabSettings, type ReviewPreset } from "@domain/reviews";
 import {
   emptyHistory,
   recentHistory,
@@ -35,6 +36,7 @@ import { migrate } from "./migrations";
 
 // The session cookies live in the OS keychain, never in the database file.
 const cookiesKey = { service: "dev.horse.app", name: "mattermost-cookies" };
+const gitlabKey = { service: cookiesKey.service, name: "gitlab-token" };
 type Cookies = Pick<Connection, "token" | "session" | "antibot">;
 const noCookies: Cookies = { token: "", session: "", antibot: "" };
 
@@ -115,6 +117,22 @@ export function openStore(path: string) {
   };
   return {
     routing,
+    reviewPresets: (owner: string): ReviewPreset[] => JSON.parse(get("reviews:" + owner) ?? "[]"),
+    saveReviews: (owner: string, presets: ReviewPreset[]) =>
+      set("reviews:" + owner, JSON.stringify(presets)),
+    gitlabServer: () => get("gitlabServer") ?? "",
+    gitlabToken: async (server: string) => {
+      const secret = JSON.parse((await secrets.get(gitlabKey)) ?? "null");
+      return secret?.server === server ? String(secret.token) : "";
+    },
+    gitlab: async ({ server: input, token }: GitLabSettings) => {
+      const server = gitlabServer(input);
+      if (server && token?.trim())
+        await secrets.set({ ...gitlabKey, value: JSON.stringify({ server, token: token.trim() }) });
+      else if (!server || token !== undefined || server !== get("gitlabServer"))
+        await secrets.delete(gitlabKey);
+      set("gitlabServer", server);
+    },
     notificationHistory: ({ owner, history }: HistoryRequest): NotificationHistory => {
       const key = "notifications:" + owner;
       const saved = history ?? JSON.parse(get(key) ?? "null") ?? emptyHistory;
@@ -187,6 +205,8 @@ export function openStore(path: string) {
       ...codexRuntime(),
       statusMcp: get("statusMcp") === "true",
       spaceMcp: get("spaceMcp") === "true",
+      reviewMcp: get("reviewMcp") === "true",
+      gitlabServer: get("gitlabServer") ?? "",
       channelMcp: get("channelMcp") === "true",
       theme: (get("theme") as Theme | undefined) ?? "dark",
       sounds: get("sounds") !== "false",
@@ -207,15 +227,16 @@ export function openStore(path: string) {
     }),
     setPreferences: (preferences: Partial<Preferences>) => {
       for (const [key, value] of Object.entries(preferences))
-        set(
-          key,
-          key === "collapsedChannelCategories" ||
-            key === "channelOrder" ||
-            key === "aiModels" ||
-            key === "aiEfforts"
-            ? JSON.stringify(value)
-            : String(value),
-        );
+        if (key !== "gitlabServer")
+          set(
+            key,
+            key === "collapsedChannelCategories" ||
+              key === "channelOrder" ||
+              key === "aiModels" ||
+              key === "aiEfforts"
+              ? JSON.stringify(value)
+              : String(value),
+          );
     },
     setConnection: async ({ server, userAgent, token, session, antibot }: Connection) => {
       if (token || session || antibot)

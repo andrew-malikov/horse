@@ -10,7 +10,9 @@ import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/ev
 import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
 import { installAdapter, installedAdapters, routingOptions } from "./acp";
-import { channelServer, serveChannels, spaceTools, statusTools } from "./mcp";
+import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "./mcp";
+import { reviewRequest, type Reviews } from "@domain/reviews";
+import { mergeRequestTitle, previewMR } from "./gitlab";
 import { connections } from "./connection";
 import type { Question } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
@@ -58,19 +60,33 @@ const {
   ),
 );
 
+const reviews: Reviews = async (request) => {
+  const { owner } = await mattermost();
+  const server = store.gitlabServer();
+  return reviewRequest(
+    request,
+    store.reviewPresets(owner),
+    (next) => store.saveReviews(owner, next),
+    server,
+    async (mr) => mergeRequestTitle(server, mr, await store.gitlabToken(server)),
+  );
+};
+
 const mcpDirectory = join(homedir(), ".horse", channel);
 let stopMcp: (() => void) | undefined;
 let channelMcp = !!settings.channelMcp;
 let statusMcp = !!settings.statusMcp;
 let spaceMcp = !!settings.spaceMcp;
+let reviewMcp = !!settings.reviewMcp;
 function enableMcp() {
   stopMcp?.();
   stopMcp = undefined;
-  if (channelMcp || spaceMcp || statusMcp)
+  if (channelMcp || spaceMcp || statusMcp || reviewMcp)
     stopMcp = serveChannels(mcpDirectory, () => {
       const server = channelServer(channelMcp ? mattermost : undefined);
       if (statusMcp) statusTools(server, mattermost, () => rpc.send.profileChanged(undefined));
       if (spaceMcp) spaceTools(server, mattermost, () => rpc.send.spacesChanged(undefined));
+      if (reviewMcp) reviewTools(server, reviews);
       return server;
     });
 }
@@ -115,11 +131,13 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         if (
           preferences.channelMcp !== undefined ||
           preferences.spaceMcp !== undefined ||
+          preferences.reviewMcp !== undefined ||
           preferences.statusMcp !== undefined
         ) {
           statusMcp = preferences.statusMcp ?? statusMcp;
           channelMcp = preferences.channelMcp ?? channelMcp;
           spaceMcp = preferences.spaceMcp ?? spaceMcp;
+          reviewMcp = preferences.reviewMcp ?? reviewMcp;
           enableMcp();
         }
         if (preferences.debug !== undefined) setDebug(preferences.debug);
@@ -142,6 +160,12 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       setCustomStatus: async (p) => (await mattermost()).setCustomStatus(p),
       // Forgets the login here only: it is the browser's, so revoking it would sign that out too.
       logout,
+      gitlab: store.gitlab,
+      previewMR: async (href) => {
+        const server = store.gitlabServer();
+        return previewMR(server, href, await store.gitlabToken(server));
+      },
+      reviews,
       spaceRules: async (rules) => (await mattermost()).spaceRules(rules),
       spaces: async (change) => (await mattermost()).spaces(change),
       counts: async () => (await mattermost()).counts(),

@@ -687,6 +687,7 @@ export async function connectMattermost(
   );
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
+    owner,
     mailOwner: isChatZone(url) ? owner : undefined,
     online: () => updates.online,
     resume: updates.resume,

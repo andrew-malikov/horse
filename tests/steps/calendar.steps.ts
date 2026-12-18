@@ -123,6 +123,7 @@ Then("the pending meeting appears below the daily agenda in the sidebar", async 
   const agenda = page.getByRole("region", { name: "Daily agenda" });
   const pending = page.getByRole("region", { name: "Meetings", exact: true });
   await expect(pending.getByRole("button", { name: "Connect" })).toBeVisible();
+  await agenda.scrollIntoViewIfNeeded();
   const [agendaBounds, pendingBounds, toolbar] = await Promise.all([
     agenda.boundingBox(),
     pending.boundingBox(),

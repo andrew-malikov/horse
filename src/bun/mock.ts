@@ -1,3 +1,10 @@
+import {
+  gitlabServer,
+  reviewRequest,
+  type GitLabSettings,
+  type ReviewPreset,
+  type ReviewRequest,
+} from "@domain/reviews";
 import type { InboxRequest } from "@domain/mail";
 import { originalPreview } from "@domain/file";
 import {
@@ -305,6 +312,7 @@ export function mockBackend(
   ];
 
   let rules: SpaceRule[] = [];
+  let presets: ReviewPreset[] = [];
   let spaces: Space[] = [...defaultSpaces];
   const viewed = new Map<string, number>();
   const interactions = new Map<string, number>();
@@ -419,6 +427,26 @@ export function mockBackend(
       };
     },
     settings: async () => settings,
+    previewMR: async (_href: string) => ({
+      title: "Example merge request",
+      files: "3",
+      lines: { added: 28, removed: 7 },
+      pipeline: "success",
+      approvals: 2,
+    }),
+    gitlab: async ({ server }: GitLabSettings) => {
+      settings = { ...settings, gitlabServer: gitlabServer(server) };
+    },
+    reviews: (request: ReviewRequest) =>
+      reviewRequest(
+        request,
+        presets,
+        (next) => {
+          presets = next;
+        },
+        settings.gitlabServer ?? "",
+        async () => "Example merge request",
+      ),
     setPreferences: async (preferences: Partial<Preferences>) => {
       settings = { ...settings, ...preferences };
     },

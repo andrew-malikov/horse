@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { parseMR } from "@domain/reviews";
 import { doublePress } from "@shared/double-press";
 import { selectedThread } from "@view/inbox";
 import { AppActor } from "@view/app-machine";
@@ -28,22 +29,26 @@ import {
 import { ThreadCollection } from "./ThreadCollection";
 import { GlobalSearch } from "./GlobalSearch";
 import { FrequentThreads } from "./FrequentThreads";
+import { Reviews } from "./Reviews";
 
 /** Opens on a double Shift press. */
 export function CommandPalette({
   backend,
   onSettings,
+  onDraft,
 }: {
   backend: Backend;
-  onSettings: () => void;
+  onSettings: (section?: "appearance" | "gitlab") => void;
+  onDraft: (draft: { channelId: string; text: string }) => void;
 }) {
   const [page, setPage] = useState<
-    "commands" | "search" | "Saved" | "Drafts" | { threadId: string } | null
+    "commands" | "reviews" | "search" | "Saved" | "Drafts" | { threadId: string } | null
   >(null);
   const [command, setCommand] = useState("");
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
+  const server = AppActor.useSelector((s) => s.context.settings.gitlabServer);
   const canSearch = AppActor.useSelector((s) => s.context.me !== null && s.matches("ready"));
   const { send } = AppActor.useActorRef();
   const moving = page !== null && typeof page === "object";
@@ -100,7 +105,16 @@ export function CommandPalette({
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={collection ?? (searching ? "Search Mattermost" : moving ? "Move thread" : undefined)}
+      title={
+        collection ??
+        (page === "reviews"
+          ? "Send MR to review"
+          : searching
+            ? "Search Mattermost"
+            : moving
+              ? "Move thread"
+              : undefined)
+      }
       description={
         collection
           ? "Search or select items. Escape returns to commands."
@@ -110,7 +124,7 @@ export function CommandPalette({
               ? "Choose a destination space."
               : undefined
       }
-      shouldFilter={!searching && !collection}
+      shouldFilter={!searching && !collection && page !== "reviews"}
       onCommandKeyDown={
         page === "commands"
           ? (event) => {
@@ -132,12 +146,24 @@ export function CommandPalette({
           : undefined
       }
       onEscapeKeyDown={(event) => {
-        if (!searching && !collection) return;
+        if (!searching && !collection && page !== "reviews") return;
         event.preventDefault();
+        if (page === "reviews") setCommand("");
         setPage("commands");
       }}
     >
-      {collection ? (
+      {page === "reviews" ? (
+        <Reviews
+          reviews={backend.reviews}
+          server={server}
+          initialUrl={command}
+          onSettings={run(() => onSettings("gitlab"))}
+          onDraft={(draft) => {
+            onDraft(draft);
+            close();
+          }}
+        />
+      ) : collection ? (
         <ThreadCollection
           kind={collection}
           backend={backend}
@@ -190,7 +216,10 @@ export function CommandPalette({
           <CommandInput
             placeholder="Type a command…"
             value={command}
-            onValueChange={setCommand}
+            onValueChange={(value) => {
+              setCommand(value);
+              if (canSearch && server && parseMR(server, value.trim())) setPage("reviews");
+            }}
             onKeyDown={(event) => {
               if (
                 canSearch &&
@@ -237,16 +266,23 @@ export function CommandPalette({
                 )}
               </CommandGroup>
             )}
-            {/* shortcut: workflows are placeholders that only close the palette; wire them to the agent harness. */}
             <CommandGroup heading="Workflows">
               <CommandItem onSelect={run()}>
                 <Rocket />
                 Deploy
               </CommandItem>
-              <CommandItem onSelect={run()}>
-                <GitPullRequest />
-                Send MR to review
-              </CommandItem>
+              {canSearch && (
+                <CommandItem
+                  keywords={["GitLab", "merge request", "presets"]}
+                  onSelect={() => {
+                    setCommand("");
+                    setPage("reviews");
+                  }}
+                >
+                  <GitPullRequest />
+                  Send MR to review
+                </CommandItem>
+              )}
             </CommandGroup>
             {canSearch && (
               <CommandGroup heading="Threads">

@@ -45,6 +45,8 @@ export type Preferences = {
   readonly autoSettleDays?: number;
   readonly statusMcp?: boolean;
   readonly spaceMcp?: boolean;
+  readonly reviewMcp?: boolean;
+  readonly gitlabServer?: string;
   readonly channelMcp?: boolean;
   readonly aiRouting?: boolean;
   readonly aiProvider?: "codex" | "claude";

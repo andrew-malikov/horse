@@ -38,7 +38,14 @@ type ChannelSelection = {
   toggle: (id: string, shift: boolean) => void;
 };
 
-export function ChannelList({ setChannelMuted }: Pick<Backend, "setChannelMuted">) {
+export function ChannelList({
+  setChannelMuted,
+  query,
+  setQuery,
+}: Pick<Backend, "setChannelMuted"> & {
+  query: string;
+  setQuery: (query: string) => void;
+}) {
   const { selection, select, toggleItem } = useSelection();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -51,7 +58,6 @@ export function ChannelList({ setChannelMuted }: Pick<Backend, "setChannelMuted"
   const details =
     detailsId && categories?.flatMap((c) => c.channels).find((ch) => ch.id === detailsId);
   const { send } = AppActor.useActorRef();
-  const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
 
   const term = query.trim().toLowerCase();
@@ -110,7 +116,7 @@ export function ChannelList({ setChannelMuted }: Pick<Backend, "setChannelMuted"
         <div className="relative min-w-0 flex-1">
           <Search
             aria-hidden="true"
-            className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4"
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 size-4"
           />
           <Input
             ref={input}
@@ -132,7 +138,7 @@ export function ChannelList({ setChannelMuted }: Pick<Backend, "setChannelMuted"
               variant="ghost"
               size="icon-xs"
               aria-label="Clear filter"
-              className="absolute top-1 right-1"
+              className="absolute top-1/2 right-1.5 -translate-y-1/2"
               onClick={() => {
                 setQuery("");
                 input.current?.focus();

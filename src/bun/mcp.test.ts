@@ -3,7 +3,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client4 } from "@mattermost/client";
 import { organizer } from "../mattermost/organize";
-import { channelServer, serveChannels, spaceTools, statusTools } from "./mcp";
+import type { ReviewRequest } from "@domain/reviews";
+import { channelServer, reviewTools, serveChannels, spaceTools, statusTools } from "./mcp";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connectMattermost } from "../mattermost/connect";
@@ -151,6 +152,23 @@ it("routes 100 recent Guest threads over the local socket and rejects stale batc
       description: "Handoffs",
       tags: ["ops"],
     });
+    const rule = { channelIds: ["ops"], spaceId: space.id };
+    await call("create_space_rule", rule);
+    const other = await call("create_space", { name: "Other" });
+    await call("create_space_rule", { ...rule, spaceId: other.id });
+    const [, second] = await call("list_space_rules");
+    const reordered = await call("edit_space_rule", { ruleId: second.ruleId, position: 1 });
+    expect(reordered).toMatchObject([{ ...rule, spaceId: other.id }, rule]);
+    await expect(
+      call("edit_space_rule", { ruleId: second.ruleId, spaceId: space.id }),
+    ).rejects.toThrow("changed rule");
+    await expect(
+      call("edit_space_rule", { ruleId: reordered[0].ruleId, channelIds: ["outside"] }),
+    ).rejects.toThrow("joined channels");
+    await expect(call("create_space_rule", { ...rule, spaceId: "guest" })).rejects.toThrow("Guest");
+    expect(await call("list_space_rules")).toEqual(reordered);
+    await call("delete_space", { spaceId: other.id });
+    expect(await call("list_space_rules")).toMatchObject([rule]);
     store.tag("105", ["@oncall"]);
     const edits = page.threads.map(({ id }: { id: string }) => ({
       threadId: id,
@@ -188,6 +206,52 @@ it("routes 100 recent Guest threads over the local socket and rejects stale batc
     account.close();
     void fixture.stop(true);
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("manages review presets and returns only the unsent draft for a preview", async () => {
+  const server = channelServer();
+  const fields = {
+    name: "Ops",
+    channelId: "ops",
+    mentions: ["sam"],
+    template: "{{title}} {{url}}",
+  };
+  const preset = { ...fields, id: "p1" };
+  const url = "https://gitlab.example.com/team/repo/-/merge_requests/1";
+  const draft = { channelId: "ops", text: "@sam Fix " + url };
+  const requests: ReviewRequest[] = [];
+  reviewTools(server, async (request) => {
+    requests.push(request);
+    return { presets: [preset], draft: request.action === "prepare" ? draft : undefined };
+  });
+  const [agent, horse] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "fixture", version: "1" });
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    client.callTool({ name, arguments: args });
+  try {
+    await server.connect(horse);
+    await client.connect(agent);
+    expect((await call("edit_review_preset", fields)).isError).toBe(true);
+    expect((await call("create_review_preset", fields)).isError).toBeFalsy();
+    expect((await call("list_review_presets")).content).toEqual([
+      { type: "text", text: JSON.stringify([preset]) },
+    ]);
+    const edited = { ...preset, name: "Team" };
+    expect((await call("edit_review_preset", edited)).isError).toBeFalsy();
+    const preview = await call("prepare_review", { id: preset.id, url });
+    expect(preview.content).toEqual([{ type: "text", text: JSON.stringify(draft) }]);
+    expect((await call("delete_review_preset", { id: preset.id })).isError).toBeFalsy();
+    expect(requests).toEqual([
+      { action: "save", preset: fields },
+      { action: "list" },
+      { action: "save", preset: edited },
+      { action: "prepare", id: preset.id, url },
+      { action: "delete", id: preset.id },
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
   }
 });
 

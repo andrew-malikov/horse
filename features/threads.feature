@@ -143,6 +143,10 @@ Feature: Read and reply in threads
     When I filter channels for "  DES  "
     Then I see the channel "design"
     And I do not see the channel "agents"
+    When I show the "Spaces" list
+    And I show the "Channels" list
+    Then I see the channel "design"
+    And I do not see the channel "agents"
     When I filter channels for "no-such-channel"
     Then I see "No matching channels" in the channel list
     When I clear the channel filter

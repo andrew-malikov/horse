@@ -1,4 +1,20 @@
 import { expect, it } from "vitest";
+import { $getRoot, createEditor } from "lexical";
+import { $appendDraft } from "./PreparedDraft";
+
+it("inserts multiline review text after the existing draft without a leading blank line", () => {
+  const editor = createEditor();
+  editor.update(
+    () => {
+      $appendDraft("unfinished");
+      $appendDraft("@reviewer\nPlease review");
+    },
+    { discrete: true },
+  );
+  expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe(
+    "unfinished\n\n@reviewer\nPlease review",
+  );
+});
 
 import { findEmoji } from "./useEmojiSearch";
 

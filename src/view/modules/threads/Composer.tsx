@@ -28,7 +28,15 @@ import {
   TextNode,
 } from "lexical";
 import { ArrowUp, ArrowUpRight, Paperclip, Pencil, X } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
@@ -40,6 +48,7 @@ import { ComposerTools, DeliveryOptions } from "./ComposerTools";
 import { MeetingSuggestions } from "./Meeting";
 import { usePostAction } from "./MessageActions";
 import { emptyDraft, useDraft, type ReplyDraft, type UpdateDraft } from "./useDraft";
+import { PreparedDraft, $appendDraft } from "./PreparedDraft";
 
 type FindUsers = (term: string) => Promise<MentionUser[]>;
 type ComposerProps = {
@@ -452,6 +461,7 @@ function MessageInput({
       <SendOnEnter onSend={submit} />
       <Editable editable={!disabled} />
       {reply && <RememberDraft revision={draft.revision} updateDraft={reply.updateDraft} />}
+      {reply && !disabled && <InsertDraft id={reply.typingId} />}
       {edit && (
         <>
           <AutoFocusPlugin defaultSelection="rootEnd" />
@@ -467,6 +477,19 @@ function MessageInput({
     </LexicalComposer>
   );
 }
+function InsertDraft({ id }: { id: string }) {
+  const [editor] = useLexicalComposerContext();
+  const insertion = useContext(PreparedDraft);
+  const applied = useRef<typeof insertion>(null);
+  useEffect(() => {
+    if (!insertion || insertion.channelId !== id || applied.current === insertion) return;
+    applied.current = insertion;
+    editor.update(() => $appendDraft(insertion.text), { discrete: true });
+    insertion.done();
+  }, [editor, id, insertion]);
+  return null;
+}
+
 function RememberDraft({ revision, updateDraft }: { revision: number; updateDraft: UpdateDraft }) {
   const [editor] = useLexicalComposerContext();
   const lastRevision = useRef(revision);

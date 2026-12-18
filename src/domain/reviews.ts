@@ -1,0 +1,102 @@
+export type ReviewPreset = {
+  id: string;
+  name: string;
+  channelId: string;
+  mentions: string[];
+  template: string;
+};
+export type ReviewRequest =
+  | { action: "list" }
+  | { action: "save"; preset: Omit<ReviewPreset, "id"> & { id?: string } }
+  | { action: "delete"; id: string }
+  | { action: "prepare"; id: string; url: string };
+export type ReviewResult = { presets: ReviewPreset[]; draft?: { channelId: string; text: string } };
+export type Reviews = (request: ReviewRequest) => Promise<ReviewResult>;
+export type GitLabSettings = { server: string; token?: string };
+
+export function gitlabServer(input: string) {
+  if (!input.trim()) return "";
+  const url = URL.parse(input.trim());
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+    throw new Error("Enter an HTTPS GitLab server URL without credentials, query or fragment.");
+  return url.origin + url.pathname.replace(/\/+$/, "");
+}
+
+export function parseMR(server: string, input: string) {
+  const base = URL.parse(server);
+  const url = URL.parse(input.trim());
+  if (
+    !base ||
+    base.protocol !== "https:" ||
+    !url ||
+    url.origin !== base.origin ||
+    url.username ||
+    url.password
+  )
+    return null;
+  const prefix = base.pathname.replace(/\/+$/, "") + "/";
+  if (!url.pathname.startsWith(prefix)) return null;
+  const match = /^((?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/([1-9]\d*)(?:\/.*)?$/.exec(
+    url.pathname.slice(prefix.length),
+  );
+  if (!match) return null;
+  const project = match[1]!;
+  const iid = match[2]!;
+  return {
+    project,
+    iid,
+    repo: project.split("/").at(-1)!,
+    url: base.origin + prefix + project + "/-/merge_requests/" + iid,
+  };
+}
+
+export type MergeRequest = NonNullable<ReturnType<typeof parseMR>>;
+
+export async function reviewRequest(
+  request: ReviewRequest,
+  presets: ReviewPreset[],
+  save: (next: ReviewPreset[]) => void,
+  server: string,
+  title: (mr: MergeRequest) => Promise<string>,
+): Promise<ReviewResult> {
+  if (request.action === "list") return { presets };
+  const id = request.action === "save" ? request.preset.id : request.id;
+  const existing = presets.find((p) => p.id === id);
+  if (id !== undefined && !existing) throw new Error("Review preset no longer exists.");
+  if (request.action === "prepare") {
+    const mr = parseMR(server, request.url);
+    if (!mr) throw new Error("Paste a merge request link from your configured GitLab server.");
+    const { template, mentions, channelId } = existing!;
+    const handles = mentions.map((name) => "@" + name).join(" ");
+    const values = { ...mr, handles, title: template.includes("{{title}}") ? await title(mr) : "" };
+    const placed = template.includes("{{handles}}");
+    const message = handles && !placed ? "{{handles}} " + template : template;
+    const body = message.replace(
+      /\{\{(title|repo|url|handles)\}\}/g,
+      (_, key: "title" | "repo" | "url" | "handles") => values[key],
+    );
+    return {
+      presets,
+      draft: { channelId, text: placed && !handles ? body.trim() : body },
+    };
+  }
+  let next = presets.filter((p) => p.id !== id);
+  if (request.action === "save") {
+    const { name, channelId, template, mentions } = request.preset;
+    if (!name.trim() || !channelId.trim() || !template.trim())
+      throw new Error("Enter a name, channel and message template.");
+    const users = [...new Set(mentions.map((user) => user.trim().replace(/^@/, "")))];
+    if (users.some((user) => !/^[\w.-]+$/.test(user)))
+      throw new Error("Enter valid Mattermost usernames.");
+    const preset = {
+      id: id ?? crypto.randomUUID(),
+      name: name.trim(),
+      channelId: channelId.trim(),
+      template,
+      mentions: users,
+    };
+    next = existing ? presets.map((p) => (p.id === id ? preset : p)) : [...presets, preset];
+  }
+  save(next);
+  return { presets: next };
+}

@@ -192,6 +192,7 @@ export function Sidebar({
     for (const threadId of items) send({ type: "place", threadId, place: { space, settled } });
     select(null);
   };
+  const [channelQuery, setChannelQuery] = useState("");
   const list = mail ? "mail" : calendar ? "calendar" : meet ? "meet" : previous;
   const connected = AppActor.useSelector((s) => s.matches("ready"));
   // The new space's name field shows on top of the list while true.
@@ -355,7 +356,13 @@ export function Sidebar({
             onCreated={() => setCreating(false)}
           />
         )}
-        {list === "channels" && <ChannelList setChannelMuted={backend.setChannelMuted} />}
+        {list === "channels" && (
+          <ChannelList
+            setChannelMuted={backend.setChannelMuted}
+            query={channelQuery}
+            setQuery={setChannelQuery}
+          />
+        )}
       </SidebarContent>
     </SidebarRoot>
   );

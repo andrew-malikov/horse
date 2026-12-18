@@ -19,6 +19,7 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.15.0",
     "@effect/platform-node": "4.1.5",
+    "@gitbeaker/rest": "^44.1.10",
     "@lexical/react": "^0.54.0",
     "@mattermost/client": "^11.9.0",
     "@mattermost/types": "^11.9.0",

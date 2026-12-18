@@ -58,6 +58,13 @@ it.each([false, true])("fades a card excerpt only past 128 characters (%s)", (ov
   expect(html).not.toContain("Z");
 });
 
+it("separates quoted lines from the reply in a message card", () => {
+  const html = renderToStaticMarkup(
+    createElement(MarkdownPreview, { text: "> one\n> **two**\n\nreply", excerpt: true }),
+  );
+  expect(html).toMatch(/role="blockquote"[^>]*>one\n<strong>two<\/strong><\/span>reply/);
+});
+
 it("keeps a pipeline report aligned and fades before a partial results row", () => {
   const title = "✅ wms-csharp-web-icargo-inbound: pipeline 2026-12-09 15:20:09 rsharafutdinovi";
   const html = renderToStaticMarkup(

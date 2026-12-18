@@ -1,3 +1,5 @@
+import type { MRPreview } from "@domain/gitlab";
+import type { GitLabSettings, Reviews } from "@domain/reviews";
 import type { Inbox, InboxRequest, MailBody } from "@domain/mail";
 import { type HistoryRequest, type NotificationHistory } from "@domain/notifications";
 import type { MeetingAction, MeetingResult, MeetingRoom } from "@domain/meeting";
@@ -69,6 +71,9 @@ export type Backend = {
   readonly setStatus: (params: { status: Status; dndUntil?: number }) => Promise<Profile>;
   readonly setCustomStatus: (params: { status?: CustomStatus }) => Promise<Profile>;
   readonly logout: () => Promise<void>;
+  readonly gitlab: (params: GitLabSettings) => Promise<void>;
+  readonly previewMR: (href: string) => Promise<MRPreview>;
+  readonly reviews: Reviews;
   readonly spaceRules: (rules?: SpaceRule[]) => Promise<SpaceRule[]>;
   readonly spaces: (change?: SpaceChange) => Promise<Space[]>;
   readonly counts: () => Promise<SpaceCounts>;
@@ -158,6 +163,7 @@ export const ConversationServices = createContext<Pick<
   | "draft"
   | "mentionPeople"
   | "users"
+  | "previewMR"
   | "retryQuote"
 > | null>(null);
 

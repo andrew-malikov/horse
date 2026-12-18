@@ -4,8 +4,17 @@ import { createBdd } from "playwright-bdd";
 const { When, Then } = createBdd();
 
 When("I press Shift twice", async ({ page }) => {
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+  // Let startup rendering finish before the 400 ms double-press window starts.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
   await page.keyboard.press("Shift");
   await page.keyboard.press("Shift");
+  await expect(page.getByPlaceholder("Type a command…")).toBeVisible();
 });
 
 When("I run the command {string}", async ({ page }, name: string) => {

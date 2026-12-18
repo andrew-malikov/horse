@@ -29,6 +29,7 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { Avatar } from "./Avatar";
 import { CodeBlock } from "./CodeBlock";
+import { MergeRequestLink } from "./MergeRequestLink";
 import { MeetingLink } from "./Meeting";
 import { mentionPerson } from "./mention-people";
 import { QuickLook } from "./QuickLook";
@@ -165,6 +166,7 @@ const QuoteLinks = createContext<
 
 function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   const links = useContext(QuoteLinks);
+  const services = useContext(ConversationServices);
   const { href, children } = props;
   const meeting = parseMeetingLink(href);
   if (meeting) {
@@ -196,6 +198,16 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
       {...props}
     />
   );
+  if (services && href?.includes("/-/merge_requests/")) {
+    return (
+      <MergeRequestLink
+        key={href}
+        href={href}
+        fallback={link}
+        label={children === href ? undefined : children}
+      />
+    );
+  }
   if (!links || !href) return link;
   const quote = quoteForLink(links.quotes, href);
   if (!quote) return link;
@@ -414,6 +426,9 @@ function QuoteLink({
   );
 }
 
+const quoteStyle =
+  "text-muted-foreground relative pl-3.5 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:rounded-full before:bg-border";
+
 const components: Components = {
   h1: styled("h1", "text-xl font-semibold"),
   h2: styled("h2", "text-lg font-semibold"),
@@ -426,10 +441,7 @@ const components: Components = {
   pre: CodeBlock,
   ul: styled("ul", "list-disc pl-5"),
   ol: styled("ol", "list-decimal pl-5"),
-  blockquote: styled(
-    "blockquote",
-    "text-muted-foreground relative pl-3.5 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:rounded-full before:bg-border",
-  ),
+  blockquote: styled("blockquote", quoteStyle),
   table: styled("table", "block overflow-x-auto text-sm"),
   th: styled("th", "border px-2 py-1 text-left font-semibold"),
   td: styled("td", "border px-2 py-1"),
@@ -476,6 +488,9 @@ const excerptHeading = styled("strong", "font-semibold");
 // The card is an inline link in a paragraph, so its table uses phrasing elements with table roles.
 const excerptComponents: Components = {
   code,
+  blockquote: styled("span", `block my-2 first:mt-0 last:mb-0 ${quoteStyle}`, {
+    role: "blockquote",
+  }),
   h1: excerptHeading,
   h2: excerptHeading,
   h3: excerptHeading,
@@ -553,6 +568,13 @@ const clipExcerpt = () => (tree: HtmlRoot) => {
         truncated = true;
         return false;
       }
+      if (node.tagName === "blockquote") {
+        // Drop serialization whitespace around the quoted paragraphs, keeping line breaks inside.
+        node.children = node.children.filter(
+          (child, i, children) =>
+            child.type !== "text" || child.value !== "\n" || (i > 0 && i < children.length - 1),
+        );
+      }
       if (tableLayout.has(node.tagName)) {
         // Markdown inserts newlines between cells and rows for HTML serialization.
         node.children = node.children.filter((child) => child.type !== "text");
@@ -567,7 +589,9 @@ const clipExcerpt = () => (tree: HtmlRoot) => {
       node.type === "text" &&
       node.value === "\n" &&
       [siblings[index - 1], siblings[index + 1]].some(
-        (neighbor) => neighbor?.type === "element" && neighbor.tagName === "table",
+        (neighbor) =>
+          neighbor?.type === "element" &&
+          (neighbor.tagName === "table" || neighbor.tagName === "blockquote"),
       )
     )
       return false;
