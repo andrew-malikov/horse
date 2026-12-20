@@ -442,7 +442,14 @@ const components: Components = {
   ul: styled("ul", "list-disc pl-5"),
   ol: styled("ol", "list-decimal pl-5"),
   blockquote: styled("blockquote", quoteStyle),
-  table: styled("table", "block overflow-x-auto text-sm"),
+  table: ({ node: _node, ...props }) => (
+    <div className="markdown-table scroll-fade-x overflow-x-auto">
+      <table
+        className="w-max text-sm [overflow-wrap:break-word] [&_td]:max-w-[40ch] [&_th]:max-w-[40ch]"
+        {...props}
+      />
+    </div>
+  ),
   th: styled("th", "border px-2 py-1 text-left font-semibold"),
   td: styled("td", "border px-2 py-1"),
   span,
@@ -467,7 +474,7 @@ export function Markdown({
     [quotes, text, channelId, compactQuotes],
   );
   return (
-    <div className="flex flex-col gap-2 text-sm [overflow-wrap:anywhere]">
+    <div className="markdown flex flex-col gap-2 text-sm [overflow-wrap:anywhere]">
       <QuoteLinks value={quoteLinks}>
         <ReactMarkdown
           remarkPlugins={[...plugins, mentions, emojiShortcodes(emojis)]}
@@ -501,7 +508,7 @@ const excerptComponents: Components = {
     <span className="block max-w-full overflow-x-auto py-1">
       <span
         role="table"
-        className="table max-w-full border-collapse text-[0.875em] whitespace-normal"
+        className="table w-max [overflow-wrap:break-word] [&_[role=cell]]:max-w-[40ch] border-collapse text-[0.875em] whitespace-normal"
         {...props}
       />
     </span>

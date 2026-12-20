@@ -67,6 +67,7 @@ export type Preferences = {
   readonly hidden: readonly string[];
   /** Leaves out the spaces with no threads in the shown list. */
   readonly hideEmpty: boolean;
+  readonly showRecentPeople: boolean;
 };
 
 export type Settings = Connection &

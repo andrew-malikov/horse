@@ -43,7 +43,7 @@ export function MeetingLink({ href, compact = false }: { href: string; compact?:
       {compact && feedback && (
         <span
           aria-live="polite"
-          className="bg-popover text-popover-foreground absolute top-full z-20 rounded-lg p-2 text-xs shadow"
+          className="bg-popover text-popover-foreground absolute bottom-full z-20 rounded-lg p-2 text-xs shadow"
         >
           {feedback}
         </span>

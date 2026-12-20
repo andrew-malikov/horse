@@ -1,5 +1,5 @@
-import { MergeRequestApprovals, MergeRequests } from "@gitbeaker/rest";
-import type { MRPreview } from "@domain/gitlab";
+import { MergeRequestApprovals, MergeRequests, Users } from "@gitbeaker/rest";
+import type { MRApproval, MRPreview } from "@domain/gitlab";
 import { parseMR, type MergeRequest } from "@domain/reviews";
 
 function options(host: string, token: string) {
@@ -36,6 +36,17 @@ export async function previewMR(server: string, href: string, token: string): Pr
       ? requests.allDiffs(mr.project, iid, { perPage: 100, maxPages: 1 }).catch(() => undefined)
       : undefined,
   ]);
+  let approvedByMe;
+  if (token && data.state === "opened" && approval) {
+    if (typeof approval.user_has_approved === "boolean") {
+      approvedByMe = approval.user_has_approved;
+    } else if (approval.approved_by?.length) {
+      const me = await new Users(config).showCurrentUser().catch(() => undefined);
+      if (me) approvedByMe = approval.approved_by.some(({ user }) => user.id === me.id);
+    } else if (approval.approved_by) {
+      approvedByMe = false;
+    }
+  }
   let lines;
   if (
     diffs &&
@@ -54,9 +65,25 @@ export async function previewMR(server: string, href: string, token: string): Pr
   }
   return {
     title: data.title,
+    state: data.state,
+    approvedByMe,
+    approvalSha: token && data.state === "opened" ? data.sha : undefined,
     files,
     lines,
     pipeline: (data.head_pipeline ?? data.pipeline)?.status,
     approvals: approval?.approved_by?.length,
   };
+}
+
+export async function setMRApproval(
+  server: string,
+  { href, sha, approved }: MRApproval,
+  token: string,
+) {
+  const mr = parseMR(server, href);
+  if (!mr || !token || !sha) throw new Error("Cannot approve this merge request.");
+  const approvals = new MergeRequestApprovals(options(server, token));
+  const iid = Number(mr.iid);
+  if (approved) await approvals.approve(mr.project, iid, { sha });
+  else await approvals.unapprove(mr.project, iid);
 }

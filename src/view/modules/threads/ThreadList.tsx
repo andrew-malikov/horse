@@ -67,6 +67,7 @@ import { cn } from "@view/lib/tw";
 import { SpaceChoices } from "./ThreadSpace";
 import { TodayCalendar } from "../calendar/Calendar";
 import { MeetSidebar } from "./Meeting";
+import { Avatar } from "./Avatar";
 import { ChannelList } from "./ChannelList";
 import { formatAge } from "./format";
 import { MarkdownPreview } from "./Markdown";
@@ -192,6 +193,7 @@ export function Sidebar({
     for (const threadId of items) send({ type: "place", threadId, place: { space, settled } });
     select(null);
   };
+  const [unmuted, setUnmuted] = useState(false);
   const [channelQuery, setChannelQuery] = useState("");
   const list = mail ? "mail" : calendar ? "calendar" : meet ? "meet" : previous;
   const connected = AppActor.useSelector((s) => s.matches("ready"));
@@ -359,6 +361,8 @@ export function Sidebar({
         {list === "channels" && (
           <ChannelList
             setChannelMuted={backend.setChannelMuted}
+            unmuted={unmuted}
+            setUnmuted={setUnmuted}
             query={channelQuery}
             setQuery={setChannelQuery}
           />
@@ -388,7 +392,7 @@ function SettledToggle() {
 /** Which spaces the list shows: each one but Guest by hand, or every empty one at once. */
 function SpacesMenu() {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
-  const { hidden, hideEmpty } = AppActor.useSelector((s) => s.context.settings);
+  const { hidden, hideEmpty, showRecentPeople } = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
   // Stays open, so several can be switched in a row.
   const keepOpen = (e: Event) => e.preventDefault();
@@ -420,6 +424,16 @@ function SpacesMenu() {
           ))}
         </DropdownMenuGroup>
         <DropdownMenuGroup className="mt-1 border-t pt-1">
+          <DropdownMenuCheckboxItem
+            checked={showRecentPeople}
+            disabled={hidden.includes(recent.id)}
+            onSelect={keepOpen}
+            onCheckedChange={(checked) =>
+              send({ type: "preferences", preferences: { showRecentPeople: checked } })
+            }
+          >
+            People in recents
+          </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem
             checked={hideEmpty}
             onSelect={keepOpen}
@@ -534,7 +548,8 @@ function useSpaceToggle(space: string) {
 
 function RecentChannels() {
   const categories = AppActor.useSelector((s) => s.context.channels);
-  const channels = recentChannels(categories);
+  const showPeople = AppActor.useSelector((s) => s.context.settings.showRecentPeople);
+  const channels = recentChannels(categories, showPeople);
   const selected = AppActor.useSelector((s) =>
     s.context.page?.kind === "channel" ? s.context.page.id : undefined,
   );
@@ -566,6 +581,13 @@ function RecentChannels() {
                 aria-current={selected === channel.id}
                 onClick={() => send({ type: "selectChannel", channelId: channel.id })}
               >
+                {channel.kind === "Direct message" && (
+                  <Avatar
+                    name={channel.name}
+                    src={channel.avatar}
+                    className="size-[18px] text-[10px]"
+                  />
+                )}
                 <span className="truncate">{channel.name}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>

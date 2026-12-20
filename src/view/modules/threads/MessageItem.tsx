@@ -214,7 +214,7 @@ export function MessageItem({
                   className={cn(
                     "mt-2 flex items-start gap-2",
                     scrollFiles
-                      ? "scroll-fade-x -ms-15.5 -me-5 overflow-x-auto ps-15.5 pe-5 pb-1 *:shrink-0"
+                      ? "message-files scroll-fade-x overflow-x-auto pb-1 *:shrink-0"
                       : "flex-wrap",
                   )}
                 >
@@ -306,7 +306,7 @@ function MessageBody({ children }: { children: ReactNode }) {
             setFull(true);
         }}
       >
-        <div ref={measure} className="flex flex-col">
+        <div ref={measure} className="message-body flex flex-col">
           {children}
         </div>
       </div>

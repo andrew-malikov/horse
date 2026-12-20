@@ -16,6 +16,8 @@ import {
   CommandList,
   CommandShortcut,
 } from "@view/components/ui/command";
+import type { Backend } from "@view/backend";
+import { ReviewMentions } from "./ReviewMentions";
 import { Input } from "@view/components/ui/input";
 import { Textarea } from "@view/components/ui/textarea";
 
@@ -23,12 +25,14 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 export function Reviews({
   reviews,
+  users,
   initialUrl,
   server,
   onDraft,
   onSettings,
 }: {
   reviews: ReviewService;
+  users: Backend["users"];
   initialUrl: string;
   server?: string;
   onDraft: (draft: { channelId: string; text: string }) => void;
@@ -176,19 +180,7 @@ export function Reviews({
               </span>
             </label>
           </div>
-          <label className="grid gap-1.5 text-xs font-medium">
-            <span>
-              Mentions <span className="font-normal text-muted-foreground">· Optional</span>
-            </span>
-            <Input
-              name="mentions"
-              placeholder="@alice, @bob"
-              defaultValue={preset?.mentions.map((user) => "@" + user).join(", ")}
-            />
-            <span className="font-normal text-muted-foreground">
-              Insert Handles to place mentions. Without {"{{handles}}"}, they appear at the start.
-            </span>
-          </label>
+          <ReviewMentions users={users} mentions={preset?.mentions} />
           <div className="grid gap-1.5">
             <label htmlFor="review-template" className="text-xs font-medium">
               Message template

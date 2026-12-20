@@ -220,6 +220,7 @@ export function openStore(path: string) {
       autoSettle: get("autoSettle") !== "false",
       autoSettleDays: autoSettleDays(),
       hideEmpty: get("hideEmpty") === "true",
+      showRecentPeople: get("showRecentPeople") !== "false",
       server: get("server") ?? "",
       userAgent: get("userAgent") ?? "",
       ...noCookies,

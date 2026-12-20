@@ -340,6 +340,7 @@ export function mockBackend(
     channelOrder: [],
     hidden: [],
     hideEmpty: false,
+    showRecentPeople: true,
     server: "",
     token: "",
     session: "",
@@ -427,6 +428,7 @@ export function mockBackend(
       };
     },
     settings: async () => settings,
+    setMRApproval: async () => {},
     previewMR: async (_href: string) => ({
       title: "Example merge request",
       files: "3",
@@ -629,6 +631,7 @@ export function mockBackend(
             lastViewedAt: viewed.get(channel.id),
             lastAt: Math.max(channel.lastAt, interactions.get(channel.id) ?? 0),
             direct: true,
+            kind: "Direct message",
             mentions: 0,
             muted: mutedChannels.has(channel.id),
           })),

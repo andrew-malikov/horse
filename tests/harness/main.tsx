@@ -29,6 +29,7 @@ declare global {
     horseLogout: Host["logout"];
     horseRoutingOptions: NonNullable<Host["routingOptions"]>;
     horseGitlab: Host["gitlab"];
+    horseSetMRApproval: Host["setMRApproval"];
     horsePreviewMR: Host["previewMR"];
     horseReviews: Host["reviews"];
     horseSpaceRules: Host["spaceRules"];
@@ -95,6 +96,7 @@ const app = (
       logout: () => window.horseLogout(),
       routingOptions: (model) => window.horseRoutingOptions(model),
       gitlab: (params) => window.horseGitlab(params),
+      setMRApproval: (params) => window.horseSetMRApproval(params),
       previewMR: (href) => window.horsePreviewMR(href),
       reviews: (request) => window.horseReviews(request),
       spaceRules: (rules) => window.horseSpaceRules(rules),

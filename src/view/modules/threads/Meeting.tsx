@@ -450,12 +450,8 @@ function MeetingSuggestion({
   );
 }
 
-export function MeetingHeaderControls({ id }: { id: string }) {
-  const selection = useContext(MeetingSelection);
+function MeetingWindowControls({ id }: Pick<Meeting, "id">) {
   const { send } = AppActor.useActorRef();
-  const session = selection?.sessions.get(id);
-  if (!session) return null;
-
   return (
     <>
       <Button
@@ -468,9 +464,7 @@ export function MeetingHeaderControls({ id }: { id: string }) {
       >
         <Minimize2 aria-hidden="true" />
       </Button>
-      <OpenMeetingInBrowser href={session.meeting.href} className="size-8" />
-      <CopyMeetingLink compact href={session.meeting.href} />
-      <LeaveMeeting id={id} compact />
+      <LeaveMeeting id={id} />
     </>
   );
 }
@@ -489,13 +483,7 @@ export function MeetingHeaderStatus({ id }: { id: string }) {
   );
 }
 
-export function MeetingSurfaces({
-  visibleId,
-  header,
-}: {
-  visibleId?: string;
-  header: HTMLDivElement | null;
-}) {
+export function MeetingSurfaces({ visibleId }: { visibleId?: string }) {
   const selection = useContext(MeetingSelection);
   const pin = selection?.pin;
   const visiblePhase = visibleId ? selection?.sessions.get(visibleId)?.phase : undefined;
@@ -526,7 +514,6 @@ export function MeetingSurfaces({
           requests={requests}
           key={id}
           sidebar={id === (visibleId ?? selection?.pinnedId) ? (selection?.sidebar ?? null) : null}
-          header={id === visibleId ? header : null}
           visible={id === visibleId}
           pip={floating && active && pinned === session}
           session={session}
@@ -539,18 +526,17 @@ export function MeetingSurfaces({
 function MeetingSurface({
   requests,
   sidebar,
-  header,
   visible,
   pip,
   session,
 }: {
   sidebar: HTMLDivElement | null;
-  header: HTMLDivElement | null;
   requests: HTMLDivElement | null;
   visible: boolean;
   pip: boolean;
   session: MeetingSession;
 }) {
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const selection = useContext(MeetingSelection);
   if (!selection) return null;
   const { attempt, room, error, meeting } = session;
@@ -559,7 +545,7 @@ function MeetingSurface({
       aria-label="Meeting"
       inert={!visible}
       className={cn(
-        "bg-background relative flex min-h-0 flex-1 flex-col",
+        "bg-background @container relative flex min-h-0 flex-1 flex-col",
         !visible && "pointer-events-none invisible absolute inset-0",
       )}
     >
@@ -571,7 +557,7 @@ function MeetingSurface({
             pip={pip ? session : undefined}
             session={session}
             room={room}
-            header={header}
+            footer={visible ? footer : null}
             sidebar={sidebar}
             onEvent={(event) => selection.receive(meeting.id, attempt, event)}
           />
@@ -590,6 +576,25 @@ function MeetingSurface({
             </div>
           )}
         </div>
+      )}
+      {visible && (
+        <footer
+          role="group"
+          aria-label="Call actions"
+          className="grid shrink-0 grid-cols-2 items-center gap-2 px-3 py-2 @min-[36rem]:grid-cols-[1fr_auto_1fr] [&_button]:size-11 [&_svg]:size-5!"
+        >
+          <div className="flex gap-1">
+            <OpenMeetingInBrowser href={meeting.href} />
+            <CopyMeetingLink compact href={meeting.href} />
+          </div>
+          <div
+            ref={setFooter}
+            className="flex flex-wrap items-center justify-center gap-1 @max-[36rem]:col-span-2 @max-[36rem]:row-start-1 @max-[36rem]:empty:hidden"
+          />
+          <div className="flex justify-end gap-1">
+            <MeetingWindowControls id={meeting.id} />
+          </div>
+        </footer>
       )}
     </section>
   );

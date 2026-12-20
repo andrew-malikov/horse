@@ -28,12 +28,7 @@ import { useTheme } from "./modules/settings/theme";
 import { ThreadHeader } from "./modules/threads/ThreadHeader";
 import { ConversationStrip, useConversationColumns } from "./modules/threads/ConversationStrip";
 import { PreparedDraft, type DraftInsertion } from "./modules/threads/PreparedDraft";
-import {
-  MeetingHeaderControls,
-  MeetingHeaderStatus,
-  MeetingProvider,
-  MeetingSurfaces,
-} from "./modules/threads/Meeting";
+import { MeetingHeaderStatus, MeetingProvider, MeetingSurfaces } from "./modules/threads/Meeting";
 import { SavedPostsProvider } from "./modules/threads/SavedPosts";
 import { Sidebar } from "./modules/threads/ThreadList";
 import { LookUpMention } from "./modules/threads/QuickLook";
@@ -133,7 +128,6 @@ export function App({ backend }: { backend: Backend }) {
 
 function Layout({ backend }: { backend: Backend }) {
   const { meetingRoom } = backend;
-  const [meetingHeader, setMeetingHeader] = useState<HTMLDivElement | null>(null);
   const [calendarHeader, setCalendarHeader] = useState<HTMLDivElement | null>(null);
   const [workspaceSidebar, setWorkspaceSidebar] = useState<HTMLDivElement | null>(null);
   const actor = AppActor.useActorRef();
@@ -234,40 +228,21 @@ function Layout({ backend }: { backend: Backend }) {
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
             <main ref={measureWorkspace} className="relative flex min-w-0 flex-1 flex-col">
               {/* Titlebar: macOS draws the window buttons over the left padding. */}
-              <header
-                className={`@container relative flex shrink-0 items-center pl-20 text-sm font-semibold select-none ${meetingPage ? "min-h-10 flex-wrap" : "h-10"}`}
-              >
+              <header className="@container relative flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
                 <div className="electrobun-webkit-app-region-drag absolute top-0 left-0 h-10 w-20" />
                 {!showConnectPrompt && (
                   <div className="electrobun-webkit-app-region-no-drag mr-2 flex shrink-0 items-center">
                     <PageHistoryButtons />
-                    {meetingPage && <MeetingHeaderControls id={page.id} />}
                   </div>
                 )}
                 {showWindowTitle &&
                   (page?.kind === "thread" && name ? (
                     <ThreadHeader chat={page} name={name} />
                   ) : (
-                    <span
-                      className={
-                        calendarPage
-                          ? "truncate @max-[34rem]:sr-only"
-                          : meetingPage
-                            ? "truncate max-w-[calc(100cqw-35rem)] @max-[40rem]:sr-only"
-                            : "truncate"
-                      }
-                    >
+                    <span className={calendarPage ? "truncate @max-[34rem]:sr-only" : "truncate"}>
                       {name ?? "Horse"}
                     </span>
                   ))}
-                {meetingPage && (
-                  <div
-                    ref={setMeetingHeader}
-                    role="group"
-                    aria-label="Call actions"
-                    className="electrobun-webkit-app-region-no-drag mx-2 flex shrink-0 flex-wrap items-center gap-1 @max-[40rem]:order-last @max-[40rem]:mx-0 @max-[40rem]:basis-full @max-[40rem]:justify-center"
-                  />
-                )}
                 {calendarPage ? (
                   <div ref={setCalendarHeader} className="min-w-0 flex-1" />
                 ) : (
@@ -338,10 +313,7 @@ function Layout({ backend }: { backend: Backend }) {
                       <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
                     )}
                   </div>
-                  <MeetingSurfaces
-                    header={meetingHeader}
-                    visibleId={meetingPage ? page.id : undefined}
-                  />
+                  <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
                 </>
               )}
               {error && (

@@ -44,6 +44,7 @@ export const defaults: Settings = {
   channelOrder: [],
   hidden: [],
   hideEmpty: false,
+  showRecentPeople: true,
   server: "",
   token: "",
   session: "",

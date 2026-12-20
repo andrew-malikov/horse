@@ -139,6 +139,13 @@
   background: linear-gradient(transparent, var(--sidebar-border), transparent);
 }
 
+/* Reach the pane edges while keeping content aligned with the message at rest.
+   The start inset includes the avatar and gap as well as the pane padding. */
+.message-body > .markdown > .markdown-table,
+.message-files {
+  @apply -ms-15.5 -me-5 ps-15.5 pe-5;
+}
+
 .scroll-fade,
 .scroll-fade-x {
   animation:

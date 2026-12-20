@@ -81,6 +81,7 @@ const start = (
           channelOrder: [],
           hidden: [],
           hideEmpty: false,
+          showRecentPeople: true,
           server: "s",
           token: "t",
           session: "",

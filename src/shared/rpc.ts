@@ -1,4 +1,4 @@
-import type { MRPreview } from "@domain/gitlab";
+import type { MRApproval, MRPreview } from "@domain/gitlab";
 import type { GitLabSettings, ReviewRequest, ReviewResult } from "@domain/reviews";
 import type { Inbox, InboxRequest, MailBody } from "@domain/mail";
 import { type HistoryRequest, type NotificationHistory } from "@domain/notifications";
@@ -87,6 +87,7 @@ export type HorseRPC = {
       logout: { params: void; response: void };
       /** Applies the change, if any; answers with every space in order. */
       gitlab: { params: GitLabSettings; response: void };
+      setMRApproval: { params: MRApproval; response: void };
       previewMR: { params: string; response: MRPreview };
       reviews: { params: ReviewRequest; response: ReviewResult };
       spaceRules: { params: SpaceRule[] | undefined; response: SpaceRule[] };

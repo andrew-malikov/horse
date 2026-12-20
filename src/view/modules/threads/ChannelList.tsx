@@ -1,4 +1,13 @@
-import { BellOff, ChevronRight, Ellipsis, Search, Square, SquareCheck, X } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  ChevronRight,
+  Ellipsis,
+  Search,
+  Square,
+  SquareCheck,
+  X,
+} from "lucide-react";
 import { type DragEvent, useId, useMemo, useRef, useState } from "react";
 
 import type { Category, ListedChannel } from "@domain/thread";
@@ -42,7 +51,11 @@ export function ChannelList({
   setChannelMuted,
   query,
   setQuery,
+  unmuted,
+  setUnmuted,
 }: Pick<Backend, "setChannelMuted"> & {
+  unmuted: boolean;
+  setUnmuted: (value: boolean) => void;
   query: string;
   setQuery: (query: string) => void;
 }) {
@@ -61,12 +74,15 @@ export function ChannelList({
   const input = useRef<HTMLInputElement>(null);
 
   const term = query.trim().toLowerCase();
-  const shown = term
+  const filtering = !!term || unmuted;
+  const shown = filtering
     ? categories?.flatMap(({ name, channels }) => {
-        const matches = channels.filter((channel) =>
-          [channel.name, channel.slug, channel.id].some((value) =>
-            value?.toLowerCase().includes(term),
-          ),
+        const matches = channels.filter(
+          (channel) =>
+            (!unmuted || !channel.muted) &&
+            [channel.name, channel.slug, channel.id].some((value) =>
+              value?.toLowerCase().includes(term),
+            ),
         );
         return matches.length ? [{ name, channels: matches }] : [];
       })
@@ -74,7 +90,7 @@ export function ChannelList({
 
   function visibleChannels() {
     return shown?.flatMap(({ name, channels }) =>
-      !term && collapsed.includes(name) ? [] : channels.map((channel) => channel.id),
+      !filtering && collapsed.includes(name) ? [] : channels.map((channel) => channel.id),
     );
   }
 
@@ -148,6 +164,16 @@ export function ChannelList({
             </Button>
           )}
         </div>
+        <Button
+          variant={unmuted ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-pressed={unmuted}
+          aria-label="Unmuted channels only"
+          title={unmuted ? "Show all channels" : "Show unmuted channels only"}
+          onClick={() => setUnmuted(!unmuted)}
+        >
+          <Bell />
+        </Button>
         {!selection && (
           <Button
             variant="ghost"
@@ -196,7 +222,7 @@ export function ChannelList({
             key={category.name}
             category={category}
             picking={picking}
-            filtering={Boolean(term)}
+            filtering={filtering}
             onDetails={setDetailsId}
             moveCategory={(name, gap) => {
               const names = shown.map((c) => c.name);
@@ -216,7 +242,7 @@ export function ChannelList({
         ))}
         {shown?.length === 0 && (
           <p role="status" className="text-muted-foreground px-3 py-4 text-sm">
-            {term ? "No matching channels" : "No channels"}
+            {filtering ? "No matching channels" : "No channels"}
           </p>
         )}
       </div>

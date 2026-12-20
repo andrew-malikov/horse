@@ -201,10 +201,14 @@ export function channelActivity(categories: readonly Category[] = []) {
   return { unread, mentions };
 }
 
-export function recentChannels(categories: readonly Category[] = []) {
+export function recentChannels(categories: readonly Category[] = [], showPeople = true) {
+  let people = 0;
+  let channels = 0;
   return categories
     .flatMap((category) => category.channels)
     .filter((channel) => !channel.muted && channel.lastAt > 0)
     .sort((a, b) => b.lastAt - a.lastAt)
-    .slice(0, 7);
+    .filter((channel) =>
+      channel.kind === "Direct message" ? showPeople && ++people <= 3 : ++channels <= 7,
+    );
 }

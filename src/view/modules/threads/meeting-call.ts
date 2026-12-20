@@ -19,7 +19,7 @@ export function useCall(
   const [call, setCall] = useState<ConferenceCall>();
   const [, refresh] = useReducer((n) => n + 1, 0);
   const [error, setError] = useState("");
-  const [panel, setPanel] = useState<"chat" | "people" | undefined>("chat");
+  const [panel, setPanel] = useState<"chat" | "people" | "focus" | undefined>("chat");
   const [sounds, setSounds] = useState(true);
   const [reaction, setReaction] = useState("");
   const [messages, setMessages] = useState<MeetingMessage[]>([]);

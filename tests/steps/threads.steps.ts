@@ -427,12 +427,13 @@ When("I open the unread meeting chat", async ({ page }) => {
   await currentMeeting(page).getByRole("button", { name: "Meeting chat · 3 unread" }).click();
 });
 
-Then("the meeting chat opens with a browser link in the header", async ({ page }) => {
+Then("the meeting chat opens with a browser link in the call controls", async ({ page }) => {
   await expect(meetingPage(page)).toBeVisible();
   await expect(meetSidebar(page).getByText("Hello 3")).toBeVisible();
-  await expect(
-    page.locator("main > header").getByRole("link", { name: "Open in browser" }),
-  ).toHaveAttribute("href", meetingUrl);
+  await expect(callActions(page).getByRole("link", { name: "Open in browser" })).toHaveAttribute(
+    "href",
+    meetingUrl,
+  );
 });
 
 Then("I can use chat alongside the full meeting", async ({ page }) => {
@@ -567,6 +568,33 @@ Then("I can share and stop sharing my screen", async ({ page }) => {
   await expect(peerScreen).toHaveCount(0);
   await expect(stage.getByText("You · Screen")).toBeHidden();
 });
+Then(
+  "I can focus on the speaker and shared screen with other videos in the sidebar",
+  async ({ page }) => {
+    const stage = meetingPage(page);
+    const toggle = meetSidebar(page).getByRole("button", { name: "Focus mode" });
+    const cards = meetSidebar(page).getByRole("complementary", { name: "Participant videos" });
+    await toggle.click();
+    await expect(stage.getByTitle("Alice Liddell", { exact: true })).toBeVisible();
+    await expect(cards.getByTitle("You", { exact: true })).toBeVisible();
+    await expect(stage.getByTitle("You", { exact: true })).toBeHidden();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-speaker")));
+    await expect(stage.getByTitle("Bob Smith", { exact: true })).toBeVisible();
+    await cards.getByTitle("Alice Liddell", { exact: true }).click();
+    await expect(stage.getByTitle("Alice Liddell", { exact: true })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-share")));
+    await expect(stage.getByTitle("Shared screen")).toBeVisible();
+    await expect(cards.getByTitle("Alice Liddell", { exact: true })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-stop-share")));
+    await expect(stage.getByTitle("Alice Liddell", { exact: true })).toBeVisible();
+    await stage.getByTitle("Alice Liddell", { exact: true }).click();
+    await expect(stage.getByTitle("Bob Smith", { exact: true })).toBeVisible();
+    await toggle.click();
+    await expect(cards).toBeHidden();
+    await expect(stage.getByTitle("You", { exact: true })).toBeVisible();
+  },
+);
+
 Then("I can switch layouts and control recording and summaries", async ({ page }) => {
   const choose = async (name: string) => {
     await callActions(page).getByRole("button", { name: "Meeting options" }).click();
@@ -800,8 +828,12 @@ async function expectPreviousMeetingState(page: Page) {
   );
 }
 
+When("I minimize the meeting", async ({ page }) => {
+  await callActions(page).getByRole("button", { name: "Minimize meeting" }).click();
+});
+
 When("I hang up in the meeting", async ({ page }) => {
-  await page.locator("main > header").getByRole("button", { name: "Leave meeting" }).click();
+  await callActions(page).getByRole("button", { name: "Leave meeting" }).click();
 });
 
 Then("the meeting has ended in Horse", async ({ page }) => {

@@ -3,6 +3,8 @@ import { Checkbox } from "@view/components/ui/checkbox";
 import { Providers } from "./Providers";
 import type { Backend } from "@view/backend";
 import {
+  Minus,
+  Plus,
   Bot,
   Plug,
   Bell,
@@ -60,6 +62,10 @@ export function SettingsDialog({
   const busy = !!signIn.progress;
   const settings = AppActor.useSelector((s) => s.context.settings);
   const days = settings.autoSettleDays ?? defaultAutoSettleDays;
+  function setDays(value: number) {
+    if (value !== days && value >= 1 && Number.isSafeInteger(value))
+      send({ type: "preferences", preferences: { autoSettleDays: value } });
+  }
   const username = AppActor.useSelector(
     (s) => s.matches({ ready: "idle" }) && s.context.me?.username,
   );
@@ -131,25 +137,45 @@ export function SettingsDialog({
                   title="Auto-settle after (days)"
                   description="Days of inactivity before a thread settles. Use the timer in the sidebar to turn auto-settling on or off."
                 >
-                  <Input
-                    id="autoSettleDays"
-                    className="w-24"
-                    type="number"
-                    min={1}
-                    required
-                    defaultValue={days}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") event.currentTarget.blur();
-                    }}
-                    onBlur={({ currentTarget: input }) => {
-                      const value = input.valueAsNumber;
-                      if (!input.validity.valid || !Number.isSafeInteger(value)) {
-                        input.value = String(days);
-                      } else if (value !== days) {
-                        send({ type: "preferences", preferences: { autoSettleDays: value } });
-                      }
-                    }}
-                  />
+                  <div className="flex items-center rounded-md border border-input bg-input/30">
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Decrease days"
+                      disabled={days <= 1}
+                      onClick={() => setDays(days - 1)}
+                    >
+                      <Minus />
+                    </Button>
+                    <Input
+                      key={days}
+                      id="autoSettleDays"
+                      className="w-14 appearance-none border-0 px-1 text-center tabular-nums shadow-none dark:bg-transparent [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      type="number"
+                      min={1}
+                      required
+                      defaultValue={days}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.currentTarget.blur();
+                      }}
+                      onBlur={({ currentTarget: input }) => {
+                        const value = input.valueAsNumber;
+                        if (!input.validity.valid || !Number.isSafeInteger(value)) {
+                          input.value = String(days);
+                        } else setDays(value);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Increase days"
+                      onClick={() => setDays(days + 1)}
+                    >
+                      <Plus />
+                    </Button>
+                  </div>
                 </Row>
                 <Row
                   id="reopenOnMentionsOnly"

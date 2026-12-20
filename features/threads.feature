@@ -231,11 +231,11 @@ Feature: Read and reply in threads
     Then the meeting "Release planning" shows "@alice" and "Can you look at my deploy script?"
     When I connect to "Release planning"
     And I open the full meeting
-    And I click the thread header button "Minimize meeting"
+    And I minimize the meeting
     Then the composer shows the collapsed meeting
     And the thread sheet shows the original message "Can you look at my deploy script?"
     When I open the full meeting
-    And I click the thread header button "Leave meeting"
+    And I hang up in the meeting
     Then the meeting has ended in Horse
 
   Scenario: A minimized meeting shows the speaker and opens unread chat
@@ -245,7 +245,7 @@ Feature: Read and reply in threads
     Then I can adjust the meeting volume while Alice speaks
     And I can toggle my microphone and camera from the suggestion
     When I open the unread meeting chat
-    Then the meeting chat opens with a browser link in the header
+    Then the meeting chat opens with a browser link in the call controls
 
   Scenario: Selecting Meetings opens the active call
     Given the conversation has a MeetZone post and a pasted meeting link
@@ -295,6 +295,13 @@ Feature: Read and reply in threads
     And I open the full meeting
     And I adjust my devices during the call
     Then my meeting preferences are restored after reloading
+
+  Scenario: Focus mode keeps the speaker or shared screen on stage
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I open the full meeting
+    Then I can focus on the speaker and shared screen with other videos in the sidebar
 
   Scenario: Manage the meeting from Horse
     Given the conversation has a MeetZone post and a pasted meeting link
@@ -360,7 +367,7 @@ Feature: Read and reply in threads
     Then only "Release planning" appears in picture-in-picture
     When I open the full meeting "Release planning"
     And I mark the full meeting as open
-    And I click the thread header button "Minimize meeting"
+    And I minimize the meeting
     And I prepare to join "Pasted meeting"
     And I connect to "Pasted meeting"
     Then I am in both "Release planning" and "Pasted meeting"
@@ -369,7 +376,7 @@ Feature: Read and reply in threads
     Then only "Pasted meeting" appears in picture-in-picture
     When I pin the meeting "Release planning"
     And I open the full meeting "Pasted meeting"
-    And I click the thread header button "Minimize meeting"
+    And I minimize the meeting
     Then only "Pasted meeting" appears in picture-in-picture
     When I open the full meeting "Pasted meeting"
     And I hang up in the meeting

@@ -155,6 +155,7 @@ export function CommandPalette({
       {page === "reviews" ? (
         <Reviews
           reviews={backend.reviews}
+          users={backend.users}
           server={server}
           initialUrl={command}
           onSettings={run(() => onSettings("gitlab"))}

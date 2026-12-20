@@ -12,6 +12,8 @@ import {
   Ellipsis,
   Hand,
   LayoutGrid,
+  Focus,
+  Pin,
   MessageSquare,
   Mic,
   MicOff,
@@ -174,14 +176,14 @@ export function MeetingStage({
   pip,
   onEvent,
   sidebar,
-  header,
+  footer,
 }: {
   session: MeetingSession;
   room: MeetingRoom;
   requests: HTMLDivElement | null;
   pip?: MeetingSession;
   onEvent: (event: MeetingEvent) => void;
-  header: HTMLDivElement | null;
+  footer: HTMLDivElement | null;
   sidebar: HTMLDivElement | null;
 }) {
   const {
@@ -245,11 +247,18 @@ export function MeetingStage({
   const active = dominantSpeaker === undefined ? lastSpeaker : dominantSpeaker;
   const desktop = (track: Track) => track.getVideoType() === "desktop" && !track.isMuted();
   const shared = people.find((person) => person.tracks.some(desktop));
+  const focus = panel === "focus" && !!sidebar;
   const focused =
     people.find((p) => p.id === pin) ??
-    (speaker ? (people.find((p) => p.id === active) ?? people[1] ?? people[0]) : undefined);
-  const stage = shared ?? (people.length > 1 ? focused : undefined);
+    (speaker || focus
+      ? (people.find((p) => p.id === active) ?? people[1] ?? people[0])
+      : undefined);
+  const stage = shared ?? (focus || people.length > 1 ? focused : undefined);
   const grid = shared ? people : people.filter((p) => p !== stage);
+  const selectPanel = (next: NonNullable<typeof panel>) => {
+    if (focus) setPin(undefined);
+    setPanel(panel === next ? undefined : next);
+  };
   const alone = people.length === 1 && !shared;
   const action = async (fn: () => Promise<void>) => {
     setMenu(false);
@@ -289,11 +298,12 @@ export function MeetingStage({
                       "))",
                   }
             }
+            aria-pressed={shared ? undefined : pin === id}
             title={screen ? "Shared screen" : name}
             onClick={() => {
               if (!shared) {
                 setPin(pin === id ? undefined : id);
-                setSpeaker(false);
+                if (!focus) setSpeaker(false);
               }
             }}
             className={cn(
@@ -330,6 +340,7 @@ export function MeetingStage({
               />
             )}
             <span className="absolute bottom-2 left-2 flex max-w-[calc(100%-3.5rem)] items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs text-white">
+              {!shared && pin === id && <Pin className="size-3.5" />}
               {raised && <Hand className="size-3.5 text-amber-300" />}
               {muted && !screen && <MicOff className="size-3.5" />}
               <span className="truncate">
@@ -474,13 +485,14 @@ export function MeetingStage({
           <Button
             variant="ghost"
             onClick={() => {
-              setSpeaker(!speaker);
+              if (focus) setPanel(undefined);
+              setSpeaker(!speaker && !focus);
               setPin(undefined);
               setMenu(false);
             }}
           >
-            {speaker ? <LayoutGrid /> : <UserRound />}
-            {speaker ? "Grid view" : "Speaker view"}
+            {speaker || focus ? <LayoutGrid /> : <UserRound />}
+            {speaker || focus ? "Grid view" : "Speaker view"}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={() => void action(() => call.record())}>
             <CircleDot />
@@ -579,7 +591,7 @@ export function MeetingStage({
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col gap-2 p-2">
           {stage && <MeetingGallery items={[tile(stage, shared?.tracks.find(desktop))]} />}
-          {!!grid.length && (
+          {!focus && !!grid.length && (
             <MeetingGallery
               strip={!!stage}
               items={[
@@ -657,7 +669,7 @@ export function MeetingStage({
           </Button>
         </div>
       )}
-      {header && createPortal(actions, header)}
+      {footer && createPortal(actions, footer)}
       {sidebar &&
         createPortal(
           <>
@@ -667,10 +679,13 @@ export function MeetingStage({
                 aria-label="Meeting panels"
                 className="bg-sidebar-accent flex flex-1 items-center rounded-lg p-0.5 [&>button]:flex-1"
               >
+                <Control label="Focus mode" active={focus} click={() => selectPanel("focus")}>
+                  <Focus />
+                </Control>
                 <Control
                   label="Participants"
                   active={panel === "people"}
-                  click={() => setPanel(panel === "people" ? undefined : "people")}
+                  click={() => selectPanel("people")}
                 >
                   <Users />
                   <span className="bg-muted-foreground text-background grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px]">
@@ -680,7 +695,7 @@ export function MeetingStage({
                 <Control
                   label="Meeting chat"
                   active={panel === "chat"}
-                  click={() => setPanel(panel === "chat" ? undefined : "chat")}
+                  click={() => selectPanel("chat")}
                 >
                   <MessageSquare />
                   {unread > 0 && (
@@ -692,8 +707,23 @@ export function MeetingStage({
               </div>
               <Elapsed since={call.joinedAt} />
             </div>
-            {!header && <div className="flex flex-wrap justify-center gap-1 py-1">{actions}</div>}
-            {panel && (
+            {!footer && <div className="flex flex-wrap justify-center gap-1 py-1">{actions}</div>}
+            {focus && (
+              <aside
+                aria-label="Participant videos"
+                className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
+              >
+                {grid.map((person) => {
+                  const card = tile(person);
+                  return (
+                    <div key={card.key} className="aspect-video w-full shrink-0">
+                      {card.content}
+                    </div>
+                  );
+                })}
+              </aside>
+            )}
+            {panel && panel !== "focus" && (
               <aside
                 aria-label={panel === "chat" ? room.chat?.name || "Meeting chat" : "Participants"}
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -732,7 +762,10 @@ export function MeetingStage({
                                 name={p.name}
                                 value={silenced[p.id] ? 0 : Math.round((gains[p.id] ?? 1) * 100)}
                                 onChange={(value) => {
-                                  setSilenced((current) => ({ ...current, [p.id!]: value === 0 }));
+                                  setSilenced((current) => ({
+                                    ...current,
+                                    [p.id!]: value === 0,
+                                  }));
                                   if (value)
                                     setGains((current) => ({ ...current, [p.id!]: value / 100 }));
                                 }}

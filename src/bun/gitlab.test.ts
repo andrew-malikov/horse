@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { previewMR } from "./gitlab";
+import { setMRApproval, previewMR } from "./gitlab";
 
 it("summarizes GitLab changes and keeps the MR when optional stats are unavailable", async () => {
   const host = "https://git.example.org/git";
@@ -39,6 +39,64 @@ it("summarizes GitLab changes and keeps the MR when optional stats are unavailab
     expect(partial.title).toBe("Fix");
     expect(partial.lines).toBeUndefined();
     expect(partial.approvals).toBeUndefined();
+  } finally {
+    fetcher.mockRestore();
+  }
+});
+
+it("only approves the previewed revision on the configured server", async () => {
+  const host = "https://git.example.org";
+  const href = host + "/group/app/-/merge_requests/4";
+  const sha = "a".repeat(40);
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    expect(request.method).toBe("POST");
+    expect(request.url).toContain("/merge_requests/4/approve");
+    expect(await request.json()).toMatchObject({ sha });
+    return Response.json({});
+  });
+  try {
+    await expect(setMRApproval(host, { href, approved: true, sha: "" }, "token")).rejects.toThrow(
+      /Cannot approve/,
+    );
+    await expect(
+      setMRApproval(host, { href: href.replace("git.", "other."), approved: true, sha }, "token"),
+    ).rejects.toThrow(/Cannot approve/);
+    expect(fetcher).not.toHaveBeenCalled();
+    await setMRApproval(host, { href, sha, approved: true }, "token");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    fetcher.mockRestore();
+  }
+});
+
+it("withdraws only the signed-in user's approval and keeps the other reviewers", async () => {
+  const host = "https://git.example.org";
+  const href = host + "/group/app/-/merge_requests/4";
+  const sha = "a".repeat(40);
+  let reviewers = [27, 32];
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/user")) return Response.json({ id: 27 });
+    if (path.endsWith("/approvals"))
+      return Response.json({ approved_by: reviewers.map((id) => ({ user: { id } })) });
+    if (path.endsWith("/merge_requests/4/unapprove") && request.method === "POST") {
+      reviewers = [32];
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ title: "Fix", state: "opened", sha });
+  });
+  try {
+    expect(await previewMR(host, href, "token")).toMatchObject({
+      approvedByMe: true,
+      approvals: 2,
+    });
+    await setMRApproval(host, { href, sha, approved: false }, "token");
+    expect(await previewMR(host, href, "token")).toMatchObject({
+      approvedByMe: false,
+      approvals: 1,
+    });
   } finally {
     fetcher.mockRestore();
   }

@@ -87,6 +87,7 @@ const app = (
       setCustomStatus: (p) => rpc.request.setCustomStatus(p),
       logout: () => rpc.request.logout(),
       gitlab: (params) => rpc.request.gitlab(params),
+      setMRApproval: (params) => rpc.request.setMRApproval(params),
       previewMR: (href) => rpc.request.previewMR(href),
       reviews: (params) => rpc.request.reviews(params),
       spaceRules: (rules) => rpc.request.spaceRules(rules),

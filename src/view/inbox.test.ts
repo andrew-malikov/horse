@@ -38,3 +38,27 @@ it("shows the seven most recent unmuted channels by message time across categori
   expect(result.map((c) => c.id)).toEqual(["9", "7", "6", "5", "4", "3", "2"]);
   expect(recentChannels([{ name: "Channels", channels: channels.slice(0, 1) }])).toEqual([]);
 });
+
+it("keeps people visible alongside busy channels and leaves group chats when people are hidden", () => {
+  const channel = { name: "Chat", muted: false, mentions: 0 };
+  const categories = [
+    {
+      name: "Favorites",
+      channels: [
+        ...Array.from({ length: 7 }, (_, i) => ({ ...channel, id: String(i), lastAt: 10 + i })),
+        { ...channel, id: "group", direct: true, kind: "Group message", lastAt: 20 },
+        ...Array.from({ length: 5 }, (_, i) => ({
+          ...channel,
+          id: "dm" + (i + 1),
+          direct: true,
+          kind: "Direct message",
+          lastAt: i + 1,
+          muted: i === 4,
+        })),
+      ],
+    },
+  ];
+  const chats = ["group", "6", "5", "4", "3", "2", "1"];
+  expect(recentChannels(categories).map((c) => c.id)).toEqual([...chats, "dm4", "dm3", "dm2"]);
+  expect(recentChannels(categories, false).map((c) => c.id)).toEqual(chats);
+});

@@ -12,7 +12,7 @@ import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils"
 import { installAdapter, installedAdapters, routingOptions } from "./acp";
 import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "./mcp";
 import { reviewRequest, type Reviews } from "@domain/reviews";
-import { mergeRequestTitle, previewMR } from "./gitlab";
+import { setMRApproval, mergeRequestTitle, previewMR } from "./gitlab";
 import { connections } from "./connection";
 import type { Question } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
@@ -161,6 +161,10 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       // Forgets the login here only: it is the browser's, so revoking it would sign that out too.
       logout,
       gitlab: store.gitlab,
+      setMRApproval: async (params) => {
+        const server = store.gitlabServer();
+        return setMRApproval(server, params, await store.gitlabToken(server));
+      },
       previewMR: async (href) => {
         const server = store.gitlabServer();
         return previewMR(server, href, await store.gitlabToken(server));
