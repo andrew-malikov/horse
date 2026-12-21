@@ -210,3 +210,21 @@ it("omits the code controls when a bot sends an empty fence", () => {
   expect(html).not.toContain("Copy code");
   expect(html).not.toContain("<pre");
 });
+
+it("renders alert tables with a single divider across all columns", () => {
+  const text =
+    "| | :fire: PROD | :fire: STG |\n|---|\n| P2 | [1](https://x.test) | 0 |\n| P3 | 2 | 4 |";
+  const html = renderToStaticMarkup(createElement(Markdown, { text }));
+  expect(html.match(/<th\b/g)).toHaveLength(3);
+  expect(html.match(/<td\b/g)).toHaveLength(6);
+  expect(html).toContain("🔥 PROD");
+  expect(html).toContain('href="https://x.test"');
+  const preview = renderToStaticMarkup(createElement(MarkdownPreview, { text, excerpt: true }));
+  expect(preview.match(/role="cell"/g)).toHaveLength(6);
+});
+
+it("leaves example tables inside code fences alone", () => {
+  const text = "~~~\n| A | B |\n|---|\n| 1 | 2 |\n~~~";
+  const html = renderToStaticMarkup(createElement(MarkdownPreview, { text }));
+  expect(html).toContain("|---|");
+});

@@ -66,7 +66,7 @@ export function Conversation({
     link: ChatDestination | null;
   } | null>(null);
   const { edit, onEdit, scroller } = useMessageEdit(id, messages);
-  const historyRef = useHistoryScroller(id, scroller, root === undefined);
+  const historyRef = useHistoryScroller(id, scroller, messages?.at(-1), root === undefined);
   const openRoot =
     thread?.conversationId === id &&
     thread.link === link &&
@@ -479,7 +479,7 @@ function Replies({
   });
   const { send } = AppActor.useActorRef();
   const { edit, onEdit, scroller } = useMessageEdit(open ? root.id : undefined, thread);
-  const historyRef = useHistoryScroller(open ? root.id : undefined, scroller);
+  const historyRef = useHistoryScroller(open ? root.id : undefined, scroller, thread?.at(-1));
   useEffect(() => {
     if (open && thread && focused && !fetching && unread !== false)
       send({ type: "readThread", threadId: root.id });

@@ -37,6 +37,32 @@ import { QuickLook } from "./QuickLook";
 // Mattermost, unlike CommonMark, turns a single newline into a line break.
 const plugins = [remarkGfm, remarkBreaks];
 
+// Some Mattermost bots use one divider for the entire table. GFM needs one per column.
+function expandTableDividers(text: string) {
+  if (!/^ *\| *-{3,} *\| *$/m.test(text)) return text;
+
+  const columns = (line: string) => {
+    const row = line.trim();
+    return row.startsWith("|") && row.endsWith("|") ? row.split(/(?<!\\)\|/).length - 2 : 0;
+  };
+  const lines = text.split("\n");
+  let fence = "";
+  for (const [i, line] of lines.entries()) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence) {
+      if (marker?.startsWith(fence) && line.trim() === marker) fence = "";
+    } else if (marker) {
+      fence = marker;
+    } else if (/^ {0,3}\| *-{3,} *\|\s*$/.test(line)) {
+      const width = columns(lines[i - 1] ?? "");
+      if (width > 1 && width === columns(lines[i + 1] ?? "")) {
+        lines[i] = "|---".repeat(width) + "|";
+      }
+    }
+  }
+  return lines.join("\n");
+}
+
 type Emojis = Readonly<Record<string, string>>;
 
 /** Renders server images and standard emoji, leaving unknown shortcodes as text. */
@@ -469,9 +495,10 @@ export function Markdown({
   compactQuotes?: boolean;
   channelId?: string;
 }) {
+  const source = expandTableDividers(text);
   const quoteLinks = useMemo(
-    () => (quotes?.length ? { quotes, source: text, channelId, compactQuotes } : undefined),
-    [quotes, text, channelId, compactQuotes],
+    () => (quotes?.length ? { quotes, source, channelId, compactQuotes } : undefined),
+    [quotes, source, channelId, compactQuotes],
   );
   return (
     <div className="markdown flex flex-col gap-2 text-sm [overflow-wrap:anywhere]">
@@ -481,7 +508,7 @@ export function Markdown({
           urlTransform={urlTransform}
           components={components}
         >
-          {text}
+          {source}
         </ReactMarkdown>
       </QuoteLinks>
     </div>
@@ -662,7 +689,7 @@ export function MarkdownPreview({
       unwrapDisallowed
       components={excerpt ? excerptComponents : { code }}
     >
-      {text}
+      {expandTableDividers(text)}
     </ReactMarkdown>
   );
 }

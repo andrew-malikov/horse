@@ -266,8 +266,8 @@ function Preview({ href, label, mr }: LinkProps & { mr: MergeRequest }) {
                     ? "Unapproving…"
                     : "Approving…"
                   : approved
-                    ? "Unapprove"
-                    : "Approve MR"}
+                    ? "Rethink"
+                    : "Blindprove"}
               </Button>
             )}
           </div>

@@ -1,5 +1,5 @@
 import type { ChatDestination, Message } from "@domain/thread";
-import { useCallback, useLayoutEffect, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { AppActor } from "@view/app-machine";
 
@@ -29,8 +29,23 @@ export function padComposer(element: HTMLElement | null) {
 export function useHistoryScroller(
   id: string | undefined,
   scrollerRef: RefObject<HTMLDivElement | null>,
+  newest: Message | undefined,
   channel = false,
 ) {
+  const previous = useRef<{ id: string; message: Message } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const last = previous.current;
+    previous.current = id && newest ? { id, message: newest } : undefined;
+    if (
+      last &&
+      last.id === id &&
+      newest &&
+      newest.id !== last.message.id &&
+      newest.at >= last.message.at
+    )
+      scrollerRef.current?.scrollTo(0, 0);
+  }, [id, newest, scrollerRef]);
+
   const cursor = AppActor.useSelector((s) => (id ? s.context.older[id] : undefined));
   const { send } = AppActor.useActorRef();
   useLayoutEffect(() => {
@@ -137,7 +152,11 @@ export function useReadingPosition(
     let latest = list.scrollTop >= -1;
     const onScroll = () => {
       // Changing padding can clamp scrollTop without a user scroll.
-      if (stopRestoring && list.scrollTop !== restoredTop && list.scrollHeight === height) {
+      if (
+        stopRestoring &&
+        list.scrollTop !== restoredTop &&
+        (list.scrollTop >= -1 || list.scrollHeight === height)
+      ) {
         stopRestoring();
         stopRestoring = undefined;
       }

@@ -1076,6 +1076,18 @@ Given("a direct message has {int} earlier messages", ({ page }, count: number) =
   });
 });
 
+When("I scroll to the oldest message", async ({ page }) => {
+  const main = page.getByRole("main");
+  await main.locator("[data-history]").evaluate((list) => {
+    list.scrollTop = -list.scrollHeight;
+  });
+  await expect(main.getByText("Earlier message 0", { exact: true })).toBeInViewport();
+});
+
+Then("the message {string} is in view", async ({ page }, text: string) => {
+  await expect(page.getByRole("main").getByText(text, { exact: true })).toBeInViewport();
+});
+
 Then("I can scroll through the entire history without mounting every message", async ({ page }) => {
   const main = page.getByRole("main");
   const rows = main.locator("[data-message-id]");

@@ -452,6 +452,14 @@ Feature: Read and reply in threads
     And I open the channel "alice"
     Then I can scroll through the entire history without mounting every message
 
+  Scenario: A new message brings a conversation back to the latest message
+    Given a direct message has 1000 earlier messages
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I scroll to the oldest message
+    And I reply "On my way"
+    Then the message "On my way" is in view
+
   Scenario: Back restores the reading position in a direct message
     Given a direct message has 40 earlier messages
     When I show the "Channels" list
