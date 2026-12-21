@@ -1,0 +1,170 @@
+import { expect, type Page } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+import { mockBackend } from "@bun/mock";
+import { expectPaneWidth, open } from "./chat";
+
+const { Given, When, Then } = createBdd();
+
+const longFilename = `report_${"abcdef0123456789".repeat(11)}.txt`;
+
+const attachWideImages = async (page: Page, names: string[]) => {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  const files = names.map((name) => ({
+    name,
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="720" height="250"/>'),
+  }));
+  await (await chooser).setFiles(files);
+  await expect(page.getByRole("button", { name: `Remove ${names.at(-1)}` })).toBeVisible();
+};
+
+When("I download {string}", async ({ page }, name) => {
+  await page.getByRole("button", { name: `Download ${name}`, exact: true }).click();
+});
+
+Then("I see {string} was saved to Downloads", async ({ page }, name) => {
+  await expect(page.getByText(`Saved to Downloads as ${name}.`)).toBeVisible();
+});
+
+Given("a channel post has a long attachment name", async ({ page }) => {
+  const backend = mockBackend();
+  await page.setViewportSize({ width: 980, height: 900 });
+  await open(page, {
+    ...backend,
+    posts: async (params) => {
+      const result = await backend.posts(params);
+      const [post, ...rest] = result.messages;
+      if (!post || params.channelId !== "design") return result;
+      return {
+        ...result,
+        messages: [{ ...post, files: [{ id: "long-file", name: longFilename }] }, ...rest],
+      };
+    },
+  });
+});
+
+Then("I can download the attachment without scrolling the channel sideways", async ({ page }) => {
+  const button = page.getByRole("button", { name: `Download ${longFilename}`, exact: true });
+  await expect(button).toBeVisible();
+  const overflow = () =>
+    button.evaluate((element) => {
+      const scroller = element.closest("ol")!.parentElement!;
+      return scroller.scrollWidth - scroller.clientWidth;
+    });
+  expect(await overflow()).toBe(0);
+  await button.click();
+  await expect(page.getByText(`Saved to Downloads as ${longFilename}.`)).toBeVisible();
+  expect(await overflow()).toBe(0);
+});
+
+Then("I can copy the image {string} to the clipboard", async ({ page }, name: string) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => navigator.clipboard.writeText("before copy"));
+  await page.getByRole("button", { name: `Copy image ${name}`, exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const [item] = await navigator.clipboard.read();
+        if (!item?.types.includes("image/png")) return;
+        const image = await createImageBitmap(await item.getType("image/png"));
+        return [image.width, image.height];
+      }),
+    )
+    .toEqual([320, 120]);
+});
+
+When("I open the image {string}", async ({ page }, name: string) => {
+  await page
+    .locator("main")
+    .getByRole("button", { name: `View ${name}` })
+    .click();
+});
+
+When("I toggle the image {string}", async ({ page }, name: string) => {
+  await page.locator("main").getByRole("button", { name, exact: true }).click();
+});
+
+Then("I do not see the image {string}", async ({ page }, name: string) => {
+  await expect(page.locator("main").getByRole("img", { name })).toHaveCount(0);
+});
+
+When("I attach a GIF, a video and a long log", async ({ page }) => {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  await (await chooser).setFiles(["tests/fixtures/animation.gif", "tests/fixtures/clip.webm"]);
+  await expect(page.getByRole("button", { name: "Remove clip.webm" })).toBeVisible();
+  const log = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  await (
+    await log
+  ).setFiles({
+    name: "trace.log",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Started\n" + "x".repeat(2000) + "\n<end>"),
+  });
+  await expect(page.getByRole("button", { name: "Remove trace.log" })).toBeVisible();
+});
+
+Then(
+  "I can expand the animation, play the recording and read the end of the log",
+  async ({ page }) => {
+    const row = page.getByRole("group", { name: "File previews" });
+    await expectPaneWidth(row);
+    const dialog = page.getByRole("dialog");
+    await row.getByRole("button", { name: "View animation.gif" }).click();
+    await expect
+      .poll(() =>
+        dialog
+          .getByRole("img")
+          .evaluate(
+            (image: HTMLImageElement) => image.naturalWidth > 0 && image.width > image.naturalWidth,
+          ),
+      )
+      .toBe(true);
+    await page.keyboard.press("Escape");
+    await row.getByRole("button", { name: "View clip.webm" }).click();
+    await expect
+      .poll(() => dialog.locator("video").evaluate((video: HTMLVideoElement) => video.currentTime))
+      .toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    const log = row.getByRole("button", { name: "View trace.log" });
+    await expect(log).toContainText("Started");
+    await log.click();
+    await expect(dialog).toContainText("<end>");
+  },
+);
+
+When("I send the wide image {string} as a reply", async ({ page }, name: string) => {
+  await attachWideImages(page, [name]);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("button", { name: `View ${name}` })).toBeVisible();
+});
+
+When("I attach the wide images {string} and {string}", async ({ page }, first, second) => {
+  await attachWideImages(page, [first, second]);
+});
+
+Then(
+  "I can scroll from {string} to {string} in one row",
+  async ({ page }, first: string, second: string) => {
+    const row = page.getByLabel("Image previews");
+    const firstImage = row.getByRole("img", { name: first });
+    const secondImage = row.getByRole("img", { name: second });
+    await expect(firstImage).toBeVisible();
+    await expect(secondImage).toBeVisible();
+    await expectPaneWidth(row);
+    const [before, after] = await Promise.all([
+      firstImage.boundingBox(),
+      secondImage.boundingBox(),
+    ]);
+    expect(after!.y).toBe(before!.y);
+    expect(after!.x).toBeGreaterThan(before!.x);
+    await row.press("ArrowRight");
+    await expect.poll(() => row.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  },
+);
+
+Then("I see the image {string} full size", async ({ page }, name: string) => {
+  await expect(page.getByRole("dialog", { name }).getByRole("img", { name })).toBeVisible();
+});

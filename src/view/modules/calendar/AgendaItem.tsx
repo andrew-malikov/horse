@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { Backend } from "@view/backend";
 import { ChevronDown, Video } from "lucide-react";
 import type { CalendarDetails, CalendarEvent, CalendarRange } from "@domain/calendar";
-import { MeetingLink } from "@view/modules/threads/Meeting";
+import { MeetingLink } from "@view/modules/meetings/Meeting";
 
 const invitationComponents: Components = {
   img: ({ alt }) => alt,

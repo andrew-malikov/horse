@@ -1,4 +1,4 @@
-import { ThreadEditor, $prependLink } from "./PreparedDraft";
+import { ThreadEditor, $prependLink } from "../composer/PreparedDraft";
 import type { FileDownload, Message, PostAction } from "@domain/thread";
 import {
   Bookmark,
@@ -12,7 +12,7 @@ import {
   SmilePlus,
   Trash2,
 } from "lucide-react";
-import { useSavedPosts } from "./SavedPosts";
+import { useSavedPosts } from "../saved/SavedPosts";
 import { type RefObject, useContext, useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";

@@ -24,7 +24,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@view/components/ui/pop
 import { Button } from "@view/components/ui/button";
 import { preference, remember } from "@view/preferences";
 import { cn } from "@view/lib/tw";
-import { CalendarMeetings } from "@view/modules/threads/Meeting";
+import { CalendarMeetings } from "@view/modules/meetings/Meeting";
 import { AgendaItem, time, timeRange } from "./AgendaItem";
 import { useEvents } from "./useEvents";
 import { ScheduleMeeting } from "./ScheduleMeeting";

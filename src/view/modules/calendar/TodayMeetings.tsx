@@ -8,7 +8,7 @@ import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { preference, remember } from "@view/preferences";
-import { MeetingLink } from "@view/modules/threads/Meeting";
+import { MeetingLink } from "@view/modules/meetings/Meeting";
 import { timeRange } from "./AgendaItem";
 import { useEvents } from "./useEvents";
 

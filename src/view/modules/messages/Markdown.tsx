@@ -30,7 +30,7 @@ import remarkGfm from "remark-gfm";
 import { Avatar } from "./Avatar";
 import { CodeBlock } from "./CodeBlock";
 import { MergeRequestLink } from "./MergeRequestLink";
-import { MeetingLink } from "./Meeting";
+import { MeetingLink } from "../meetings/Meeting";
 import { mentionPerson } from "./mention-people";
 import { QuickLook } from "./QuickLook";
 

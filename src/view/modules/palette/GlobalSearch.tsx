@@ -6,9 +6,9 @@ import { useLayoutEffect, useRef } from "react";
 import type { SearchResult, SearchSuggestion, SearchTarget } from "@domain/search";
 import type { Backend } from "@view/backend";
 import { CommandGroup, CommandInput, CommandItem, CommandList } from "@view/components/ui/command";
-import { Avatar } from "@view/modules/threads/Avatar";
-import { formatTime } from "@view/modules/threads/format";
-import { MarkdownPreview } from "@view/modules/threads/Markdown";
+import { Avatar } from "@view/modules/messages/Avatar";
+import { formatTime } from "@view/modules/messages/format";
+import { MarkdownPreview } from "@view/modules/messages/Markdown";
 import { completeSearchInput, searchMachine, searchView } from "./search-machine";
 
 const groups = [

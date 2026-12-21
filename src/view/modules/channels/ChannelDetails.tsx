@@ -1,6 +1,6 @@
 import type { ListedChannel } from "@domain/thread";
 import { Sheet, SheetContent, SheetTitle } from "@view/components/ui/sheet";
-import { Avatar } from "./Avatar";
+import { Avatar } from "../messages/Avatar";
 
 export function ChannelDetails({
   channel,

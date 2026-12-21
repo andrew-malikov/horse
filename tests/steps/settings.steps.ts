@@ -1,7 +1,9 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
+import { mockBackend } from "@bun/mock";
+import { open } from "./chat";
 
-const { When, Then } = createBdd();
+const { Given, When, Then } = createBdd();
 
 When("I press Shift twice", async ({ page }) => {
   await expect(page.getByRole("contentinfo")).toBeVisible();
@@ -113,3 +115,22 @@ Then("the connection settings show a signed-in account without errors", async ({
   await expect(dialog.getByText(/Signed in as @/)).toBeVisible();
   await expect(dialog.getByRole("status")).toBeEmpty();
 });
+
+Then(
+  "the {string} command shows a shortcut containing {string}",
+  async ({ page }, command: string, key: string) => {
+    const option = page.getByRole("option", { name: command, exact: true });
+    await expect(option.locator("kbd")).toContainText(key);
+  },
+);
+
+Given("the server rejects the token", ({ page }) =>
+  open(page, {
+    ...mockBackend(),
+    connect: async () => {
+      throw new Error("Invalid token");
+    },
+  }),
+);
+
+Given("Mattermost is not set up", ({ page }) => open(page, mockBackend({ server: "", token: "" })));

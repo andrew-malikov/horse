@@ -5,7 +5,7 @@ import type { FrequentThread } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { CommandGroup, CommandItem } from "@view/components/ui/command";
-import { MarkdownPreview } from "@view/modules/threads/Markdown";
+import { MarkdownPreview } from "@view/modules/messages/Markdown";
 
 export function FrequentThreads({
   frequentThreads,

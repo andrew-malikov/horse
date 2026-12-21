@@ -16,7 +16,7 @@ it("inserts multiline review text after the existing draft without a leading bla
   );
 });
 
-import { findEmoji } from "./useEmojiSearch";
+import { findEmoji } from "../messages/useEmojiSearch";
 
 it("suggests emoji starting with the typed text, whatever its case, before those only containing it", () => {
   const names = findEmoji("Smile").map((e) => e.name);

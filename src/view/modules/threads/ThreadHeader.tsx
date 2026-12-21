@@ -4,8 +4,8 @@ import type { Place } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { selectedThread, type Page } from "@view/inbox";
-import { ThreadBookmark } from "./SavedPosts";
-import { ThreadSpace } from "./ThreadSpace";
+import { ThreadBookmark } from "../saved/SavedPosts";
+import { ThreadSpace } from "../spaces/ThreadSpace";
 
 export function ThreadHeader({
   chat,

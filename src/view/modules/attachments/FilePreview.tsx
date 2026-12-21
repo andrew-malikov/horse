@@ -10,9 +10,9 @@ import {
   DialogTrigger,
 } from "@view/components/ui/dialog";
 import { useConversationServices } from "@view/backend";
-import { CopyButton } from "./CopyButton";
-import { mediaPreviewLimit } from "./format";
-import { DownloadButton } from "./MessageActions";
+import { CopyButton } from "../messages/CopyButton";
+import { mediaPreviewLimit } from "../messages/format";
+import { DownloadButton } from "../messages/MessageActions";
 
 async function imagePng(src: string) {
   const image = new Image();

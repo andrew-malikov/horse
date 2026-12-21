@@ -1,5 +1,14 @@
 import type { Page } from "@playwright/test";
 
+export const meetingId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+export const meetingUrl = `https://chatzone.o3t.ru/meet/${meetingId}`;
+
+export const pendingMeetings = (page: Page) => page.getByRole("list", { name: "Pending meetings" });
+
+export const meetingRow = (page: Page, title: string) =>
+  pendingMeetings(page).getByRole("listitem").filter({ hasText: title });
+
 // Load the packaged SDK and replace the network boundary before Horse calls connect.
 export async function meetingFixture(page: Page, failure?: string) {
   await page.routeWebSocket(/wss:.*meetzone/, (socket) => socket.close());

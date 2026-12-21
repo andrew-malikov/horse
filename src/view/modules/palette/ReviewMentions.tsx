@@ -3,7 +3,7 @@ import type { MentionUser } from "@domain/thread";
 import type { Backend } from "@view/backend";
 import { Input } from "@view/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@view/components/ui/popover";
-import { Avatar } from "../threads/Avatar";
+import { Avatar } from "../messages/Avatar";
 
 function handleAt(input: HTMLInputElement) {
   const { value, selectionStart: caret, selectionEnd } = input;

@@ -1,0 +1,287 @@
+import { expect, type Page } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+import { mockBackend } from "@bun/mock";
+import { open, space, threadButton } from "./chat";
+
+const { Given, When, Then } = createBdd();
+
+async function openSpaceDescription(page: Page, name: string) {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: name + " actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Description & AI…" }).click();
+  return page.getByRole("dialog", { name });
+}
+
+Given("the app is open without providers", async ({ page }) => {
+  const backend = mockBackend();
+  await open(page, {
+    ...backend,
+    settings: async () => ({
+      ...(await backend.settings()),
+      adapters: { codex: false, claude: false },
+    }),
+  });
+});
+
+Then("I can edit channel rules without AI controls", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "AI routing" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Space rules" }).click();
+  await expect(page.getByText("No channel rules yet.")).toBeVisible();
+  await expect(page.getByText(/AI routing/)).toHaveCount(0);
+});
+
+Then("the thread {string} previews {string}", async ({ page }, root: string, preview: string) => {
+  const row = threadButton(page, root);
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText(preview);
+});
+
+When("I open {string} from the {string} space", async ({ page }, channel, name) => {
+  await space(page, name).getByRole("button", { name: channel, exact: true }).click();
+});
+
+Then(
+  "the {string} space lists the thread {string}",
+  async ({ page }, name: string, text: string) => {
+    await expect(space(page, name).getByRole("button", { name: text })).toBeVisible();
+  },
+);
+
+Then(
+  "the {string} space does not list the thread {string}",
+  async ({ page }, name: string, text: string) => {
+    await expect(space(page, name).getByRole("button", { name: text })).toHaveCount(0);
+  },
+);
+
+When("I collapse the {string} space", async ({ page }, name: string) => {
+  await space(page, name).getByRole("button", { expanded: true }).click();
+});
+
+Then("the {string} space shows {string} items", async ({ page }, name: string, count: string) => {
+  const label = count.endsWith("+") ? " or more items" : " total";
+  const header = space(page, name).getByRole("button", {
+    name: `${name} ${count.replace(/\+$/, "")}${label}`,
+  });
+  await expect(header).toContainText(`${count}${label}`);
+});
+
+Then(
+  "the {string} space has {int} unread thread(s)",
+  async ({ page }, name: string, count: number) => {
+    await expect(space(page, name)).toContainText(`${count} unread`);
+  },
+);
+
+When("I add the space {string}", async ({ page }, name: string) => {
+  await page.getByRole("button", { name: "New space" }).click();
+  await page.getByRole("textbox", { name: "New space" }).fill(name);
+  await page.getByRole("textbox", { name: "New space" }).press("Enter");
+});
+
+When("I rename the {string} space to {string}", async ({ page }, name: string, renamed: string) => {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: `${name} actions` })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Space name" }).fill(renamed);
+  await page.getByRole("textbox", { name: "Space name" }).press("Enter");
+});
+
+When("I delete the {string} space", async ({ page }, name: string) => {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: `${name} actions` })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+});
+
+When(
+  "I drag the thread {string} to the {string} space",
+  async ({ page }, text: string, name: string) => {
+    await threadButton(page, text).dragTo(space(page, name));
+  },
+);
+
+When("I choose {string} in the spaces menu", async ({ page }, name: string) => {
+  await page.getByRole("button", { name: "Spaces" }).click();
+  await page.getByRole("menuitemcheckbox", { name }).click();
+  await page.keyboard.press("Escape");
+});
+
+When("I hide the {string} space", async ({ page }, name: string) => {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: `${name} actions` })
+    .click();
+  await page.getByRole("menuitem", { name: "Hide" }).click();
+});
+
+Then("the {string} space lists {string}", async ({ page }, name: string, text: string) => {
+  await expect(space(page, name).getByRole("button", { name: text, exact: true })).toBeVisible();
+});
+
+Then("I see the space {string}", async ({ page }, name: string) => {
+  await expect(space(page, name)).toBeVisible();
+});
+
+Then("I do not see the space {string}", async ({ page }, name: string) => {
+  await expect(space(page, name)).toHaveCount(0);
+});
+
+When("I select {string} in Spaces", async ({ page }, name) => {
+  const row = page.getByRole("navigation", { name: "Threads" }).getByRole("button", { name });
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+});
+
+When("I choose the destination space {string}", async ({ page }, name) => {
+  await page.getByRole("menuitem", { name, exact: true }).click();
+});
+
+When("I open space rules", async ({ page }) => {
+  await page.getByRole("button", { name: "Space rules" }).click();
+});
+
+When(
+  "I route mentions in {string} to {string}",
+  async ({ page }, channels: string, destination: string) => {
+    await page.getByRole("button", { name: "Add rule" }).click();
+    await page.getByRole("button", { name: "Add channels" }).last().click();
+    for (const name of channels.split(", ")) {
+      // oxlint-disable-next-line no-await-in-loop -- select each channel in the same picker
+      await page.getByRole("option", { name, exact: true }).click();
+    }
+    await page.keyboard.press("Escape");
+    await page
+      .getByRole("combobox", { name: "Move to" })
+      .last()
+      .selectOption({ label: destination });
+  },
+);
+
+When("I move the second rule up and save", async ({ page }) => {
+  await page.getByRole("button", { name: "Move rule 2 up" }).click();
+  await page.getByRole("button", { name: "Save rules" }).click();
+  await expect(page.getByRole("dialog", { name: "Space rules" })).toBeHidden();
+});
+
+Then(
+  "the first rule routes {string} to {string}",
+  async ({ page }, channels: string, destination: string) => {
+    const rule = page.getByRole("dialog", { name: "Space rules" }).locator("section").first();
+    await expect(rule.getByRole("button", { name: /^Remove / })).toHaveText(channels.split(", "));
+    await expect(rule.locator("option:checked")).toHaveText(destination);
+  },
+);
+
+Given("the first Guest request fails with empty spaces hidden", ({ page }) => {
+  const backend = mockBackend();
+  let first = true;
+  return open(page, {
+    ...backend,
+    settings: async () => ({ ...(await backend.settings()), hideEmpty: true }),
+    threads: async (query) => {
+      if (first && query.space === "guest") {
+        first = false;
+        throw new Error("Offline");
+      }
+      return backend.threads(query);
+    },
+  });
+});
+
+Then("rule 1 takes priority for {string}", async ({ page }, channel: string) => {
+  await expect(page.getByText(`Rule 1 already handles ${channel}.`)).toBeVisible();
+});
+
+When("I drag the space {string} onto {string}", async ({ page }, from: string, to: string) => {
+  const header = (name: string) =>
+    space(page, name).getByRole("button", { name: new RegExp(name + " [0-9]") });
+  await header(from).dragTo(header(to));
+});
+
+Then(
+  "the space {string} appears above {string}",
+  async ({ page }, first: string, second: string) => {
+    await expect(space(page, first)).toBeVisible();
+    await expect(space(page, second)).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await space(page, first).boundingBox())!.y <
+          (await space(page, second).boundingBox())!.y,
+      )
+      .toBe(true);
+  },
+);
+
+When("I move the space {string} down", async ({ page }, name: string) => {
+  await space(page, name).hover();
+  await space(page, name)
+    .getByRole("button", { name: name + " actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Move down" }).click();
+});
+
+When(
+  "I include {string} in AI routing for {string}",
+  async ({ page }, name: string, description: string) => {
+    const dialog = await openSpaceDescription(page, name);
+    await dialog.getByLabel("Space description").fill(description);
+    await dialog.getByLabel("Include in AI routing").check();
+    await dialog.getByRole("button", { name: "Save" }).click();
+  },
+);
+
+Then(
+  "{string} still accepts AI routing for {string}",
+  async ({ page }, name: string, description: string) => {
+    const dialog = await openSpaceDescription(page, name);
+    await expect(dialog.getByLabel("Space description")).toHaveValue(description);
+    await expect(dialog.getByLabel("Include in AI routing")).toBeChecked();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  },
+);
+
+When(
+  "I select the routing model {string} for {string}",
+  async ({ page }, model: string, provider: string) => {
+    const dialog = page.getByRole("dialog", { name: "Settings / Providers" });
+    await dialog.getByRole("button", { name: new RegExp("^" + provider) }).click();
+    const use = dialog.getByRole("button", { name: "Use for routing" });
+    if (await use.isVisible()) await use.click();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Space rules" }).click();
+    await page.getByLabel("Model").selectOption(model);
+    await page.getByRole("button", { name: "Save rules" }).click();
+  },
+);
+
+Then(
+  "the routing model is {string} for {string}",
+  async ({ page }, model: string, provider: string) => {
+    const dialog = page.getByRole("dialog", { name: "Settings / Providers" });
+    await expect(dialog.getByRole("button", { name: new RegExp("^" + provider) })).toContainText(
+      "Used for routing",
+    );
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Space rules" }).click();
+    await expect(page.getByLabel("Model")).toHaveValue(model);
+  },
+);
+
+When("I toggle AI routing", async ({ page }) => {
+  await page.getByRole("button", { name: "AI routing" }).click();
+});
+
+Then(/^AI routing is (enabled|disabled)$/, async ({ page }, state: string) => {
+  await expect(page.getByRole("button", { name: "AI routing" })).toHaveAttribute(
+    "aria-pressed",
+    String(state === "enabled"),
+  );
+});

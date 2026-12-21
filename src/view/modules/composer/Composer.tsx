@@ -43,11 +43,11 @@ import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 
-import { Avatar } from "./Avatar";
+import { Avatar } from "../messages/Avatar";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { ComposerTools, DeliveryOptions } from "./ComposerTools";
-import { MeetingSuggestions } from "./Meeting";
-import { usePostAction } from "./MessageActions";
+import { MeetingSuggestions } from "../meetings/Meeting";
+import { usePostAction } from "../messages/MessageActions";
 import { emptyDraft, useDraft, type ReplyDraft, type UpdateDraft } from "./useDraft";
 import { ThreadEditor, PreparedDraft, $appendDraft } from "./PreparedDraft";
 

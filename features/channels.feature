@@ -1,0 +1,128 @@
+Feature: Browse and organize channels
+
+  Scenario: The sidebar switches to the channel list
+    Given the app is open
+    When I show the "Channels" list
+    Then I see the channel "design"
+
+  Scenario: Rearranging channels survives a reload
+    Given the app is open
+    When I show the "Channels" list
+    And I drag the channel "agents" above "town-square"
+    Then "agents" appears before "town-square" in the channel list
+    When I drag the channel "alice" above "town-square"
+    And I reload the app
+    And I show the "Channels" list
+    Then "agents" appears before "alice" in the channel list
+    And "alice" appears before "town-square" in the channel list
+
+  Scenario: Channel details show identifiers behind a readable name
+    Given the app is open
+    When I show the "Channels" list
+    And I filter channels for "design-team"
+    And I run the channel action "Channel details" for "design"
+    Then the sidebar shows channel ID "design" and URL name "design-team"
+
+  Scenario: Reopening the app resumes a channel
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "design"
+    Then I see the message "Thread list on the right"
+    When I reload the app
+    Then I see the message "Thread list on the right"
+
+  Scenario: Moving a category persists across reloads
+    Given the app is open
+    When I show the "Channels" list
+    And I drag the category "Direct Messages" above "Channels"
+    Then the first channel category is "Direct Messages"
+    When I reload the app
+    And I show the "Channels" list
+    Then the first channel category is "Direct Messages"
+
+  Scenario: Filtering finds channels in collapsed categories
+    Given the app is open
+    When I show the "Channels" list
+    And I toggle the "Channels" category
+    Then the "Channels" category is collapsed with 2 unread mentions
+    When I filter channels for "  DES  "
+    Then I see the channel "design"
+    And I do not see the channel "agents"
+    When I show the "Spaces" list
+    And I show the "Channels" list
+    Then I see the channel "design"
+    And I do not see the channel "agents"
+    When I filter channels for "no-such-channel"
+    Then I see "No matching channels" in the channel list
+    When I clear the channel filter
+    Then the "Channels" category is collapsed with 2 unread mentions
+    And I do not see the channel "design"
+
+  Scenario: The sidebar totals follow reads across lists
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    Then the "Spaces" tab reports "1 mention, 2 unread threads"
+    And the "Channels" tab reports "2 mentions, 1 unread channel"
+    When I show the "Channels" list
+    And I open the channel "design"
+    Then the "Channels" tab reports "1 mention, 1 unread channel"
+    When I click "3 replies"
+    Then the "Channels" tab reports ""
+    And the "Spaces" tab reports "1 unread thread"
+
+  Scenario: Muting a range of channels in reverse order
+    Given the app is open
+    When I show the "Channels" list
+    And I click "Select"
+    And I select the channel "agents"
+    And I Shift-click the channel "town-square"
+    And I click "Mute (3)"
+    Then "town-square" has the channel status "Muted."
+    And "design" has the channel status "Muted. 2 unread mentions"
+    And "agents" has the channel status "Muted."
+    And "alice" has the channel status ""
+    When I click "Select"
+    And I filter channels for "d"
+    And I select the channel "design"
+    And I Shift-click the channel "alice"
+    And I unmute the selected channels
+    And I clear the channel filter
+    Then "design" has the channel status "2 unread mentions"
+    And "agents" has the channel status "Muted."
+
+  Scenario: Muting a channel preserves its mention badge
+    Given the app is open
+    When I show the "Channels" list
+    Then "design" has the channel status "2 unread mentions"
+    When I run the channel action "Mute channel" for "design"
+    Then "design" has the channel status "Muted. 2 unread mentions"
+    When I open the channel "design"
+    Then "design" has the channel status "Muted. 1 unread mention"
+    When I click "3 replies"
+    And I click "Close thread"
+    Then "design" has the channel status "Muted."
+    When I run the channel action "Unmute channel" for "design"
+    Then "design" has the channel status ""
+
+  Scenario: Opening the channel from a thread title
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And I click the thread header button "~design"
+    Then I see the message "Thread list on the right"
+    And I do not see the message "Feels odd at first"
+    When I click "Go back"
+    Then I see the message "Feels odd at first"
+
+  Scenario: Opening a person shows our direct messages
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    Then I see the message "Lunch today?"
+    And I do not see the message "deploy-fix"
+
+  Scenario: Writing to a person posts in our direct messages
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I reply "On my way"
+    Then I see the message "On my way"

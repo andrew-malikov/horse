@@ -14,9 +14,9 @@ import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
-import { PickerImage } from "./PickerImage";
+import { PickerImage } from "../messages/PickerImage";
 import { ComposerSuggestions } from "./ComposerSuggestions";
-import { useEmojiSearch, type PickerEmoji } from "./useEmojiSearch";
+import { useEmojiSearch, type PickerEmoji } from "../messages/useEmojiSearch";
 
 const punctuation = PUNCTUATION.replace("\\-", "").replace("_", "");
 

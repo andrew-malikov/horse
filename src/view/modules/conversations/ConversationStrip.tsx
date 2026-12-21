@@ -3,8 +3,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
 import { pageName, selectedThread, type Page } from "@view/inbox";
-import { MarkdownPreview } from "./Markdown";
-import { ThreadHeader } from "./ThreadHeader";
+import { MarkdownPreview } from "../messages/Markdown";
+import { ThreadHeader } from "../threads/ThreadHeader";
 import { Conversation } from "./Conversation";
 
 type Chat = Extract<Page, { kind: "channel" | "thread" }>;

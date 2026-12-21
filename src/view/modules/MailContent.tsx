@@ -2,7 +2,7 @@ import { Children, createElement, useMemo, useState, type ReactNode } from "reac
 import type { MailBody } from "@domain/mail";
 import { parseMeetingLink } from "@domain/meeting";
 import { Button } from "@view/components/ui/button";
-import { MeetingLink } from "./threads/Meeting";
+import { MeetingLink } from "./meetings/Meeting";
 
 const formatting = new Set([
   "p",

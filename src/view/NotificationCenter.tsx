@@ -1,6 +1,6 @@
 import { AtSign, Bell, CalendarPlus, Mail, MessageCircle, MessagesSquare } from "lucide-react";
 import { useEffect, useState } from "react";
-import { MarkdownPreview } from "./modules/threads/Markdown";
+import { MarkdownPreview } from "./modules/messages/Markdown";
 import { emojiNames, standardEmoji } from "@shared/emoji";
 import { useConversationServices } from "./backend";
 import { AppActor } from "./app-machine";

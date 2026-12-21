@@ -26,9 +26,9 @@ import {
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
 import type { SignIn } from "@view/modules/settings/useSignIn";
-import { StatusAvatar } from "@view/modules/threads/Avatar";
-import { formatUntil } from "@view/modules/threads/format";
-import { CustomStatusEmoji } from "@view/modules/threads/Markdown";
+import { StatusAvatar } from "@view/modules/messages/Avatar";
+import { formatUntil } from "@view/modules/messages/format";
+import { CustomStatusEmoji } from "@view/modules/messages/Markdown";
 
 import { accountKey } from "@view/preferences";
 import { CustomStatusForm } from "./CustomStatusForm";

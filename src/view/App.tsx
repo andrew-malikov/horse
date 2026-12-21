@@ -15,7 +15,7 @@ import { pageName, type Page } from "./inbox";
 import { AppActor, appMachine } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { accountKey, lastPage, remember } from "./preferences";
-import { BotPrompt, useBotForm } from "./modules/threads/BotDialogs";
+import { BotPrompt, useBotForm } from "./modules/bot/BotDialogs";
 import { TodayMeetings } from "./modules/calendar/TodayMeetings";
 import { MailView } from "./modules/MailView";
 import { Calendar } from "./modules/calendar/Calendar";
@@ -26,12 +26,15 @@ import { type SettingsSection, SettingsDialog } from "./modules/settings/Setting
 import { useSignIn } from "./modules/settings/useSignIn";
 import { useTheme } from "./modules/settings/theme";
 import { ThreadHeader } from "./modules/threads/ThreadHeader";
-import { ConversationStrip, useConversationColumns } from "./modules/threads/ConversationStrip";
-import { PreparedDraft, type DraftInsertion } from "./modules/threads/PreparedDraft";
-import { MeetingHeaderStatus, MeetingProvider, MeetingSurfaces } from "./modules/threads/Meeting";
-import { SavedPostsProvider } from "./modules/threads/SavedPosts";
-import { Sidebar } from "./modules/threads/ThreadList";
-import { LookUpMention } from "./modules/threads/QuickLook";
+import {
+  ConversationStrip,
+  useConversationColumns,
+} from "./modules/conversations/ConversationStrip";
+import { PreparedDraft, type DraftInsertion } from "./modules/composer/PreparedDraft";
+import { MeetingHeaderStatus, MeetingProvider, MeetingSurfaces } from "./modules/meetings/Meeting";
+import { SavedPostsProvider } from "./modules/saved/SavedPosts";
+import { Sidebar } from "./modules/Sidebar";
+import { LookUpMention } from "./modules/messages/QuickLook";
 
 export function App({ backend }: { backend: Backend }) {
   return (

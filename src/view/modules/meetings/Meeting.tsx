@@ -33,7 +33,7 @@ import { preference, remember } from "@view/preferences";
 import type { Meeting } from "@domain/meeting";
 import { AppActor } from "@view/app-machine";
 import { type Backend, useConversationServices } from "@view/backend";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../messages/CopyButton";
 import { Button } from "@view/components/ui/button";
 import { MeetingLink as CopyMeetingLink, MeetingConnectionInfo } from "./MeetingPanels";
 import { cn } from "@view/lib/tw";

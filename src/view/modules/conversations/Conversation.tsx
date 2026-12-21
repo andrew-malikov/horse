@@ -1,6 +1,6 @@
-import { ThreadEditor } from "./PreparedDraft";
+import { ThreadEditor } from "../composer/PreparedDraft";
 import type { LexicalEditor } from "lexical";
-import { ThreadSpace } from "@view/modules/threads/ThreadSpace";
+import { ThreadSpace } from "@view/modules/spaces/ThreadSpace";
 import type { ChatDestination, Message } from "@domain/thread";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
@@ -26,14 +26,14 @@ import {
 } from "@view/components/ui/sheet";
 import { cn } from "@view/lib/tw";
 
-import { Composer, EditComposer, type MessageEdit } from "./Composer";
-import { formatTime, systemSummary } from "./format";
-import { MarkdownPreview } from "./Markdown";
-import { MeetingSource, PendingMeetings } from "./Meeting";
-import { MessageItem, type MessageItemProps } from "./MessageItem";
+import { Composer, EditComposer, type MessageEdit } from "../composer/Composer";
+import { formatTime, systemSummary } from "../messages/format";
+import { MarkdownPreview } from "../messages/Markdown";
+import { MeetingSource, PendingMeetings } from "../meetings/Meeting";
+import { MessageItem, type MessageItemProps } from "../messages/MessageItem";
 import { useMessageWindow } from "./useMessageWindow";
 import { useFirstUnread } from "./useFirstUnread";
-import { BotPrompt } from "./BotDialogs";
+import { BotPrompt } from "../bot/BotDialogs";
 import { padComposer, useHistoryScroller, useReadingPosition } from "./useHistoryScroller";
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */

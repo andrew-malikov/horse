@@ -6,10 +6,10 @@ import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { CommandInput, CommandItem, CommandList } from "@view/components/ui/command";
-import { MarkdownPreview } from "../threads/Markdown";
-import { useSavedPosts } from "../threads/SavedPosts";
-import { formatAge, formatTime } from "../threads/format";
-import { discardDraft, listDrafts, useDraftOwner } from "../threads/useDraft";
+import { MarkdownPreview } from "../messages/Markdown";
+import { useSavedPosts } from "../saved/SavedPosts";
+import { formatAge, formatTime } from "../messages/format";
+import { discardDraft, listDrafts, useDraftOwner } from "../composer/useDraft";
 
 type CollectionItem = Pick<SavedMessage, "id" | "text" | "emojis"> &
   Partial<Pick<SavedMessage, "at" | "user" | "channel">>;

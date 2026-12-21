@@ -1,0 +1,160 @@
+Feature: Organize threads in spaces
+
+  Scenario: Moving a thread files it under its space
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And I press Shift twice
+    Then the command bar excludes "Move to Imbox"
+    When I run the command "Move" with the keyboard
+    Then the move picker shows "From Guest"
+    And the command bar excludes "Guest"
+    When I run the command "Imbox" with the keyboard
+    Then the "Guest" space does not list the thread "Thread list on the right"
+    And the "Guest" space shows "1+" items
+    And the "Imbox" space lists the thread "Thread list on the right"
+    And the "Imbox" space shows "1" items
+
+  Scenario: Moving multiple threads together
+    Given the app is open
+    When I click "Select"
+    And I show more threads in the "Guest" space
+    And I select "release notes" in Spaces
+    And I click "Cancel"
+    And I click "Select"
+    And I select "Thread list on the right" in Spaces
+    And I select "Anyone looked at why" in Spaces
+    And I click "Move (2)"
+    And I choose the destination space "Imbox"
+    Then the "Guest" space lists the thread "release notes"
+    And the "Imbox" space lists the thread "Thread list on the right"
+    And the "Imbox" space lists the thread "Anyone looked at why"
+
+  Scenario: Dragging a thread onto a space files it there
+    Given the app is open
+    When I drag the thread "Thread list on the right" to the "Imbox" space
+    Then the "Guest" space does not list the thread "Thread list on the right"
+    And the "Imbox" space lists the thread "Thread list on the right"
+
+  Scenario: A new space takes threads
+    Given the app is open
+    When I add the space "Later"
+    And I open the thread "Thread list on the right"
+    And I press Shift twice
+    And I run the command "Move"
+    And I run the command "Later"
+    Then the "Later" space lists the thread "Thread list on the right"
+
+  Scenario: Empty spaces hide on request
+    Given the app is open
+    Then I see the space "Imbox"
+    When I choose "Hide empty spaces" in the spaces menu
+    Then I do not see the space "Imbox"
+    And I see the space "Guest"
+    When I choose "Hide empty spaces" in the spaces menu
+    Then I see the space "Imbox"
+
+  Scenario: A hidden space shows again from the spaces menu
+    Given the app is open
+    When I hide the "Imbox" space
+    Then I do not see the space "Imbox"
+    When I choose "Imbox" in the spaces menu
+    Then I see the space "Imbox"
+
+  Scenario: Returning to a channel I messaged from Spaces
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "ci-bot"
+    Then I see the message "Nightly build failed"
+    When I reply "Investigating"
+    Then I see the message "Investigating"
+    When I open the channel "alice"
+    And I show the "Spaces" list
+    Then the "Recent channels" space lists "ci-bot"
+    When I open "ci-bot" from the "Recent channels" space
+    Then I see the message "Nightly build failed"
+
+  Scenario: Renaming a space
+    Given the app is open
+    When I rename the "Imbox" space to "Chores"
+    Then I see the space "Chores"
+    And I do not see the space "Imbox"
+
+  Scenario: Deleting a space sends its threads to Guest
+    Given the app is open
+    When I drag the thread "Thread list on the right" to the "Imbox" space
+    And I delete the "Imbox" space
+    Then I do not see the space "Imbox"
+    And the "Guest" space lists the thread "Thread list on the right"
+
+  Scenario: Channel rules work without AI providers
+    Given the app is open without providers
+    Then I can edit channel rules without AI controls
+
+  Scenario: A collapsed space hides its threads but keeps counting them
+    Given the app is open
+    When I collapse the "Guest" space
+    Then I do not see the thread "Thread list on the right"
+    And the "Guest" space shows "2+" items
+    And the "Guest" space has 2 unread threads
+
+  Scenario: Spaces previews the newest reply below the root
+    Given the app is open
+    Then the thread "Anyone looked at why" previews "Nice, can you open a PR?"
+    When I open the thread "Anyone looked at why"
+    And I reply "The fix is ready"
+    Then the thread "Anyone looked at why" previews "The fix is ready"
+
+  Scenario: Retrying a failed first page with empty spaces hidden
+    Given the first Guest request fails with empty spaces hidden
+    When I click "Couldn’t load threads. Retry"
+    Then the "Guest" space lists the thread "Thread list on the right"
+
+  Scenario: Hidden destinations stay available in Move and rules
+    Given the app is open
+    When I hide the "Imbox" space
+    And I open the thread "Thread list on the right"
+    And I press Shift twice
+    And I run the command "Move"
+    Then the move picker shows "Imbox (hidden)"
+    When I run the command "Imbox (hidden)"
+    And I open space rules
+    And I route mentions in "alice" to "Imbox (hidden)"
+
+  Scenario: Prioritizing overlapping space rules
+    Given the app is open
+    When I open space rules
+    And I route mentions in "alice" to "Guest"
+    And I route mentions in "alice, ci-bot" to "Imbox"
+    Then rule 1 takes priority for "alice"
+    When I move the second rule up and save
+    And I reload the app
+    And I open space rules
+    Then the first rule routes "alice, ci-bot" to "Imbox"
+
+  Scenario: Rearranging spaces survives a reload
+    Given the app is open
+    When I drag the space "Guest" onto "Imbox"
+    Then the space "Guest" appears above "Imbox"
+    When I reload the app
+    Then the space "Guest" appears above "Imbox"
+    When I move the space "Guest" down
+    Then the space "Imbox" appears above "Guest"
+
+  Scenario: Pausing AI routing keeps the space and model choices
+    Given the app is open
+    When I include "Imbox" in AI routing for "Incoming requests"
+    And I press Shift twice
+    And I run the command "Settings"
+    And I click "Providers"
+    And I select the routing model "sonnet" for "Claude"
+    And I toggle AI routing
+    And I reload the app
+    Then AI routing is enabled
+    When I toggle AI routing
+    And I reload the app
+    Then AI routing is disabled
+    And "Imbox" still accepts AI routing for "Incoming requests"
+    When I press Shift twice
+    And I run the command "Settings"
+    And I click "Providers"
+    Then the routing model is "sonnet" for "Claude"

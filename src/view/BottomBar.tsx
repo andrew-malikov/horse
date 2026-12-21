@@ -2,7 +2,7 @@ import { Settings } from "lucide-react";
 import { AppActor } from "./app-machine";
 import { Button } from "./components/ui/button";
 import { SidebarTrigger } from "./components/ui/sidebar";
-import { MeetingPipToggle } from "./modules/threads/Meeting";
+import { MeetingPipToggle } from "./modules/meetings/Meeting";
 
 export function BottomBar({ sidebar, onSettings }: { sidebar: boolean; onSettings: () => void }) {
   return (

@@ -16,9 +16,9 @@ import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
 import { useMailbox } from "./useMailbox";
 import { MailContent } from "./MailContent";
-import { PendingMeetings } from "./threads/Meeting";
-import { Avatar } from "./threads/Avatar";
-import { formatTime } from "./threads/format";
+import { PendingMeetings } from "./meetings/Meeting";
+import { Avatar } from "./messages/Avatar";
+import { formatTime } from "./messages/format";
 import { SidebarMenuButton, useSidebar } from "@view/components/ui/sidebar";
 
 type MailBackend = Pick<Backend, "inbox" | "mailPreview" | "markMailRead">;

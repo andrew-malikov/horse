@@ -21,3 +21,9 @@ Feature: Bot actions
     And the bot asks for a group
     And I dismiss the bot prompt
     Then the reply draft contains "Not for the bot"
+
+  Scenario: Running a bot button
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I click "🔄 Retry build"
+    Then I see the message "Build queued"

@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { leaveMeetings } from "../jitsi/conference";
 import type { HorseRPC, PipRPC } from "@shared/rpc";
 import type { Update } from "./backend";
-import { MeetingPip } from "./modules/threads/MeetingPip";
+import { MeetingPip } from "./modules/meetings/MeetingPip";
 
 const isPip = location.hash === "#pip";
 const App = lazy(async () => ({ default: (await import("./App")).App }));

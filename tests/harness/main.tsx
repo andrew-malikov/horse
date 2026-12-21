@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { leaveMeetings } from "../../src/jitsi/conference";
 import { App } from "@view/App";
-import { MeetingPip } from "@view/modules/threads/MeetingPip";
+import { MeetingPip } from "@view/modules/meetings/MeetingPip";
 
 import type { Backend, Update } from "@view/backend";
 

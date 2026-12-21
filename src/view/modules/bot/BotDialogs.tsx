@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@view/componen
 import { Input } from "@view/components/ui/input";
 import { Textarea } from "@view/components/ui/textarea";
 import { BotMenu } from "./BotMenu";
-import { Markdown } from "./Markdown";
+import { Markdown } from "../messages/Markdown";
 
 export const BotPrompt = createContext<ReactNode>(null);
 

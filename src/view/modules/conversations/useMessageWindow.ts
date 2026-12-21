@@ -6,7 +6,7 @@ import {
 import { useCallback, useMemo, type RefObject } from "react";
 import type { Message } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
-import { estimateRowHeight, messageRows } from "./format";
+import { estimateRowHeight, messageRows } from "../messages/format";
 
 // The scroller is reversed. Measure from the newest row so loading older pages
 // leaves the offsets of every existing row unchanged.

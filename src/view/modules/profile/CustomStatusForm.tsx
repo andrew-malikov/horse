@@ -15,9 +15,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@view/components/ui/select";
-import { formatUntil } from "@view/modules/threads/format";
-import { CustomStatusEmoji } from "@view/modules/threads/Markdown";
-import { ReactionPicker } from "@view/modules/threads/ReactionPicker";
+import { formatUntil } from "@view/modules/messages/format";
+import { CustomStatusEmoji } from "@view/modules/messages/Markdown";
+import { ReactionPicker } from "@view/modules/messages/ReactionPicker";
 
 export function CustomStatusForm({
   account,

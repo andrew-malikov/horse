@@ -45,8 +45,8 @@ import { cn } from "@view/lib/tw";
 import { MeetingDevices } from "./MeetingSetup";
 import { useDeviceSelection } from "./meeting-media";
 import { AppActor } from "@view/app-machine";
-import { Avatar } from "./Avatar";
-import { hue } from "./format";
+import { Avatar } from "../messages/Avatar";
+import { hue } from "../messages/format";
 import { MeetingGallery } from "./MeetingGallery";
 import {
   MeetingConnectionInfo,

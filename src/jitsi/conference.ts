@@ -9,7 +9,7 @@ import type {
   ConnectionStats,
   MeetingEvent,
   MeetingSession,
-} from "@view/modules/threads/meeting-session";
+} from "@view/modules/meetings/meeting-session";
 import { inputError } from "./input-error";
 import { loadJitsi } from "./sdk";
 

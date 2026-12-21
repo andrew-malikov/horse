@@ -33,7 +33,7 @@ import type { Backend } from "@view/backend";
 import { useSelection } from "@view/lib/useSelection";
 import { cn } from "@view/lib/tw";
 
-import { Avatar } from "./Avatar";
+import { Avatar } from "../messages/Avatar";
 import { ChannelDetails } from "./ChannelDetails";
 import { arrangeChannels, moveChannel } from "./channel-order";
 

@@ -9,11 +9,11 @@ import { Button } from "@view/components/ui/button";
 import type { ConnectionStats } from "./meeting-session";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { Input } from "@view/components/ui/input";
-import { Avatar } from "./Avatar";
-import { Composer } from "./Composer";
+import { Avatar } from "../messages/Avatar";
+import { Composer } from "../composer/Composer";
 import type { MeetingMessage } from "./meeting-call";
-import { continues } from "./format";
-import { MessageItem } from "./MessageItem";
+import { continues } from "../messages/format";
+import { MessageItem } from "../messages/MessageItem";
 
 export function MeetingLink({ href, compact = false }: { href: string; compact?: boolean }) {
   const [feedback, setFeedback] = useState("");
