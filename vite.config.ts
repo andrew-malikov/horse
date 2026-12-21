@@ -24,7 +24,26 @@ const ignored = [
 ];
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    !!process.env.HORSE_QUALITY && {
+      name: "scenario-coverage",
+      enforce: "pre",
+      async transform(code, id) {
+        if (!id.startsWith(process.cwd() + "/src/") || !/\.tsx?$/.test(id)) return;
+        const { createInstrumenter } = await import("istanbul-lib-instrument");
+        const instrumenter = createInstrumenter({
+          esModules: true,
+          parserPlugins: ["typescript", ...(id.endsWith(".tsx") ? ["jsx"] : [])],
+        });
+        return {
+          code: instrumenter.instrumentSync(code, id.slice(process.cwd().length + 1)),
+          map: null,
+        };
+      },
+    },
+    react(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: [
       ...electrobunAliases,

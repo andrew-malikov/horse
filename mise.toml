@@ -15,6 +15,11 @@ description = "Lint, format check, typecheck, unit and feature tests"
 depends = ["setup"]
 run = ["bun run check", "bunx playwright install --with-deps chromium", "bun run test:features"]
 
+[tasks.quality]
+description = "Report CRAP scores from unit and feature coverage"
+depends = ["setup"]
+run = ["bunx playwright install --with-deps chromium", "bun run quality"]
+
 [tasks.install]
 description = "Build Horse and install it into ~/Applications"
 depends = ["setup"]

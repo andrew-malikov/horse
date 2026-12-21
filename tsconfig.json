@@ -18,5 +18,11 @@
       "electrobun/view": ["./.hutch/devkit/api/browser/index.ts"]
     }
   },
-  "include": ["src", "tests", "*.ts", "node_modules/lib-jitsi-meet/types/index.d.ts"]
+  "include": [
+    "src",
+    "tests",
+    "scripts/quality.ts",
+    "*.ts",
+    "node_modules/lib-jitsi-meet/types/index.d.ts"
+  ]
 }

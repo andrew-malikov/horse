@@ -18,6 +18,6 @@ export default defineConfig({
   webServer: {
     command: "vp dev tests/harness --config vite.config.ts --port 4176 --strictPort",
     url: "http://localhost:4176",
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && !process.env.HORSE_QUALITY,
   },
 });
