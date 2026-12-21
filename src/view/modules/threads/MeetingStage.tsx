@@ -34,7 +34,7 @@ import {
   Volume2,
 } from "lucide-react";
 import type { MeetingRoom } from "@domain/meeting";
-import { reactions, type Track } from "../../../jitsi/conference";
+import { reactions, type ConferenceCall, type Track } from "../../../jitsi/conference";
 import { useConversationServices } from "@view/backend";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@view/components/ui/dialog";
 import { Input } from "@view/components/ui/input";
@@ -169,6 +169,370 @@ function ParticipantVolume({
   );
 }
 
+function ParticipantMute({
+  name,
+  muted,
+  toggle,
+}: {
+  name: string;
+  muted: boolean;
+  toggle: () => void;
+}) {
+  const label = (muted ? "Unmute " : "Mute ") + name + " for me";
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="absolute right-2 bottom-2 rounded-full bg-black/50 text-white hover:bg-black/75 hover:text-white"
+      aria-label={label}
+      title={label}
+      onClick={toggle}
+    >
+      {muted ? <VolumeX /> : <Volume2 />}
+    </Button>
+  );
+}
+
+function GuestRequests({
+  requests,
+  call,
+  meeting,
+}: {
+  requests: HTMLDivElement | null;
+  call: ConferenceCall;
+  meeting: MeetingSession["meeting"];
+}) {
+  if (!requests || !call.lobby.size) return null;
+  return createPortal(
+    Array.from(call.lobby, ([id, name]) => (
+      <div key={id} className="bg-popover text-popover-foreground rounded-xl border p-3 text-sm">
+        <p role="status" className="wrap-anywhere">
+          <strong dir="auto">{name}</strong> wants to join {meeting.title || meeting.id}
+        </p>
+        <div className="mt-2 flex justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={() => call.answerGuest(id, false)}>
+            Deny
+          </Button>
+          <Button size="sm" onClick={() => call.answerGuest(id, true)}>
+            Admit
+          </Button>
+        </div>
+      </div>
+    )),
+    requests,
+  );
+}
+
+function CallControls({
+  call,
+  activity,
+  devices,
+}: {
+  call: ConferenceCall;
+  activity: MeetingSession["activity"];
+  devices: ReturnType<typeof useDeviceSelection>;
+}) {
+  const { audioMuted, videoMuted, audioDisabled, videoDisabled, volume } = useSyncExternalStore(
+    activity.subscribe,
+    activity.snapshot,
+  );
+  const { selected, select } = devices;
+  return (
+    <>
+      {" "}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className={audioMuted ? "bg-rose-500/10 text-rose-500" : undefined}
+        disabled={audioDisabled}
+        title={audioMuted ? "Unmute microphone" : "Mute microphone"}
+        aria-label={audioMuted ? "Unmute microphone" : "Mute microphone"}
+        onClick={() => activity.toggleMedia("audio")}
+      >
+        {audioMuted ? <MicOff /> : <Mic />}
+      </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className={videoMuted ? "bg-rose-500/10 text-rose-500" : undefined}
+        disabled={videoDisabled}
+        title={videoMuted ? "Turn on camera" : "Turn off camera"}
+        aria-label={videoMuted ? "Turn on camera" : "Turn off camera"}
+        onClick={() => activity.toggleMedia("video")}
+      >
+        {videoMuted ? <VideoOff /> : <Video />}
+      </Button>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="w-5"
+            title="Meeting devices"
+            aria-label="Meeting devices"
+          >
+            <ChevronDown />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-64 rounded-2xl p-1.5 shadow-lg">
+          <MeetingDevices
+            className="gap-1 [--device-height:2.25rem] [&>div]:gap-1"
+            selected={selected}
+            microphone={{
+              active: !audioMuted,
+              available: !audioDisabled,
+              toggle: () => activity.toggleMedia("audio"),
+            }}
+            camera={{
+              active: !videoMuted,
+              available: !videoDisabled,
+              toggle: () => activity.toggleMedia("video"),
+            }}
+            speaker={{
+              active: Boolean(volume),
+              available: true,
+              toggle: () => activity.toggleVolume(),
+            }}
+            onSelect={(key, id) => {
+              select(key, id);
+              if (key !== "audioOutput")
+                void call.selectDevice(key === "audioInput" ? "audio" : "video", id);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+      <Control
+        label={call.sharing ? "Stop sharing" : "Share screen"}
+        click={() => void call.toggle("desktop")}
+        active={call.sharing}
+      >
+        {call.sharing ? <MonitorOff /> : <MonitorUp />}
+      </Control>
+      <Control
+        label={call.raised ? "Lower hand" : "Raise hand"}
+        active={call.raised}
+        click={() => call.toggleHand()}
+      >
+        <Hand />
+      </Control>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label="React" title="React">
+            <Smile />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="flex w-auto gap-1 p-1">
+          {Object.entries(reactions).map(([key, icon]) => (
+            <Button
+              key={key}
+              aria-label={key}
+              size="icon-sm"
+              variant="ghost"
+              className="text-xl"
+              onClick={() => call.react(key as keyof typeof reactions)}
+            >
+              {icon}
+            </Button>
+          ))}
+        </PopoverContent>
+      </Popover>
+    </>
+  );
+}
+
+function meetingLayout(
+  call: ConferenceCall,
+  participants: MeetingSession["participants"],
+  active: string | null | undefined,
+  pin: string | null | undefined,
+  speaker: boolean,
+  focus: boolean,
+) {
+  const people = [
+    { id: null, name: "You" },
+    ...Array.from(participants, ([id, name]) => ({ id, name })),
+  ].map((p) => {
+    const tracks = call.tracks(p.id);
+    return {
+      id: p.id,
+      name: p.name,
+      tracks,
+      raised: call.hand(p.id),
+      camera: tracks.find(
+        (t) => t.isVideoTrack() && t.getVideoType() !== "desktop" && !t.isMuted(),
+      ),
+      muted: !tracks.some((t) => !t.isVideoTrack() && !t.isMuted()),
+      screen: tracks.find((t) => t.getVideoType() === "desktop" && !t.isMuted()),
+    };
+  });
+  const shared = people.find((person) => person.screen);
+  const focused =
+    people.find((p) => p.id === pin) ??
+    (speaker || focus
+      ? (people.find((p) => p.id === active) ?? people[1] ?? people[0])
+      : undefined);
+  const stage = shared ?? (focus || people.length > 1 ? focused : undefined);
+  const grid = shared ? people : people.filter((p) => p !== stage);
+  return { people, stage, grid, shared, alone: people.length === 1 && !shared };
+}
+
+function ParticipantList({
+  call,
+  people,
+  href,
+  search,
+  setSearch,
+  silenced,
+  gains,
+  onVolume,
+}: {
+  call: ConferenceCall;
+  people: ReturnType<typeof meetingLayout>["people"];
+  href: string;
+  search: string;
+  setSearch: (value: string) => void;
+  silenced: Record<string, boolean>;
+  gains: Record<string, number>;
+  onVolume: (id: string, value: number) => void;
+}) {
+  const me = AppActor.useSelector((s) => s.context.me);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-2 pb-2">
+      <Input
+        aria-label="Search participants"
+        placeholder="Search participants"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="bg-muted shrink-0 rounded-lg focus-visible:ring-inset"
+      />
+      <Invitations href={href} />
+      <div className="bg-muted rounded-xl p-1">
+        <div className="truncate p-2 text-xs font-semibold">
+          {call.currentRoom.name} ({people.length})
+        </div>
+        {people
+          .filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
+          .map((p) => (
+            <div key={p.id ?? "me"} className="flex items-center gap-2 rounded-md p-2 text-sm">
+              <Avatar
+                name={p.name}
+                src={p.id === null ? me?.avatar : call.avatars.get(p.id)}
+                className="size-7 rounded-full text-xs"
+              />
+              <span title={p.name} className="flex-1 truncate">
+                {p.name}
+              </span>
+              {p.id && (
+                <ParticipantVolume
+                  name={p.name}
+                  value={silenced[p.id] ? 0 : Math.round((gains[p.id] ?? 1) * 100)}
+                  onChange={(value) => onVolume(p.id!, value)}
+                />
+              )}
+              {!p.camera && <VideoOff className="size-4" />}
+              {p.raised && <Hand className="size-4 text-amber-500" />}
+              {p.muted && <MicOff className="size-4" />}
+            </div>
+          ))}
+      </div>
+      <BreakoutRooms call={call} />
+    </div>
+  );
+}
+
+type RecordingProps = {
+  call: ConferenceCall;
+  busy: boolean;
+  action: (fn: () => Promise<void>) => Promise<void>;
+};
+function RecordingStatus({ call, busy, action }: RecordingProps) {
+  if (!call.recording && !call.summary) return null;
+  return (
+    <div className="absolute left-4 top-4 flex gap-2 rounded-md bg-black/75 px-2 py-1 text-xs text-white">
+      {call.recording && (
+        <button
+          className="flex items-center gap-1.5"
+          disabled={busy}
+          aria-label="Stop recording"
+          title="Stop recording"
+          onClick={() => void action(() => call.record())}
+        >
+          <span className="size-2 rounded-sm bg-red-500" />
+          Recording
+        </button>
+      )}
+      {call.summary && (
+        <button
+          disabled={busy}
+          aria-label="Stop summary"
+          title="Stop summary"
+          onClick={() => void action(() => call.summarize())}
+        >
+          Transcribing
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MeetingOptions({
+  call,
+  menu,
+  setMenu,
+  speaker,
+  switchView,
+  busy,
+  action,
+  moderator,
+  settings,
+}: RecordingProps & {
+  menu: boolean;
+  setMenu: (open: boolean) => void;
+  speaker: boolean;
+  switchView: () => void;
+  moderator: boolean;
+  settings: Pick<ReturnType<typeof useCall>, "guestsUntil" | "guests" | "sounds" | "setSounds">;
+}) {
+  const { guestsUntil, guests, sounds, setSounds } = settings;
+  return (
+    <Popover open={menu} onOpenChange={setMenu}>
+      <PopoverTrigger asChild>
+        <Button size="icon-sm" variant="ghost" aria-label="Meeting options" title="Meeting options">
+          <Ellipsis />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="flex w-56 flex-col items-stretch p-1 [&_button]:justify-start">
+        <Button variant="ghost" onClick={switchView}>
+          {speaker ? <LayoutGrid /> : <UserRound />}
+          {speaker ? "Grid view" : "Speaker view"}
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void action(() => call.record())}>
+          <CircleDot />
+          {call.recording ? "Stop recording" : "Record meeting"}
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void action(() => call.summarize())}>
+          <FileText />
+          {call.summary ? "Stop summary" : "Meeting summary"}
+        </Button>
+        {moderator && (
+          <Button
+            variant="ghost"
+            disabled={busy || !!guestsUntil}
+            onClick={() => void action(guests)}
+          >
+            <UserPlus />
+            {guestsUntil ? "Guests allowed" : "Allow guests"}
+          </Button>
+        )}
+        <Button variant="ghost" aria-pressed={sounds} onClick={() => setSounds(!sounds)}>
+          <AudioLines />
+          Reaction sounds{sounds && <Check className="ml-auto" />}
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function MeetingStage({
   requests,
   session,
@@ -186,32 +550,24 @@ export function MeetingStage({
   footer: HTMLDivElement | null;
   sidebar: HTMLDivElement | null;
 }) {
+  const state = useCall(session, room, !!sidebar, onEvent);
   const {
     call,
     error,
     setError,
     panel,
     setPanel,
-    sounds,
-    setSounds,
+
     reaction,
     messages,
     send,
-    guests,
-    guestsUntil,
-  } = useCall(session, room, !!sidebar, onEvent);
+  } = state;
   const { activity, participants, options } = session;
-  const {
-    audioMuted,
-    videoMuted,
-    audioDisabled,
-    videoDisabled,
-    volume,
-    dominantSpeaker,
-    lastSpeaker,
-    unread,
-  } = useSyncExternalStore(activity.subscribe, activity.snapshot);
-  const { selected, select } = useDeviceSelection(options.devices);
+  const { volume, dominantSpeaker, lastSpeaker, unread } = useSyncExternalStore(
+    activity.subscribe,
+    activity.snapshot,
+  );
+  const devices = useDeviceSelection(options.devices);
   const [ratios, setRatios] = useState(() => new Map<Track, number>());
   const [gains, setGains] = useState<Record<string, number>>({});
   const [silenced, setSilenced] = useState<Record<string, boolean>>({});
@@ -240,26 +596,21 @@ export function MeetingStage({
         Connecting to MeetZone…
       </div>
     );
-  const people = [
-    { id: null, name: "You" },
-    ...Array.from(participants, ([id, name]) => ({ id, name })),
-  ].map((p) => ({ id: p.id, name: p.name, tracks: call.tracks(p.id), raised: call.hand(p.id) }));
-  const active = dominantSpeaker === undefined ? lastSpeaker : dominantSpeaker;
-  const desktop = (track: Track) => track.getVideoType() === "desktop" && !track.isMuted();
-  const shared = people.find((person) => person.tracks.some(desktop));
   const focus = panel === "focus" && !!sidebar;
-  const focused =
-    people.find((p) => p.id === pin) ??
-    (speaker || focus
-      ? (people.find((p) => p.id === active) ?? people[1] ?? people[0])
-      : undefined);
-  const stage = shared ?? (focus || people.length > 1 ? focused : undefined);
-  const grid = shared ? people : people.filter((p) => p !== stage);
+  const active = dominantSpeaker === undefined ? lastSpeaker : dominantSpeaker;
+  const { people, stage, grid, shared, alone } = meetingLayout(
+    call,
+    participants,
+    active,
+    pin,
+    speaker,
+    focus,
+  );
   const selectPanel = (next: NonNullable<typeof panel>) => {
     if (focus) setPin(undefined);
     setPanel(panel === next ? undefined : next);
   };
-  const alone = people.length === 1 && !shared;
+
   const action = async (fn: () => Promise<void>) => {
     setMenu(false);
     setBusy(true);
@@ -272,11 +623,8 @@ export function MeetingStage({
     }
   };
   const tile = (person: (typeof people)[number], screen?: Track) => {
-    const { id, name, tracks, raised } = person;
-    const video =
-      screen ??
-      tracks.find((t) => t.isVideoTrack() && t.getVideoType() !== "desktop" && !t.isMuted());
-    const muted = !tracks.some((t) => !t.isVideoTrack() && !t.isMuted());
+    const { id, name, camera, raised, muted } = person;
+    const video = screen ?? camera;
     const display = id === null ? me?.name || name : name;
     const color = hue(display);
     return {
@@ -356,16 +704,11 @@ export function MeetingStage({
             />
           )}
           {id && !screen && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="absolute right-2 bottom-2 rounded-full bg-black/50 text-white hover:bg-black/75 hover:text-white"
-              aria-label={(silenced[id] ? "Unmute " : "Mute ") + name + " for me"}
-              title={(silenced[id] ? "Unmute " : "Mute ") + name + " for me"}
-              onClick={() => setSilenced((current) => ({ ...current, [id]: !current[id] }))}
-            >
-              {silenced[id] ? <VolumeX /> : <Volume2 />}
-            </Button>
+            <ParticipantMute
+              name={name}
+              muted={!!silenced[id]}
+              toggle={() => setSilenced((current) => ({ ...current, [id]: !current[id] }))}
+            />
           )}
         </div>
       ),
@@ -373,155 +716,23 @@ export function MeetingStage({
   };
   const actions = (
     <>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        className={audioMuted ? "bg-rose-500/10 text-rose-500" : undefined}
-        disabled={audioDisabled}
-        title={audioMuted ? "Unmute microphone" : "Mute microphone"}
-        aria-label={audioMuted ? "Unmute microphone" : "Mute microphone"}
-        onClick={() => activity.toggleMedia("audio")}
-      >
-        {audioMuted ? <MicOff /> : <Mic />}
-      </Button>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        className={videoMuted ? "bg-rose-500/10 text-rose-500" : undefined}
-        disabled={videoDisabled}
-        title={videoMuted ? "Turn on camera" : "Turn off camera"}
-        aria-label={videoMuted ? "Turn on camera" : "Turn off camera"}
-        onClick={() => activity.toggleMedia("video")}
-      >
-        {videoMuted ? <VideoOff /> : <Video />}
-      </Button>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="w-5"
-            title="Meeting devices"
-            aria-label="Meeting devices"
-          >
-            <ChevronDown />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-64 rounded-2xl p-1.5 shadow-lg">
-          <MeetingDevices
-            className="gap-1 [--device-height:2.25rem] [&>div]:gap-1"
-            selected={selected}
-            microphone={{
-              active: !audioMuted,
-              available: !audioDisabled,
-              toggle: () => activity.toggleMedia("audio"),
-            }}
-            camera={{
-              active: !videoMuted,
-              available: !videoDisabled,
-              toggle: () => activity.toggleMedia("video"),
-            }}
-            speaker={{
-              active: Boolean(volume),
-              available: true,
-              toggle: () => activity.toggleVolume(),
-            }}
-            onSelect={(key, id) => {
-              select(key, id);
-              if (key !== "audioOutput")
-                void call.selectDevice(key === "audioInput" ? "audio" : "video", id);
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-      <Control
-        label={call.sharing ? "Stop sharing" : "Share screen"}
-        click={() => void call.toggle("desktop")}
-        active={call.sharing}
-      >
-        {call.sharing ? <MonitorOff /> : <MonitorUp />}
-      </Control>
-
-      <Control
-        label={call.raised ? "Lower hand" : "Raise hand"}
-        active={call.raised}
-        click={() => call.toggleHand()}
-      >
-        <Hand />
-      </Control>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label="React" title="React">
-            <Smile />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="flex w-auto gap-1 p-1">
-          {Object.entries(reactions).map(([key, icon]) => (
-            <Button
-              key={key}
-              aria-label={key}
-              size="icon-sm"
-              variant="ghost"
-              className="text-xl"
-              onClick={() => call.react(key as keyof typeof reactions)}
-            >
-              {icon}
-            </Button>
-          ))}
-        </PopoverContent>
-      </Popover>
-      <Popover open={menu} onOpenChange={setMenu}>
-        <PopoverTrigger asChild>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Meeting options"
-            title="Meeting options"
-          >
-            <Ellipsis />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="flex w-56 flex-col items-stretch p-1 [&_button]:justify-start">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              if (focus) setPanel(undefined);
-              setSpeaker(!speaker && !focus);
-              setPin(undefined);
-              setMenu(false);
-            }}
-          >
-            {speaker || focus ? <LayoutGrid /> : <UserRound />}
-            {speaker || focus ? "Grid view" : "Speaker view"}
-          </Button>
-          <Button variant="ghost" disabled={busy} onClick={() => void action(() => call.record())}>
-            <CircleDot />
-            {call.recording ? "Stop recording" : "Record meeting"}
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void action(() => call.summarize())}
-          >
-            <FileText />
-            {call.summary ? "Stop summary" : "Meeting summary"}
-          </Button>
-          {room.moderator && (
-            <Button
-              variant="ghost"
-              disabled={busy || !!guestsUntil}
-              onClick={() => void action(guests)}
-            >
-              <UserPlus />
-              {guestsUntil ? "Guests allowed" : "Allow guests"}
-            </Button>
-          )}
-          <Button variant="ghost" aria-pressed={sounds} onClick={() => setSounds(!sounds)}>
-            <AudioLines />
-            Reaction sounds{sounds && <Check className="ml-auto" />}
-          </Button>
-        </PopoverContent>
-      </Popover>
+      <CallControls call={call} activity={activity} devices={devices} />
+      <MeetingOptions
+        call={call}
+        menu={menu}
+        setMenu={setMenu}
+        speaker={speaker || focus}
+        switchView={() => {
+          if (focus) setPanel(undefined);
+          setSpeaker(!speaker && !focus);
+          setPin(undefined);
+          setMenu(false);
+        }}
+        busy={busy}
+        action={action}
+        moderator={room.moderator}
+        settings={state}
+      />
     </>
   );
   return (
@@ -530,30 +741,7 @@ export function MeetingStage({
       role="group"
       className="@container relative flex size-full min-h-0 flex-col"
     >
-      {requests &&
-        call.lobby.size > 0 &&
-        createPortal(
-          Array.from(call.lobby, ([id, name]) => (
-            <div
-              key={id}
-              className="bg-popover text-popover-foreground rounded-xl border p-3 text-sm"
-            >
-              <p role="status" className="wrap-anywhere">
-                <strong dir="auto">{name}</strong> wants to join{" "}
-                {session.meeting.title || session.meeting.id}
-              </p>
-              <div className="mt-2 flex justify-end gap-2">
-                <Button size="sm" variant="ghost" onClick={() => call.answerGuest(id, false)}>
-                  Deny
-                </Button>
-                <Button size="sm" onClick={() => call.answerGuest(id, true)}>
-                  Admit
-                </Button>
-              </div>
-            </div>
-          )),
-          requests,
-        )}
+      <GuestRequests requests={requests} call={call} meeting={session.meeting} />
       {confirmShare && (
         <Dialog open onOpenChange={setConfirmShare}>
           <DialogContent className="sm:max-w-sm">
@@ -583,14 +771,14 @@ export function MeetingStage({
                   key={id + track.getId()}
                   track={track}
                   volume={silenced[id] ? 0 : (volume / 100) * (gains[id] ?? 1)}
-                  output={selected.audioOutput}
+                  output={devices.selected.audioOutput}
                 />
               ))
           : [],
       )}
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col gap-2 p-2">
-          {stage && <MeetingGallery items={[tile(stage, shared?.tracks.find(desktop))]} />}
+          {stage && <MeetingGallery items={[tile(stage, shared?.screen)]} />}
           {!focus && !!grid.length && (
             <MeetingGallery
               strip={!!stage}
@@ -626,32 +814,7 @@ export function MeetingStage({
             {reaction}
           </div>
         )}
-        {(call.recording || call.summary) && (
-          <div className="absolute left-4 top-4 flex gap-2 rounded-md bg-black/75 px-2 py-1 text-xs text-white">
-            {call.recording && (
-              <button
-                className="flex items-center gap-1.5"
-                disabled={busy}
-                aria-label="Stop recording"
-                title="Stop recording"
-                onClick={() => void action(() => call.record())}
-              >
-                <span className="size-2 rounded-sm bg-red-500" />
-                Recording
-              </button>
-            )}
-            {call.summary && (
-              <button
-                disabled={busy}
-                aria-label="Stop summary"
-                title="Stop summary"
-                onClick={() => void action(() => call.summarize())}
-              >
-                Transcribing
-              </button>
-            )}
-          </div>
-        )}
+        <RecordingStatus call={call} busy={busy} action={action} />
       </div>
       {error && (
         <div
@@ -729,60 +892,19 @@ export function MeetingStage({
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
               >
                 {panel === "people" ? (
-                  <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-2 pb-2">
-                    <Input
-                      aria-label="Search participants"
-                      placeholder="Search participants"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      className="bg-muted shrink-0 rounded-lg focus-visible:ring-inset"
-                    />
-                    <Invitations href={href} />
-                    <div className="bg-muted rounded-xl p-1">
-                      <div className="truncate p-2 text-xs font-semibold">
-                        {call.currentRoom.name} ({people.length})
-                      </div>
-                      {people
-                        .filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
-                        .map((p) => (
-                          <div
-                            key={p.id ?? "me"}
-                            className="flex items-center gap-2 rounded-md p-2 text-sm"
-                          >
-                            <Avatar
-                              name={p.name}
-                              src={p.id === null ? me?.avatar : call.avatars.get(p.id)}
-                              className="size-7 rounded-full text-xs"
-                            />
-                            <span title={p.name} className="flex-1 truncate">
-                              {p.name}
-                            </span>
-                            {p.id && (
-                              <ParticipantVolume
-                                name={p.name}
-                                value={silenced[p.id] ? 0 : Math.round((gains[p.id] ?? 1) * 100)}
-                                onChange={(value) => {
-                                  setSilenced((current) => ({
-                                    ...current,
-                                    [p.id!]: value === 0,
-                                  }));
-                                  if (value)
-                                    setGains((current) => ({ ...current, [p.id!]: value / 100 }));
-                                }}
-                              />
-                            )}
-                            {!p.tracks.some(
-                              (t) => t.isVideoTrack() && !t.isMuted() && !desktop(t),
-                            ) && <VideoOff className="size-4" />}
-                            {p.raised && <Hand className="size-4 text-amber-500" />}
-                            {!p.tracks.some((t) => !t.isVideoTrack() && !t.isMuted()) && (
-                              <MicOff className="size-4" />
-                            )}
-                          </div>
-                        ))}
-                    </div>
-                    <BreakoutRooms call={call} />
-                  </div>
+                  <ParticipantList
+                    call={call}
+                    people={people}
+                    href={href}
+                    search={search}
+                    setSearch={setSearch}
+                    silenced={silenced}
+                    gains={gains}
+                    onVolume={(id, value) => {
+                      setSilenced((current) => ({ ...current, [id]: value === 0 }));
+                      if (value) setGains((current) => ({ ...current, [id]: value / 100 }));
+                    }}
+                  />
                 ) : (
                   <MeetingChat
                     messages={messages}

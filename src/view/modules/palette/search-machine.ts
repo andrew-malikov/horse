@@ -212,9 +212,7 @@ export function completeSearchInput(
   };
 }
 
-export function searchView(snapshot: SnapshotFrom<typeof searchMachine>) {
-  const { input, query, scope, terms, completion, valueRequest, mode, settled, loadedValues } =
-    snapshot.context;
+function searchSuggestions({ completion, valueRequest, loadedValues }: Context) {
   const values = sameValueRequest(loadedValues?.request, valueRequest)
     ? loadedValues?.options
     : undefined;
@@ -242,6 +240,12 @@ export function searchView(snapshot: SnapshotFrom<typeof searchMachine>) {
       suggestions = [];
   }
 
+  return { suggestions, suggestionHeading, values };
+}
+
+export function searchView(snapshot: SnapshotFrom<typeof searchMachine>) {
+  const { input, query, scope, terms, completion, valueRequest, mode, settled } = snapshot.context;
+  const { suggestions, suggestionHeading, values } = searchSuggestions(snapshot.context);
   const response = mode === "search" && settled?.query === query ? settled.response : undefined;
   const results = response && response !== "error" ? response.results : [];
   const pending =

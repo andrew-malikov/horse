@@ -51,12 +51,20 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
             },
           });
       }
+      if (path.endsWith("/root/thread") && !new URL(request.url).searchParams.has("fromPost"))
+        return json({
+          has_next: true,
+          posts: {
+            mine: { ...post, id: "mine", user_id: "me", message: "@me", create_at: 30 },
+            deleted: { ...post, id: "deleted", message: "@me", delete_at: 31, create_at: 29 },
+            other: { ...post, id: "other", message: "@someone else", create_at: 28 },
+          },
+        });
       if (path.endsWith("/thread"))
         return json({
           posts: {
             root: post,
             reply: { ...post, id: "reply", message: "@duty @someone help", create_at: 20 },
-            other: { ...post, id: "other", message: "@someone else", create_at: 30 },
           },
         });
       if (path.includes("/channels/")) return json({ type: "O", name: "ops" });

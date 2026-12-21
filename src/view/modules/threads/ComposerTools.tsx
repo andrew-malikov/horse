@@ -1,15 +1,11 @@
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
-  $createTextNode,
   $getNodeByKey,
   $getRoot,
   $getSelection,
-  $isLineBreakNode,
-  $isParagraphNode,
   $isRangeSelection,
   $setSelection,
   type LexicalEditor,
-  type PointType,
   type RangeSelection,
 } from "lexical";
 import type { Reply } from "@domain/thread";
@@ -33,6 +29,7 @@ import { Input } from "@view/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { cn } from "@view/lib/tw";
 
+import { $prefixLines } from "./ComposerTools.lines";
 import { ComposerEmoji } from "./ComposerEmoji";
 
 const tools = [
@@ -170,42 +167,6 @@ function $wrap(selection: RangeSelection, prefix: string, suffix: string) {
   selection.anchor.set(key, offset, type);
   selection.focus.set(key, offset, type);
   selection.insertText(prefix);
-}
-
-function $lineStart(point: PointType) {
-  const node = point.getNode();
-  const paragraph = point.type === "text" ? node.getParent() : node;
-  if (!$isParagraphNode(paragraph)) return null;
-  const children = paragraph.getChildren();
-  let index = point.type === "text" ? node.getIndexWithinParent() : point.offset;
-  while (index > 0 && !$isLineBreakNode(children[index - 1])) index--;
-  return { paragraph, index };
-}
-
-function $prefixLines(selection: RangeSelection, prefix: string) {
-  const [first, last] = selection.isBackward()
-    ? [selection.focus, selection.anchor]
-    : [selection.anchor, selection.focus];
-  const start = $lineStart(first);
-  const end = $lineStart(last);
-  if (!start || !end) return;
-  const paragraphs = $getRoot()
-    .getChildren()
-    .slice(start.paragraph.getIndexWithinParent(), end.paragraph.getIndexWithinParent() + 1);
-  for (const paragraph of paragraphs) {
-    if (!$isParagraphNode(paragraph)) continue;
-    const children = paragraph.getChildren();
-    const from = paragraph.is(start.paragraph) ? start.index : 0;
-    const to = paragraph.is(end.paragraph) ? end.index : children.length;
-    for (let index = to; index >= from; index--) {
-      if (index > 0 && !$isLineBreakNode(children[index - 1])) continue;
-      const marker = $createTextNode(prefix);
-      paragraph.splice(index, 0, [marker]);
-      if (selection.isCollapsed() && (!children[index] || $isLineBreakNode(children[index]))) {
-        marker.selectEnd();
-      }
-    }
-  }
 }
 
 export function DeliveryOptions({

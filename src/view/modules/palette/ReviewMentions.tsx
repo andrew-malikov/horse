@@ -95,10 +95,11 @@ export function ReviewMentions({
                 setHandle(undefined);
               if (!open) return;
               if (event.key === "Enter") choose(results[active]!);
-              else if (event.key === "ArrowDown") setActive((active + 1) % results.length);
-              else if (event.key === "ArrowUp")
-                setActive((active + results.length - 1) % results.length);
-              else return;
+              else {
+                const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+                if (!step) return;
+                setActive((active + step + results.length) % results.length);
+              }
               event.preventDefault();
             }}
           />

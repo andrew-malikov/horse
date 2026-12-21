@@ -22,6 +22,7 @@ import {
   COMMAND_PRIORITY_LOW,
   COMMAND_PRIORITY_NORMAL,
   type EditorConfig,
+  type EditorState,
   KEY_ENTER_COMMAND,
   type LexicalEditor,
   type SerializedTextNode,
@@ -172,33 +173,104 @@ type EditInput = MessageEdit & {
   save: (text: string) => Promise<void>;
 };
 
-function MessageInput({
-  label,
-  placeholder,
-  disabled,
-  users,
-  showMeeting,
-  allowFiles = true,
-  formattingAbove,
+function EditBanner({ edit }: { edit: EditInput }) {
+  const description = edit.message.text || edit.message.files?.[0]?.name;
+  return (
+    <div className="bg-muted/40 hover:bg-muted focus-within:bg-muted flex items-center gap-1 rounded-t-[inherit] border-b px-2">
+      <Button
+        variant="ghost"
+        className="h-auto min-h-14 min-w-0 flex-1 justify-start gap-2.5 px-2 py-2.5 text-left hover:bg-transparent focus-visible:ring-inset dark:hover:bg-transparent"
+        aria-label="Jump to original message"
+        aria-description={description}
+        title="Jump to original message"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={edit.onJump}
+      >
+        <Pencil aria-hidden="true" className="text-muted-foreground" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="block text-xs font-semibold">Editing message</span>
+          <span className="text-muted-foreground block truncate text-xs">{description}</span>
+        </span>
+        <ArrowUpRight aria-hidden="true" className="text-muted-foreground" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="text-muted-foreground size-11 hover:bg-transparent dark:hover:bg-transparent"
+        aria-label="Cancel edit"
+        title="Cancel edit"
+        disabled={edit.pending}
+        onClick={edit.onClose}
+      >
+        <X />
+      </Button>
+    </div>
+  );
+}
+
+function ComposerStatus({
   reply,
   edit,
-}: Pick<
-  ComposerProps,
-  "label" | "placeholder" | "disabled" | "users" | "showMeeting" | "allowFiles" | "formattingAbove"
-> &
-  ({ reply: ReplyInput; edit?: undefined } | { edit: EditInput; reply?: undefined })) {
+  disabled,
+  submit,
+}: {
+  reply?: ReplyInput;
+  edit?: EditInput;
+  disabled: boolean;
+  submit: Submit;
+}) {
+  const { pendingFileReads, fileError, scheduledAt } = reply?.draft ?? emptyDraft;
+  const reading = pendingFileReads > 0;
+  return (
+    <>
+      {" "}
+      {(reading || reply?.sending) && (
+        <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
+          {reading ? "Reading files…" : "Sending…"}
+        </p>
+      )}
+      {reply?.failure && (
+        <SendFailure failure={reply.failure} disabled={disabled} onSend={submit} />
+      )}
+      {fileError && (
+        <p role="alert" className="text-destructive px-4 pb-2 text-xs">
+          {fileError}
+        </p>
+      )}
+      {reply?.saveError && (
+        <div role="alert" className="text-destructive px-4 pb-2 text-xs">
+          {reply.saveError}
+          <Button variant="ghost" size="xs" onClick={reply.retrySave}>
+            Retry saving
+          </Button>
+        </div>
+      )}
+      {edit?.error && (
+        <p role="alert" className="text-destructive px-4 pb-2 text-xs">
+          {edit.error}
+        </p>
+      )}
+      {scheduledAt !== undefined && (
+        <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
+          Scheduled for{" "}
+          {new Date(scheduledAt).toLocaleString(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          })}
+        </p>
+      )}
+    </>
+  );
+}
+
+function useSubmission({ reply, edit, disabled }: MessageInputProps) {
   const draft = reply?.draft ?? emptyDraft;
-  const { files, fileError, scheduledAt } = draft;
+  const { files } = draft;
   const reading = draft.pendingFileReads > 0;
   const [canSaveEdit, setCanSaveEdit] = useState(false);
   const original = edit?.message.text.replaceAll("\r\n", "\n");
   const isValidEdit = (text: string) =>
     text !== original && (text.trim() !== "" || !!edit?.message.files?.length);
-  const picker = useRef<HTMLInputElement>(null);
-  const [suggestionSlot, setSuggestionSlot] = useState<HTMLDivElement | null>(null);
-  const attachFiles = (picked: File[]) => {
-    if (allowFiles && !disabled) return reply?.attachFiles(picked);
-  };
   const submit: Submit = (text, at) => {
     if (disabled) return false;
     if (edit) {
@@ -224,6 +296,36 @@ function MessageInput({
   };
   const submitDisabled =
     disabled || (edit ? !canSaveEdit : reading || (!draft.state && files.length === 0));
+
+  function onEditChange(state: EditorState) {
+    setCanSaveEdit(state.read(() => isValidEdit($getRoot().getTextContent())));
+  }
+  return { draft, original, submit, submitDisabled, onEditChange };
+}
+
+type MessageInputProps = Pick<
+  ComposerProps,
+  "label" | "placeholder" | "disabled" | "users" | "showMeeting" | "allowFiles" | "formattingAbove"
+> &
+  ({ reply: ReplyInput; edit?: undefined } | { edit: EditInput; reply?: undefined });
+
+function MessageInput(props: MessageInputProps) {
+  const {
+    label,
+    placeholder,
+    disabled,
+    users,
+    showMeeting,
+    allowFiles = true,
+    formattingAbove,
+    reply,
+    edit,
+  } = props;
+  const { draft, original, submit, submitDisabled, onEditChange } = useSubmission(props);
+  const { files } = draft;
+  const picker = useRef<HTMLInputElement>(null);
+  const [suggestionSlot, setSuggestionSlot] = useState<HTMLDivElement | null>(null);
+  const attachFiles = allowFiles && !disabled ? reply?.attachFiles : undefined;
   return (
     <LexicalComposer
       initialConfig={{
@@ -246,13 +348,13 @@ function MessageInput({
         onDragOverCapture={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
-          event.dataTransfer.dropEffect = reply && allowFiles && !disabled ? "copy" : "none";
+          event.dataTransfer.dropEffect = attachFiles ? "copy" : "none";
         }}
         onDropCapture={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
           event.stopPropagation();
-          void attachFiles([...event.dataTransfer.files]);
+          void attachFiles?.([...event.dataTransfer.files]);
         }}
         onKeyDown={
           edit &&
@@ -266,39 +368,7 @@ function MessageInput({
         className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs"
       >
         {showMeeting && <MeetingSuggestions />}
-        {edit && (
-          <div className="bg-muted/40 hover:bg-muted focus-within:bg-muted flex items-center gap-1 rounded-t-[inherit] border-b px-2">
-            <Button
-              variant="ghost"
-              className="h-auto min-h-14 min-w-0 flex-1 justify-start gap-2.5 px-2 py-2.5 text-left hover:bg-transparent focus-visible:ring-inset dark:hover:bg-transparent"
-              aria-label="Jump to original message"
-              aria-description={edit.message.text || edit.message.files?.[0]?.name}
-              title="Jump to original message"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={edit.onJump}
-            >
-              <Pencil aria-hidden="true" className="text-muted-foreground" />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="block text-xs font-semibold">Editing message</span>
-                <span className="text-muted-foreground block truncate text-xs">
-                  {edit.message.text || edit.message.files?.[0]?.name}
-                </span>
-              </span>
-              <ArrowUpRight aria-hidden="true" className="text-muted-foreground" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="text-muted-foreground size-11 hover:bg-transparent dark:hover:bg-transparent"
-              aria-label="Cancel edit"
-              title="Cancel edit"
-              disabled={edit.pending}
-              onClick={edit.onClose}
-            >
-              <X />
-            </Button>
-          </div>
-        )}
+        {edit && <EditBanner edit={edit} />}
         <div ref={setSuggestionSlot} />
         {reply && files.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
@@ -355,7 +425,7 @@ function MessageInput({
                         if (!picked.length) return;
                         event.preventDefault();
                         event.stopPropagation();
-                        void attachFiles(picked);
+                        void attachFiles?.(picked);
                       })
                     }
                     placeholder={
@@ -398,7 +468,7 @@ function MessageInput({
                 const picked = [...(e.currentTarget.files ?? [])];
                 // Picking the same file again then still counts as a change.
                 e.currentTarget.value = "";
-                void attachFiles(picked);
+                void attachFiles?.(picked);
               }}
             />
           )}
@@ -420,41 +490,7 @@ function MessageInput({
             <SubmitButton disabled={submitDisabled} onSend={submit} editing={!!edit} />
           </div>
         </ComposerTools>
-        {(reading || reply?.sending) && (
-          <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
-            {reading ? "Reading files…" : "Sending…"}
-          </p>
-        )}
-        {reply?.failure && (
-          <SendFailure failure={reply.failure} disabled={submitDisabled} onSend={submit} />
-        )}
-        {fileError && (
-          <p role="alert" className="text-destructive px-4 pb-2 text-xs">
-            {fileError}
-          </p>
-        )}
-        {reply?.saveError && (
-          <div role="alert" className="text-destructive px-4 pb-2 text-xs">
-            {reply.saveError}
-            <Button variant="ghost" size="xs" onClick={reply.retrySave}>
-              Retry saving
-            </Button>
-          </div>
-        )}
-        {edit?.error && (
-          <p role="alert" className="text-destructive px-4 pb-2 text-xs">
-            {edit.error}
-          </p>
-        )}
-        {scheduledAt !== undefined && (
-          <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
-            Scheduled for{" "}
-            {new Date(scheduledAt).toLocaleString(undefined, {
-              dateStyle: "medium",
-              timeStyle: "short",
-            })}
-          </p>
-        )}
+        <ComposerStatus reply={reply} edit={edit} disabled={submitDisabled} submit={submit} />
       </div>
       <HistoryPlugin />
       <Mentions users={users} box={suggestionSlot} />
@@ -468,9 +504,7 @@ function MessageInput({
           <OnChangePlugin
             ignoreSelectionChange
             ignoreHistoryMergeTagChange={false}
-            onChange={(state) =>
-              setCanSaveEdit(state.read(() => isValidEdit($getRoot().getTextContent())))
-            }
+            onChange={onEditChange}
           />
         </>
       )}

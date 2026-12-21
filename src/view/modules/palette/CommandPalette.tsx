@@ -31,6 +31,43 @@ import { GlobalSearch } from "./GlobalSearch";
 import { FrequentThreads } from "./FrequentThreads";
 import { Reviews } from "./Reviews";
 
+type Page = "commands" | "reviews" | "search" | "Saved" | "Drafts" | { threadId: string } | null;
+
+function pageDetails(page: Page, canSearch: boolean) {
+  if (!canSearch && (page === "Saved" || page === "Drafts" || page === "search"))
+    return { page: "commands" as const, shouldFilter: true };
+  switch (page) {
+    case "Saved":
+    case "Drafts":
+      return {
+        page,
+        title: page,
+        description: "Search or select items. Escape returns to commands.",
+        shouldFilter: false,
+      };
+    case "reviews":
+      return { page, title: "Send MR to review", shouldFilter: false };
+    case "search":
+      return {
+        page,
+        title: "Search Mattermost",
+        description:
+          "Search messages, channels, and people. Type a colon for filters. Escape returns to commands.",
+        shouldFilter: false,
+      };
+    case null:
+    case "commands":
+      return { page, shouldFilter: true };
+    default:
+      return {
+        page,
+        title: "Move thread",
+        description: "Choose a destination space.",
+        shouldFilter: true,
+      };
+  }
+}
+
 /** Opens on a double Shift press. */
 export function CommandPalette({
   backend,
@@ -41,22 +78,15 @@ export function CommandPalette({
   onSettings: (section?: "appearance" | "gitlab") => void;
   onDraft: (draft: { channelId: string; text: string }) => void;
 }) {
-  const [page, setPage] = useState<
-    "commands" | "reviews" | "search" | "Saved" | "Drafts" | { threadId: string } | null
-  >(null);
+  const [page, setPage] = useState<Page>(null);
   const [command, setCommand] = useState("");
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const spaces = AppActor.useSelector((s) => s.context.spaces);
-  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const server = AppActor.useSelector((s) => s.context.settings.gitlabServer);
   const canSearch = AppActor.useSelector((s) => s.context.me !== null && s.matches("ready"));
   const { send } = AppActor.useActorRef();
-  const moving = page !== null && typeof page === "object";
-  const collection = canSearch && (page === "Saved" || page === "Drafts") ? page : undefined;
-  const searching = page === "search" && canSearch;
-  const movingThread = moving && thread?.id === page.threadId ? thread : undefined;
-  const source = spaces.find((space) => space.id === movingThread?.space);
-  const destinations = thread ? spaces.filter((space) => space.id !== thread.space) : [];
+  const { page: activePage, ...details } = pageDetails(page, canSearch);
+  const canMove = thread && spaces.some((space) => space.id !== thread.space);
 
   useEffect(() => {
     let pressed = doublePress(400);
@@ -94,10 +124,10 @@ export function CommandPalette({
         place: { space: thread.space, settled: !thread.settled },
       }),
     );
-  const move =
-    thread && destinations.length > 0 ? () => setPage({ threadId: thread.id }) : undefined;
-  const shortcutPrefix = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+";
-  const shiftedPrefix = shortcutPrefix === "⌘" ? "⌘⇧" : "Ctrl+Shift+";
+  const move = canMove ? () => setPage({ threadId: thread.id }) : undefined;
+  const [shortcutPrefix, shiftedPrefix] = navigator.platform.startsWith("Mac")
+    ? ["⌘", "⌘⇧"]
+    : ["Ctrl+", "Ctrl+Shift+"];
 
   return (
     <CommandDialog
@@ -105,26 +135,7 @@ export function CommandPalette({
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={
-        collection ??
-        (page === "reviews"
-          ? "Send MR to review"
-          : searching
-            ? "Search Mattermost"
-            : moving
-              ? "Move thread"
-              : undefined)
-      }
-      description={
-        collection
-          ? "Search or select items. Escape returns to commands."
-          : searching
-            ? "Search messages, channels, and people. Type a colon for filters. Escape returns to commands."
-            : moving
-              ? "Choose a destination space."
-              : undefined
-      }
-      shouldFilter={!searching && !collection && page !== "reviews"}
+      {...details}
       onCommandKeyDown={
         page === "commands"
           ? (event) => {
@@ -146,7 +157,7 @@ export function CommandPalette({
           : undefined
       }
       onEscapeKeyDown={(event) => {
-        if (!searching && !collection && page !== "reviews") return;
+        if (details.shouldFilter) return;
         event.preventDefault();
         if (page === "reviews") setCommand("");
         setPage("commands");
@@ -164,14 +175,14 @@ export function CommandPalette({
             close();
           }}
         />
-      ) : collection ? (
+      ) : activePage === "Saved" || activePage === "Drafts" ? (
         <ThreadCollection
-          kind={collection}
+          kind={activePage}
           backend={backend}
           onOpen={close}
           onBack={() => setPage("commands")}
         />
-      ) : searching ? (
+      ) : activePage === "search" ? (
         <GlobalSearch
           initialQuery={command}
           search={backend.search}
@@ -181,37 +192,8 @@ export function CommandPalette({
             send({ type: "openSearchResult", result });
           }}
         />
-      ) : moving ? (
-        <>
-          <CommandInput placeholder="Search destinations…" autoFocus />
-          {source && <p className="px-4 pt-3 text-xs text-muted-foreground">From {source.name}</p>}
-          <CommandList>
-            <CommandEmpty>
-              {movingThread ? "No matching spaces." : "Thread is no longer selected."}
-            </CommandEmpty>
-            <CommandGroup heading="To">
-              {movingThread &&
-                destinations.map(({ id: space, name }) => (
-                  <CommandItem
-                    key={space}
-                    value={space}
-                    keywords={[name]}
-                    onSelect={run(() =>
-                      send({
-                        type: "place",
-                        threadId: movingThread.id,
-                        place: { space, settled: false },
-                      }),
-                    )}
-                  >
-                    <FolderInput />
-                    {name}
-                    {hidden.includes(space) && " (hidden)"}
-                  </CommandItem>
-                ))}
-            </CommandGroup>
-          </CommandList>
-        </>
+      ) : activePage && typeof activePage === "object" ? (
+        <MoveThread threadId={activePage.threadId} close={close} />
       ) : (
         <>
           <CommandInput
@@ -326,5 +308,48 @@ export function CommandPalette({
         </>
       )}
     </CommandDialog>
+  );
+}
+
+function MoveThread({ threadId, close }: { threadId: string; close: () => void }) {
+  const { send } = AppActor.useActorRef();
+  const thread = AppActor.useSelector((s) => selectedThread(s.context));
+  const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
+  const movingThread = thread?.id === threadId ? thread : undefined;
+  const source = spaces.find((space) => space.id === movingThread?.space);
+  const destinations = spaces.filter((space) => space.id !== movingThread?.space);
+  return (
+    <>
+      <CommandInput placeholder="Search destinations…" autoFocus />
+      {source && <p className="px-4 pt-3 text-xs text-muted-foreground">From {source.name}</p>}
+      <CommandList>
+        <CommandEmpty>
+          {movingThread ? "No matching spaces." : "Thread is no longer selected."}
+        </CommandEmpty>
+        <CommandGroup heading="To">
+          {movingThread &&
+            destinations.map(({ id: space, name }) => (
+              <CommandItem
+                key={space}
+                value={space}
+                keywords={[name]}
+                onSelect={() => {
+                  close();
+                  send({
+                    type: "place",
+                    threadId: movingThread.id,
+                    place: { space, settled: false },
+                  });
+                }}
+              >
+                <FolderInput />
+                {name}
+                {hidden.includes(space) && " (hidden)"}
+              </CommandItem>
+            ))}
+        </CommandGroup>
+      </CommandList>
+    </>
   );
 }

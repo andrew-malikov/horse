@@ -19,15 +19,16 @@ const PATH = [
   join(homedir(), ".bun/bin"),
   join(homedir(), ".local/bin"),
 ].join(":");
+const adapters = { codex: "codex-acp", claude: "claude-agent-acp" };
 export const installedAdapters = () => ({
-  codex: !!Bun.which("codex-acp", { PATH }),
-  claude: !!Bun.which("claude-agent-acp", { PATH }),
+  codex: !!Bun.which(adapters.codex, { PATH }),
+  claude: !!Bun.which(adapters.claude, { PATH }),
 });
 
 export async function installAdapter(provider: "codex" | "claude") {
   const bun = Bun.which("bun", { PATH });
   if (!bun) throw new Error("Install Bun or run the npm command below in Terminal.");
-  const name = provider === "codex" ? "codex-acp" : "claude-agent-acp";
+  const name = adapters[provider];
   const proc = Bun.spawn([bun, "add", "--global", "@agentclientprotocol/" + name + "@latest"], {
     cwd: homedir(),
     env: { ...process.env, PATH },
@@ -97,21 +98,26 @@ export async function routingOptions(runtime: Runtime): Promise<RoutingOptions> 
 export const classify: Classify = async (runtime, prompt) =>
   (await session(runtime, prompt)).answer;
 
+export function adapterEnvironment({ aiProvider, codexPath, codexHome }: Runtime) {
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH };
+  if (aiProvider !== "codex") return env;
+  const path = codexPath?.trim();
+  const home = codexHome?.trim();
+  if (path) env.CODEX_PATH = expandHome(path);
+  if (home) env.CODEX_HOME = expandHome(home);
+  return env;
+}
+
 async function session(runtime: Runtime, prompt?: string) {
   const { aiProvider: provider } = runtime;
   const cwd = mkdtempSync(join(tmpdir(), "horse-route-"));
-  const command = provider === "codex" ? "codex-acp" : "claude-agent-acp";
+  const command = adapters[provider];
   try {
     const executable = Bun.which(command, { PATH });
     if (!executable) throw new Error("Install " + command + " to route threads");
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH };
-    if (provider === "codex") {
-      if (runtime.codexPath?.trim()) env.CODEX_PATH = expandHome(runtime.codexPath.trim());
-      if (runtime.codexHome?.trim()) env.CODEX_HOME = expandHome(runtime.codexHome.trim());
-    }
     const proc = Bun.spawn([executable], {
       cwd,
-      env,
+      env: adapterEnvironment(runtime),
       stdin: "pipe",
       stdout: "pipe",
       stderr: "ignore",

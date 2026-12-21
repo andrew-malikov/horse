@@ -157,25 +157,28 @@ function BotForm({
             void send(false, event.currentTarget);
           }}
         >
-          {fields.map((field) => (
-            <label key={field.name} className="grid gap-1.5 text-sm">
-              <span className="font-medium">
-                {field.display_name}
-                {!field.optional && field.type !== "bool" && (
-                  <span className="text-destructive"> *</span>
-                )}
-              </span>
-              <Field field={field} disabled={pending} />
-              {field.help_text && (
-                <span className="text-xs text-muted-foreground">{field.help_text}</span>
-              )}
-              {result.errors?.[field.name] && (
-                <span role="alert" className="text-destructive">
-                  {result.errors[field.name]}
+          {fields.map((field) => {
+            const error = result.errors?.[field.name];
+            return (
+              <label key={field.name} className="grid gap-1.5 text-sm">
+                <span className="font-medium">
+                  {field.display_name}
+                  {!field.optional && field.type !== "bool" && (
+                    <span className="text-destructive"> *</span>
+                  )}
                 </span>
-              )}
-            </label>
-          ))}
+                <Field field={field} disabled={pending} />
+                {field.help_text && (
+                  <span className="text-xs text-muted-foreground">{field.help_text}</span>
+                )}
+                {error && (
+                  <span role="alert" className="text-destructive">
+                    {error}
+                  </span>
+                )}
+              </label>
+            );
+          })}
           {result.error && (
             <p role="alert" className="text-sm text-destructive">
               {result.error}
@@ -197,7 +200,7 @@ function Field({
   disabled: boolean;
   inline?: boolean;
 }) {
-  const { name, type, subtype, placeholder, optional, options, multiselect } = field;
+  const { name, type, subtype, placeholder, optional } = field;
   if (type === "bool")
     return (
       <Checkbox
@@ -207,6 +210,8 @@ function Field({
         defaultChecked={field.default === "true"}
       />
     );
+  if (type === "select" || type === "radio")
+    return <ChoiceField field={field} disabled={disabled} />;
   const props = {
     name,
     disabled,
@@ -217,34 +222,6 @@ function Field({
     maxLength: field.max_length || undefined,
   };
   if (type === "textarea") return <Textarea {...props} />;
-  if (type === "select" && (field.data_source === "users" || field.data_source === "channels"))
-    return (
-      <BotMenu
-        label={placeholder || field.display_name}
-        disabled={disabled}
-        name={name}
-        initial={field.default}
-        source={field.data_source}
-      />
-    );
-  if (type === "select" || type === "radio")
-    return (
-      <select
-        name={name}
-        disabled={disabled}
-        required={!optional}
-        multiple={multiselect}
-        defaultValue={multiselect ? (field.default?.split(",") ?? []) : field.default || ""}
-        className="min-h-9 w-full rounded-md border bg-background px-2"
-      >
-        {!multiselect && <option value="">{placeholder || "Select…"}</option>}
-        {options?.map(({ text, value }) => (
-          <option key={value} value={value}>
-            {text}
-          </option>
-        ))}
-      </select>
-    );
   return (
     <Input
       {...props}
@@ -258,5 +235,36 @@ function Field({
       }
       type={["email", "number", "password", "url", "tel"].includes(subtype) ? subtype : "text"}
     />
+  );
+}
+
+function ChoiceField({ field, disabled }: { field: DialogElement; disabled: boolean }) {
+  const { name, type, placeholder, optional, options, multiselect } = field;
+  if (type === "select" && (field.data_source === "users" || field.data_source === "channels"))
+    return (
+      <BotMenu
+        label={placeholder || field.display_name}
+        disabled={disabled}
+        name={name}
+        initial={field.default}
+        source={field.data_source}
+      />
+    );
+  return (
+    <select
+      name={name}
+      disabled={disabled}
+      required={!optional}
+      multiple={multiselect}
+      defaultValue={multiselect ? (field.default?.split(",") ?? []) : field.default || ""}
+      className="min-h-9 w-full rounded-md border bg-background px-2"
+    >
+      {!multiselect && <option value="">{placeholder || "Select…"}</option>}
+      {options?.map(({ text, value }) => (
+        <option key={value} value={value}>
+          {text}
+        </option>
+      ))}
+    </select>
   );
 }

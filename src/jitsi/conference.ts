@@ -23,6 +23,7 @@ export const reactions = {
 };
 export type Reaction = keyof typeof reactions;
 export type Track = LocalTrack | RemoteTrack;
+type Jitsi = Awaited<ReturnType<typeof loadJitsi>>;
 type Device = "audio" | "video" | "desktop";
 type Events = {
   requestScreenAccess: () => Promise<boolean>;
@@ -34,6 +35,45 @@ type Events = {
   error: (message: string) => void;
   chat: () => void;
 };
+
+function mediaChangeError(
+  device: Device,
+  devices: MeetingSession["options"]["devices"],
+  error: unknown,
+  previous?: LocalTrack,
+  next?: LocalTrack,
+) {
+  if (device === "desktop") {
+    return "Screen sharing could not be changed.";
+  } else if (previous || next) {
+    const input = device === "audio" ? "microphone" : "camera";
+    return previous
+      ? `Couldn’t disconnect your ${input} from the call. Try rejoining.`
+      : `Couldn’t connect your ${input} to the call. Try again.`;
+  } else {
+    const id = device === "audio" ? devices.audioInput : devices.videoInput;
+    return inputError(device, id, error, "call");
+  }
+}
+
+function desktopTrack(sdk: Jitsi, stream: MediaStream) {
+  let next: LocalTrack | undefined;
+  const track = stream.getVideoTracks()[0]!;
+  try {
+    next = sdk.createLocalTracksFromMediaStreams([
+      {
+        stream,
+        track,
+        mediaType: "video" as import("service/RTC/MediaType").MediaType,
+        sourceType: "desktop",
+        videoType: "desktop" as import("service/RTC/VideoType").VideoType,
+      },
+    ])[0];
+  } finally {
+    if (!next) track.stop();
+  }
+  return next;
+}
 
 async function stopSharing(track: LocalTrack) {
   // Jitsi skips the mute notification on removal if capture has already ended.
@@ -385,6 +425,54 @@ export class ConferenceCall {
     this.conference?.sendMessage(text);
     this.events.message(text);
   }
+  private async pickScreen(onActivationRequired?: () => void) {
+    // The native host's CoreGraphics check can disagree with CEF's picker.
+    try {
+      return await navigator.mediaDevices.getDisplayMedia({
+        audio: false,
+        video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } },
+      });
+    } catch (error) {
+      if (this.closed) return;
+      if (!(error instanceof DOMException)) throw error;
+      if (error.name === "AbortError") return;
+      // A click in a separate PiP window may not grant activation to the call's renderer.
+      if (error.name === "InvalidStateError" && onActivationRequired) {
+        onActivationRequired();
+        return;
+      }
+      if (!["NotAllowedError", "NotReadableError"].includes(error.name)) throw error;
+      const allowed = await this.events.requestScreenAccess();
+      if (!this.closed && !allowed)
+        this.events.error(
+          "Check Horse in Screen Recording settings. If you changed access, quit and reopen Horse.",
+        );
+      else if (allowed && error.name === "NotReadableError") throw error;
+      return;
+    }
+  }
+
+  private async publish(call: Conference, device: Device, next: LocalTrack, sdk: Jitsi) {
+    if (this.closed) {
+      await next.dispose();
+      return;
+    }
+    this.publishing.add(next);
+    await call.addTrack(next);
+    if (this.closed) {
+      await next.dispose();
+      return;
+    }
+    if (next.getTrack().readyState === "ended") {
+      if (device === "desktop") return await stopSharing(next);
+      await next.dispose();
+      return;
+    }
+    this.local.set(device, next);
+    next.on(sdk.events.track.LOCAL_TRACK_STOPPED, () => {
+      if (this.local.get(device) === next) void this.toggle(device);
+    });
+  }
   async toggle(device: Device, onActivationRequired?: () => void) {
     const call = this.conference;
     if (!call || this.closed || !this.joined || this.pending.has(device)) return;
@@ -408,52 +496,9 @@ export class ConferenceCall {
         const sdk = await loadJitsi();
         if (this.closed) return;
         if (device === "desktop") {
-          // The native host's CoreGraphics check can disagree with CEF's picker.
-          let stream: MediaStream;
-          try {
-            stream = await navigator.mediaDevices.getDisplayMedia({
-              audio: false,
-              video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } },
-            });
-          } catch (error) {
-            if (this.closed || (error instanceof DOMException && error.name === "AbortError"))
-              return;
-            // A click in a separate PiP window may not grant activation to the call's renderer.
-            if (
-              error instanceof DOMException &&
-              error.name === "InvalidStateError" &&
-              onActivationRequired
-            ) {
-              onActivationRequired();
-              return;
-            }
-            if (
-              !(error instanceof DOMException) ||
-              !["NotAllowedError", "NotReadableError"].includes(error.name)
-            )
-              throw error;
-            const allowed = await this.events.requestScreenAccess();
-            if (!this.closed && !allowed)
-              this.events.error(
-                "Check Horse in Screen Recording settings. If you changed access, quit and reopen Horse.",
-              );
-            else if (allowed && error.name === "NotReadableError") throw error;
-            return;
-          }
-          const track = stream.getVideoTracks()[0]!;
-          try {
-            next = sdk.createLocalTracksFromMediaStreams([
-              {
-                stream,
-                track,
-                mediaType: "video" as import("service/RTC/MediaType").MediaType,
-                sourceType: "desktop",
-                videoType: "desktop" as import("service/RTC/VideoType").VideoType,
-              },
-            ])[0];
-          } finally {
-            if (!next) track.stop();
-          }
+          const stream = await this.pickScreen(onActivationRequired);
+          if (!stream) return;
+          next = desktopTrack(sdk, stream);
         } else {
           const tracks = await sdk.createLocalTracks({
             devices: [device],
@@ -463,25 +508,7 @@ export class ConferenceCall {
           if (Array.isArray(tracks)) next = tracks[0];
         }
         if (!next) throw new Error();
-        if (this.closed) {
-          await next.dispose();
-          return;
-        }
-        this.publishing.add(next);
-        await call.addTrack(next);
-        if (this.closed) {
-          await next.dispose();
-          return;
-        }
-        if (next.getTrack().readyState === "ended") {
-          if (device === "desktop") return await stopSharing(next);
-          await next.dispose();
-          return;
-        }
-        this.local.set(device, next);
-        next.on(sdk.events.track.LOCAL_TRACK_STOPPED, () => {
-          if (this.local.get(device) === next) void this.toggle(device);
-        });
+        await this.publish(call, device, next, sdk);
       }
     } catch (error) {
       if (next) {
@@ -489,19 +516,7 @@ export class ConferenceCall {
         await next.dispose().catch(() => {});
       }
       if (this.closed) return;
-      if (device === "desktop") {
-        this.events.error("Screen sharing could not be changed.");
-      } else if (previous || next) {
-        const input = device === "audio" ? "microphone" : "camera";
-        this.events.error(
-          previous
-            ? `Couldn’t disconnect your ${input} from the call. Try rejoining.`
-            : `Couldn’t connect your ${input} to the call. Try again.`,
-        );
-      } else {
-        const id = device === "audio" ? devices.audioInput : devices.videoInput;
-        this.events.error(inputError(device, id, error, "call"));
-      }
+      this.events.error(mediaChangeError(device, devices, error, previous, next));
     } finally {
       if (next) this.publishing.delete(next);
       this.pending.delete(device);

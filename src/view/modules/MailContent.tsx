@@ -83,6 +83,14 @@ function isDataTable(table: HTMLTableElement) {
   );
 }
 
+function renderAnchor(node: Element, href: string, children: ReactNode[], key: number) {
+  const visible = Children.toArray(children).some((child) =>
+    typeof child === "string" ? child.trim() : child,
+  );
+  if (!visible && node.querySelector("img")) return null;
+  return link(href, visible ? children : href, key);
+}
+
 function renderBody({ content, html, images }: MailBody, allowImages?: () => void) {
   if (!content.trim()) return "This email has no text.";
   // Outlook can split one link across adjacent runs of formatted text.
@@ -112,6 +120,29 @@ function renderBody({ content, html, images }: MailBody, allowImages?: () => voi
 
   // Parse inertly. Rebuild only formatting, without sender CSS or event handlers.
   let blocked = false;
+  function renderImage(node: HTMLImageElement, key: number) {
+    const src = node.getAttribute("src")?.trim() ?? "";
+    const alt = node.getAttribute("alt") ?? "";
+    let image = src.startsWith("cid:") ? images?.[src.slice(4)] : undefined;
+    if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src)) image = src;
+    if (/^https:\/\//i.test(src)) {
+      if (allowImages) blocked = true;
+      else image = src;
+    }
+    return typeof image === "string" ? (
+      <img
+        key={key}
+        src={image}
+        referrerPolicy="no-referrer"
+        alt={alt}
+        className="inline-block align-middle"
+        style={imageSize(node)}
+      />
+    ) : /^(logo|логотип)$/i.test(alt.trim()) ? null : (
+      alt
+    );
+  }
+
   const template = document.createElement("template");
   template.innerHTML = content;
   function render(node: Node, key: number): ReactNode {
@@ -131,28 +162,7 @@ function renderBody({ content, html, images }: MailBody, allowImages?: () => voi
     }
     const boundary = node.matches("br,hr,p,div,li,td,th,blockquote,pre,img,h1,h2,h3,h4,h5,h6");
     if (boundary) previousRoom = undefined;
-    if (node instanceof HTMLImageElement) {
-      const src = node.getAttribute("src")?.trim() ?? "";
-      const alt = node.getAttribute("alt") ?? "";
-      let image = src.startsWith("cid:") ? images?.[src.slice(4)] : undefined;
-      if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src)) image = src;
-      if (/^https:\/\//i.test(src)) {
-        if (allowImages) blocked = true;
-        else image = src;
-      }
-      return typeof image === "string" ? (
-        <img
-          key={key}
-          src={image}
-          referrerPolicy="no-referrer"
-          alt={alt}
-          className="inline-block align-middle"
-          style={imageSize(node)}
-        />
-      ) : /^(logo|логотип)$/i.test(alt.trim()) ? null : (
-        alt
-      );
-    }
+    if (node instanceof HTMLImageElement) return renderImage(node, key);
     // Empty spacer rows otherwise accumulate a full line of text at every nesting level.
     if (
       tag === "tr" &&
@@ -182,11 +192,7 @@ function renderBody({ content, html, images }: MailBody, allowImages?: () => voi
       );
     }
     if (href && /^(https?:\/\/|mailto:)/i.test(href)) {
-      const visible = Children.toArray(children).some((child) =>
-        typeof child === "string" ? child.trim() : child,
-      );
-      if (!visible && node.querySelector("img")) return null;
-      return link(href, visible ? children : href, key);
+      return renderAnchor(node, href, children, key);
     }
     if (!formatting.has(tag)) return children;
     if (tag === "br" || tag === "hr") return createElement(tag, { key });

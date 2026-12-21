@@ -50,12 +50,41 @@ export function routingPrompt(
   ].join("\n");
 }
 
+async function* unreadReplies(
+  client: Client4,
+  thread: UserThreadWithPost,
+  since: number,
+  userId: string,
+) {
+  if (!thread.reply_count || thread.last_reply_at <= since) return;
+  const { id } = thread;
+  let before: Post | undefined;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- each older page starts at the previous page's last reply
+    const { posts, has_next } = await client.getPaginatedPostThread(id, {
+      direction: "up",
+      perPage: 30,
+      fromPost: before?.id,
+      fromCreateAt: before?.create_at,
+    });
+    const replies = Object.values(posts)
+      .filter((p) => p.id !== id && p.create_at > since)
+      .sort((a, b) => b.create_at - a.create_at);
+    // Even a page of only our own or deleted posts must advance the cursor.
+    for (const reply of replies) {
+      if (reply.user_id !== userId && !reply.delete_at) yield reply;
+    }
+    const last = replies.at(-1);
+    if (!has_next || !last || last.id === before?.id) break;
+    before = last;
+  }
+}
+
 // Live notifications identify the addressed post. Catch-up only gives us a count,
 // so work backwards through unread replies until we find our own handle or group.
 export function mentionReader(client: Client4, me: { id: string; username: string }) {
   let membership: { until: number; names: Set<string> } | undefined;
-  return async (raw: UserThreadWithPost, live?: Post, reopenAfter?: number) => {
-    const { id, post: root } = raw;
+  async function groupNames() {
     if (!membership || membership.until < Date.now()) {
       const groups = await client.getGroupsByUserId(me.id).catch(() => []);
       membership = {
@@ -63,7 +92,11 @@ export function mentionReader(client: Client4, me: { id: string; username: strin
         names: new Set(groups.flatMap((g) => (g.name ? [g.name.toLowerCase()] : []))),
       };
     }
-    const groups = membership.names;
+    return membership.names;
+  }
+  return async (raw: UserThreadWithPost, live?: Post, reopenAfter?: number) => {
+    const root = raw.post;
+    const groups = await groupNames();
     const match = (post: Post) => matchMention(post.message ?? "", me.username, groups);
     const since = Math.max(raw.last_viewed_at, reopenAfter ?? 0);
     let broadcast: ReturnType<typeof match>;
@@ -77,29 +110,10 @@ export function mentionReader(client: Client4, me: { id: string; username: strin
         return found ?? { tags: [], text: live.message, targeted: false };
       broadcast = found;
     }
-    if (raw.reply_count && raw.last_reply_at > since) {
-      let before: Post | undefined;
-      for (;;) {
-        // oxlint-disable-next-line no-await-in-loop -- each older page starts at the previous page's last reply
-        const { posts, has_next } = await client.getPaginatedPostThread(id, {
-          direction: "up",
-          perPage: 30,
-          fromPost: before?.id,
-          fromCreateAt: before?.create_at,
-        });
-        const replies = Object.values(posts)
-          .filter((p) => p.id !== id && p.create_at > since)
-          .sort((a, b) => b.create_at - a.create_at);
-        for (const reply of replies) {
-          if (reply.user_id === me.id || reply.delete_at) continue;
-          const found = match(reply);
-          if (found && (reopenAfter === undefined || found.targeted)) return found;
-          broadcast ??= found;
-        }
-        const last = replies.at(-1);
-        if (!has_next || !last || last.id === before?.id) break;
-        before = last;
-      }
+    for await (const reply of unreadReplies(client, raw, since, me.id)) {
+      const found = match(reply);
+      if (found && (reopenAfter === undefined || found.targeted)) return found;
+      broadcast ??= found;
     }
     const original =
       root.create_at > since || (reopenAfter === undefined && !raw.reply_count)

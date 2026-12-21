@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { gitlabSettings } from "@domain/reviews";
 import { defaultAutoSettleDays, defaultUserAgent, type Theme } from "@domain/settings";
 import { chime } from "@view/chime";
 import { AppActor } from "@view/app-machine";
@@ -479,28 +480,12 @@ function GitLab({ backend, savedServer }: { backend: Backend; savedServer: strin
   const [error, setError] = useState("");
 
   async function save() {
-    const address = server.trim().replace(/\/+$/, "");
-    if (server.trim()) {
-      const url = URL.canParse(address) ? new URL(address) : null;
-      if (
-        !url ||
-        !/^https:\/\//i.test(address) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash
-      ) {
-        setError("Enter an HTTPS server URL without credentials, query or fragment.");
-        return;
-      }
-    }
-    setSaving(true);
     setError("");
     try {
-      const value = clear ? "" : token.trim() || undefined;
-      await backend.gitlab(
-        value === undefined ? { server: address } : { server: address, token: value },
-      );
+      const settings = gitlabSettings(server, token, clear);
+      setSaving(true);
+      await backend.gitlab(settings);
+      const address = settings.server;
       send({ type: "preferences", preferences: { gitlabServer: address } });
       setServer(address);
       setToken("");

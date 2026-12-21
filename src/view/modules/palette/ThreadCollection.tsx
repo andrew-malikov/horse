@@ -39,23 +39,19 @@ export function ThreadCollection(props: Props) {
   return <Rows key={owner} owner={owner} {...props} />;
 }
 
-function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string }) {
-  const saved = useSavedPosts();
-  const drafts = kind === "Drafts";
-  const { send } = AppActor.useActorRef();
-  const channels = AppActor.useSelector((s) => s.context.channels);
-  const lists = AppActor.useSelector((s) => s.context.lists);
-  const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId);
-  const [query, setQuery] = useState("");
-  const { selection, select, toggleItem } = useSelection();
-  const [discarding, setDiscarding] = useState(false);
-  const [error, setError] = useState(false);
+function useCollection(
+  backend: Backend,
+  owner: string,
+  drafts: boolean,
+  revision: number,
+  query: string,
+  clearSelection: () => void,
+) {
   const [messages, setMessages] = useState<readonly CollectionItem[]>([]);
   const [offset, setOffset] = useState<number | undefined>(0);
   const [status, setStatus] = useState<"loading" | "loaded" | "failed">("loading");
   const term = query.trim().toLowerCase();
   const loading = status === "loading" || (status === "loaded" && !!term && offset !== undefined);
-  const revision = drafts ? 0 : saved.revision;
 
   const [loadedRevision, setLoadedRevision] = useState(revision);
   if (loadedRevision !== revision) {
@@ -63,7 +59,7 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
     setMessages([]);
     setOffset(0);
     setStatus("loading");
-    select(null);
+    clearSelection();
   }
 
   useEffect(() => {
@@ -97,6 +93,37 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
       active = false;
     };
   }, [backend, drafts, owner, offset, loading]);
+
+  return {
+    messages,
+    setMessages,
+    loading,
+    status,
+    offset,
+    term,
+    loadMore: () => setStatus("loading"),
+  };
+}
+
+function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string }) {
+  const saved = useSavedPosts();
+  const drafts = kind === "Drafts";
+  const { send } = AppActor.useActorRef();
+  const channels = AppActor.useSelector((s) => s.context.channels);
+  const lists = AppActor.useSelector((s) => s.context.lists);
+  const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId);
+  const [query, setQuery] = useState("");
+  const { selection, select, toggleItem } = useSelection();
+  const [discarding, setDiscarding] = useState(false);
+  const [error, setError] = useState(false);
+  const { messages, setMessages, loading, status, offset, term, loadMore } = useCollection(
+    backend,
+    owner,
+    drafts,
+    drafts ? 0 : saved.revision,
+    query,
+    () => select(null),
+  );
 
   const busy = drafts ? discarding : saved.pending || !saved.ids;
   const action = drafts ? "Discard" : "Unsave";
@@ -246,7 +273,7 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
           )}
         </div>
         {offset !== undefined && !loading && (
-          <Button variant="ghost" size="xs" className="w-full" onClick={() => setStatus("loading")}>
+          <Button variant="ghost" size="xs" className="w-full" onClick={loadMore}>
             {status === "failed" ? "Retry" : "More saved messages"}
           </Button>
         )}

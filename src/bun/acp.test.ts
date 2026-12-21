@@ -1,6 +1,7 @@
 import { agent, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import { expect, it } from "bun:test";
-import { routeSession } from "./acp";
+import { homedir } from "node:os";
+import { adapterEnvironment, routeSession } from "./acp";
 
 const option = (id: string, value: string) => ({
   id,
@@ -60,4 +61,18 @@ it("lets settings recover a missing model but refuses to route with it", async (
   expect(
     await routeSession(adapter(), "/", { ...runtime, aiModel: "", aiEffort: "high" }),
   ).toMatchObject({ efforts: [{ value: "high" }], answer: "" });
+});
+
+it("expands Codex overrides only for Codex and inherits blank values", () => {
+  const overrides = { ...runtime, codexPath: " ~/bin/codex ", codexHome: " ~ " };
+  expect(adapterEnvironment(overrides)).toMatchObject({
+    CODEX_PATH: homedir() + "/bin/codex",
+    CODEX_HOME: homedir(),
+  });
+  const claude = adapterEnvironment({ ...overrides, aiProvider: "claude" });
+  expect(claude.CODEX_PATH).toBe(process.env.CODEX_PATH);
+  expect(claude.CODEX_HOME).toBe(process.env.CODEX_HOME);
+  const blank = adapterEnvironment({ ...runtime, codexPath: " ", codexHome: "~other" });
+  expect(blank.CODEX_PATH).toBe(process.env.CODEX_PATH);
+  expect(blank.CODEX_HOME).toBe("~other");
 });

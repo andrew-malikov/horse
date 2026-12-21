@@ -506,6 +506,102 @@ export async function connectMattermost(
   });
 
   const typing = typingUsers(username, onTyping);
+
+  async function notify(post: Post, kind: MessageNotification["kind"], senderName?: string) {
+    if (!onNotification || (await muted(post.channel_id)) || closed) return;
+    const sender = await username(post.user_id).catch(() => senderName || "Someone");
+    if (!closed)
+      onNotification({
+        sender,
+        kind,
+        text: postText(post).trim().slice(0, 240) || "Attachment",
+        at: post.create_at,
+        senderId: post.user_id,
+        conversationId: post.root_id || post.channel_id,
+        postId: post.id,
+      });
+  }
+
+  async function deliver(post: Post, followed: boolean) {
+    if (!channels.has(post.root_id) && !direct.has(post.channel_id)) return;
+    if (!post.root_id) shownRoots.add(post.id);
+    else if (shownRoots.has(post.root_id)) onPostsChanged([post.channel_id]);
+    if (post.root_id && !followed) onPostsChanged([post.root_id]);
+    const delivery = Symbol();
+    delivering.set(post.id, delivery);
+    try {
+      const shown = await toMessage(post);
+      if (!closed && delivering.get(post.id) === delivery)
+        onMessage(post.root_id || post.channel_id, shown);
+    } finally {
+      if (delivering.get(post.id) === delivery) delivering.delete(post.id);
+    }
+  }
+
+  async function posted(data: Record<string, string>) {
+    const post: Post = JSON.parse(data.post!);
+    typing.stop(post.root_id || post.channel_id, post.user_id);
+    const directMessage = data.channel_type === "D" || data.channel_type === "G";
+
+    const fromOther = post.user_id !== me.id;
+    const mentioned =
+      !directMessage && data.mentions && (JSON.parse(data.mentions) as string[]).includes(me.id);
+    if (mentioned && fromOther) {
+      addressedPosts.set(post.root_id || post.id, post);
+      if (addressedPosts.size > 100) addressedPosts.delete(addressedPosts.keys().next().value!);
+    }
+
+    const authored = post.user_id && !isSystemPost(post);
+    if (authored) store.recordChannelInteraction(post.channel_id, post.create_at);
+    updates.channelsChanged();
+    if (!visiblePost(post)) return;
+    const followed = !!post.root_id && !!store.thread(post.root_id);
+    const kind = directMessage ? "direct" : mentioned ? "mention" : followed ? "reply" : undefined;
+    if (authored && fromOther && kind)
+      void notify(post, kind, data.sender_name).catch((error) =>
+        log.debug("mattermost", "notification", { error }),
+      );
+    await deliver(post, followed);
+  }
+
+  async function threadUpdated(data: Record<string, string>) {
+    // Fires for followed threads only, on every reply, so it is also how new threads arrive.
+    const thread: UserThreadWithPost = JSON.parse(data.thread!);
+    if (thread.post.delete_at) {
+      removeThread(thread.id);
+      return;
+    }
+    remember(thread.id);
+    const filed = store.saveThread(stored(thread, true));
+    if (thread.unread_mentions || Number(data.previous_unread_mentions)) updates.channelsChanged();
+    await publishThread(thread, filed);
+  }
+
+  async function threadRead(data: Record<string, string>) {
+    // The user read the thread, here or in another client.
+    if (!data.thread_id) {
+      updates.queueSync();
+      return;
+    }
+    const mentions = data.unread_mentions === undefined ? undefined : Number(data.unread_mentions);
+    remember(data.thread_id);
+    const filed = store.read(data.thread_id, Number(data.timestamp), mentions);
+    updates.channelsChanged();
+    if (filed) await publishThread(JSON.parse(filed.data), filed);
+    else updates.queueSync();
+  }
+
+  async function startedTyping(data: Record<string, string>, broadcastChannel?: string) {
+    const id = data.parent_id || data.channel_id || broadcastChannel;
+    if (
+      id &&
+      data.user_id &&
+      data.user_id !== me.id &&
+      (data.parent_id ? channels.has(id) : direct.has(id))
+    )
+      await typing.start(id, data.user_id);
+  }
+
   const updates = liveUpdates(url, token, {
     connect: (socketUrl) => openSocket(socketUrl, session.headers()),
     refreshSession() {
@@ -530,14 +626,7 @@ export async function connectMattermost(
     onChannelsChanged,
     async onEvent(event, data, broadcastChannel) {
       if (event === "typing") {
-        const id = data.parent_id || data.channel_id || broadcastChannel;
-        if (
-          id &&
-          data.user_id &&
-          data.user_id !== me.id &&
-          (data.parent_id ? channels.has(id) : direct.has(id))
-        )
-          await typing.start(id, data.user_id);
+        await startedTyping(data, broadcastChannel);
       } else if (event === "open_dialog") {
         dialogs.received(data);
       } else if (event === "ephemeral_message") {
@@ -545,61 +634,7 @@ export async function connectMattermost(
         const shown = await toMessage(post);
         if (!closed) onMessage(post.root_id || post.channel_id, { ...shown, ephemeral: true });
       } else if (event === "posted") {
-        const post: Post = JSON.parse(data.post!);
-        typing.stop(post.root_id || post.channel_id, post.user_id);
-        const directMessage = data.channel_type === "D" || data.channel_type === "G";
-        const addressed =
-          directMessage ||
-          (data.mentions && (JSON.parse(data.mentions) as string[]).includes(me.id));
-        if (addressed && !directMessage && post.user_id !== me.id) {
-          addressedPosts.set(post.root_id || post.id, post);
-          if (addressedPosts.size > 100) addressedPosts.delete(addressedPosts.keys().next().value!);
-        }
-        if (post.user_id && !isSystemPost(post))
-          store.recordChannelInteraction(post.channel_id, post.create_at);
-        updates.channelsChanged();
-        if (!visiblePost(post)) return;
-        const followed = post.root_id && store.thread(post.root_id);
-        // A mention can arrive before the channel has ever been opened.
-        if (
-          onNotification &&
-          !isSystemPost(post) &&
-          post.user_id &&
-          post.user_id !== me.id &&
-          (addressed || followed)
-        ) {
-          void muted(post.channel_id)
-            .then(async (silent) => {
-              if (silent || closed) return;
-              const sender = await username(post.user_id).catch(
-                () => data.sender_name || "Someone",
-              );
-              if (!closed)
-                onNotification({
-                  sender,
-                  kind: directMessage ? "direct" : addressed ? "mention" : "reply",
-                  text: postText(post).trim().slice(0, 240) || "Attachment",
-                  at: post.create_at,
-                  senderId: post.user_id,
-                  conversationId: post.root_id || post.channel_id,
-                  postId: post.id,
-                });
-            })
-            .catch((error) => log.debug("mattermost", "notification", { error }));
-        }
-        if (!channels.has(post.root_id) && !direct.has(post.channel_id)) return;
-        if (!post.root_id) shownRoots.add(post.id);
-        else if (shownRoots.has(post.root_id)) onPostsChanged([post.channel_id]);
-        if (post.root_id && !followed) onPostsChanged([post.root_id]);
-        const delivery = Symbol();
-        delivering.set(post.id, delivery);
-        try {
-          const shown = await toMessage(post);
-          if (!closed && delivering.get(post.id) === delivery)
-            onMessage(post.root_id || post.channel_id, shown);
-        } finally {
-          if (delivering.get(post.id) === delivery) delivering.delete(post.id);
-        }
+        await posted(data);
       } else if (event === "post_edited" || event === "post_deleted") {
         await postChanged(JSON.parse(data.post!), event === "post_deleted");
       } else if (event === "reaction_added" || event === "reaction_removed") {
@@ -607,46 +642,29 @@ export async function connectMattermost(
         const locations = postLocations.get(post_id);
         if (locations) onPostsChanged(locations);
       } else if (event === "thread_updated") {
-        // Fires for followed threads only, on every reply, so it is also how new threads arrive.
-        const thread: UserThreadWithPost = JSON.parse(data.thread!);
-        if (thread.post.delete_at) {
-          removeThread(thread.id);
-          return;
-        }
-        remember(thread.id);
-        const filed = store.saveThread(stored(thread, true));
-        if (thread.unread_mentions || Number(data.previous_unread_mentions))
-          updates.channelsChanged();
-        await publishThread(thread, filed);
+        await threadUpdated(data);
       } else if (event === "thread_read_changed") {
-        // The user read the thread, here or in another client.
-        if (!data.thread_id) {
-          updates.queueSync();
-          return;
-        }
-        const mentions =
-          data.unread_mentions === undefined ? undefined : Number(data.unread_mentions);
-        remember(data.thread_id);
-        const filed = store.read(data.thread_id, Number(data.timestamp), mentions);
-        updates.channelsChanged();
-        if (filed) await publishThread(JSON.parse(filed.data), filed);
-        else updates.queueSync();
+        await threadRead(data);
       } else if (
-        event === "user_added" ||
-        event === "user_removed" ||
-        event === "channel_created" ||
-        event === "channel_deleted" ||
-        event === "channel_updated" ||
-        event === "channel_restored" ||
-        event === "direct_added" ||
-        event === "group_added"
+        [
+          "user_added",
+          "user_removed",
+          "channel_created",
+          "channel_deleted",
+          "channel_updated",
+          "channel_restored",
+          "direct_added",
+          "group_added",
+        ].includes(event)
       ) {
         searchMembership = undefined;
       } else if (
-        event === "channel_member_updated" ||
-        event === "channel_viewed" ||
-        event === "multiple_channels_viewed" ||
-        event === "post_unread" ||
+        [
+          "channel_member_updated",
+          "channel_viewed",
+          "multiple_channels_viewed",
+          "post_unread",
+        ].includes(event) ||
         event.startsWith("sidebar_category_")
       ) {
         if (event === "channel_member_updated") muted.clear();
@@ -654,6 +672,19 @@ export async function connectMattermost(
       }
     },
   });
+
+  async function meetingAvatar(
+    action: Extract<MeetingAction, { type: "avatar" }>,
+  ): Promise<MeetingResult> {
+    if (action.userId && /^[a-z0-9]{26}$/.test(action.userId))
+      return { avatar: await avatar(action.userId) };
+    // Standalone conferences may expose only a display name. Never pick the first fuzzy match.
+    const name = action.name.trim();
+    if (!name || name === "Guest") return {};
+    const { users, out_of_channel = [] } = await client.autocompleteUsers(name, "", "");
+    const matches = [...users, ...out_of_channel].filter((user) => fullName(user) === name);
+    return matches.length === 1 ? { avatar: await avatar(matches[0]!.id) } : {};
+  }
 
   const postDestination = async (id: string): Promise<ChatDestination> => {
     const post = await client.getPost(id);
@@ -722,16 +753,7 @@ export async function connectMattermost(
       return room;
     },
     meetingAction: async (action: MeetingAction): Promise<MeetingResult> => {
-      if (action.type === "avatar") {
-        if (action.userId && /^[a-z0-9]{26}$/.test(action.userId))
-          return { avatar: await avatar(action.userId) };
-        // Standalone conferences may expose only a display name. Never pick the first fuzzy match.
-        const name = action.name.trim();
-        if (!name || name === "Guest") return {};
-        const { users, out_of_channel = [] } = await client.autocompleteUsers(name, "", "");
-        const matches = [...users, ...out_of_channel].filter((user) => fullName(user) === name);
-        return matches.length === 1 ? { avatar: await avatar(matches[0]!.id) } : {};
-      }
+      if (action.type === "avatar") return meetingAvatar(action);
       if (action.type === "quotes") return { quotes: await quotes(action.text) };
       if (action.type === "guests")
         return enableGuests(url, action.href, action.token, session.fetch);
@@ -840,12 +862,13 @@ export async function connectMattermost(
         const user = link.name.startsWith("@")
           ? await client.getUserByUsername(link.name.slice(1))
           : undefined;
-        found = (await myChannels()).find((candidate) =>
-          user
-            ? candidate.type === "D" && otherUser(candidate.name) === user.id
-            : (candidate.type === "D" || candidate.type === "G") &&
-              (candidate.id === link.name || candidate.name === link.name),
-        );
+        const joined = await myChannels();
+        found = user
+          ? joined.find((c) => c.type === "D" && otherUser(c.name) === user.id)
+          : joined.find(
+              (c) =>
+                (c.type === "D" || c.type === "G") && (c.id === link.name || c.name === link.name),
+            );
       } else {
         found = await client.getChannelByNameAndTeamName(link.team, link.name);
       }

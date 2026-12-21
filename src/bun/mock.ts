@@ -114,17 +114,44 @@ type Mocked = {
   replyMentions?: number;
 };
 
-const summary = ({ id, channel, messages, unread = false }: Mocked, place: Place) =>
-  ({
+function summary({ id, channel, messages, unread = false }: Mocked, place: Place): Thread {
+  const root = messages[0];
+  const last = messages.at(-1);
+  return {
     id,
     channel,
     ...place,
     unread,
-    lastViewedAt: (unread ? messages[0] : messages.at(-1))?.at,
-    text: messages[0]?.text ?? "",
+    lastViewedAt: (unread ? root : last)?.at,
+    text: root?.text ?? "",
     replies: messages.length - 1,
-    lastAt: messages.at(-1)?.at ?? 0,
-  }) satisfies Thread;
+    lastAt: last?.at ?? 0,
+  };
+}
+
+function updatePost(post: Message, action: Exclude<PostAction, { type: "delete" }>): Message {
+  if (action.type === "edit") return { ...post, edited: true, text: action.text };
+  if (action.type === "button") {
+    const text = action.selectedOption ? "Queued for " + action.selectedOption : "Build queued";
+    return { ...post, attachments: [{ text }] };
+  }
+
+  const { emoji, active } = action;
+  const reactions = { ...post.reactions };
+  const users = (reactions[emoji] ?? []).filter((name) => name !== "me");
+  const mine = (post.myReactions ?? []).filter((name) => name !== emoji);
+  if (active) {
+    users.push("me");
+    mine.push(emoji);
+  }
+  if (users.length) reactions[emoji] = users;
+  else delete reactions[emoji];
+  const emojis =
+    active && emoji === customReaction.name
+      ? { ...post.emojis, [emoji]: customReaction.src }
+      : post.emojis;
+  return { ...post, reactions, myReactions: mine, emojis };
+}
 
 /** An in-memory host for feature tests; the app talks to Mattermost. */
 export function mockBackend(
@@ -533,27 +560,33 @@ export function mockBackend(
       return rules;
     },
     spaces: async (change?: SpaceChange) => {
-      if (change?.type === "move") moveSpace(spaces, change.id, change.target);
-      if (change?.type === "add")
-        spaces = [{ id: crypto.randomUUID(), name: change.name }, ...spaces];
-      if (change?.type === "describe")
-        spaces = spaces.map((s) =>
-          s.id === change.id
-            ? {
-                ...s,
-                description: change.description,
-                tags: change.tags ?? s.tags,
-                aiEnabled: change.aiEnabled,
-              }
-            : s,
-        );
-      if (change?.type === "rename")
-        spaces = spaces.map((s) => (s.id === change.id ? { ...s, name: change.name } : s));
-      if (change?.type === "delete") {
-        rules = rules.filter((rule) => rule.spaceId !== change.id);
-        spaces = spaces.filter((s) => s.id !== change.id);
-        for (const [id, place] of Object.entries(places))
-          if (place.space === change.id) places[id] = { ...place, space: guest };
+      if (!change) return spaces;
+      switch (change.type) {
+        case "move":
+          moveSpace(spaces, change.id, change.target);
+          break;
+        case "add":
+          spaces = [{ id: crypto.randomUUID(), name: change.name }, ...spaces];
+          break;
+        case "describe":
+        case "rename":
+          spaces = spaces.map((space) => {
+            if (space.id !== change.id) return space;
+            if (change.type === "rename") return { ...space, name: change.name };
+            return {
+              ...space,
+              description: change.description,
+              tags: change.tags ?? space.tags,
+              aiEnabled: change.aiEnabled,
+            };
+          });
+          break;
+        case "delete":
+          rules = rules.filter((rule) => rule.spaceId !== change.id);
+          spaces = spaces.filter((s) => s.id !== change.id);
+          for (const [id, place] of Object.entries(places))
+            if (place.space === change.id) places[id] = { ...place, space: guest };
+          break;
       }
       return spaces;
     },
@@ -570,13 +603,14 @@ export function mockBackend(
       for (const t of trackedThreads()) {
         const { space, settled } = placeOf(t.id);
         const count = (counts[space] ??= { open: 0, settled: 0, unread: 0, mentions: 0 });
-        if (settled) count.settled++;
-        else {
-          count.open++;
-          if (t.unread) {
-            count.unread++;
-            count.mentions += t.replyMentions ?? 0;
-          }
+        if (settled) {
+          count.settled++;
+          continue;
+        }
+        count.open++;
+        if (t.unread) {
+          count.unread++;
+          count.mentions += t.replyMentions ?? 0;
         }
       }
       return counts;
@@ -636,7 +670,7 @@ export function mockBackend(
       [
         {
           name: "Channels",
-          channels: threads.map(({ channel, messages, unread, replyMentions }) => ({
+          channels: threads.map(({ channel, messages, unread, replyMentions = 0 }) => ({
             id: channel,
             name: channel,
             slug: channel === "design" ? "design-team" : channel,
@@ -645,7 +679,7 @@ export function mockBackend(
             lastViewedAt: viewed.get(channel),
             lastAt: Math.max(messages.at(-1)?.at ?? 0, interactions.get(channel) ?? 0),
             unread: !!channelMentions[channel],
-            mentions: (channelMentions[channel] ?? 0) + (unread ? (replyMentions ?? 0) : 0),
+            mentions: (channelMentions[channel] ?? 0) + (unread ? replyMentions : 0),
             muted: mutedChannels.has(channel),
           })),
         },
@@ -702,10 +736,8 @@ export function mockBackend(
       const key = JSON.stringify([owner, id]);
       const before = drafts.get(key);
       if (!patch) return before ?? null;
-      drafts.set(key, {
-        state: patch.state === undefined ? before?.state : (patch.state ?? undefined),
-        files: patch.files ?? before?.files ?? [],
-      });
+      const { state = before?.state, files = before?.files ?? [] } = patch;
+      drafts.set(key, { state: state ?? undefined, files });
       return null;
     },
     submitDialog: async () => ({}),
@@ -720,35 +752,7 @@ export function mockBackend(
         const post = messages[index];
         if (!post) continue;
         if (action.type === "delete") messages.splice(index, 1);
-        else if (action.type === "edit")
-          messages[index] = { ...post, edited: true, text: action.text };
-        else if (action.type === "button") {
-          messages[index] = {
-            ...post,
-            attachments: [
-              {
-                text: action.selectedOption
-                  ? "Queued for " + action.selectedOption
-                  : "Build queued",
-              },
-            ],
-          };
-        } else {
-          const reactions = { ...post.reactions };
-          const users = (reactions[action.emoji] ?? []).filter((name) => name !== "me");
-          const mine = (post.myReactions ?? []).filter((name) => name !== action.emoji);
-          if (action.active) {
-            users.push("me");
-            mine.push(action.emoji);
-          }
-          if (users.length) reactions[action.emoji] = users;
-          else delete reactions[action.emoji];
-          const emojis =
-            action.active && action.emoji === customReaction.name
-              ? { ...post.emojis, [customReaction.name]: customReaction.src }
-              : post.emojis;
-          messages[index] = { ...post, reactions, myReactions: mine, emojis };
-        }
+        else messages[index] = updatePost(post, action);
       }
     },
     meetingRoom: async (href: string) => {

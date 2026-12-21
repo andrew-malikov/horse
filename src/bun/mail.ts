@@ -201,28 +201,28 @@ export function exchange(
   };
 }
 
-export function mailbox(owner: string | undefined) {
+export function mailbox(owner: string | undefined, store = secrets, connect = exchange) {
   if (!owner) throw new Error("Work email requires ChatZone.");
   const key = { service: "dev.horse.app", name: "exchange:" + owner };
   async function saved(): Promise<MailLogin | null> {
-    const value = await secrets.get(key);
+    const value = await store.get(key);
     return value ? JSON.parse(value) : null;
   }
   async function client() {
     const login = await saved();
     if (!login) throw new Error("Sign in to Exchange again.");
-    return exchange(login);
+    return connect(login);
   }
   return {
     async inbox(params: InboxRequest) {
       if (params === "disconnect") {
-        await secrets.delete(key);
+        await store.delete(key);
         return null;
       }
       const login = params.login ?? (await saved());
       if (!login) return null;
-      const page = await exchange(login).inbox(params.offset);
-      if (params.login) await secrets.set({ ...key, value: JSON.stringify(login) });
+      const page = await connect(login).inbox(params.offset);
+      if (params.login) await store.set({ ...key, value: JSON.stringify(login) });
       return page;
     },
     async preview(id: string) {

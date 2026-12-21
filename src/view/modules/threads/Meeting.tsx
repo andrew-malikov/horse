@@ -279,6 +279,60 @@ function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
   );
 }
 
+function MeetingSummary({
+  session,
+  speaker,
+  expanded,
+  onToggle,
+}: {
+  session: MeetingSession;
+  speaker: string | null | undefined;
+  expanded: boolean | undefined;
+  onToggle: () => void;
+}) {
+  const { meeting, phase, participants } = session;
+  const speaking = speaker === null ? "You" : speaker && participants.get(speaker);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="h-auto min-h-14 min-w-0 flex-1 justify-start gap-2.5 px-2 py-2.5 text-left hover:bg-transparent focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-transparent"
+      disabled={expanded === undefined}
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      {phase === "joined" && speaking ? (
+        <AudioLines className="text-emerald-500" aria-hidden="true" />
+      ) : (
+        <Video aria-hidden="true" className="text-muted-foreground" />
+      )}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-xs">
+          <span className="font-semibold">{meetingName(meeting)}</span>
+          {meeting.source?.preview && (
+            <span className="text-muted-foreground"> · {meeting.source.preview}</span>
+          )}
+        </span>
+        <span className="flex max-w-full items-center gap-1.5 text-xs">
+          {phase === "joined" && speaking && (
+            <span
+              className="truncate font-semibold text-emerald-600 dark:text-emerald-400"
+              title={speaking + " speaking"}
+            >
+              {speaking} speaking
+            </span>
+          )}
+          <span role="status" className="text-muted-foreground truncate text-xs">
+            {meetingStatus(phase)}
+            {phase === "joined" &&
+              ` · ${participants.size + 1} ${participants.size ? "participants" : "participant"}`}
+          </span>
+        </span>
+      </span>
+    </Button>
+  );
+}
+
 function MeetingSuggestion({
   session,
   compact = false,
@@ -291,7 +345,6 @@ function MeetingSuggestion({
   const [expanded, setExpanded] = useState(false);
   const { meeting, phase, participants, error, activity } = session;
   const { speaker, unread } = useSyncExternalStore(activity.subscribe, activity.snapshot);
-  const speaking = speaker === null ? "You" : speaker && participants.get(speaker);
   const chatLabel = unread ? `Meeting chat · ${unread} unread` : "Meeting chat";
   const name = meetingName(meeting);
   const pinned = selection?.pinnedId === meeting.id;
@@ -311,43 +364,12 @@ function MeetingSuggestion({
           compact ? "px-1" : "gap-1 px-2",
         )}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-auto min-h-14 min-w-0 flex-1 justify-start gap-2.5 px-2 py-2.5 text-left hover:bg-transparent focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-transparent"
-          disabled={!hasDetails}
-          aria-expanded={hasDetails ? expanded : undefined}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {phase === "joined" && speaking ? (
-            <AudioLines className="text-emerald-500" aria-hidden="true" />
-          ) : (
-            <Video aria-hidden="true" className="text-muted-foreground" />
-          )}
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-xs">
-              <span className="font-semibold">{name}</span>
-              {meeting.source?.preview && (
-                <span className="text-muted-foreground"> · {meeting.source.preview}</span>
-              )}
-            </span>
-            <span className="flex max-w-full items-center gap-1.5 text-xs">
-              {phase === "joined" && speaking && (
-                <span
-                  className="truncate font-semibold text-emerald-600 dark:text-emerald-400"
-                  title={speaking + " speaking"}
-                >
-                  {speaking} speaking
-                </span>
-              )}
-              <span role="status" className="text-muted-foreground truncate text-xs">
-                {meetingStatus(phase)}
-                {phase === "joined" &&
-                  ` · ${participants.size + 1} ${participants.size ? "participants" : "participant"}`}
-              </span>
-            </span>
-          </span>
-        </Button>
+        <MeetingSummary
+          session={session}
+          speaker={speaker}
+          expanded={hasDetails ? expanded : undefined}
+          onToggle={() => setExpanded(!expanded)}
+        />
         {phase === "joined" && (
           <>
             <div

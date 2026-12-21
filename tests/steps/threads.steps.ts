@@ -1573,8 +1573,8 @@ When("I start a thread from the message menu on {string}", async ({ page }, text
 
 When("I open the agent panel from the message menu on {string}", async ({ page }, text: string) => {
   await messageMenu(page, text).press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Add reaction" })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.type("ask");
   await expect(page.getByRole("menuitem", { name: "Ask the agent" })).toBeFocused();
   await page.keyboard.press("Enter");
 });
@@ -1893,6 +1893,10 @@ Then(
 
 Then("I see the channel {string}", async ({ page }, name: string) => {
   await expect(channelRow(page, name)).toBeVisible();
+});
+
+When("I unmute the selected channels", async ({ page }) => {
+  await page.getByRole("button", { name: "Unmute", exact: true }).click();
 });
 
 When("I select the channel {string}", async ({ page }, name: string) => {

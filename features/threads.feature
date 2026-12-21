@@ -180,7 +180,7 @@ Feature: Read and reply in threads
     And I filter channels for "d"
     And I select the channel "design"
     And I Shift-click the channel "alice"
-    And I click "Unmute"
+    And I unmute the selected channels
     And I clear the channel filter
     Then "design" has the channel status "2 unread mentions"
     And "agents" has the channel status "Muted."

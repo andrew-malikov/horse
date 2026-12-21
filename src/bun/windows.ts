@@ -60,57 +60,68 @@ function meetingPip(main: BrowserWindow, visibility: (visible: boolean) => void)
   let enabled = false;
   let visible = false;
 
-  const setVisible = (show: boolean) => {
-    if (visible === show) return;
-    if (show && !pip) {
-      const frame = main.getFrame();
-      const size = {
-        width: Math.max(240, Math.min(meetingPreviewSize.width, frame.width)),
-        height: Math.max(135, Math.min(meetingPreviewSize.height, frame.height)),
-      };
-      pip = new BrowserWindow({
-        title: "Horse meeting",
-        rpc: BrowserView.defineRPC<PipRPC>({
-          handlers: {
-            requests: {},
-            messages: {
-              activateWindow: () => main.activate(),
-              dismiss: () => {
-                enabled = false;
-                setVisible(false);
-              },
+  function createPip() {
+    const frame = main.getFrame();
+    const size = {
+      width: Math.max(240, Math.min(meetingPreviewSize.width, frame.width)),
+      height: Math.max(135, Math.min(meetingPreviewSize.height, frame.height)),
+    };
+    const window = new BrowserWindow({
+      title: "Horse meeting",
+      rpc: BrowserView.defineRPC<PipRPC>({
+        handlers: {
+          requests: {},
+          messages: {
+            activateWindow: () => main.activate(),
+            dismiss: () => {
+              enabled = false;
+              setVisible(false);
             },
           },
-        }),
-        url: "views://mainview/index.html#pip",
-        frame: {
-          x: frame.x + Math.max(0, frame.width - size.width - 24),
-          y: frame.y + Math.max(0, frame.height - size.height - 24),
-          ...size,
         },
-        styleMask: { Resizable: false },
-        titleBarStyle: "hidden",
-        // Transparent windows use CEF's 1x offscreen buffer and log every paint on macOS.
-        transparent: false,
-        hidden: true,
-        activate: false,
-      });
-      pip.setAlwaysOnTop(true);
-      pip.setVisibleOnAllWorkspaces(true);
-      pip.on("close", () => {
-        if (visible && pip?.ptr) macWindow?.setPipVisible(pip.ptr, false);
-        pip = undefined;
-        setVisible(false);
-      });
-    }
-    let onScreen;
-    if (macWindow && pip?.ptr) onScreen = macWindow.setPipVisible(pip.ptr, show);
-    else if (show) pip?.showInactive();
-    else pip?.hide();
+      }),
+      url: "views://mainview/index.html#pip",
+      frame: {
+        x: frame.x + Math.max(0, frame.width - size.width - 24),
+        y: frame.y + Math.max(0, frame.height - size.height - 24),
+        ...size,
+      },
+      styleMask: { Resizable: false },
+      titleBarStyle: "hidden",
+      // Transparent windows use CEF's 1x offscreen buffer and log every paint on macOS.
+      transparent: false,
+      hidden: true,
+      activate: false,
+    });
+    window.setAlwaysOnTop(true);
+    window.setVisibleOnAllWorkspaces(true);
+    window.on("close", () => {
+      pip = undefined;
+      if (!visible) return;
+      if (window.ptr) macWindow?.setPipVisible(window.ptr, false);
+      reportVisibility(false);
+    });
+    return window;
+  }
+
+  function display(window: BrowserWindow, show: boolean) {
+    if (macWindow && window.ptr) return macWindow.setPipVisible(window.ptr, show);
+    if (show) window.showInactive();
+    else window.hide();
+  }
+
+  function setVisible(show: boolean) {
+    if (visible === show) return;
+    // A visible window always exists. Closing it reports the transition directly.
+    pip ??= createPip();
+    reportVisibility(show, display(pip, show));
+  }
+
+  function reportVisibility(show: boolean, onScreen?: boolean) {
     visible = show;
     log.info("pip", show ? "Show" : "Hide", { enabled, focused, onScreen });
     visibility(show);
-  };
+  }
 
   main.on("focus", () => {
     focused = true;

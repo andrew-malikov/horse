@@ -14,10 +14,25 @@ export type ReviewResult = { presets: ReviewPreset[]; draft?: { channelId: strin
 export type Reviews = (request: ReviewRequest) => Promise<ReviewResult>;
 export type GitLabSettings = { server: string; token?: string };
 
+function parseServer(input: string) {
+  const url = URL.parse(input);
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+    return null;
+  return url;
+}
+
+export function gitlabSettings(input: string, token: string, clear: boolean): GitLabSettings {
+  const server = input.trim().replace(/\/+$/, "");
+  if (input.trim() && (!/^https:\/\//i.test(server) || !parseServer(server)))
+    throw new Error("Enter an HTTPS server URL without credentials, query or fragment.");
+  if (clear) return { server, token: "" };
+  return token.trim() ? { server, token: token.trim() } : { server };
+}
+
 export function gitlabServer(input: string) {
   if (!input.trim()) return "";
-  const url = URL.parse(input.trim());
-  if (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+  const url = parseServer(input.trim());
+  if (!url)
     throw new Error("Enter an HTTPS GitLab server URL without credentials, query or fragment.");
   return url.origin + url.pathname.replace(/\/+$/, "");
 }
@@ -52,6 +67,24 @@ export function parseMR(server: string, input: string) {
 
 export type MergeRequest = NonNullable<ReturnType<typeof parseMR>>;
 
+function normalizePreset(
+  input: Extract<ReviewRequest, { action: "save" }>["preset"],
+): ReviewPreset {
+  const { name, channelId, template, mentions } = input;
+  if (!name.trim() || !channelId.trim() || !template.trim())
+    throw new Error("Enter a name, channel and message template.");
+  const users = [...new Set(mentions.map((user) => user.trim().replace(/^@/, "")))];
+  if (users.some((user) => !/^[\w.-]+$/.test(user)))
+    throw new Error("Enter valid Mattermost usernames.");
+  return {
+    id: input.id ?? crypto.randomUUID(),
+    name: name.trim(),
+    channelId: channelId.trim(),
+    template,
+    mentions: users,
+  };
+}
+
 export async function reviewRequest(
   request: ReviewRequest,
   presets: ReviewPreset[],
@@ -82,19 +115,7 @@ export async function reviewRequest(
   }
   let next = presets.filter((p) => p.id !== id);
   if (request.action === "save") {
-    const { name, channelId, template, mentions } = request.preset;
-    if (!name.trim() || !channelId.trim() || !template.trim())
-      throw new Error("Enter a name, channel and message template.");
-    const users = [...new Set(mentions.map((user) => user.trim().replace(/^@/, "")))];
-    if (users.some((user) => !/^[\w.-]+$/.test(user)))
-      throw new Error("Enter valid Mattermost usernames.");
-    const preset = {
-      id: id ?? crypto.randomUUID(),
-      name: name.trim(),
-      channelId: channelId.trim(),
-      template,
-      mentions: users,
-    };
+    const preset = normalizePreset(request.preset);
     next = existing ? presets.map((p) => (p.id === id ? preset : p)) : [...presets, preset];
   }
   save(next);

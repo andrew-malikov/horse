@@ -276,6 +276,46 @@ describe("appMachine", () => {
     actor.stop();
   });
 
+  it("retries a failed refresh once and preserves the conversation if the retry fails", async () => {
+    vi.useFakeTimers();
+    const saved = await noReply();
+    const messages = vi
+      .fn<() => Promise<MessagePage>>()
+      .mockResolvedValueOnce({ messages: [saved] })
+      .mockRejectedValue(new Error("offline"));
+    const actor = start(noReply, undefined, { messages });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      actor.send({ type: "resume" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(actor.getSnapshot().context.error).toBeNull();
+      await vi.runAllTimersAsync();
+      expect(messages).toHaveBeenCalledTimes(3);
+      expect(actor.getSnapshot().context.error).toContain("offline");
+      expect(actor.getSnapshot().context.messages.a).toEqual([saved]);
+    } finally {
+      actor.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("immediately fetches newer posts when an outdated request fails", async () => {
+    const first = Promise.withResolvers<MessagePage>();
+    const latest = await noReply();
+    const messages = vi
+      .fn<() => Promise<MessagePage>>()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue({ messages: [latest] });
+    const actor = start(noReply, undefined, { messages });
+    await waitFor(actor, (s) => !!s.context.fetching.a);
+    actor.send({ type: "postsChanged", ids: ["a"] });
+    first.reject(new Error("stale"));
+    const result = await waitFor(actor, (s) => !!s.context.messages.a);
+    expect(result.context.messages.a).toEqual([latest]);
+    expect(result.context.error).toBeNull();
+    actor.stop();
+  });
+
   it("adds a reply to the thread it was sent from after the user switches threads", async () => {
     // Arrange
     let resolve!: (m: Message) => void;

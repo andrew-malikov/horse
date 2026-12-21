@@ -11,7 +11,7 @@ import { SidebarProvider } from "./components/ui/sidebar";
 import { WindowDragSpace } from "./WindowDragSpace";
 import { BottomBar } from "./BottomBar";
 import { chime, enableAudio } from "./chime";
-import { pageName } from "./inbox";
+import { pageName, type Page } from "./inbox";
 import { AppActor, appMachine } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { accountKey, lastPage, remember } from "./preferences";
@@ -126,47 +126,91 @@ export function App({ backend }: { backend: Backend }) {
   );
 }
 
+function isConversation(page: Page): page is Extract<Page, { kind: "thread" | "channel" }> {
+  return page.kind === "thread" || page.kind === "channel";
+}
+
+function useWorkspacePage(insertion: DraftInsertion | null) {
+  const page = AppActor.useSelector((s) => s.context.page);
+  const account = AppActor.useSelector((s) =>
+    s.matches("ready") && s.context.me ? accountKey(s.context.settings.server, s.context.me) : null,
+  );
+  const conversation = AppActor.useSelector(({ context }) =>
+    context.page && !isConversation(context.page)
+      ? context.pageHistory.back.findLast(isConversation)
+      : context.page,
+  );
+  const conversationName = AppActor.useSelector(({ context }) =>
+    pageName(context, conversation ?? null),
+  );
+  const showConversation = !page || isConversation(page);
+  const name = !showConversation ? page.name : conversationName;
+  useEffect(() => {
+    if (!account || page?.kind === "meeting" || page?.kind === "mail") return;
+    remember(
+      "horse.page." + account,
+      page ? JSON.stringify({ kind: page.kind, id: page.id, name }) : null,
+    );
+  }, [account, page, name]);
+  const channelId = AppActor.useSelector(({ context }) =>
+    page?.kind === "thread"
+      ? context.messages[page.id]?.find((message) => message.channelId)?.channelId
+      : undefined,
+  );
+  const draft =
+    insertion?.account === account && page?.kind === "channel" && page.id === insertion.channelId
+      ? insertion
+      : null;
+  return {
+    page,
+    account,
+    conversation: conversationName ? conversation : null,
+    showConversation,
+    name,
+    draft,
+    botChannel: page?.kind === "channel" ? page.id : channelId,
+  };
+}
+
+function WindowTitle({
+  page,
+  name,
+  columns,
+}: {
+  page: Page | null;
+  name?: string;
+  columns: number;
+}) {
+  if (columns !== 1 && page && isConversation(page)) return null;
+  if (page?.kind === "thread" && name) return <ThreadHeader chat={page} name={name} />;
+  return (
+    <span className={page?.kind === "calendar" ? "truncate @max-[34rem]:sr-only" : "truncate"}>
+      {name ?? "Horse"}
+    </span>
+  );
+}
+
 function Layout({ backend }: { backend: Backend }) {
   const { meetingRoom } = backend;
   const [calendarHeader, setCalendarHeader] = useState<HTMLDivElement | null>(null);
   const [workspaceSidebar, setWorkspaceSidebar] = useState<HTMLDivElement | null>(null);
   const actor = AppActor.useActorRef();
   const [insertion, setInsertion] = useState<DraftInsertion | null>(null);
-  const page = AppActor.useSelector((s) => s.context.page);
-  const account = AppActor.useSelector((s) =>
-    s.matches("ready") && s.context.me ? accountKey(s.context.settings.server, s.context.me) : null,
-  );
+  const {
+    page,
+    account,
+    conversation,
+    showConversation,
+    name,
+    draft: preparedDraft,
+    botChannel,
+  } = useWorkspacePage(insertion);
   const calendarPage = page?.kind === "calendar";
-  const hasMail = AppActor.useSelector((s) => isChatZone(s.context.settings.server));
   const mailPage = page?.kind === "mail";
   const meetingPage = page?.kind === "meeting";
-  const conversation = AppActor.useSelector(({ context }) =>
-    context.page && context.page.kind !== "thread" && context.page.kind !== "channel"
-      ? context.pageHistory.back.findLast(
-          (entry) => entry.kind === "thread" || entry.kind === "channel",
-        )
-      : context.page,
-  );
-  const conversationName = AppActor.useSelector(({ context }) =>
-    pageName(context, conversation ?? null),
-  );
+  const hasMail = AppActor.useSelector((s) => isChatZone(s.context.settings.server));
   const [columns, measureWorkspace] = useConversationColumns();
-  const channelId = AppActor.useSelector(({ context }) =>
-    page?.kind === "thread"
-      ? context.messages[page.id]?.find((message) => message.channelId)?.channelId
-      : undefined,
-  );
-  const bot = useBotForm(backend, account, page?.kind === "channel" ? page.id : channelId);
-  const showConversation = !calendarPage && !meetingPage && !mailPage;
-  const showWindowTitle = !showConversation || !page || columns === 1;
-  const name = !showConversation ? page.name : conversationName;
-  useEffect(() => {
-    if (!account || page?.kind === "meeting" || mailPage) return;
-    remember(
-      "horse.page." + account,
-      page ? JSON.stringify({ kind: page.kind, id: page.id, name }) : null,
-    );
-  }, [account, page, name, mailPage]);
+  const bot = useBotForm(backend, account, botChannel);
   const signIn = useSignIn(backend.signIn);
   const showConnectPrompt = AppActor.useSelector(
     (s) =>
@@ -235,14 +279,7 @@ function Layout({ backend }: { backend: Backend }) {
                     <PageHistoryButtons />
                   </div>
                 )}
-                {showWindowTitle &&
-                  (page?.kind === "thread" && name ? (
-                    <ThreadHeader chat={page} name={name} />
-                  ) : (
-                    <span className={calendarPage ? "truncate @max-[34rem]:sr-only" : "truncate"}>
-                      {name ?? "Horse"}
-                    </span>
-                  ))}
+                <WindowTitle page={page} name={name} columns={columns} />
                 {calendarPage ? (
                   <div ref={setCalendarHeader} className="min-w-0 flex-1" />
                 ) : (
@@ -290,18 +327,9 @@ function Layout({ backend }: { backend: Backend }) {
                     />
                   )}
                   <div className={showConversation ? "contents" : "hidden"}>
-                    {conversationName &&
-                    (conversation?.kind === "thread" || conversation?.kind === "channel") ? (
+                    {conversation ? (
                       <BotPrompt value={bot.prompt}>
-                        <PreparedDraft
-                          value={
-                            insertion?.account === account &&
-                            page?.kind === "channel" &&
-                            page.id === insertion.channelId
-                              ? insertion
-                              : null
-                          }
-                        >
+                        <PreparedDraft value={preparedDraft}>
                           <ConversationStrip
                             key={account}
                             current={conversation}

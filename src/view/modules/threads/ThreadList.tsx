@@ -632,6 +632,33 @@ function LatestReply({ id, lastAt }: { id: string; lastAt: number }) {
   );
 }
 
+function SpaceCount({ space, settled }: { space: string; settled: boolean }) {
+  const list = AppActor.useSelector((s) => (space === guest ? s.context.lists[space] : undefined));
+  const count = AppActor.useSelector((s) => s.context.counts[space]);
+  const unread = count?.unread ?? 0;
+  const guestPage =
+    list && (list.cursor !== undefined || (list.listing === null && list.threads.length > 0))
+      ? list
+      : undefined;
+  const total = settled ? (count?.settled ?? 0) : (guestPage?.threads.length ?? count?.open ?? 0);
+  const partial = !settled && (guestPage ? guestPage.cursor !== undefined : count?.openPartial);
+  return (
+    <>
+      <span className="text-muted-foreground shrink-0 text-xs font-normal tabular-nums">
+        {total}
+        {partial && <span aria-hidden="true">+</span>}
+        <span className="sr-only">{partial ? " or more items" : " total"}</span>
+      </span>
+      {unread > 0 && (
+        <Badge variant="secondary" className="ml-auto">
+          {unread}
+          <span className="sr-only"> unread</span>
+        </Badge>
+      )}
+    </>
+  );
+}
+
 function SpaceList({
   above,
   below,
@@ -646,22 +673,12 @@ function SpaceList({
     settled: boolean;
   }) {
   const list = AppActor.useSelector((s) => s.context.lists[space]);
-  const count = AppActor.useSelector((s) => s.context.counts[space]);
   const [open, toggle] = useSpaceToggle(space);
   const page = AppActor.useSelector((s) => s.context.page);
   const selectedId = page?.kind === "thread" ? page.id : null;
   const { send } = AppActor.useActorRef();
   const [renaming, setRenaming] = useState(false);
   const [over, setOver] = useState(false);
-  const unread = count?.unread ?? 0;
-  const guestPage =
-    space === guest &&
-    list &&
-    (list.cursor !== undefined || (list.listing === null && list.threads.length > 0))
-      ? list
-      : undefined;
-  const total = settled ? (count?.settled ?? 0) : (guestPage?.threads.length ?? count?.open ?? 0);
-  const partial = !settled && (guestPage ? guestPage.cursor !== undefined : count?.openPartial);
   const active = list?.threads.some((thread) => thread.id === selectedId);
   const dragOver = (e: DragEvent) => {
     if (!e.dataTransfer.types.includes(spaceDrag)) return;
@@ -725,17 +742,7 @@ function SpaceList({
               )}
             />
             <span className="truncate">{name}</span>
-            <span className="text-muted-foreground shrink-0 text-xs font-normal tabular-nums">
-              {total}
-              {partial && <span aria-hidden="true">+</span>}
-              <span className="sr-only">{partial ? " or more items" : " total"}</span>
-            </span>
-            {unread > 0 && (
-              <Badge variant="secondary" className="ml-auto">
-                {unread}
-                <span className="sr-only"> unread</span>
-              </Badge>
-            )}
+            <SpaceCount space={space} settled={settled} />
           </button>
         )}
         {!selection && !renaming && (space !== guest || above || below) && (

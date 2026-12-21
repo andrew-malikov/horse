@@ -1,3 +1,11 @@
+function mediaErrorName(error: unknown) {
+  if (error instanceof Error && error.name === "gum.general" && "gum" in error) {
+    const gum = error.gum;
+    if (gum && typeof gum === "object" && "error" in gum) error = gum.error;
+  }
+  return error instanceof Error ? error.name : "";
+}
+
 // Preview uses getUserMedia directly. Jitsi wraps its errors during a call.
 export function inputError(
   kind: "audio" | "video",
@@ -7,11 +15,7 @@ export function inputError(
 ) {
   const input = kind === "audio" ? "microphone" : "camera";
   const choose = phase === "call" ? "in Meeting devices" : "above";
-  if (error instanceof Error && error.name === "gum.general" && "gum" in error) {
-    const gum = error.gum;
-    if (gum && typeof gum === "object" && "error" in gum) error = gum.error;
-  }
-  switch (error instanceof Error ? error.name : "") {
+  switch (mediaErrorName(error)) {
     case "NotAllowedError":
     case "gum.permission_denied":
       return `Allow Horse to use your ${input} in privacy settings, then try again.`;

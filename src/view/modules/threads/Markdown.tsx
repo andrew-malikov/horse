@@ -190,6 +190,37 @@ const QuoteLinks = createContext<
   | undefined
 >(undefined);
 
+function profileHandle(href: string | undefined, children: ReactNode) {
+  // Directory links can arrive with the same handle in the label and the profile URL.
+  const handle = typeof children === "string" ? mentionLabel.exec(children)?.[1] : undefined;
+  if (handle && href && !everyone.has(handle)) {
+    const url = URL.parse(href);
+    if (
+      url?.protocol === "https:" &&
+      url.pathname === `/profile/${handle}` &&
+      !url.search &&
+      !url.hash
+    ) {
+      return handle;
+    }
+  }
+}
+
+function quotePlacement(node: ExtraProps["node"], source: string, compact?: boolean) {
+  const { start, end } = node?.position ?? {};
+  const standalone =
+    !compact &&
+    start?.offset !== undefined &&
+    end?.offset !== undefined &&
+    !source.slice(start.offset - start.column + 1, start.offset).trim() &&
+    /^[^\S\r\n]*(?:\r|\n|$)/.test(source.slice(end.offset));
+  const hasLabel =
+    start?.offset !== undefined &&
+    source[start.offset] === "[" &&
+    node?.children.some((child) => child.type !== "text" || child.value.trim());
+  return { standalone, hasLabel };
+}
+
 function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   const links = useContext(QuoteLinks);
   const services = useContext(ConversationServices);
@@ -201,19 +232,8 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
     return <MeetingLink inline meeting={{ ...meeting, title }} label={label} />;
   }
 
-  // Directory links can arrive with the same handle in the label and the profile URL.
-  const handle = typeof children === "string" ? mentionLabel.exec(children)?.[1] : undefined;
-  if (handle && href && !everyone.has(handle)) {
-    const url = URL.parse(href);
-    if (
-      url?.protocol === "https:" &&
-      url.pathname === `/profile/${handle}` &&
-      !url.search &&
-      !url.hash
-    ) {
-      return <Mention handle={handle} />;
-    }
-  }
+  const handle = profileHandle(href, children);
+  if (handle) return <Mention handle={handle} />;
 
   // Workspace links are handled by the app. Other links open in the system browser.
   const link = (
@@ -238,17 +258,7 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   const quote = quoteForLink(links.quotes, href);
   if (!quote) return link;
 
-  const { start, end } = node?.position ?? {};
-  const standalone =
-    !links.compactQuotes &&
-    start?.offset !== undefined &&
-    end?.offset !== undefined &&
-    !links.source.slice(start.offset - start.column + 1, start.offset).trim() &&
-    /^[^\S\r\n]*(?:\r|\n|$)/.test(links.source.slice(end.offset));
-  const hasLabel =
-    start?.offset !== undefined &&
-    links.source[start.offset] === "[" &&
-    node?.children.some((child) => child.type !== "text" || child.value.trim());
+  const { standalone, hasLabel } = quotePlacement(node, links.source, links.compactQuotes);
   if (standalone || quote.unavailable || !hasLabel) {
     return (
       <QuoteLink
@@ -277,6 +287,61 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
         </div>
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+function QuoteContent({
+  quote,
+  card,
+  hideChannel,
+  label,
+}: {
+  quote: Extract<Quote, { unavailable?: undefined }>;
+  card: boolean;
+  hideChannel: boolean;
+  label?: ReactNode;
+}) {
+  return (
+    <>
+      <span
+        className={
+          card
+            ? "mb-1 flex min-h-6 min-w-0 items-center gap-1.5 pe-8 pointer-coarse:min-h-9 pointer-coarse:pe-11"
+            : "contents"
+        }
+      >
+        <Avatar
+          name={quote.user}
+          src={quote.avatar}
+          className={card ? "size-5 shrink-0 text-[10px]" : "size-4 shrink-0 text-[9px]"}
+        />
+        <span
+          className={cn(
+            "min-w-0 truncate font-semibold",
+            card ? !hideChannel && "max-w-3/5 shrink-0" : "max-w-2/5 shrink-0",
+          )}
+        >
+          {card ? quote.user : `@${quote.username}`}
+        </span>
+        {card && !hideChannel && (
+          <span className="text-muted-foreground truncate">{quote.channel}</span>
+        )}
+      </span>
+      {card && label && <span className="max-h-[1lh] truncate font-medium">{label}</span>}
+      <span
+        className={
+          card
+            ? "min-w-0 leading-snug whitespace-pre-line [overflow-wrap:anywhere]"
+            : "min-w-0 truncate"
+        }
+      >
+        <MarkdownPreview
+          text={quote.text.trim() || "Open message"}
+          emojis={quote.emojis}
+          excerpt={card}
+        />
+      </span>
+    </>
   );
 }
 
@@ -376,44 +441,7 @@ function QuoteLink({
             rel="noreferrer"
             title={hideChannel ? quote.user : `${quote.user} · ${quote.channel}`}
           >
-            <span
-              className={
-                card
-                  ? "mb-1 flex min-h-6 min-w-0 items-center gap-1.5 pe-8 pointer-coarse:min-h-9 pointer-coarse:pe-11"
-                  : "contents"
-              }
-            >
-              <Avatar
-                name={quote.user}
-                src={quote.avatar}
-                className={card ? "size-5 shrink-0 text-[10px]" : "size-4 shrink-0 text-[9px]"}
-              />
-              <span
-                className={cn(
-                  "min-w-0 truncate font-semibold",
-                  card ? !hideChannel && "max-w-3/5 shrink-0" : "max-w-2/5 shrink-0",
-                )}
-              >
-                {card ? quote.user : `@${quote.username}`}
-              </span>
-              {card && !hideChannel && (
-                <span className="text-muted-foreground truncate">{quote.channel}</span>
-              )}
-            </span>
-            {card && label && <span className="max-h-[1lh] truncate font-medium">{label}</span>}
-            <span
-              className={
-                card
-                  ? "min-w-0 leading-snug whitespace-pre-line [overflow-wrap:anywhere]"
-                  : "min-w-0 truncate"
-              }
-            >
-              <MarkdownPreview
-                text={quote.text.trim() || "Open message"}
-                emojis={quote.emojis}
-                excerpt={card}
-              />
-            </span>
+            <QuoteContent quote={quote} card={card} hideChannel={hideChannel} label={label} />
           </a>
         )}
       </Button>

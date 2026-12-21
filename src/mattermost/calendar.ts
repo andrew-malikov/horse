@@ -22,6 +22,10 @@ type Participant = {
   user: { email: string; firstName?: string; lastName?: string; login: string };
 };
 
+function fullName(user: Participant["user"]) {
+  return [user.firstName, user.lastName].filter(Boolean).join(" ");
+}
+
 export function calendar(
   request: (path: string, options: RequestInit) => Promise<Response>,
   organizerEmail: string,
@@ -69,8 +73,7 @@ export function calendar(
         organizer?: Participant["user"];
       } = await response.json();
       return {
-        organizer:
-          [organizer?.firstName, organizer?.lastName].filter(Boolean).join(" ") || organizer?.email,
+        organizer: organizer ? fullName(organizer) || organizer.email : undefined,
         description: body?.data ?? "",
         html: body?.type === "BODY_HTML",
       };
@@ -88,7 +91,7 @@ export function calendar(
           ? [
               {
                 email: user.email,
-                name: [user.firstName, user.lastName].filter(Boolean).join(" ") || user.login,
+                name: fullName(user) || user.login,
               },
             ]
           : [],

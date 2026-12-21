@@ -1,12 +1,14 @@
 import { expect, it } from "bun:test";
 
-import type { Thread } from "@domain/thread";
+import { Client4 } from "@mattermost/client";
+import { directory } from "../mattermost/directory";
+import type { MessageNotification, Thread } from "@domain/thread";
 import { connections } from "./connection";
 import { verifyBrowserLogin } from "../mattermost/session";
 import { connectMattermost } from "./mattermost";
 import { openStore } from "./store";
 
-it("keeps the server's saved-post order and continues past a short page", async () => {
+it("pages saved posts in server order and resolves links only to joined direct conversations", async () => {
   const user = { id: "me", username: "me" };
   const old = {
     id: "old",
@@ -29,7 +31,18 @@ it("keeps the server's saved-post order and continues past a short page", async 
         case "/api/v4/users/me":
           return json(user);
         case "/api/v4/users/me/teams":
-          return json([]);
+          return json([{ id: "team" }]);
+        case "/api/v4/users/me/teams/team/threads":
+          return json({ threads: [] });
+        case "/api/v4/users/me/teams/team/channels":
+          return json([
+            { id: "chat", type: "O", name: "chat" },
+            { id: "dm", type: "D", name: "me__alice" },
+            { id: "group", type: "G", name: "group-name", display_name: "Friends" },
+          ]);
+        case "/api/v4/users/username/alice":
+        case "/api/v4/users/alice":
+          return json({ id: "alice", username: "alice" });
         case "/api/v4/channels/chat":
           return json({ id: "chat", name: "chat", display_name: "Team Chat", type: "O" });
         case "/api/v4/users/me/preferences":
@@ -87,6 +100,15 @@ it("keeps the server's saved-post order and continues past a short page", async 
       id: "root",
       messageId: "reply",
     });
+    expect(await client.resolveLink("/team/messages/@alice")).toMatchObject({
+      id: "dm",
+      name: "@alice",
+    });
+    expect(await client.resolveLink("/team/messages/group")).toMatchObject({
+      id: "group",
+      name: "@Friends",
+    });
+    await expect(client.resolveLink("/team/messages/chat")).rejects.toThrow("unavailable");
     hasFlags = false;
     expect(await client.savedMessages(0)).toEqual({ messages: [], nextOffset: undefined });
   } finally {
@@ -105,6 +127,9 @@ it("reports unavailable previews and resolves links on the connected server", as
   let followed = false;
   const socket =
     Promise.withResolvers<(event: string, post?: unknown, data?: Record<string, string>) => void>();
+  const typing = Promise.withResolvers<Record<string, string[]>>();
+  const notifications: MessageNotification[] = [];
+  const notified = Promise.withResolvers<void>();
   const delivered = Promise.withResolvers<import("@domain/thread").Message>();
   let changed = Promise.withResolvers<string[]>();
   const user = { id: "me", username: "me" };
@@ -148,6 +173,11 @@ it("reports unavailable previews and resolves links on the connected server", as
           return json(user);
         case "/api/v4/users/me/teams":
           return json([]);
+        case "/api/v4/channels/team/members/me":
+        case "/api/v4/channels/direct/members/me":
+          return json({ notify_props: { mark_unread: "all" } });
+        case "/api/v4/channels/group/members/me":
+          return json({ notify_props: { mark_unread: "mention" } });
         case "/api/v4/users/autocomplete": {
           const person = { id: "me", first_name: "Ada", last_name: "Lee" };
           return json({
@@ -262,6 +292,15 @@ it("reports unavailable previews and resolves links on the connected server", as
       noop,
       noop,
       noop,
+      undefined,
+      (notice) => {
+        notifications.push(notice);
+        if (notifications.length === 2) notified.resolve();
+      },
+      undefined,
+      (names) => {
+        if (names.root) typing.resolve(names);
+      },
     );
     close = client.close;
     const { messages } = await client.posts("source");
@@ -376,6 +415,9 @@ it("reports unavailable previews and resolves links on the connected server", as
     expect(await changed.promise).toContain("source");
     expect(await preview()).toMatchObject({ unavailable: "not-found" });
 
+    notify("typing", undefined, { parent_id: "root", user_id: "me" });
+    notify("typing", undefined, { parent_id: "root", user_id: "someone" });
+    expect(await typing.promise).toEqual({ root: ["Someone"] });
     const incoming = { ...reply, user_id: "someone", root_id: "", create_at: 30 };
     notify("posted", { ...incoming, id: "noise", channel_id: "public" });
     notify("posted", { ...incoming, id: "mention", channel_id: "team" }, { mentions: '["me"]' });
@@ -388,6 +430,11 @@ it("reports unavailable previews and resolves links on the connected server", as
       user: "System",
       text: addition.message,
     });
+    await notified.promise;
+    expect(notifications.sort((a, b) => a.kind.localeCompare(b.kind))).toMatchObject([
+      { kind: "direct", conversationId: "direct", sender: "Someone" },
+      { kind: "mention", conversationId: "team", sender: "Someone" },
+    ]);
     const account = database.account(JSON.stringify([origin, user.id]));
     expect(Object.fromEntries(account.channelInteractions())).toEqual({
       public: 30,
@@ -428,6 +475,10 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
       if (url.pathname.endsWith("/websocket")) {
         resumes.push(url.searchParams.get("connection_id") ?? "");
         if (listener.upgrade(request, { data: ++connection })) return;
+      }
+      if (url.pathname.endsWith("/threads/root/read/30")) {
+        current = { ...current, last_viewed_at: 30, unread_mentions: 0 };
+        return json(current);
       }
       if (url.pathname.endsWith("/threads")) {
         const unreadOnly = url.searchParams.get("unread") === "true";
@@ -521,6 +572,12 @@ it("reconciles cross-client reads after both a fresh socket and a resume without
     expect(changes.at(-1)?.space).toBe("imbox");
     expect(store.counts().imbox).toEqual({ open: 1, settled: 0, unread: 1, mentions: 1 });
     expect(store.threadMentions()).toEqual({ chat: 1 });
+
+    expect(await client.read(raw.id, 20)).toBeNull();
+    expect(store.threadMentions()).toEqual({ chat: 1 });
+    expect(await client.read(raw.id, 30)).toMatchObject({ id: raw.id, unread: false });
+    expect(store.threadMentions()).toEqual({});
+    expect(await client.read(raw.id, 30)).toBeNull();
 
     // Another device received a reply during sleep, but the socket stayed open.
     current = { ...raw, last_reply_at: 40, reply_count: 3 };
@@ -1011,5 +1068,127 @@ it("uses root counts for collapsed channels and falls back to legacy membership 
     expect(channels.find((c) => c.id === "missing")).toMatchObject({ unread: false, mentions: 0 });
   } finally {
     client.close();
+  }
+});
+
+const fixtureJson = (value: unknown, init?: ResponseInit) =>
+  Response.json(value, { ...init, headers: { "Content-Type": "application/json" } });
+
+it("shows uploaded files even when the posted message omits file metadata", async () => {
+  const files = [
+    { id: "doc", name: "notes.pdf" },
+    {
+      id: "pic",
+      name: "map.png",
+      has_preview_image: true,
+      width: 40,
+      height: 20,
+      mime_type: "image/png",
+    },
+    { id: "broken", name: "missing.png", has_preview_image: true },
+  ];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      switch (new URL(request.url).pathname) {
+        case "/api/v4/users/me":
+          return fixtureJson({ id: "me", username: "me" });
+        case "/api/v4/users/me/teams":
+          return fixtureJson([]);
+        case "/api/v4/files":
+          return fixtureJson({ file_infos: files });
+        case "/api/v4/files/pic/preview":
+          return new Response("preview", { headers: { "Content-Type": "image/png" } });
+        case "/api/v4/posts": {
+          const post = (await request.json()) as { message: string };
+          return fixtureJson({
+            ...post,
+            id: "sent",
+            user_id: post.message ? "missing" : "me",
+            type: "",
+            create_at: 10,
+          });
+        }
+        default:
+          return fixtureJson({ status_code: 404 }, { status: 404 });
+      }
+    },
+  });
+  const noop = () => {};
+  const client = await connectMattermost(
+    { server: server.url.origin, token: "fixture", session: "", antibot: "", userAgent: "" },
+    openStore(":memory:"),
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+  );
+  try {
+    const action = {
+      type: "chat" as const,
+      channel: "chat",
+      files: files.map(({ name }) => ({ name, data: "data:text/plain,contents" })),
+    };
+    const result = await client.meetingAction(action);
+    expect(result.messages?.[0]?.files).toMatchObject([
+      { id: "doc", name: "notes.pdf" },
+      {
+        id: "pic",
+        dimensions: { width: 40, height: 20 },
+        src: "data:image/png;base64,cHJldmlldw==",
+        originalSrc: expect.any(String),
+      },
+      { id: "broken", name: "missing.png" },
+    ]);
+    const fallback = await client.meetingAction({
+      ...action,
+      text: "Sent despite missing profile",
+    });
+    expect(fallback.messages).toMatchObject([
+      { id: "sent", username: "me", files: files.map(({ id, name }) => ({ id, name })) },
+    ]);
+  } finally {
+    client.close();
+    void server.stop(true);
+  }
+});
+
+it("matches vacation tags to the requested profile and tolerates unavailable directory data", async () => {
+  const client = new Client4();
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      return fixtureJson(
+        request.url.endsWith("/status") ? { status: "online" } : { id: "alice", username: "alice" },
+      );
+    },
+  });
+  client.setUrl(server.url.origin);
+  const vacation = { statusTags: ["VACATION_TAG"] };
+  let details = fixtureJson({
+    users: [
+      { id: "bob", extendedInformation: vacation },
+      { id: "alice", extendedInformation: { statusTags: [] } },
+    ],
+  });
+  const lookup = directory(
+    client,
+    "https://chatzone.o3t.ru",
+    async () => details,
+    async ({ username }) => ({ username, name: username, status: "online" }),
+    async ({ username, id }) => ({ username, name: username, id }),
+  );
+  try {
+    expect(await lookup("alice")).toMatchObject({ onVacation: false });
+    details = fixtureJson({ users: [{ id: "alice", extendedInformation: vacation }] });
+    expect(await lookup("alice")).toMatchObject({ onVacation: true });
+    details = new Response(null, { status: 503 });
+    expect(await lookup("alice")).toMatchObject({ username: "alice", onVacation: undefined });
+  } finally {
+    void server.stop(true);
   }
 });

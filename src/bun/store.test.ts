@@ -488,3 +488,64 @@ it("keeps the latest interaction per account and channel across restarts and rep
   store.account("other").recordChannelInteraction("chat", 40);
   expect(openStore(path).account("me").channelInteractions().get("chat")).toBe(30);
 });
+
+function localStore() {
+  const values = new Map<string, string>();
+  return openStore(":memory:", {
+    get: async ({ name }) => values.get(name) ?? null,
+    set: async ({ name, value }) => {
+      values.set(name, value);
+    },
+    delete: async ({ name }) => values.delete(name),
+  });
+}
+
+it("combines saved preferences and login cookies and clears only login on logout", async () => {
+  const store = localStore();
+  expect(await store.settings()).toMatchObject({
+    theme: "dark",
+    sounds: true,
+    hidden: [],
+    token: "",
+  });
+  const preferences = {
+    theme: "light" as const,
+    sounds: false,
+    collapsed: ["a", "b"],
+    hidden: ["c"],
+    collapsedChannelCategories: ["one, two"],
+    channelOrder: [{ name: "one, two", ids: ["ch"] }],
+  };
+  store.setPreferences(preferences);
+  const login = {
+    server: "https://chat.test",
+    userAgent: "test",
+    token: "token",
+    session: "session",
+    antibot: "cookie",
+  };
+  await store.setConnection(login);
+  expect(await store.settings()).toMatchObject({ ...preferences, ...login });
+  await store.setConnection({ ...login, token: "", session: "", antibot: "" });
+  expect(await store.settings()).toMatchObject({
+    ...preferences,
+    token: "",
+    session: "",
+    antibot: "",
+  });
+});
+
+it("retains an omitted GitLab token only for the same normalized server", async () => {
+  const store = localStore();
+  const server = "https://git.test";
+  await store.gitlab({ server, token: " token " });
+  await store.gitlab({ server: server + "/" });
+  expect(await store.gitlabToken(server)).toBe("token");
+  const other = "https://other.test";
+  expect(await store.gitlabToken(other)).toBe("");
+  await store.gitlab({ server: other });
+  expect(await store.gitlabToken(server)).toBe("");
+  await store.gitlab({ server: other, token: "replacement" });
+  await store.gitlab({ server: other, token: " " });
+  expect(await store.gitlabToken(other)).toBe("");
+});

@@ -6,7 +6,6 @@ import {
   type NotificationHistory,
 } from "@domain/notifications";
 import { Database } from "bun:sqlite";
-import { secrets } from "bun";
 
 import {
   defaultAutoSettleDays,
@@ -74,7 +73,7 @@ export type Older = (
 ) => Promise<{ threads: Stored[]; before: string | null }>;
 
 /** What Horse keeps across restarts: settings, the user's agent conversations, and the threads it filed. */
-export function openStore(path: string) {
+export function openStore(path: string, secrets = Bun.secrets) {
   const db = new Database(path, { create: true, strict: true });
   try {
     migrate(db);
@@ -93,6 +92,8 @@ export function openStore(path: string) {
   const set = (key: string, value: string) =>
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
 
+  // String(array) stores space IDs as a comma-separated list.
+  const spaceIds = (key: "collapsed" | "hidden") => get(key)?.split(",").filter(Boolean) ?? [];
   const autoSettleDays = () => {
     const days = Number(get("autoSettleDays"));
     return Number.isSafeInteger(days) && days > 0 ? days : defaultAutoSettleDays;
@@ -211,11 +212,10 @@ export function openStore(path: string) {
       theme: (get("theme") as Theme | undefined) ?? "dark",
       sounds: get("sounds") !== "false",
       debug: get("debug") === "true",
-      // Saved comma separated, as String() writes an array.
-      collapsed: get("collapsed")?.split(",").filter(Boolean) ?? [],
+      collapsed: spaceIds("collapsed"),
       collapsedChannelCategories: JSON.parse(get("collapsedChannelCategories") ?? "[]"),
       channelOrder: JSON.parse(get("channelOrder") ?? "[]"),
-      hidden: get("hidden")?.split(",").filter(Boolean) ?? [],
+      hidden: spaceIds("hidden"),
       reopenOnMentionsOnly: get("reopenOnMentionsOnly") !== "false",
       autoSettle: get("autoSettle") !== "false",
       autoSettleDays: autoSettleDays(),

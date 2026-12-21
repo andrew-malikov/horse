@@ -78,9 +78,6 @@ export function MessageItem({
   const count = replyCount ?? 0;
   // Only this message's agent conversation, so asks elsewhere don't re-render it.
   const conversation = AppActor.useSelector((s) => s.context.asks[m.id]) ?? [];
-  const status = AppActor.useSelector(({ context: { me } }) =>
-    me?.username === m.username ? me.customStatus : m.customStatus,
-  );
   const { send } = AppActor.useActorRef();
   const pending = isPending(conversation);
   const asked = conversation.length > 0;
@@ -88,8 +85,7 @@ export function MessageItem({
   const open = available && (expanded ?? asked);
   const agentTrigger = useRef<HTMLButtonElement>(null);
   const action = usePostAction();
-  const scrollFiles = (m.files?.filter((file) => file.src !== undefined).length ?? 0) > 1;
-  const canStartThread = !!replies && !count;
+  const canStartThread = replies && !count;
   const joinedActions = grouped && onEdit && (
     <MessageActions
       message={m}
@@ -132,43 +128,17 @@ export function MessageItem({
         <div>
           {!grouped ? (
             <div className="text-muted-foreground flex min-h-6 items-center gap-1.5 text-xs">
-              {!m.username ? (
-                <span
-                  title={m.user}
-                  className="text-foreground max-w-[32ch] truncate text-sm font-semibold"
-                >
-                  {m.user}
-                </span>
-              ) : (
-                <QuickLook handle={m.username}>
-                  <button
-                    type="button"
-                    title={m.user}
-                    className="text-foreground max-w-[32ch] truncate text-left text-sm font-semibold hover:underline"
-                  >
-                    {m.user}
-                  </button>
-                </QuickLook>
-              )}
-              {status && <AuthorStatus key={status.until} status={status} />}
-              {m.bot && (
-                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                  Bot
-                </Badge>
-              )}
-              <span>
-                <span className="whitespace-nowrap">{formatTime(m.at)}</span>
-                {m.edited && " (edited)"}
-                {m.ephemeral && " · Only visible to you"}
-              </span>
-              {onEdit && <ReplyWithLink message={m} />}
+              <MessageAuthor message={m} />
               {onEdit && (
-                <MessageActions
-                  canStartThread={canStartThread}
-                  message={m}
-                  action={action}
-                  onEdit={onEdit}
-                />
+                <>
+                  <ReplyWithLink message={m} />
+                  <MessageActions
+                    canStartThread={canStartThread}
+                    message={m}
+                    action={action}
+                    onEdit={onEdit}
+                  />
+                </>
               )}
               {available && (
                 <AgentToggle
@@ -184,54 +154,7 @@ export function MessageItem({
           ) : (
             inImageRow && <div className="flex min-h-6 justify-end">{joinedActions}</div>
           )}
-          {m.priority && (
-            <Badge
-              variant={m.priority === "urgent" ? "destructive" : "secondary"}
-              className="capitalize"
-            >
-              {m.priority}
-            </Badge>
-          )}
-          <Bubble variant="ghost" className="w-full gap-0">
-            <MessageBody>
-              <Markdown text={m.text} emojis={m.emojis} quotes={m.quotes} channelId={m.channelId} />
-              {m.meeting && (
-                <div className="mt-1">
-                  <MeetingLink meeting={m.meeting} />
-                </div>
-              )}
-              <MessageAttachments message={m} action={action} />
-              {m.files && m.files.length > 0 && (
-                <div
-                  role={scrollFiles ? "group" : undefined}
-                  aria-label={
-                    scrollFiles
-                      ? m.files.some((file) => file.kind === "text" || file.kind === "video")
-                        ? "File previews"
-                        : "Image previews"
-                      : undefined
-                  }
-                  tabIndex={scrollFiles ? 0 : undefined}
-                  className={cn(
-                    "mt-2 flex items-start gap-2",
-                    scrollFiles
-                      ? "message-files scroll-fade-x overflow-x-auto pb-1 *:shrink-0"
-                      : "flex-wrap",
-                  )}
-                >
-                  {m.files.map((file) => (
-                    <FilePreview key={file.id} file={file} />
-                  ))}
-                </div>
-              )}
-            </MessageBody>
-            {!replies && <Reactions message={m} action={action} className="mt-1.5" />}
-            {action.error && (
-              <p role="alert" className="text-destructive text-xs">
-                {action.error}
-              </p>
-            )}
-          </Bubble>
+          <MessageContent message={m} action={action} showReactions={!replies} />
           {open && (
             <AgentPanel
               user={m.user}
@@ -247,33 +170,141 @@ export function MessageItem({
           )}
         </div>
       </div>
-      {replies && (count > 0 || Object.keys(m.reactions ?? {}).length > 0) && (
-        <div className="col-start-2 mt-1.5 flex items-center gap-2">
-          {count > 0 && (
-            <SheetTrigger asChild>
-              <Button variant="secondary" size="xs" className="rounded-full">
-                {m.participants?.length ? (
-                  <span aria-hidden="true" className="flex -space-x-1.5">
-                    {m.participants.slice(0, 3).map((p) => (
-                      <Avatar
-                        key={p.name}
-                        name={p.name}
-                        src={p.avatar}
-                        className="ring-secondary size-4 rounded-full text-[8px] ring-2"
-                      />
-                    ))}
-                  </span>
-                ) : (
-                  <MessageSquare aria-hidden="true" />
-                )}
-                {`${count} ${count === 1 ? "reply" : "replies"}`}
-              </Button>
-            </SheetTrigger>
-          )}
-          <Reactions message={m} action={action} />
-        </div>
-      )}
+      {replies && <ThreadSummary message={m} count={count} action={action} />}
     </li>
+  );
+}
+
+function MessageAuthor({ message: m }: { message: Message }) {
+  const status = AppActor.useSelector(({ context: { me } }) =>
+    me?.username === m.username ? me.customStatus : m.customStatus,
+  );
+  return (
+    <>
+      {" "}
+      {!m.username ? (
+        <span
+          title={m.user}
+          className="text-foreground max-w-[32ch] truncate text-sm font-semibold"
+        >
+          {m.user}
+        </span>
+      ) : (
+        <QuickLook handle={m.username}>
+          <button
+            type="button"
+            title={m.user}
+            className="text-foreground max-w-[32ch] truncate text-left text-sm font-semibold hover:underline"
+          >
+            {m.user}
+          </button>
+        </QuickLook>
+      )}
+      {status && <AuthorStatus key={status.until} status={status} />}
+      {m.bot && (
+        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+          Bot
+        </Badge>
+      )}
+      <span>
+        <span className="whitespace-nowrap">{formatTime(m.at)}</span>
+        {m.edited && " (edited)"}
+        {m.ephemeral && " · Only visible to you"}
+      </span>
+    </>
+  );
+}
+
+type PostProps = { message: Message; action: ReturnType<typeof usePostAction> };
+
+function MessageContent({
+  message: m,
+  action,
+  showReactions,
+}: PostProps & { showReactions: boolean }) {
+  const scrollFiles = (m.files?.filter((file) => file.src !== undefined).length ?? 0) > 1;
+  return (
+    <>
+      {" "}
+      {m.priority && (
+        <Badge
+          variant={m.priority === "urgent" ? "destructive" : "secondary"}
+          className="capitalize"
+        >
+          {m.priority}
+        </Badge>
+      )}
+      <Bubble variant="ghost" className="w-full gap-0">
+        <MessageBody>
+          <Markdown text={m.text} emojis={m.emojis} quotes={m.quotes} channelId={m.channelId} />
+          {m.meeting && (
+            <div className="mt-1">
+              <MeetingLink meeting={m.meeting} />
+            </div>
+          )}
+          <MessageAttachments message={m} action={action} />
+          {m.files && m.files.length > 0 && (
+            <div
+              role={scrollFiles ? "group" : undefined}
+              aria-label={
+                scrollFiles
+                  ? m.files.some((file) => file.kind === "text" || file.kind === "video")
+                    ? "File previews"
+                    : "Image previews"
+                  : undefined
+              }
+              tabIndex={scrollFiles ? 0 : undefined}
+              className={cn(
+                "mt-2 flex items-start gap-2",
+                scrollFiles
+                  ? "message-files scroll-fade-x overflow-x-auto pb-1 *:shrink-0"
+                  : "flex-wrap",
+              )}
+            >
+              {m.files.map((file) => (
+                <FilePreview key={file.id} file={file} />
+              ))}
+            </div>
+          )}
+        </MessageBody>
+        {showReactions && <Reactions message={m} action={action} className="mt-1.5" />}
+        {action.error && (
+          <p role="alert" className="text-destructive text-xs">
+            {action.error}
+          </p>
+        )}
+      </Bubble>
+    </>
+  );
+}
+
+function ThreadSummary({ message: m, count, action }: PostProps & { count: number }) {
+  if (!(count > 0 || Object.keys(m.reactions ?? {}).length > 0)) return null;
+  return (
+    <div className="col-start-2 mt-1.5 flex items-center gap-2">
+      {count > 0 && (
+        <SheetTrigger asChild>
+          <Button variant="secondary" size="xs" className="rounded-full">
+            {m.participants?.length ? (
+              <span aria-hidden="true" className="flex -space-x-1.5">
+                {m.participants.slice(0, 3).map((p) => (
+                  <Avatar
+                    key={p.name}
+                    name={p.name}
+                    src={p.avatar}
+                    className="ring-secondary size-4 rounded-full text-[8px] ring-2"
+                  />
+                ))}
+              </span>
+            ) : (
+              <MessageSquare aria-hidden="true" />
+            )}
+            {`${count} ${count === 1 ? "reply" : "replies"}`}
+          </Button>
+        </SheetTrigger>
+      )}
+      <Reactions message={m} action={action} />
+    </div>
   );
 }
 

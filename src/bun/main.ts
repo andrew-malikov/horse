@@ -74,23 +74,33 @@ const reviews: Reviews = async (request) => {
 
 const mcpDirectory = join(homedir(), ".horse", channel);
 let stopMcp: (() => void) | undefined;
-let channelMcp = !!settings.channelMcp;
-let statusMcp = !!settings.statusMcp;
-let spaceMcp = !!settings.spaceMcp;
-let reviewMcp = !!settings.reviewMcp;
+const mcpKeys = ["channelMcp", "statusMcp", "spaceMcp", "reviewMcp"] as const;
+const enabledMcp = new Set<(typeof mcpKeys)[number]>();
 function enableMcp() {
   stopMcp?.();
   stopMcp = undefined;
-  if (channelMcp || spaceMcp || statusMcp || reviewMcp)
-    stopMcp = serveChannels(mcpDirectory, () => {
-      const server = channelServer(channelMcp ? mattermost : undefined);
-      if (statusMcp) statusTools(server, mattermost, () => rpc.send.profileChanged(undefined));
-      if (spaceMcp) spaceTools(server, mattermost, () => rpc.send.spacesChanged(undefined));
-      if (reviewMcp) reviewTools(server, reviews);
-      return server;
-    });
+  if (!enabledMcp.size) return;
+  const channels = enabledMcp.has("channelMcp") ? mattermost : undefined;
+  stopMcp = serveChannels(mcpDirectory, () => {
+    const server = channelServer(channels);
+    if (enabledMcp.has("statusMcp"))
+      statusTools(server, mattermost, () => rpc.send.profileChanged(undefined));
+    if (enabledMcp.has("spaceMcp"))
+      spaceTools(server, mattermost, () => rpc.send.spacesChanged(undefined));
+    if (enabledMcp.has("reviewMcp")) reviewTools(server, reviews);
+    return server;
+  });
 }
-enableMcp();
+function updateMcp(preferences: Partial<typeof settings>) {
+  const updates = mcpKeys.filter((key) => preferences[key] !== undefined);
+  if (!updates.length) return;
+  for (const key of updates) {
+    if (preferences[key]) enabledMcp.add(key);
+    else enabledMcp.delete(key);
+  }
+  enableMcp();
+}
+updateMcp(settings);
 
 // shortcut: no agent yet, it echoes the question; wire the agent harness here.
 const agent = async ({ text }: Question) => `You asked "${text}". A real agent would answer here.`;
@@ -128,18 +138,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       }),
       setPreferences: (preferences) => {
         store.setPreferences(preferences);
-        if (
-          preferences.channelMcp !== undefined ||
-          preferences.spaceMcp !== undefined ||
-          preferences.reviewMcp !== undefined ||
-          preferences.statusMcp !== undefined
-        ) {
-          statusMcp = preferences.statusMcp ?? statusMcp;
-          channelMcp = preferences.channelMcp ?? channelMcp;
-          spaceMcp = preferences.spaceMcp ?? spaceMcp;
-          reviewMcp = preferences.reviewMcp ?? reviewMcp;
-          enableMcp();
-        }
+        updateMcp(preferences);
         if (preferences.debug !== undefined) setDebug(preferences.debug);
       },
       signIn: async (server) => {

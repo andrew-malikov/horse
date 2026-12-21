@@ -14,17 +14,7 @@ export async function openRoom(
   gateway: Load,
 ): Promise<MeetingRoom> {
   const id = roomId(url, href);
-  const response = await request(`${url}/api/v4/meetzone/auth/${id}`, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok)
-    throw new Error(`ChatZone refused the meeting request (HTTP ${response.status}).`);
-  const data = (await response.json().catch(() => null)) as { token?: unknown } | null;
-  if (typeof data?.token !== "string" || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(data.token))
-    throw new Error("ChatZone did not return a meeting token.");
-
-  const token: string = data.token;
+  const token = await meetingToken(url, id, request);
   const config = await gateway(url + "/api/v5/meeting/" + id, {
     headers: { Authorization: "Bearer " + token },
     signal: AbortSignal.timeout(8000),
@@ -45,6 +35,20 @@ export async function openRoom(
       ? Number.MAX_SAFE_INTEGER
       : expiry(permissions?.guestsEnabledDuration),
   };
+}
+
+async function meetingToken(url: string, id: string, request: Load) {
+  const response = await request(`${url}/api/v4/meetzone/auth/${id}`, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok)
+    throw new Error(`ChatZone refused the meeting request (HTTP ${response.status}).`);
+  const data = (await response.json().catch(() => null)) as { token?: unknown } | null;
+  if (typeof data?.token !== "string" || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(data.token))
+    throw new Error("ChatZone did not return a meeting token.");
+
+  return data.token;
 }
 
 function expiry(seconds: unknown) {
