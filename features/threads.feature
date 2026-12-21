@@ -1314,3 +1314,7 @@ Feature: Read and reply in threads
     And Alice is typing in the build thread and Dave in the design thread
     Then the composer in "Anyone looked at why" shows "Alice is typing…"
     And the composer in "Thread list on the right" shows "Dave is typing…"
+
+  Scenario: Picture-in-picture stops showing a frozen video
+    Given the picture-in-picture source sends just one frame
+    Then the video gives way to the speaker initials

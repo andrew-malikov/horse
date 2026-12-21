@@ -1,6 +1,7 @@
 import { Mic, MicOff, Video, VideoOff, MonitorUp, MonitorOff, Maximize2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { pipFrames } from "./pip-frames";
 import { remember } from "@view/preferences";
 import { meetingPreviewSize } from "@domain/meeting";
 import type { ConferenceCall } from "../../../jitsi/conference";
@@ -146,14 +147,12 @@ export function MeetingPip({ onBack, onClose }: { onBack: () => void; onClose: (
   useEffect(() => {
     const channel = new BroadcastChannel(channelName);
     connection.current = channel;
-    let current: Preview | null = null;
-    // Pace capture from the visible window. Never queue frames behind a slow renderer.
-    let pending = false;
+    const frames = pipFrames();
     const timer = setInterval(() => {
-      if (!current || pending) return;
-      pending = true;
+      const attempt = frames.request();
+      if (attempt === undefined) return;
       channel.postMessage({
-        attempt: current.attempt,
+        attempt,
         requestFrame: true,
         density: window.devicePixelRatio,
       });
@@ -164,29 +163,24 @@ export function MeetingPip({ onBack, onClose }: { onBack: () => void; onClose: (
       clearTimeout(timeout);
       surface.hidden = true;
     };
+    const draw = (frame: ImageData) => {
+      if (surface.width !== frame.width) surface.width = frame.width;
+      if (surface.height !== frame.height) surface.height = frame.height;
+      surface.getContext("2d")?.putImageData(frame, 0, 0);
+      surface.hidden = false;
+      clearTimeout(timeout);
+      timeout = setTimeout(clear, 1200);
+    };
     channel.onmessage = ({ data }) => {
       if ("state" in data) {
-        if (
-          current?.attempt !== data.state?.attempt ||
-          current?.screen !== data.state?.screen ||
-          current?.speaker !== data.state?.speaker ||
-          (data.state?.speaker === null && data.state.videoMuted)
-        )
-          clear();
-        if (current?.attempt !== data.state?.attempt) pending = false;
-        current = data.state;
-        setState(current);
-      } else if ("frame" in data && current && current.attempt === data.attempt) {
-        pending = false;
-        const { frame } = data;
-        if (frame instanceof ImageData) {
-          if (surface.width !== frame.width) surface.width = frame.width;
-          if (surface.height !== frame.height) surface.height = frame.height;
-          surface.getContext("2d")?.putImageData(frame, 0, 0);
-          surface.hidden = false;
-          clearTimeout(timeout);
-          timeout = setTimeout(clear, 1200);
-        }
+        if (frames.update(data.state)) clear();
+        setState(data.state);
+      } else if (
+        "frame" in data &&
+        frames.receive(data.attempt) &&
+        data.frame instanceof ImageData
+      ) {
+        draw(data.frame);
       }
     };
     channel.postMessage({ ready: true });
