@@ -1,7 +1,7 @@
 import { filePreviews } from "../bun/file-previews";
 import { typingUsers } from "./typing";
 import { ClientError } from "@mattermost/client";
-import type { ServerChannel } from "@mattermost/types/channels";
+import type { ChannelMembership, ServerChannel } from "@mattermost/types/channels";
 import { PostPriority, type Post } from "@mattermost/types/posts";
 import type { Reaction } from "@mattermost/types/reactions";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
@@ -56,6 +56,22 @@ import { createClient, plainFetch } from "./session";
 import { directory, fullName, userStatus } from "./directory";
 
 const pageSize = 30;
+// Collapsed threads count top-level posts separately. Older servers only send totals.
+function channelActivity(
+  item: ServerChannel,
+  member: ChannelMembership | undefined,
+  replyMentions: number,
+) {
+  const posts = item.total_msg_count_root ?? item.total_msg_count;
+  const read = member && (member.msg_count_root ?? member.msg_count);
+  return {
+    lastViewedAt: member?.last_viewed_at,
+    unread: read !== undefined && posts > read,
+    mentions: (member?.mention_count_root ?? member?.mention_count ?? 0) + replyMentions,
+    muted: member?.notify_props?.mark_unread === "mention",
+  };
+}
+
 const channelKinds = {
   O: "Public channel",
   P: "Private channel",
@@ -685,6 +701,7 @@ export async function connectMattermost(
     },
     5 * 60 * 1000,
   );
+  const teamSlugs = new Map(teams.map((team) => [team.id, team.name]));
   const teamNames = new Map(teams.map((team) => [team.id, team.display_name || team.name]));
   return {
     owner,
@@ -1010,18 +1027,11 @@ export async function connectMattermost(
             slug: item.type === "O" || item.type === "P" ? item.name : undefined,
             kind: channelKinds[item.type],
             team: teamNames.get(item.team_id),
-            teamSlug: teams.find((team) => team.id === item.team_id)?.name ?? teams[0]?.name,
+            teamSlug: teamSlugs.get(item.team_id) ?? teams[0]?.name,
             header: item.header,
             purpose: item.purpose,
-            lastViewedAt: member?.last_viewed_at,
             lastAt: Math.max(item.last_post_at ?? 0, interactions.get(item.id) ?? 0),
-            unread:
-              !!member &&
-              (item.total_msg_count_root ?? item.total_msg_count) >
-                (member.msg_count_root ?? member.msg_count),
-            mentions:
-              (member?.mention_count_root ?? member?.mention_count ?? 0) + (replies[item.id] ?? 0),
-            muted: member?.notify_props?.mark_unread === "mention",
+            ...channelActivity(item, member, replies[item.id] ?? 0),
           });
         }),
       );

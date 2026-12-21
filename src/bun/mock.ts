@@ -311,6 +311,32 @@ export function mockBackend(
     ),
   ];
 
+  function searchMessages(term: string, terms: string[]) {
+    const inChannel = /(?:^|\s)in:\s*([^\s]+)/.exec(term)?.[1];
+    const results: SearchResult[] = [];
+    for (const thread of searchThreads()) {
+      if (inChannel && thread.channel !== inChannel) continue;
+      for (const post of thread.messages) {
+        const label = [post.text, ...(post.attachments ?? []).map(({ text }) => text)]
+          .filter(Boolean)
+          .join("\n\n");
+        const lower = label.toLowerCase();
+        if (!terms.every((word) => lower.includes(word))) continue;
+        const author = team.find((user) => user.username === post.username);
+        results.push({
+          kind: "message",
+          id: post.id,
+          label,
+          at: post.at,
+          author: author?.name ?? post.user,
+          avatar: author?.avatar,
+          channel: thread.channel,
+        });
+      }
+    }
+    return results;
+  }
+
   let rules: SpaceRule[] = [];
   let presets: ReviewPreset[] = [];
   let spaces: Space[] = [...defaultSpaces];
@@ -760,45 +786,25 @@ export function mockBackend(
       const raw = query.trim().toLowerCase();
       const { messagesOnly, terms, scope, directoryTerm } = searchQuery(raw);
       const term = scope ? directoryTerm.replace(/^[@~]/, "") : raw;
-      const matches = (text: string) => text.toLowerCase().includes(term);
-      const inChannel = /(?:^|\s)in:\s*([^\s]+)/.exec(term)?.[1];
-      const results: SearchResult[] = [];
-      if (!term) return { results, incomplete: false };
-      for (const thread of scope ? [] : searchThreads()) {
-        if (inChannel && thread.channel !== inChannel) continue;
-        for (const post of thread.messages) {
-          const label = [post.text, ...(post.attachments ?? []).map(({ text }) => text)]
-            .filter(Boolean)
-            .join("\n\n");
-          if (!terms.every((word) => label.toLowerCase().includes(word))) continue;
-          const author = team.find((user) => user.username === post.username);
-          results.push({
-            kind: "message",
-            id: post.id,
-            label,
-            at: post.at,
-            author: author?.name ?? post.user,
-            avatar: author?.avatar,
-            channel: thread.channel,
-          });
-        }
-      }
-      if ((!messagesOnly || scope) && scope !== ":user") {
+      if (!term) return { results: [], incomplete: false };
+      const results = scope ? [] : searchMessages(term, terms);
+      if (messagesOnly && !scope) return { results, incomplete: false };
+      if (scope !== ":user") {
         for (const name of new Set(threads.map(({ channel }) => channel))) {
-          if (matches(name)) results.push({ kind: "channel", id: name, label: name });
+          if (name.toLowerCase().includes(term))
+            results.push({ kind: "channel", id: name, label: name });
         }
       }
-      if ((!messagesOnly || scope) && scope !== ":channel") {
-        for (const user of team) {
-          if (matches(`${user.name} @${user.username}`)) {
+      if (scope !== ":channel") {
+        for (const { name, username, avatar } of team) {
+          if ((name + " @" + username).toLowerCase().includes(term))
             results.push({
               kind: "person",
-              id: user.username,
-              label: user.name,
-              detail: `@${user.username}`,
-              avatar: user.avatar,
+              id: username,
+              label: name,
+              detail: "@" + username,
+              avatar,
             });
-          }
         }
       }
       return { results, incomplete: false };

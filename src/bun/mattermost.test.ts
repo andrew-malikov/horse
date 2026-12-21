@@ -949,3 +949,67 @@ it("keeps a working login and its gateway after a candidate fails, then switches
     server.stop(true);
   }
 });
+
+it("uses root counts for collapsed channels and falls back to legacy membership totals", async () => {
+  const channel = { team_id: "team", type: "O", total_msg_count: 12, last_post_at: 10 };
+  const json = (data: unknown) =>
+    Response.json(data, { headers: { "Content-Type": "application/json" } });
+  using server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/users/me")) return json({ id: "me", username: "me" });
+      if (pathname.endsWith("/teams")) return json([{ id: "team", name: "dev" }]);
+      if (pathname.endsWith("/threads")) return json({ threads: [] });
+      if (pathname.endsWith("/channels/categories")) return json({ categories: [], order: [] });
+      if (pathname.endsWith("/channels/members"))
+        return json([
+          {
+            channel_id: "fresh",
+            msg_count: 9,
+            msg_count_root: 2,
+            mention_count: 3,
+            mention_count_root: 0,
+            notify_props: { mark_unread: "mention" },
+          },
+          { channel_id: "legacy", msg_count: 9, mention_count: 2 },
+        ]);
+      if (pathname.endsWith("/channels"))
+        return json([
+          { ...channel, id: "fresh", name: "fresh", total_msg_count_root: 2 },
+          { ...channel, id: "legacy", name: "legacy" },
+          { ...channel, id: "missing", name: "missing" },
+        ]);
+      return new Response(null, { status: 404 });
+    },
+  });
+  const noop = () => {};
+  const client = await connectMattermost(
+    { server: server.url.origin, token: "fixture", session: "", antibot: "", userAgent: "" },
+    openStore(":memory:"),
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+  );
+  try {
+    const channels = (await client.channels()).flatMap((category) => category.channels);
+    expect(channels.find((c) => c.id === "fresh")).toMatchObject({
+      unread: false,
+      mentions: 0,
+      muted: true,
+      teamSlug: "dev",
+    });
+    expect(channels.find((c) => c.id === "legacy")).toMatchObject({
+      unread: true,
+      mentions: 2,
+      muted: false,
+    });
+    expect(channels.find((c) => c.id === "missing")).toMatchObject({ unread: false, mentions: 0 });
+  } finally {
+    client.close();
+  }
+});

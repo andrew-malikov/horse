@@ -1,6 +1,8 @@
 import type { RoutingOptions } from "@domain/settings";
 import {
   type SessionConfigOption,
+  type AgentApp,
+  type Stream,
   client,
   ndJsonStream,
   PROTOCOL_VERSION,
@@ -61,6 +63,32 @@ function select(options: SessionConfigOption[], category: "model" | "thought_lev
   };
 }
 
+async function configureRouting(
+  { aiModel, aiEffort }: Pick<Runtime, "aiModel" | "aiEffort">,
+  options: SessionConfigOption[],
+  prompting: boolean,
+  set: (id: string, value: string) => Promise<SessionConfigOption[]>,
+): Promise<RoutingOptions> {
+  const model = select(options, "model");
+  const models = model?.choices ?? [];
+  if (aiModel) {
+    if (!model || !models.some((choice) => choice.value === aiModel)) {
+      if (prompting) throw new Error("Routing model unavailable: " + aiModel);
+      return { models, efforts: [] };
+    }
+    // Changing models can replace both the effort control and its allowed values.
+    options = await set(model.id, aiModel);
+  }
+  const effort = select(options, "thought_level");
+  const efforts = effort?.choices ?? [];
+  if (prompting && aiEffort) {
+    if (!effort || !efforts.some((choice) => choice.value === aiEffort))
+      throw new Error("Routing effort unavailable: " + aiEffort);
+    await set(effort.id, aiEffort);
+  }
+  return { models, efforts };
+}
+
 export async function routingOptions(runtime: Runtime): Promise<RoutingOptions> {
   const { models, efforts } = await session(runtime);
   return { models, efforts };
@@ -70,7 +98,7 @@ export const classify: Classify = async (runtime, prompt) =>
   (await session(runtime, prompt)).answer;
 
 async function session(runtime: Runtime, prompt?: string) {
-  const { aiProvider: provider, aiModel: model } = runtime;
+  const { aiProvider: provider } = runtime;
   const cwd = mkdtempSync(join(tmpdir(), "horse-route-"));
   const command = provider === "codex" ? "codex-acp" : "claude-agent-acp";
   try {
@@ -96,58 +124,7 @@ async function session(runtime: Runtime, prompt?: string) {
           await proc.stdin.flush();
         },
       });
-      let answer = "";
-      return await client({ name: "horse" })
-        .onRequest("session/request_permission", () => ({ outcome: { outcome: "cancelled" } }))
-        .onNotification("session/update", ({ params: { update } }) => {
-          if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text")
-            answer += update.content.text;
-        })
-        .connectWith(ndJsonStream(output, proc.stdout), async (ctx) => {
-          await ctx.request("initialize", {
-            protocolVersion: PROTOCOL_VERSION,
-            clientCapabilities: {},
-          });
-          const { sessionId, configOptions } = await ctx.request("session/new", {
-            cwd,
-            mcpServers: [],
-          });
-          const models = select(configOptions ?? [], "model");
-          let options = configOptions ?? [];
-          if (model) {
-            if (models?.choices.some((choice) => choice.value === model)) {
-              // A model change can replace the effort control and its allowed values.
-              options = (
-                await ctx.request("session/set_config_option", {
-                  sessionId,
-                  configId: models.id,
-                  value: model,
-                })
-              ).configOptions;
-            } else if (prompt !== undefined) {
-              throw new Error("Routing model unavailable: " + model);
-            } else {
-              return { models: models?.choices ?? [], efforts: [], answer: "" };
-            }
-          }
-          const effort = select(options, "thought_level");
-          const choices = { models: models?.choices ?? [], efforts: effort?.choices ?? [] };
-          if (prompt === undefined) return { ...choices, answer: "" };
-          if (runtime.aiEffort) {
-            if (!effort?.choices.some((choice) => choice.value === runtime.aiEffort))
-              throw new Error("Routing effort unavailable: " + runtime.aiEffort);
-            await ctx.request("session/set_config_option", {
-              sessionId,
-              configId: effort.id,
-              value: runtime.aiEffort,
-            });
-          }
-          const result = await ctx.request("session/prompt", {
-            sessionId,
-            prompt: [{ type: "text", text: prompt }],
-          });
-          return { ...choices, answer: result.stopReason === "end_turn" ? answer.trim() : "" };
-        });
+      return await routeSession(ndJsonStream(output, proc.stdout), cwd, runtime, prompt);
     } finally {
       proc.stdin.end();
       proc.kill();
@@ -155,4 +132,43 @@ async function session(runtime: Runtime, prompt?: string) {
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+}
+
+export async function routeSession(
+  target: Stream | AgentApp,
+  cwd: string,
+  runtime: Runtime,
+  prompt?: string,
+) {
+  let answer = "";
+  return client({ name: "horse" })
+    .onRequest("session/request_permission", () => ({ outcome: { outcome: "cancelled" } }))
+    .onNotification("session/update", ({ params: { update } }) => {
+      if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text")
+        answer += update.content.text;
+    })
+    .connectWith(target, async (ctx) => {
+      await ctx.request("initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: {},
+      });
+      const { sessionId, configOptions } = await ctx.request("session/new", {
+        cwd,
+        mcpServers: [],
+      });
+      const choices = await configureRouting(
+        runtime,
+        configOptions ?? [],
+        prompt !== undefined,
+        async (configId, value) =>
+          (await ctx.request("session/set_config_option", { sessionId, configId, value }))
+            .configOptions,
+      );
+      if (prompt === undefined) return { ...choices, answer: "" };
+      const result = await ctx.request("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text: prompt }],
+      });
+      return { ...choices, answer: result.stopReason === "end_turn" ? answer.trim() : "" };
+    });
 }

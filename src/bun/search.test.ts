@@ -1,3 +1,4 @@
+import { mockBackend } from "./mock";
 import { expect, it } from "bun:test";
 import { Client4 } from "@mattermost/client";
 import { searchQuery } from "@domain/search";
@@ -124,4 +125,22 @@ it("ignores filters inside literal phrases and preserves text terms for snippets
     terms: ["release"],
     messagesOnly: true,
   });
+});
+
+it("finds mock messages across body and attachment text within the selected channel", async () => {
+  const backend = mockBackend();
+  const { results } = await backend.search("nightly design in:town-square");
+  expect(results).toMatchObject([{ kind: "message", id: "t1", author: "Alice Liddell" }]);
+  expect((await backend.search("nightly in:design")).results).toEqual([]);
+});
+
+it("limits scoped mock searches to people or channels even with a message filter", async () => {
+  const backend = mockBackend();
+  expect((await backend.search(":user @Alice in:design")).results).toMatchObject([
+    { kind: "person", id: "alice" },
+  ]);
+  expect((await backend.search(":channel ~design")).results).toEqual([
+    { kind: "channel", id: "design", label: "design" },
+  ]);
+  expect((await backend.search(":user")).results).toEqual([]);
 });
