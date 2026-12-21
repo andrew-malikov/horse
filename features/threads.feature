@@ -879,6 +879,16 @@ Feature: Read and reply in threads
     When I toggle the reaction "tada" on "deploy-fix"
     Then the message "deploy-fix" has no "tada" reaction
 
+  Scenario: Link a specific thread reply while drafting
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    And I draft the reply "Checking now"
+    And I reply with a link to "deploy-fix"
+    Then the thread reply box has focus
+    And the link to "deploy-fix" precedes "Checking now" in the draft
+
   Scenario: Browsing the reaction grid and adding a custom emoji
     Given the app is open
     When I show the "Channels" list
@@ -886,6 +896,7 @@ Feature: Read and reply in threads
     And I click "2 replies"
     And I pick the custom reaction "ship_it" for "deploy-fix"
     Then "deploy-fix" shows the custom reaction "ship_it"
+    And "ship_it" comes first when I reopen reactions on "deploy-fix"
 
   Scenario: Editing and deleting my own post in a direct message
     Given a direct message has 40 earlier messages

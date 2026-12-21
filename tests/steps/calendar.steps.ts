@@ -13,7 +13,8 @@ Given("{string} is on today's calendar", async ({ page }, title: string) => {
     window.horseCalendarDetails = async () => ({
       organizer: "Alice Liddell",
       html: true,
-      description: "<p>Review scope &amp; timing</p><p>Assign owners</p>",
+      description:
+        "<p>**Review scope &amp; timing**</p><p>[Assign owners](https://example.com/tasks)</p>",
     });
     window.horseCalendarEvents = async () => [
       {
@@ -277,6 +278,11 @@ Then("I can expand and collapse the invitation for {string}", async ({ page }, t
   await expect(notes).toBeHidden();
   await card.click();
   await expect(notes).toBeVisible();
+  await expect(agenda.getByRole("link", { name: "Assign owners" })).toHaveAttribute(
+    "href",
+    "https://example.com/tasks",
+  );
+  await expect(agenda.locator("strong").filter({ hasText: "Review scope & timing" })).toBeVisible();
   await expect(agenda.getByText("Organized by Alice Liddell")).toBeVisible();
   await card.click();
   await expect(notes).toBeHidden();

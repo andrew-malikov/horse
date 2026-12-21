@@ -1,8 +1,20 @@
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
 import { useState } from "react";
 import type { Backend } from "@view/backend";
 import { ChevronDown, Video } from "lucide-react";
 import type { CalendarDetails, CalendarEvent, CalendarRange } from "@domain/calendar";
 import { MeetingLink } from "@view/modules/threads/Meeting";
+
+const invitationComponents: Components = {
+  img: ({ alt }) => alt,
+  a: ({ href, children }) => (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  ),
+};
 
 export const time = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
@@ -91,13 +103,24 @@ export function AgendaItem({
           {info?.organizer && (
             <p className="text-muted-foreground">Organized by {info.organizer}</p>
           )}
-          <p className="select-text whitespace-pre-wrap">
-            {status === "failed"
-              ? "Couldn’t load details. Collapse and reopen to retry."
-              : info
-                ? info.notes || "No description"
-                : "Loading details…"}
-          </p>
+          {info?.notes ? (
+            <div className="select-text space-y-1 [&_a]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm, remarkBreaks]}
+                components={invitationComponents}
+              >
+                {info.notes}
+              </ReactMarkdown>
+            </div>
+          ) : (
+            <p>
+              {status === "failed"
+                ? "Couldn’t load details. Collapse and reopen to retry."
+                : info
+                  ? "No description"
+                  : "Loading details…"}
+            </p>
+          )}
         </div>
       )}
     </>

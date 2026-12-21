@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { $getRoot, createEditor } from "lexical";
-import { $appendDraft } from "./PreparedDraft";
+import { $appendDraft, $prependLink } from "./PreparedDraft";
 
 it("inserts multiline review text after the existing draft without a leading blank line", () => {
   const editor = createEditor();
@@ -24,4 +24,18 @@ it("suggests emoji starting with the typed text, whatever its case, before those
   expect(starts).toContain(true);
   expect(starts).toContain(false);
   expect(starts).toEqual(starts.toSorted((a, b) => Number(b) - Number(a)));
+});
+
+it.each(["", "unfinished\nreply"])("puts a permalink before a draft %s", (draft) => {
+  const editor = createEditor();
+  editor.update(
+    () => {
+      $appendDraft(draft);
+      $prependLink("https://chat/team/pl/post");
+    },
+    { discrete: true },
+  );
+  expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe(
+    "https://chat/team/pl/post\n" + draft,
+  );
 });

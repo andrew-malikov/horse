@@ -1,3 +1,4 @@
+import { ThreadEditor, $prependLink } from "./PreparedDraft";
 import type { FileDownload, Message, PostAction } from "@domain/thread";
 import {
   Bookmark,
@@ -5,13 +6,14 @@ import {
   Download,
   Ellipsis,
   Link2,
+  Reply,
   MessageSquare,
   Pencil,
   SmilePlus,
   Trash2,
 } from "lucide-react";
 import { useSavedPosts } from "./SavedPosts";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useContext, useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
@@ -43,20 +45,63 @@ import { ReactionPicker } from "./ReactionPicker";
 const actionButton =
   "opacity-0 group-hover/message:opacity-100 group-has-focus-visible/message:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100";
 
-function CopyMessageLink({ message, onError }: { message: Message; onError: () => void }) {
+function useMessageLink(message: Message) {
   const server = AppActor.useSelector((s) => s.context.settings.server);
   const categories = AppActor.useSelector((s) => s.context.channels);
   const channels = categories?.flatMap((category) => category.channels);
   const team =
     channels?.find((channel) => channel.id === message.channelId)?.teamSlug ??
     channels?.[0]?.teamSlug;
-  if (!team) return null;
+  return team && !message.ephemeral
+    ? URL.parse(`/${team}/pl/${message.id}`, server)?.href
+    : undefined;
+}
+
+export function ReplyWithLink({ message, menu }: { message: Message; menu?: () => void }) {
+  const thread = useContext(ThreadEditor);
+  const link = useMessageLink(message);
+  if (!thread || !link) return null;
+  function reply() {
+    const editor = thread?.current;
+    if (!editor || !link || !editor.isEditable()) return;
+    editor.update(() => $prependLink(link), { discrete: true });
+    editor.focus();
+  }
+  const label = "Reply with message link";
+  return menu ? (
+    <DropdownMenuItem
+      title={label}
+      onSelect={() => {
+        menu();
+        reply();
+      }}
+    >
+      <Reply />
+      <span className="sr-only">{label}</span>
+    </DropdownMenuItem>
+  ) : (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      title={label}
+      aria-label={label}
+      onClick={reply}
+    >
+      <Reply />
+    </Button>
+  );
+}
+
+function CopyMessageLink({ message, onError }: { message: Message; onError: () => void }) {
+  const link = useMessageLink(message);
+  if (!link) return null;
   return (
     <DropdownMenuItem
       title="Copy message link"
       onSelect={async () => {
         try {
-          await navigator.clipboard.writeText(new URL(`/${team}/pl/${message.id}`, server).href);
+          await navigator.clipboard.writeText(link);
         } catch {
           onError();
         }
@@ -178,6 +223,12 @@ export function MessageActions({
           >
             {joined && (
               <>
+                <ReplyWithLink
+                  message={message}
+                  menu={() => {
+                    movingFocus.current = true;
+                  }}
+                />
                 {canStartThread && (
                   <SheetTrigger asChild>
                     <DropdownMenuItem

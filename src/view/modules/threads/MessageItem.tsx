@@ -26,7 +26,7 @@ import { bubbleReactions, formatTime, messageBodyLimit } from "./format";
 import { CustomStatusEmoji, Markdown, MarkdownPreview } from "./Markdown";
 import { MeetingLink } from "./Meeting";
 import { BotMenu } from "./BotMenu";
-import { AddReactionButton, MessageActions, usePostAction } from "./MessageActions";
+import { AddReactionButton, ReplyWithLink, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
 
 function AuthorStatus({ status }: { status: CustomStatus }) {
@@ -161,6 +161,7 @@ export function MessageItem({
                 {m.edited && " (edited)"}
                 {m.ephemeral && " · Only visible to you"}
               </span>
+              {onEdit && <ReplyWithLink message={m} />}
               {onEdit && (
                 <MessageActions
                   canStartThread={canStartThread}

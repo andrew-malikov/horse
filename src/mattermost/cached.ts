@@ -13,6 +13,7 @@ export const cached = <T>(load: (id: string) => Promise<T>) => {
     return value;
   };
   return Object.assign(get, {
+    set: (id: string, value: T) => cache.set(id, Promise.resolve(value)),
     invalidate: (id: string) => cache.delete(id),
     clear: () => cache.clear(),
   });

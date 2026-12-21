@@ -103,6 +103,31 @@ function Preview({
   );
 }
 
+function RefreshInbox({ busy, onRefresh }: { busy: boolean; onRefresh: () => void }) {
+  const [turns, setTurns] = useState(0);
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label="Refresh inbox"
+      title="Refresh inbox"
+      disabled={busy}
+      onClick={() => {
+        // A second click mid-turn should get a full rotation of its own.
+        setTurns(turns ? 2 : 1);
+        onRefresh();
+      }}
+    >
+      <RefreshCw
+        className={busy || turns ? "animate-spin" : ""}
+        onAnimationIteration={() => {
+          if (turns) setTurns(busy ? 1 : turns - 1);
+        }}
+      />
+    </Button>
+  );
+}
+
 type MailProps = {
   columns: number;
   backend: MailBackend;
@@ -156,16 +181,7 @@ export function MailView({
               </div>
               {inbox && (
                 <>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Refresh inbox"
-                    title="Refresh inbox"
-                    disabled={busy}
-                    onClick={() => load({})}
-                  >
-                    <RefreshCw className={busy ? "animate-spin" : ""} />
-                  </Button>
+                  <RefreshInbox busy={busy} onRefresh={() => load({})} />
                   <Button
                     size="icon-sm"
                     variant="ghost"

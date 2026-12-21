@@ -1,3 +1,5 @@
+import { ThreadEditor } from "./PreparedDraft";
+import type { LexicalEditor } from "lexical";
 import { ThreadSpace } from "@view/modules/threads/ThreadSpace";
 import type { ChatDestination, Message } from "@domain/thread";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
@@ -66,6 +68,7 @@ export function Conversation({
     link: ChatDestination | null;
   } | null>(null);
   const { edit, onEdit, scroller } = useMessageEdit(id, messages);
+  const threadEditor = useRef<LexicalEditor | null>(null);
   const historyRef = useHistoryScroller(id, scroller, messages?.at(-1), root === undefined);
   const openRoot =
     thread?.conversationId === id &&
@@ -81,65 +84,70 @@ export function Conversation({
   useReadingPosition(id, link, messages, scroller, active);
 
   return (
-    <section
-      ref={setPane}
-      aria-label={name}
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
-    >
-      {/* Reversed scroller starts at, and stays pinned to, the newest message; it pads by the
+    <ThreadEditor value={root && !edit ? threadEditor : null}>
+      <section
+        ref={setPane}
+        aria-label={name}
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      >
+        {/* Reversed scroller starts at, and stays pinned to, the newest message; it pads by the
           composer's height so messages slide under the composer yet the last one stays reachable. */}
-      <div
-        key={id}
-        data-history
-        ref={historyRef}
-        className="flex min-h-0 flex-1 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
-        inert={!!openRoot}
-      >
-        <MessageList
-          id={id}
-          messages={messages}
-          editing={edit?.message.id}
-          openRoot={openRoot}
-          channel={name}
-          root={root}
-          className="overflow-x-clip px-5 py-4"
-          expanded={expanded}
-          onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
-          onEdit={onEdit}
-          replies={(m) =>
-            pane && root === undefined
-              ? {
-                  pane,
-                  open: openRoot === m.id,
-                  onOpen: (open) => {
-                    if (wide && open) send({ type: "select", threadId: m.id, name });
-                    else setThread(open ? { conversationId: id, rootId: m.id, link } : null);
-                  },
-                }
-              : undefined
-          }
-        />
-      </div>
-      {/* Outside the scroller: the mention menu closes when its caret sits in a scrolling box. */}
-      <div
-        className={cn("absolute inset-x-0 bottom-0", openRoot && "invisible")}
-        inert={!!openRoot}
-        aria-hidden={!!openRoot}
-        ref={padComposer}
-      >
-        <ReplyComposer
+        <div
           key={id}
-          id={id}
-          edit={edit}
-          active={active && !openRoot}
-          threadReply={rootText !== undefined}
-          destination={root ? `Thread in ${name} · ${root.text || "Original message"}` : name}
-        />
-      </div>
-      {openRoot && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 bg-black/30" />
-      )}
-    </section>
+          data-history
+          ref={historyRef}
+          className="flex min-h-0 flex-1 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
+          inert={!!openRoot}
+        >
+          <MessageList
+            id={id}
+            messages={messages}
+            editing={edit?.message.id}
+            openRoot={openRoot}
+            channel={name}
+            root={root}
+            className="overflow-x-clip px-5 py-4"
+            expanded={expanded}
+            onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
+            onEdit={onEdit}
+            replies={(m) =>
+              pane && root === undefined
+                ? {
+                    pane,
+                    open: openRoot === m.id,
+                    onOpen: (open) => {
+                      if (wide && open) send({ type: "select", threadId: m.id, name });
+                      else setThread(open ? { conversationId: id, rootId: m.id, link } : null);
+                    },
+                  }
+                : undefined
+            }
+          />
+        </div>
+        {/* Outside the scroller: the mention menu closes when its caret sits in a scrolling box. */}
+        <div
+          className={cn("absolute inset-x-0 bottom-0", openRoot && "invisible")}
+          inert={!!openRoot}
+          aria-hidden={!!openRoot}
+          ref={padComposer}
+        >
+          <ReplyComposer
+            key={id}
+            id={id}
+            edit={edit}
+            active={active && !openRoot}
+            threadReply={rootText !== undefined}
+            destination={root ? `Thread in ${name} · ${root.text || "Original message"}` : name}
+          />
+        </div>
+        {openRoot && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-20 bg-black/30"
+          />
+        )}
+      </section>
+    </ThreadEditor>
   );
 }
 
@@ -479,6 +487,7 @@ function Replies({
   });
   const { send } = AppActor.useActorRef();
   const { edit, onEdit, scroller } = useMessageEdit(open ? root.id : undefined, thread);
+  const threadEditor = useRef<LexicalEditor | null>(null);
   const historyRef = useHistoryScroller(open ? root.id : undefined, scroller, thread?.at(-1));
   useEffect(() => {
     if (open && thread && focused && !fetching && unread !== false)
@@ -498,106 +507,108 @@ function Replies({
     >
       {children}
       {open && (
-        <SheetContent
-          container={pane}
-          side="bottom"
-          showCloseButton={false}
-          aria-describedby={undefined}
-          onEscapeKeyDown={(event) => {
-            if (
-              event.isComposing ||
-              (event.target instanceof Element &&
-                event.target.closest(
-                  '[data-slot="edit-composer"], [data-slot="bot-prompt"], [data-slot="agent-panel"], [data-slot="reply-composer"]:has([role="listbox"])',
-                ))
-            ) {
-              event.preventDefault();
-            }
-          }}
-          onFocusOutside={(event) => event.preventDefault()}
-          onPointerDownOutside={(event) => {
-            if (!pane.contains(event.target as Node)) event.preventDefault();
-          }}
-          className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007] data-[state=open]:duration-200 motion-reduce:animate-none"
-        >
-          <SheetHeader className="flex-row items-center justify-between px-5 py-2">
-            <SheetTitle className="mr-auto">Thread</SheetTitle>
-            {details && <ThreadSpace threadId={root.id} place={details.place} />}
-            <SheetClose asChild>
-              <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
-                <X />
-              </Button>
-            </SheetClose>
-          </SheetHeader>
-          <div
-            data-history
-            ref={historyRef}
-            className="isolate flex min-h-0 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
+        <ThreadEditor value={thread?.length && !edit ? threadEditor : null}>
+          <SheetContent
+            container={pane}
+            side="bottom"
+            showCloseButton={false}
+            aria-describedby={undefined}
+            onEscapeKeyDown={(event) => {
+              if (
+                event.isComposing ||
+                (event.target instanceof Element &&
+                  event.target.closest(
+                    '[data-slot="edit-composer"], [data-slot="bot-prompt"], [data-slot="agent-panel"], [data-slot="reply-composer"]:has([role="listbox"])',
+                  ))
+              ) {
+                event.preventDefault();
+              }
+            }}
+            onFocusOutside={(event) => event.preventDefault()}
+            onPointerDownOutside={(event) => {
+              if (!pane.contains(event.target as Node)) event.preventDefault();
+            }}
+            className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007] data-[state=open]:duration-200 motion-reduce:animate-none"
           >
-            <div className="shrink-0 overflow-x-clip px-5 py-4">
-              <ul aria-label="Original message">
-                <MessageItem
-                  message={root}
-                  grouped={false}
-                  expanded={expanded[root.id]}
-                  onExpand={(value) => setExpanded({ ...expanded, [root.id]: value })}
-                  onEdit={() => onEdit(root)}
-                />
-              </ul>
-              {earlier && (
-                // Styled like the toggle above, as it extends the same list.
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  className="mt-4 ml-10.5 self-start rounded-full"
-                  onClick={() => send({ type: "older", id: root.id })}
-                >
-                  {count > replies.length && `${count - replies.length} `}earlier{" "}
-                  {count - replies.length === 1 ? "reply" : "replies"}
-                  <ChevronUp />
+            <SheetHeader className="flex-row items-center justify-between px-5 py-2">
+              <SheetTitle className="mr-auto">Thread</SheetTitle>
+              {details && <ThreadSpace threadId={root.id} place={details.place} />}
+              <SheetClose asChild>
+                <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
+                  <X />
                 </Button>
-              )}
-              {!thread &&
-                (fetching ? (
-                  <p role="status" className="text-muted-foreground mt-4 text-sm">
-                    Loading replies…
-                  </p>
-                ) : (
+              </SheetClose>
+            </SheetHeader>
+            <div
+              data-history
+              ref={historyRef}
+              className="isolate flex min-h-0 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
+            >
+              <div className="shrink-0 overflow-x-clip px-5 py-4">
+                <ul aria-label="Original message">
+                  <MessageItem
+                    message={root}
+                    grouped={false}
+                    expanded={expanded[root.id]}
+                    onExpand={(value) => setExpanded({ ...expanded, [root.id]: value })}
+                    onEdit={() => onEdit(root)}
+                  />
+                </ul>
+                {earlier && (
+                  // Styled like the toggle above, as it extends the same list.
                   <Button
                     variant="secondary"
-                    size="sm"
-                    className="mt-4"
+                    size="xs"
+                    className="mt-4 ml-10.5 self-start rounded-full"
                     onClick={() => send({ type: "older", id: root.id })}
                   >
-                    Retry loading replies
+                    {count > replies.length && `${count - replies.length} `}earlier{" "}
+                    {count - replies.length === 1 ? "reply" : "replies"}
+                    <ChevronUp />
                   </Button>
-                ))}
-              <MessageList
-                id={root.id}
-                messages={replies}
-                editing={edit?.message.id}
-                label={`Replies to ${root.user}`}
-                className="mt-4"
-                expanded={expanded}
-                onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
-                onEdit={onEdit}
-              />
+                )}
+                {!thread &&
+                  (fetching ? (
+                    <p role="status" className="text-muted-foreground mt-4 text-sm">
+                      Loading replies…
+                    </p>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="mt-4"
+                      onClick={() => send({ type: "older", id: root.id })}
+                    >
+                      Retry loading replies
+                    </Button>
+                  ))}
+                <MessageList
+                  id={root.id}
+                  messages={replies}
+                  editing={edit?.message.id}
+                  label={`Replies to ${root.user}`}
+                  className="mt-4"
+                  expanded={expanded}
+                  onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
+                  onEdit={onEdit}
+                />
+              </div>
             </div>
-          </div>
-          {((thread && thread.length > 0) || edit) && (
-            <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 [&>*]:pointer-events-auto"
-              ref={padComposer}
-            >
-              <ReplyComposer
-                id={root.id}
-                inThread
-                edit={edit}
-                destination={`Thread · ${root.user} · ${root.text || root.files?.[0]?.name || "Original message"}`}
-              />
-            </div>
-          )}
-        </SheetContent>
+            {((thread && thread.length > 0) || edit) && (
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 [&>*]:pointer-events-auto"
+                ref={padComposer}
+              >
+                <ReplyComposer
+                  id={root.id}
+                  inThread
+                  edit={edit}
+                  destination={`Thread · ${root.user} · ${root.text || root.files?.[0]?.name || "Original message"}`}
+                />
+              </div>
+            )}
+          </SheetContent>
+        </ThreadEditor>
       )}
     </Sheet>
   );

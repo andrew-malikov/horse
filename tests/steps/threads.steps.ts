@@ -1630,7 +1630,7 @@ When("I pick the custom reaction {string} for {string}", async ({ page }, name, 
   await expect(option.locator("img")).toBeVisible();
   await search.press("ArrowDown");
   await expect(option).toHaveAttribute("aria-selected", "true");
-  await search.fill(`:${name}:`);
+  await search.fill(name.slice(0, 3));
   await expect(option.locator("img")).toBeVisible();
   await search.press("Enter");
 });
@@ -3062,4 +3062,23 @@ Then("only {string} is unread", async ({ page }, subject: string) => {
 Then("the inbox has no unread emails", async ({ page }) => {
   const inbox = page.getByRole("region", { name: "Inbox" });
   await expect(inbox.getByRole("img", { name: "Unread" })).toHaveCount(0);
+});
+
+When("I reply with a link to {string}", async ({ page }, text) => {
+  await messageRow(page, text).getByRole("button", { name: "Reply with message link" }).click();
+});
+
+Then("the link to {string} precedes {string} in the draft", async ({ page }, text, draft) => {
+  const id = await messageRow(page, text).getAttribute("data-message-id");
+  await expect(threadSheet(page).getByRole("textbox", { name: "Reply in thread" })).toHaveText(
+    `https://mock.example.com/team/pl/${id}\n${draft}`,
+    { useInnerText: true },
+  );
+});
+
+Then("{string} comes first when I reopen reactions on {string}", async ({ page }, name, text) => {
+  await messageRow(page, text).getByRole("button", { name: "Add reaction", exact: true }).click();
+  const first = page.getByRole("listbox", { name: "Emoji" }).getByRole("option").first();
+  await expect(first).toHaveAccessibleName(name);
+  await expect(first.locator("img")).toBeVisible();
 });

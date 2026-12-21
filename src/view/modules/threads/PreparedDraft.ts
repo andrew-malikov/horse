@@ -1,5 +1,10 @@
-import { $createParagraphNode, $generateNodesFromRawText, $getRoot } from "lexical";
-import { createContext } from "react";
+import {
+  type LexicalEditor,
+  $createParagraphNode,
+  $generateNodesFromRawText,
+  $getRoot,
+} from "lexical";
+import { type RefObject, createContext } from "react";
 
 export type DraftInsertion = {
   account: string;
@@ -16,4 +21,12 @@ export function $appendDraft(text: string) {
   const paragraph = $createParagraphNode().append(...$generateNodesFromRawText(text));
   root.append(paragraph);
   paragraph.selectEnd();
+}
+
+export const ThreadEditor = createContext<RefObject<LexicalEditor | null> | null>(null);
+
+export function $prependLink(url: string) {
+  const root = $getRoot();
+  root.selectStart().insertRawText(url + "\n");
+  root.selectEnd();
 }

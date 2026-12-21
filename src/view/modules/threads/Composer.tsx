@@ -48,7 +48,7 @@ import { ComposerTools, DeliveryOptions } from "./ComposerTools";
 import { MeetingSuggestions } from "./Meeting";
 import { usePostAction } from "./MessageActions";
 import { emptyDraft, useDraft, type ReplyDraft, type UpdateDraft } from "./useDraft";
-import { PreparedDraft, $appendDraft } from "./PreparedDraft";
+import { ThreadEditor, PreparedDraft, $appendDraft } from "./PreparedDraft";
 
 type FindUsers = (term: string) => Promise<MentionUser[]>;
 type ComposerProps = {
@@ -479,6 +479,14 @@ function MessageInput({
 }
 function InsertDraft({ id }: { id: string }) {
   const [editor] = useLexicalComposerContext();
+  const threadRef = useContext(ThreadEditor);
+  useLayoutEffect(() => {
+    if (!threadRef) return;
+    threadRef.current = editor;
+    return () => {
+      threadRef.current = null;
+    };
+  }, [threadRef, editor]);
   const insertion = useContext(PreparedDraft);
   const applied = useRef<typeof insertion>(null);
   useEffect(() => {

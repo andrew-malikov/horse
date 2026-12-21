@@ -838,7 +838,7 @@ export function mockBackend(
     emojiImage: async (name: string) =>
       name === customReaction.name ? customReaction.src : undefined,
     reactionEmojis: async (term: string) =>
-      customReaction.name.startsWith(term) ? [customReaction] : [],
+      customReaction.name.includes(term) ? [{ name: customReaction.name }] : [],
     download: async ({ name }: FileDownload) => name,
     canSchedule: async () => false,
     users: async (term: string, id?: string) =>

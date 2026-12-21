@@ -2,6 +2,7 @@ import { Input } from "@view/components/ui/input";
 import { Search } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { PickerImage } from "./PickerImage";
 import { useEmojiSearch } from "./useEmojiSearch";
 
 const quick = [
@@ -14,12 +15,16 @@ const quick = [
 ];
 const columns = quick.length;
 
-export function ReactionPicker({ onPick }: { onPick: (name: string, src?: string) => void }) {
+export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
   const listId = useId();
   const viewport = useRef<HTMLDivElement>(null);
-  const { options, result } = useEmojiSearch(query, quick);
+  const { options, result, remember } = useEmojiSearch(query, quick);
+  function pick(name: string) {
+    remember(name);
+    onPick(name);
+  }
   const index = Math.max(
     0,
     options.findIndex(({ name }) => name === selected),
@@ -60,7 +65,7 @@ export function ReactionPicker({ onPick }: { onPick: (name: string, src?: string
               return;
             if (event.key === "Enter" && active) {
               event.preventDefault();
-              onPick(active, options[index]?.src);
+              pick(active);
               return;
             }
             const { selectionStart, selectionEnd, value } = event.currentTarget;
@@ -93,13 +98,9 @@ export function ReactionPicker({ onPick }: { onPick: (name: string, src?: string
               className="aria-selected:bg-accent aria-selected:text-accent-foreground flex h-11 min-w-0 cursor-pointer items-center justify-center rounded-lg text-xl"
               onMouseDown={(event) => event.preventDefault()}
               onPointerMove={() => setSelected(name)}
-              onClick={() => onPick(name, src)}
+              onClick={() => pick(name)}
             >
-              {src ? (
-                <img src={src} alt="" className="size-6 object-contain" />
-              ) : (
-                (emoji ?? <span className="truncate px-0.5 text-xs">{name}</span>)
-              )}
+              {emoji ?? <PickerImage name={name} src={src} />}
             </div>
           ))}
         </div>

@@ -2,6 +2,8 @@ import type { CustomStatus } from "@domain/thread";
 import { useState } from "react";
 import { remember, statusPresets, type StatusPreset } from "@view/preferences";
 import { BookmarkCheck, BookmarkPlus, Clock, Smile, X } from "lucide-react";
+import { useConversationServices } from "@view/backend";
+import { standardEmoji } from "@shared/emoji";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
@@ -26,6 +28,7 @@ export function CustomStatusForm({
   current?: CustomStatus;
   onClose: () => void;
 }) {
+  const { emojiImage } = useConversationServices();
   const { send } = AppActor.useActorRef();
   const [text, setText] = useState(current?.text ?? "");
   const [icon, setIcon] = useState({ emoji: current?.emoji ?? "", emojiSrc: current?.emojiSrc });
@@ -81,9 +84,18 @@ export function CustomStatusForm({
             className="flex max-h-(--radix-popover-content-available-height) p-0"
           >
             <ReactionPicker
-              onPick={(emoji, emojiSrc) => {
-                setIcon({ emoji, emojiSrc });
+              onPick={(emoji) => {
+                setIcon({ emoji, emojiSrc: undefined });
                 setPicking(false);
+                if (!standardEmoji(emoji))
+                  void emojiImage(emoji).then(
+                    (emojiSrc) => {
+                      setIcon((previous) =>
+                        previous.emoji === emoji ? { emoji, emojiSrc } : previous,
+                      );
+                    },
+                    () => {},
+                  );
               }}
             />
           </PopoverContent>

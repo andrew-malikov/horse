@@ -10,23 +10,23 @@ import { $createTextNode, COMMAND_PRIORITY_NORMAL, KEY_ESCAPE_COMMAND } from "le
 import { Smile } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
-import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
+import { PickerImage } from "./PickerImage";
 import { ComposerSuggestions } from "./ComposerSuggestions";
-import { findEmoji, useEmojiSearch, type PickerEmoji } from "./useEmojiSearch";
+import { useEmojiSearch, type PickerEmoji } from "./useEmojiSearch";
 
-const catalog = findEmoji("");
-const byName = new Map(catalog.map((entry) => [entry.name, entry]));
-const favoriteCount = 8;
 const punctuation = PUNCTUATION.replace("\\-", "").replace("_", "");
 
 class EmojiOption extends MenuOption {
+  get text() {
+    return this.emoji ?? `:${this.name}:`;
+  }
   constructor(
     readonly name: string,
-    readonly emoji: string,
+    readonly emoji: string | undefined,
     readonly favorite = false,
     readonly src?: string,
   ) {
@@ -34,33 +34,16 @@ class EmojiOption extends MenuOption {
   }
 }
 
-function readUsage(key: string): Record<string, number> {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
-    if (saved && typeof saved === "object") {
-      return Object.fromEntries(
-        Object.entries(saved).filter(
-          ([name, count]) => byName.has(name) && Number.isSafeInteger(count) && count > 0,
-        ),
-      );
-    }
-  } catch {
-    // The picker can still keep favorites for this composer when storage is unavailable.
-  }
-  return {};
-}
-
-function emojiOptions(results: PickerEmoji[], query: string, usage: Record<string, number>) {
+function emojiOptions(results: PickerEmoji[], query: string, favorites: PickerEmoji[]) {
   if (!results.length) return [];
-  const favorites = Object.keys(usage)
-    .toSorted((a, b) => usage[b]! - usage[a]!)
-    .slice(0, favoriteCount);
   const matches = results
-    .filter(({ name }) => query || !favorites.includes(name))
-    .map(({ name, emoji, src }) => new EmojiOption(name, emoji ?? `:${name}:`, false, src));
+    .filter(({ name }) => query || !favorites.some((item) => item.name === name))
+    .map(({ name, emoji, src }) => new EmojiOption(name, emoji, false, src));
   return [
     ...matches,
-    ...favorites.map((name) => new EmojiOption(name, byName.get(name)!.emoji, true)),
+    ...favorites
+      .filter(({ name }) => !query || !results.some((item) => item.name === name))
+      .map(({ name, emoji, src }) => new EmojiOption(name, emoji, true, src)),
   ];
 }
 
@@ -70,17 +53,8 @@ type PickerProps = {
   onPick: (emoji: string) => void;
 };
 
-export function ComposerEmoji(props: PickerProps) {
-  const usageKey = AppActor.useSelector(
-    ({ context: { settings, me } }) =>
-      `horse.emoji-usage:${JSON.stringify([settings.server, me?.username])}`,
-  );
-  return <EmojiPicker key={usageKey} usageKey={usageKey} {...props} />;
-}
-
-function EmojiPicker({ box, disabled, onPick, usageKey }: PickerProps & { usageKey: string }) {
+export function ComposerEmoji({ box, disabled, onPick }: PickerProps) {
   const [editor] = useLexicalComposerContext();
-  const [usage, setUsage] = useState(() => readUsage(usageKey));
   const [mode, setMode] = useState<"browse" | "type" | null>(null);
   const [query, setQuery] = useState<string | null>(null);
   const trigger = useBasicTypeaheadTriggerMatch(":", { minLength: 2, punctuation });
@@ -97,24 +71,14 @@ function EmojiPicker({ box, disabled, onPick, usageKey }: PickerProps & { usageK
   const open = !disabled && mode !== null;
   const [search, setSearch] = useState("");
   const term = browsing ? search : (query ?? "");
-  const { options: results, result } = useEmojiSearch(open ? term : null);
-  const options = useMemo(() => emojiOptions(results, term, usage), [results, term, usage]);
+  const { options: results, result, favorites, remember } = useEmojiSearch(open ? term : null);
+  const options = useMemo(() => emojiOptions(results, term, favorites), [results, term, favorites]);
   const empty = !result
     ? "Searching…"
     : result.failed
       ? "Couldn’t load custom emoji"
       : "No matching emoji";
 
-  const remember = ({ name }: EmojiOption) => {
-    if (!byName.has(name)) return;
-    const next = { ...usage, [name]: (usage[name] ?? 0) + 1 };
-    setUsage(next);
-    try {
-      localStorage.setItem(usageKey, JSON.stringify(next));
-    } catch {
-      // Keep the in-memory count if the webview cannot write to storage.
-    }
-  };
   const renderMenu: MenuRenderFn<EmojiOption> = (_, menu) => (
     <EmojiSuggestions box={box} menu={menu} empty={empty} />
   );
@@ -152,8 +116,8 @@ function EmojiPicker({ box, disabled, onPick, usageKey }: PickerProps & { usageK
           setSearch={setSearch}
           close={stopBrowsing}
           onPick={(option) => {
-            onPick(option.emoji);
-            remember(option);
+            onPick(option.text);
+            remember(option.name);
             stopBrowsing();
           }}
         />
@@ -167,10 +131,10 @@ function EmojiPicker({ box, disabled, onPick, usageKey }: PickerProps & { usageK
         onClose={stopTyping}
         onSelectOption={(option, typed, close) => {
           if (!typed) return;
-          const node = $createTextNode(`${option.emoji} `);
+          const node = $createTextNode(`${option.text} `);
           typed.replace(node);
           node.select();
-          remember(option);
+          remember(option.name);
           close();
         }}
         menuRenderFn={renderMenu}
@@ -297,11 +261,7 @@ function EmojiSuggestions({
       onMouseEnter={() => setHighlightedIndex(index)}
       onClick={() => selectOptionAndCleanUp(option)}
     >
-      {option.src ? (
-        <img src={option.src} alt="" className="size-6 object-contain" />
-      ) : (
-        <span className="truncate">{option.emoji}</span>
-      )}
+      {option.emoji ?? <PickerImage name={option.name} src={option.src} />}
     </div>
   );
 

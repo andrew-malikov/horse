@@ -59,17 +59,20 @@ export function customEmojis(client: Client4) {
     },
     forPicker: async (term: string) => {
       try {
-        // shortcut: preview a small batch of images; add paging if browsing the whole server catalog is needed.
-        const matches = term
-          ? await client.autocompleteCustomEmoji(term)
-          : await client.getCustomEmojis(0, 12, "name");
+        const matches = !term
+          ? await client.getCustomEmojis(0, 12, "name")
+          : term.length < 3
+            ? await client.autocompleteCustomEmoji(term)
+            : await client.searchCustomEmoji(term);
+        // The picker requests visible images by name. Keep the IDs from this search
+        // so each image only needs one request, even for a broad query.
         const rank = ({ name }: CustomEmoji) => Number(name !== term);
-        return await Promise.all(
-          (matches ?? [])
-            .toSorted((a, b) => rank(a) - rank(b))
-            .slice(0, 12)
-            .map(preview),
-        );
+        return (matches ?? [])
+          .toSorted((a, b) => rank(a) - rank(b))
+          .map((emoji) => {
+            named.set(emoji.name, emoji);
+            return { name: emoji.name };
+          });
       } catch (error) {
         if ((error as { status_code?: number }).status_code === 501) return [];
         throw error;
