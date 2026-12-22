@@ -1,10 +1,11 @@
 import type { Client4 } from "@mattermost/client";
-import type { ServerChannel } from "@mattermost/types/channels";
+import type { Channel, ServerChannel } from "@mattermost/types/channels";
 import type { UserProfile } from "@mattermost/types/users";
 import {
   searchQuery,
   withSearchChannelIds,
   type SearchResponse,
+  type SearchPage,
   type SearchResult,
   type SearchSuggestion,
   type SearchValueQuery,
@@ -71,99 +72,104 @@ export async function searchMattermost(
   client: Client4,
   query: string,
   { joinedChannels, person, teamNames }: SearchSources,
+  next?: SearchPage,
 ): Promise<SearchResponse> {
   const term = query.trim();
-  if (!term) return { results: [], incomplete: false };
-
   const { messagesOnly, channelFilter, scope, directoryTerm } = searchQuery(term);
-  if (scope) {
-    const needle = directoryTerm.replace(/^[@~]/, "").trim();
-    if (!needle) return { results: [], incomplete: false };
-    const kind = scope === ":user" ? "person" : "channel";
-    const results: SearchResult[] =
-      kind === "person"
-        ? await Promise.all(
-            (await client.searchUsers(needle, { limit: groupLimit }))
-              .slice(0, groupLimit)
-              .map(async (user): Promise<SearchResult> => {
-                const shown = await person(user);
-                return {
-                  kind,
-                  id: user.id,
-                  label: shown.name,
-                  avatar: shown.avatar,
-                  detail: `@${user.username}`,
-                };
-              }),
-          )
-        : matchingChannels(await joinedChannels(), needle)
-            .slice(0, groupLimit)
-            .map((channel) => ({
-              kind,
-              id: channel.id,
-              label: channel.display_name || channel.name,
-              detail: teamNames.get(channel.team_id),
-            }));
-    return { results, incomplete: false };
-  }
-  const personTerm = term.replace(/^@/, "").trim();
-  const channelList = joinedChannels();
-  const postTerms = channelFilter
-    ? channelList.then(
-        (joined) =>
-          withSearchChannelIds(term, (name) => {
-            const needle = name.toLowerCase();
-            if (!needle) return [];
-            const active = joined.filter((channel) => !channel.delete_at);
-            const exact = active.find(({ id }) => id === name);
-            if (exact) return [exact.id];
-            const matches = active.filter((channel) => channel.name.toLowerCase() === needle);
-            return (
-              matches.length
-                ? matches
-                : active.filter((channel) => channel.display_name.toLowerCase() === needle)
-            ).map(({ id }) => id);
+  const input = scope ? directoryTerm.replace(/^[@~]/, "").trim() : term;
+  if (!input) return { results: [], incomplete: false };
+  const more: SearchPage[] = [];
+  const page = next?.page ?? 0;
+  const wants = (kind: SearchResult["kind"]) =>
+    next
+      ? next.kind === kind
+      : scope
+        ? kind === (scope === ":user" ? "person" : "channel")
+        : !messagesOnly || kind === "message";
+  const personTerm = input.replace(/^@/, "").trim();
+  const channelTerm = input.replace(/^~/, "").trim();
+  const channelList = wants("channel") || wants("message") ? joinedChannels() : Promise.resolve([]);
+  const directory =
+    wants("channel") && channelTerm
+      ? Promise.allSettled(
+          [...teamNames.keys()].map(async (team) => {
+            const found = (await client.searchChannels(team, channelTerm)) ?? [];
+            return found.filter((c) => c.team_id === team && c.type === "O" && !c.delete_at);
           }),
-        () => term,
-      )
-    : Promise.resolve(term);
+        )
+      : Promise.resolve([]);
+  // User search accepts a bounded limit but no page or offset. Request one extra to detect more.
+  const limit = Math.min(100, (page + 1) * groupLimit + 1);
+  const postTerms =
+    wants("message") && channelFilter
+      ? channelList.then(
+          (joined) =>
+            withSearchChannelIds(term, (name) => {
+              const needle = name.toLowerCase();
+              if (!needle) return [];
+              const active = joined.filter((channel) => !channel.delete_at);
+              const exact = active.find(({ id }) => id === name);
+              if (exact) return [exact.id];
+              const matches = active.filter((channel) => channel.name.toLowerCase() === needle);
+              return (
+                matches.length
+                  ? matches
+                  : active.filter((channel) => channel.display_name.toLowerCase() === needle)
+              ).map(({ id }) => id);
+            }),
+          () => term,
+        )
+      : Promise.resolve(term);
   const [posts, channels, people] = await Promise.allSettled([
-    postTerms.then((terms) =>
-      client.searchPostsWithParams("", {
-        terms,
-        per_page: messageLimit,
-        // Mattermost expects seconds east of UTC.
-        time_zone_offset: -new Date().getTimezoneOffset() * 60,
-      }),
-    ),
+    wants("message")
+      ? postTerms.then((terms) =>
+          client.searchPostsWithParams("", {
+            terms,
+            per_page: messageLimit,
+            page,
+            // Mattermost expects seconds east of UTC.
+            time_zone_offset: -new Date().getTimezoneOffset() * 60,
+          }),
+        )
+      : null,
     channelList,
-    !messagesOnly && personTerm ? client.searchUsers(personTerm, { limit: groupLimit }) : [],
+    wants("person") && personTerm ? client.searchUsers(personTerm, { limit }) : [],
   ]);
   const failures = [posts, channels, people].filter((result) => result.status === "rejected");
   for (const { reason } of failures) log.error("mattermost", "search", { error: reason });
-  if (posts.status === "rejected" && (messagesOnly || failures.length === 3)) {
+  if (
+    (posts.status === "rejected" && (messagesOnly || !!next || failures.length === 3)) ||
+    ((next || scope) &&
+      ((wants("person") && people.status === "rejected") ||
+        (wants("channel") && channels.status === "rejected")))
+  ) {
     throw new Error("Mattermost search failed.");
   }
 
   const activeChannels =
     channels.status === "fulfilled" ? channels.value.filter(({ delete_at }) => !delete_at) : [];
   const byChannel = new Map(activeChannels.map((channel) => [channel.id, channel]));
-  const matches =
-    posts.status === "fulfilled"
-      ? posts.value.order
-          .map((id) => posts.value.posts[id])
-          .filter((post) => post !== undefined)
-          .filter((post) => !post.delete_at && !post.type.startsWith("system_"))
-          .slice(0, messageLimit)
-      : [];
+  const list = posts.status === "fulfilled" ? posts.value : null;
+  if (list && list.order.length >= messageLimit) more.push({ kind: "message", page: page + 1 });
+  const matches = list
+    ? list.order
+        .map((id) => list.posts[id])
+        .filter((post) => post !== undefined)
+        .filter((post) => !post.delete_at && !post.type.startsWith("system_"))
+    : [];
 
-  const peopleFound = people.status === "fulfilled" ? people.value.slice(0, groupLimit) : [];
+  const users = people.status === "fulfilled" ? (people.value ?? []) : [];
+  const offset = page * groupLimit;
+  if (users.length > offset + groupLimit) more.push({ kind: "person", page: page + 1 });
+  const peopleFound = users.slice(offset, offset + groupLimit);
   const profiles = new Map(peopleFound.map((user) => [user.id, user]));
   const authorIds = [...new Set(matches.map(({ user_id }) => user_id))].filter(
     (id) => id && !profiles.has(id),
   );
+  let incomplete = failures.length > 0;
   if (authorIds.length) {
     const authors = await client.getProfilesByIds(authorIds).catch((error) => {
+      incomplete = true;
       log.error("mattermost", "search authors", { error });
       return [];
     });
@@ -187,28 +193,41 @@ export async function searchMattermost(
         channel && (channel.type === "D" ? "Direct message" : channel.display_name || channel.name),
     };
   });
-  if (!messagesOnly) {
-    const channelTerm = term.replace(/^~/, "").trim().toLowerCase();
-    if (channelTerm) {
-      for (const channel of matchingChannels(activeChannels, channelTerm).slice(0, groupLimit)) {
-        results.push({
-          kind: "channel",
-          id: channel.id,
-          label: channel.display_name || channel.name,
-          detail: teamNames.get(channel.team_id),
-        });
+  const publicLists = await directory;
+  if (wants("channel") && channelTerm) {
+    const found = new Map<string, Channel>(
+      matchingChannels(activeChannels, channelTerm).map((c) => [c.id, c]),
+    );
+    if (channels.status === "fulfilled")
+      for (const result of publicLists) {
+        if (result.status === "fulfilled")
+          for (const c of result.value) if (!byChannel.has(c.id)) found.set(c.id, c);
       }
-    }
-    for (const { id, username } of peopleFound) {
-      const user = shown.get(id)!;
+    if (found.size > offset + groupLimit) more.push({ kind: "channel", page: page + 1 });
+    for (const c of [...found.values()].slice(offset, offset + groupLimit)) {
       results.push({
-        kind: "person",
-        id,
-        label: user.name,
-        avatar: user.avatar,
-        detail: `@${username}`,
+        kind: "channel",
+        id: c.id,
+        label: c.display_name || c.name,
+        detail: teamNames.get(c.team_id),
+        join: !byChannel.has(c.id),
       });
     }
   }
-  return { results, incomplete: !messagesOnly && failures.length > 0 };
+  for (const { id, username } of peopleFound) {
+    const user = shown.get(id)!;
+    results.push({
+      kind: "person",
+      id,
+      label: user.name,
+      avatar: user.avatar,
+      detail: `@${username}`,
+    });
+  }
+  return {
+    results,
+    more,
+    limited: users.length >= 100,
+    incomplete: incomplete || publicLists.some((r) => r.status === "rejected"),
+  };
 }

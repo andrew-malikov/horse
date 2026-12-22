@@ -1,3 +1,4 @@
+import type { ScheduledList, ScheduleChange } from "@domain/scheduled";
 import {
   gitlabServer,
   reviewRequest,
@@ -364,6 +365,7 @@ export function mockBackend(
     return results;
   }
 
+  const pending: ScheduledList["items"] = [];
   let rules: SpaceRule[] = [];
   let presets: ReviewPreset[] = [];
   let spaces: Space[] = [...defaultSpaces];
@@ -852,6 +854,14 @@ export function mockBackend(
       customReaction.name.includes(term) ? [{ name: customReaction.name }] : [],
     download: async ({ name }: FileDownload) => name,
     canSchedule: async () => false,
+    scheduled: async () => ({ items: structuredClone(pending), incomplete: false }),
+    changeSchedule: async (change: ScheduleChange) => {
+      const index = pending.findIndex((p) => p.id === change.id);
+      const item = pending[index];
+      if (!item || item.version !== change.version) throw new Error("Message no longer available");
+      if (change.action === "cancel") pending.splice(index, 1);
+      else Object.assign(item, { text: change.text, at: change.at, version: item.version + 1 });
+    },
     users: async (term: string, id?: string) =>
       (id && term
         ? team.concat({ name: "Release rotation", username: "release_duty" })
@@ -891,11 +901,29 @@ export function mockBackend(
       threadId,
       text,
       files,
+      scheduledAt,
     }: {
+      scheduledAt?: number;
       threadId: string;
       text: string;
       files?: readonly Upload[];
     }) => {
+      if (scheduledAt !== undefined) {
+        const thread = threads.find((t) => t.id === threadId);
+        const channel = thread?.channel ?? threadId;
+        pending.push({
+          id: crypto.randomUUID(),
+          teamId: "mock",
+          channelId: channel,
+          channel,
+          rootId: thread?.id,
+          text,
+          at: scheduledAt,
+          version: 1,
+          files: files?.length ?? 0,
+        });
+        return null;
+      }
       const posted = message("me", 0, text, { files: uploaded(files) });
       const person = people.find((p) => p.channel.id === threadId);
       if (person) {

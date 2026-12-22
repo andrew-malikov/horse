@@ -25,6 +25,7 @@
     "@mattermost/client": "^11.9.0",
     "@mattermost/types": "^11.9.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@pierre/highlights": "^0.7.0",
     "@tanstack/react-virtual": "^3.15.3",
     "@xstate/react": "^6.1.0",
     "class-variance-authority": "^0.7.1",

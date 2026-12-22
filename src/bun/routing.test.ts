@@ -1,3 +1,4 @@
+import { routingHistory, type RoutingEvent } from "@domain/routing";
 import { it, expect } from "bun:test";
 import { connectMattermost } from "../mattermost/connect";
 import { openStore } from "./store";
@@ -101,6 +102,7 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
     codexPath: "/opt/bin/codex",
   });
   const calls: Parameters<Classify>[] = [];
+  const events: RoutingEvent[] = [];
   const routed = Promise.withResolvers<Thread>();
   const noop = () => {};
   let close: (() => void) | undefined;
@@ -124,12 +126,30 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
       noop,
       noop,
       noop,
+      noop,
+      noop,
+      noop,
+      noop,
+      (event) => events.push(event),
     );
     close = connection.close;
     expect((await routed.promise).tags).toEqual(["@duty"]);
     expect(store.thread("direct")?.settled).toBe(false);
     expect(store.thread("group")?.settled).toBe(false);
     expect(store.thread("broadcast")?.settled).toBe(true);
+    expect(events.filter((e) => e.threadId === "root").map((e) => e.status)).toEqual([
+      "queued",
+      "running",
+      "moved",
+    ]);
+    const history = events.reduce<RoutingEvent[]>(routingHistory, []);
+    expect(history).toHaveLength(2);
+    expect(history).toContainEqual(
+      expect.objectContaining({ threadId: "ruled", status: "rule", space: other!.id }),
+    );
+    expect(history).toContainEqual(
+      expect.objectContaining({ threadId: "root", status: "moved", space: "imbox" }),
+    );
     expect(calls).toHaveLength(1);
     expect(calls[0]![0]).toMatchObject({
       aiProvider: "codex",
@@ -156,4 +176,17 @@ it("has no AI destinations without a described, opted-in space outside Guest", (
       { id: "private", name: "Private", description: "Personal" },
     ]),
   ).toEqual([]);
+});
+
+it("keeps in-flight routing visible while older decisions roll off", () => {
+  const job = { threadId: "root", title: "Shift", id: 0, at: 0, status: "running" } as const;
+  let history: RoutingEvent[] = [job];
+  for (let id = 1; id <= 60; id++)
+    history = routingHistory(history, { ...job, id, status: "none" });
+  expect(history).toHaveLength(51);
+  expect(history[0]).toEqual(job);
+  expect(history.at(-1)?.id).toBe(11);
+  history = routingHistory(history, { ...job, status: "failed" });
+  expect(history).toHaveLength(50);
+  expect(history[0]?.status).toBe("failed");
 });

@@ -49,3 +49,43 @@ it("keeps search results and current filter suggestions when an older lookup fin
     actor.stop();
   }
 });
+
+it("keeps the first page on failure and discards a retry after the query changes", async () => {
+  const clock = new SimulatedClock();
+  const retry = Promise.withResolvers<SearchResponse>();
+  const page = { kind: "channel" as const, page: 1 };
+  const result = (id: string) => ({
+    results: [{ kind: "channel" as const, id, label: id }],
+    incomplete: false,
+    more: [page],
+  });
+  let attempts = 0;
+  const actor = createActor(searchMachine, {
+    clock,
+    input: {
+      initialQuery: "old",
+      searchValues: async () => [],
+      search: async (term, next) => {
+        if (!next) return result(term);
+        if (++attempts === 1) throw new Error("offline");
+        return retry.promise;
+      },
+    },
+  }).start();
+  try {
+    clock.increment(0);
+    await waitFor(actor, (s) => !!searchView(s).more);
+    actor.send({ type: "more", page });
+    await waitFor(actor, (s) => !!s.context.pageError);
+    expect(searchView(actor.getSnapshot()).results).toEqual(result("old").results);
+    actor.send({ type: "more", page });
+    actor.send({ type: "edit", input: "new", caret: 3 });
+    clock.increment(550);
+    await waitFor(actor, (s) => searchView(s).results[0]?.id === "new");
+    retry.resolve(result("late"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(searchView(actor.getSnapshot()).results).toEqual(result("new").results);
+  } finally {
+    actor.stop();
+  }
+});

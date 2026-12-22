@@ -16,6 +16,9 @@ export function Avatar({
   className?: string;
 }) {
   const h = hue(name);
+  const words = name.trim().split(/\s+/);
+  const initials =
+    words.length > 1 ? words[0]!.charAt(0) + words.at(-1)!.charAt(0) : name.slice(0, 2);
   // Decorative: the name is always shown next to it.
   return (
     <AvatarRoot aria-hidden className={cn("rounded", className)}>
@@ -24,7 +27,7 @@ export function Avatar({
         className="rounded-none text-[length:inherit] font-bold"
         style={{ color: `oklch(0.7 0.17 ${h})`, background: `oklch(0.7 0.17 ${h} / 15%)` }}
       >
-        {name.slice(0, 2).toUpperCase()}
+        {initials.toUpperCase()}
       </AvatarFallback>
     </AvatarRoot>
   );
@@ -47,12 +50,15 @@ export function StatusAvatar({
   className,
   dot,
 }: {
-  user: Profile;
+  user: Pick<Profile, "name" | "avatar" | "status">;
   className: string;
   dot: string;
 }) {
   return (
-    <span className="relative inline-flex">
+    <span
+      className="relative inline-flex shrink-0"
+      title={user.status === "dnd" ? "Do not disturb" : user.status}
+    >
       <Avatar name={user.name} src={user.avatar} className={className} />
       <StatusDot
         status={user.status}

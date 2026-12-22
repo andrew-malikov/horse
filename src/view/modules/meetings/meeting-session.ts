@@ -38,6 +38,7 @@ export type MeetingSession = {
   meeting: PendingMeeting;
   options: MeetingOptions;
   attempt: number;
+  expanded: boolean;
   phase: "connecting" | "waiting" | "joined" | "failed";
   room?: MeetingRoom;
   displayName?: string;
@@ -122,6 +123,7 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
       meeting,
       options,
       attempt,
+      expanded: current?.expanded ?? false,
       phase: "connecting",
       activity: new MeetingActivity(options),
       participants: new Map(),
@@ -203,7 +205,10 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
     }
   };
 
-  return { sessions, pinnedId, pin, connect, leave, receive };
+  const toggleDetails = (session: MeetingSession) =>
+    update(session.meeting.id, session.attempt, (call) => ({ ...call, expanded: !call.expanded }));
+
+  return { sessions, pinnedId, pin, connect, leave, receive, toggleDetails };
 }
 
 export const meetingStatus = (phase: MeetingSession["phase"]) =>

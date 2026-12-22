@@ -137,6 +137,9 @@ sdk.JitsiConnection=class{
  handlers[e.MESSAGE_RECEIVED]("alice","See the chart");
  handlers[e.ENDPOINT_MESSAGE_RECEIVED](alice,{name:"endpoint-reaction",reactions:["clap"]});
  },{once:true});
+ window.addEventListener("fixture-crowd",()=>{
+ for(const name of ["Ben","Cara","Dan","Eve","Finn"]) handlers[e.USER_JOINED](name,{...bob,getDisplayName:()=>name});
+ },{once:true});
  window.addEventListener("fixture-speaker",speak);
  window.addEventListener("fixture-knock",knock,{once:true});
  window.addEventListener("fixture-alone",()=>handlers[e.USER_LEFT]("alice"),{once:true});

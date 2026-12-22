@@ -85,6 +85,17 @@ export function useDraft(id: string) {
     [setDrafts],
   );
 
+  // This is a receipt, not a live record of the schedule.
+  const receipt = current?.scheduledAt;
+  useEffect(() => {
+    if (receipt === undefined) return;
+    const timer = setTimeout(() => {
+      const draft = draftCache.current.get(key);
+      if (draft?.scheduledAt === receipt) putDraft(key, { ...draft, scheduledAt: undefined });
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [key, receipt, putDraft]);
+
   useEffect(() => {
     const clear = () => {
       putDraft(key, { ...emptyDraft, revision: (draftCache.current.get(key)?.revision ?? 0) + 1 });

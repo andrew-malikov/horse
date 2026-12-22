@@ -88,3 +88,26 @@ Feature: My profile from the titlebar
     And I change my status message from "" to "In a meeting"
     And I click "Edit custom status"
     Then the status editor shows "In a meeting"
+
+  Scenario: A saved lunch preset sets availability too
+    Given the app is open
+    When I clear my custom status
+    And I click "Set custom status"
+    And I select "Away" for custom status availability
+    And I add a one-hour "Lunch" preset
+    And I press Escape
+    And I click "Set custom status"
+    And I use the "Lunch" preset at noon
+    And I click "Edit custom status"
+    Then the status editor shows "Lunch"
+    When I press Escape
+    And I open my profile
+    Then my status is "Away"
+
+  Scenario: Do Not Disturb expires with a timed custom status
+    Given the app is open
+    When I click "Edit custom status"
+    And I select "Do Not Disturb" for custom status availability
+    And I save my custom status for one hour at noon
+    And I open my profile
+    Then Do Not Disturb ends at one in the afternoon

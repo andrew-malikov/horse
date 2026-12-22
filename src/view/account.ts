@@ -1,6 +1,7 @@
+import type { RoutingEvent } from "@domain/routing";
 import { emptyHistory, type NotificationHistory } from "@domain/notifications";
 import type { Connection, Settings } from "@domain/settings";
-import type { Ask, Category, Profile, Space, SpaceCounts } from "@domain/thread";
+import type { Ask, Category, Profile, Space, SpaceCounts, Status } from "@domain/thread";
 import { emptyPageHistory, type Lists, type Page, type PageHistory } from "./inbox";
 import type { MessageState } from "./messages";
 
@@ -16,7 +17,10 @@ export type Loaded = NotificationHistory & {
 export type Account = MessageState &
   NotificationHistory & {
     online: boolean;
+    routing: RoutingEvent[];
+    routingErrorUnread: boolean;
     typing: Record<string, string[]>;
+    presence: Record<string, Status>;
     settings: Settings;
     /** The connected user; null until loaded. */
     me: Profile | null;
@@ -72,6 +76,9 @@ export const emptyAccount = {
   ...emptyInbox,
   online: false,
   typing: {},
+  presence: {},
+  routing: [],
+  routingErrorUnread: false,
   ...emptyHistory,
   replyErrors: {},
   me: null,

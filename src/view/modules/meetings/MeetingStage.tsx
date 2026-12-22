@@ -30,6 +30,7 @@ import {
   FileText,
   UserPlus,
   Check,
+  ChevronRight,
   ChevronDown,
   Volume2,
 } from "lucide-react";
@@ -113,11 +114,13 @@ function Media({
 }
 
 function Control({
+  panel = false,
   label,
   children,
   active,
   click,
 }: {
+  panel?: boolean;
   label: string;
   children: ReactNode;
   active?: boolean;
@@ -127,7 +130,11 @@ function Control({
     <Button
       size="icon-sm"
       variant="ghost"
-      className="relative aria-pressed:bg-blue-500/15 aria-pressed:text-blue-600 dark:aria-pressed:text-blue-400"
+      className={
+        panel
+          ? "h-5 w-auto min-w-9 rounded px-2.5 text-muted-foreground aria-pressed:bg-sidebar aria-pressed:text-sidebar-foreground"
+          : "relative aria-pressed:bg-blue-500/15 aria-pressed:text-blue-600 dark:aria-pressed:text-blue-400"
+      }
       title={label}
       aria-label={label}
       aria-pressed={active}
@@ -152,7 +159,7 @@ function ParticipantVolume({
     <Popover>
       <PopoverTrigger asChild>
         <Button size="icon-xs" variant="ghost" aria-label={label} title={label}>
-          {value ? <Volume2 /> : <VolumeX />}
+          {value ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-48 items-center gap-2 px-3 py-2">
@@ -398,18 +405,27 @@ function ParticipantList({
   const me = AppActor.useSelector((s) => s.context.me);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-2 pb-2">
-      <Input
-        aria-label="Search participants"
-        placeholder="Search participants"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        className="bg-muted shrink-0 rounded-lg focus-visible:ring-inset"
-      />
-      <Invitations href={href} />
-      <div className="bg-muted rounded-xl p-1">
-        <div className="truncate p-2 text-xs font-semibold">
-          {call.currentRoom.name} ({people.length})
-        </div>
+      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <Input
+          aria-label="Search participants"
+          placeholder="Search participants"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="bg-muted shrink-0 rounded-lg focus-visible:ring-inset"
+        />
+        <Invitations href={href} />
+      </div>
+      <details
+        key={call.currentRoom.jid + Boolean(search.trim())}
+        open
+        className="group/room bg-sidebar-accent/40 rounded-xl px-1 pb-1"
+      >
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-2.5 text-sm font-semibold">
+          <ChevronRight className="text-muted-foreground size-4 shrink-0 transition-transform group-open/room:rotate-90" />
+          <span className="truncate">
+            {call.currentRoom.name} ({people.length})
+          </span>
+        </summary>
         {people
           .filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
           .map((p) => (
@@ -417,7 +433,7 @@ function ParticipantList({
               <Avatar
                 name={p.name}
                 src={p.id === null ? me?.avatar : call.avatars.get(p.id)}
-                className="size-7 rounded-full text-xs"
+                className="size-5 rounded-full text-xs"
               />
               <span title={p.name} className="flex-1 truncate">
                 {p.name}
@@ -434,7 +450,7 @@ function ParticipantList({
               {p.muted && <MicOff className="size-4" />}
             </div>
           ))}
-      </div>
+      </details>
       <BreakoutRooms call={call} />
     </div>
   );
@@ -596,7 +612,7 @@ export function MeetingStage({
         Connecting to MeetZone…
       </div>
     );
-  const focus = panel === "focus" && !!sidebar;
+  const focus = panel === "focus";
   const active = dominantSpeaker === undefined ? lastSpeaker : dominantSpeaker;
   const { people, stage, grid, shared, alone } = meetingLayout(
     call,
@@ -836,16 +852,17 @@ export function MeetingStage({
       {sidebar &&
         createPortal(
           <>
-            <div className="flex shrink-0 items-center gap-3 px-2 pt-1 pb-3">
+            <div className="flex shrink-0 items-center justify-between gap-3 px-2 pt-1 pb-3">
               <div
                 role="group"
                 aria-label="Meeting panels"
-                className="bg-sidebar-accent flex flex-1 items-center rounded-lg p-0.5 [&>button]:flex-1"
+                className="bg-sidebar-accent flex items-center rounded-md p-0.5"
               >
-                <Control label="Focus mode" active={focus} click={() => selectPanel("focus")}>
+                <Control panel label="Focus mode" active={focus} click={() => selectPanel("focus")}>
                   <Focus />
                 </Control>
                 <Control
+                  panel
                   label="Participants"
                   active={panel === "people"}
                   click={() => selectPanel("people")}
@@ -856,13 +873,14 @@ export function MeetingStage({
                   </span>
                 </Control>
                 <Control
+                  panel
                   label="Meeting chat"
                   active={panel === "chat"}
                   click={() => selectPanel("chat")}
                 >
                   <MessageSquare />
                   {unread > 0 && (
-                    <span className="grid h-4 min-w-4 place-items-center rounded-full bg-blue-400 px-1 text-[10px] text-black">
+                    <span className="grid h-4 min-w-4 place-items-center rounded-full bg-sidebar-foreground text-sidebar px-1 text-[10px]">
                       {unread}
                     </span>
                   )}
@@ -876,6 +894,13 @@ export function MeetingStage({
                 aria-label="Participant videos"
                 className="scroll-fade flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
               >
+                {alone && (
+                  <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-3 text-center text-sm">
+                    <UserPlus aria-hidden="true" className="size-8" strokeWidth={1.5} />
+                    <p>You’re the only one here</p>
+                    <MeetingLink href={href} />
+                  </div>
+                )}
                 {grid.map((person) => {
                   const card = tile(person);
                   return (

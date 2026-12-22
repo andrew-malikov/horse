@@ -1,3 +1,5 @@
+import type { RoutingEvent } from "@domain/routing";
+import type { ScheduledList, ScheduleChange } from "@domain/scheduled";
 import type { MRApproval, MRPreview } from "@domain/gitlab";
 import type { GitLabSettings, ReviewRequest, ReviewResult } from "@domain/reviews";
 import type { Inbox, InboxRequest, MailBody } from "@domain/mail";
@@ -15,6 +17,7 @@ import type {
 import type { Connection, Preferences, RoutingOptions, Settings } from "@domain/settings";
 import type {
   SearchResponse,
+  SearchPage,
   SearchSuggestion,
   SearchTarget,
   SearchValueQuery,
@@ -123,12 +126,14 @@ export type HorseRPC = {
       meetingRoom: { params: string; response: MeetingRoom };
       requestScreenAccess: { params: void; response: boolean };
       meetingAction: { params: MeetingAction; response: MeetingResult };
-      search: { params: string; response: SearchResponse };
+      search: { params: { query: string; page?: SearchPage }; response: SearchResponse };
       searchValues: { params: SearchValueQuery; response: SearchSuggestion[] };
       openSearchResult: { params: SearchTarget; response: ChatDestination };
       retryQuote: { params: string; response: Quote };
       /** The user's saved agent conversations, keyed by message id. */
       asks: { params: void; response: Record<string, Ask[]> };
+      scheduled: { params: void; response: ScheduledList };
+      changeSchedule: { params: ScheduleChange; response: void };
       canSchedule: { params: void; response: boolean };
       /** Returns the posted message, or null when Mattermost accepted it for later. */
       reply: { params: Reply; response: Message | null };
@@ -170,7 +175,9 @@ export type HorseRPC = {
       postsChanged: string[] | undefined;
       synced: { threads: Thread[]; removed: string[] };
       online: boolean;
+      routing: RoutingEvent;
       typing: Record<string, string[]>;
+      presence: Record<string, Status>;
       notification: MessageNotification;
       profileChanged: undefined;
       spacesChanged: undefined;

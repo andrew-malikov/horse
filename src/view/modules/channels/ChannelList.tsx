@@ -33,7 +33,7 @@ import type { Backend } from "@view/backend";
 import { useSelection } from "@view/lib/useSelection";
 import { cn } from "@view/lib/tw";
 
-import { Avatar } from "../messages/Avatar";
+import { ChannelAvatar } from "./ChannelAvatar";
 import { ChannelDetails } from "./ChannelDetails";
 import { arrangeChannels, moveChannel } from "./channel-order";
 
@@ -413,7 +413,7 @@ function ChannelRow({
     ({ context: { page } }) => page?.kind === "channel" && page.id === channel.id,
   );
   const { send } = AppActor.useActorRef();
-  const { name, avatar, mentions, muted } = channel;
+  const { name, mentions, muted } = channel;
   const checked = picking?.ids.includes(channel.id);
   const Mark = checked ? SquareCheck : Square;
   const unread = !!channel.unread && !muted;
@@ -445,7 +445,7 @@ function ChannelRow({
         )}
       >
         {picking && <Mark aria-hidden="true" />}
-        <Avatar name={name} src={avatar} className="size-[18px] text-[10px]" />
+        <ChannelAvatar channel={channel} />
         <span className="truncate">{name}</span>
         {muted && <BellOff aria-hidden="true" className="text-muted-foreground" />}
         {mentions > 0 && <MentionBadge count={mentions} />}

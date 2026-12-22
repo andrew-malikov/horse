@@ -228,3 +228,20 @@ it("leaves example tables inside code fences alone", () => {
   const html = renderToStaticMarkup(createElement(MarkdownPreview, { text }));
   expect(html).toContain("|---|");
 });
+
+it("highlights labelled code while preserving blank lines and literal markup for copying", () => {
+  const source = 'const tag = "<script>";\n\n  console.log(tag);\n';
+  const html = renderToStaticMarkup(createElement(Markdown, { text: "```ts\n" + source + "```" }));
+  const code = html.match(/<code[^>]*>(.*?)<\/code>/s)?.[1] ?? "";
+  expect(code).toContain("<span");
+  expect(code.replace(/<[^>]+>/g, "")).toBe(
+    "const tag = &quot;&lt;script&gt;&quot;;\n\n  console.log(tag);\n",
+  );
+});
+
+it("keeps unfamiliar code fences readable", () => {
+  const html = renderToStaticMarkup(
+    createElement(Markdown, { text: "```unknown-language\nhello <world>\n```" }),
+  );
+  expect(html).toContain("hello &lt;world&gt;\n");
+});

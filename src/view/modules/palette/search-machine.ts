@@ -6,6 +6,7 @@ import {
   searchQuery,
   searchScopes,
   type SearchResponse,
+  type SearchPage,
   type SearchSuggestion,
   type SearchValueQuery,
 } from "@domain/search";
@@ -62,6 +63,8 @@ function sameValueRequest(a?: SearchValueQuery, b?: SearchValueQuery) {
 
 type Context = ReturnType<typeof readInput> & {
   services: SearchServices;
+  page?: SearchPage;
+  pageError?: boolean;
   settled?: { query: Query; response: SearchResponse | "error" };
   loadedValues?: { request: SearchValueQuery; options: SearchSuggestion[] | null };
 };
@@ -73,12 +76,17 @@ export const searchMachine = setup({
     events: {} as
       | { type: "edit"; input: string; caret: number; delay?: number }
       | { type: "moveCaret"; caret: number }
+      | { type: "more"; page: SearchPage }
       | { type: "searchChanged" }
       | { type: "valueRequestChanged" },
   },
   actors: {
-    search: fromPromise(async ({ input }: { input: { search: Backend["search"]; term: string } }) =>
-      input.search(input.term),
+    search: fromPromise(
+      async ({
+        input,
+      }: {
+        input: { search: Backend["search"]; term: string; page?: SearchPage };
+      }) => input.search(input.term, input.page),
     ),
     searchValues: fromPromise(
       async ({
@@ -123,7 +131,12 @@ export const searchMachine = setup({
   states: {
     search: {
       initial: "checking",
-      on: { searchChanged: ".checking" },
+      on: {
+        searchChanged: {
+          target: ".checking",
+          actions: assign({ page: undefined, pageError: false }),
+        },
+      },
       states: {
         checking: {
           always: [
@@ -131,22 +144,60 @@ export const searchMachine = setup({
             { target: "idle" },
           ],
         },
-        idle: {},
+        idle: {
+          on: {
+            more: {
+              target: "loading",
+              actions: assign({ page: ({ event }) => event.page, pageError: false }),
+            },
+          },
+        },
         debouncing: { after: { searchDelay: "loading" } },
         loading: {
           invoke: {
             src: "search",
-            input: ({ context }) => ({ search: context.services.search, term: context.query.term }),
+            input: ({ context }) => ({
+              search: context.services.search,
+              term: context.query.term,
+              page: context.page,
+            }),
             onDone: {
               target: "idle",
               actions: assign({
-                settled: ({ context, event }) => ({ query: context.query, response: event.output }),
+                settled: ({ context, event }) => {
+                  const previous = context.settled?.response;
+                  const page = context.page;
+                  const response = event.output;
+                  if (!page || !previous || previous === "error")
+                    return { query: context.query, response };
+                  const seen = new Set(
+                    previous.results.filter((r) => r.kind === page.kind).map((r) => r.id),
+                  );
+                  const added = response.results.filter((r) => !seen.has(r.id));
+                  const repeated = response.results.length > 0 && !added.length;
+                  return {
+                    query: context.query,
+                    response: {
+                      results: [...previous.results, ...added],
+                      incomplete: previous.incomplete || response.incomplete,
+                      limited: previous.limited || response.limited || repeated,
+                      more: [
+                        ...(previous.more ?? []).filter((p) => p.kind !== page.kind),
+                        ...(repeated ? [] : (response.more ?? [])),
+                      ],
+                    },
+                  };
+                },
+                page: undefined,
               }),
             },
             onError: {
               target: "idle",
               actions: assign({
-                settled: ({ context }) => ({ query: context.query, response: "error" }),
+                settled: ({ context }) =>
+                  context.page ? context.settled : { query: context.query, response: "error" },
+                pageError: ({ context }) => !!context.page,
+                page: undefined,
               }),
             },
           },
@@ -265,8 +316,21 @@ export function searchView(snapshot: SnapshotFrom<typeof searchMachine>) {
     status = scope === ":user" ? "Type a name or username." : "Type a channel name.";
   else if (busy) status = "Searching…";
   else if (response === "error") status = "Mattermost search failed.";
+  else if (snapshot.context.pageError) status = "Couldn’t load more. Select Show more to retry.";
+  else if (snapshot.context.page) status = "Loading more…";
   else if (response?.incomplete) status = "Some search results couldn’t be loaded.";
-  else if (!pending && results.length === 0 && !suggestions.length) status = "No results.";
+  else if (response?.limited) status = "Server result limit reached. Refine your search.";
+  else if (!pending && !response?.more?.length && results.length === 0 && !suggestions.length)
+    status = "No results.";
 
-  return { input, terms, results, suggestions, suggestionHeading, status, busy };
+  return {
+    more: response && response !== "error" ? response.more : undefined,
+    input,
+    terms,
+    results,
+    suggestions,
+    suggestionHeading,
+    status,
+    busy,
+  };
 }

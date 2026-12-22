@@ -3,15 +3,18 @@ export type SearchResult = {
   label: string;
 } & (
   | { kind: "message"; author: string; avatar?: string; at: number; channel?: string }
-  | { kind: "channel"; detail?: string }
+  | { kind: "channel"; detail?: string; join?: boolean }
   | { kind: "person"; detail: string; avatar?: string }
 );
 
-export type SearchTarget = Pick<SearchResult, "kind" | "id">;
+export type SearchTarget = Pick<SearchResult, "kind" | "id"> & { join?: boolean };
+export type SearchPage = { kind: SearchResult["kind"]; page: number };
 
 export type SearchResponse = {
   results: SearchResult[];
   incomplete: boolean;
+  more?: SearchPage[];
+  limited?: boolean;
 };
 
 export const searchFilters = {
@@ -26,7 +29,7 @@ export type SearchFilter = keyof typeof searchFilters;
 
 export const searchScopes = {
   ":user": "People only",
-  ":channel": "Channels only",
+  ":channel": "Joined and public channels",
 } as const;
 
 type SearchScope = keyof typeof searchScopes;

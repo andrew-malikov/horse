@@ -1,3 +1,5 @@
+import { themes } from "@pierre/highlights/themes";
+import { CodePreview, CodeTheme } from "../messages/CodeBlock";
 import { Row } from "./Row";
 import { Checkbox } from "@view/components/ui/checkbox";
 import { Providers } from "./Providers";
@@ -15,7 +17,7 @@ import {
   GitPullRequest,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 
 import { gitlabSettings } from "@domain/reviews";
 import { defaultAutoSettleDays, defaultUserAgent, type Theme } from "@domain/settings";
@@ -61,6 +63,7 @@ export function SettingsDialog({
 }) {
   const [manual, setManual] = useState(false);
   const busy = !!signIn.progress;
+  const selectedTheme = useContext(CodeTheme);
   const settings = AppActor.useSelector((s) => s.context.settings);
   const days = settings.autoSettleDays ?? defaultAutoSettleDays;
   function setDays(value: number) {
@@ -130,6 +133,34 @@ export function SettingsDialog({
                     </SelectContent>
                   </Select>
                 </Row>
+                <Row
+                  id="codeTheme"
+                  title="Syntax highlighting"
+                  description="Automatic follows the app theme."
+                >
+                  <Select
+                    value={selectedTheme?.id ?? "auto"}
+                    onValueChange={(codeTheme) =>
+                      send({ type: "preferences", preferences: { codeTheme } })
+                    }
+                  >
+                    <SelectTrigger id="codeTheme" className="w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">Automatic</SelectItem>
+                      {themes.map(
+                        (theme) =>
+                          theme.id && (
+                            <SelectItem key={theme.id} value={theme.id}>
+                              {theme.name}
+                            </SelectItem>
+                          ),
+                      )}
+                    </SelectContent>
+                  </Select>
+                </Row>
+                <CodePreview />
               </Card>
             ) : section.id === "threads" ? (
               <Card>

@@ -1,6 +1,6 @@
 import type { ListedChannel } from "@domain/thread";
 import { Sheet, SheetContent, SheetTitle } from "@view/components/ui/sheet";
-import { Avatar } from "../messages/Avatar";
+import { ChannelAvatar } from "./ChannelAvatar";
 
 export function ChannelDetails({
   channel,
@@ -33,7 +33,7 @@ export function ChannelDetails({
         className="bg-sidebar max-h-[85%] gap-4 overflow-y-auto rounded-t-xl border-t p-4 text-sm wrap-anywhere"
       >
         <div className="flex items-center gap-3 pr-6">
-          <Avatar name={channel.name} src={channel.avatar} className="size-9 shrink-0" />
+          <ChannelAvatar channel={channel} large />
           <div>
             <SheetTitle className="select-text">{channel.name}</SheetTitle>
             <p className="text-muted-foreground text-xs">

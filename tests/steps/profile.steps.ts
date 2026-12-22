@@ -92,3 +92,24 @@ Then("the status editor shows {string}", async ({ page }, text: string) => {
     page.getByRole("dialog", { name: "Custom status" }).getByLabel("Status message"),
   ).toHaveValue(text);
 });
+
+When("I select {string} for custom status availability", async ({ page }, name: string) => {
+  await page.getByRole("combobox", { name: "Availability" }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+});
+
+When("I save my custom status for one hour at noon", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 15, 12));
+  await page.getByRole("combobox", { name: "Clear after" }).click();
+  await page.getByRole("option", { name: "1 hour" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+});
+
+Then("Do Not Disturb ends at one in the afternoon", async ({ page }) => {
+  const time = await page.evaluate(() =>
+    new Date(2026, 5, 15, 13).toLocaleTimeString(undefined, { timeStyle: "short" }),
+  );
+  await expect(page.getByRole("menuitem", { name: /Do Not Disturb/ })).toContainText(
+    "Until " + time,
+  );
+});

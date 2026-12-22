@@ -144,3 +144,76 @@ it("limits scoped mock searches to people or channels even with a message filter
   ]);
   expect((await backend.search(":user")).results).toEqual([]);
 });
+
+it("pages posts independently and expands capped people and public team results", async () => {
+  const client = new Client4();
+  const users = Array.from({ length: 10 }, (_, i) => ({ id: String(i), username: "pat" + i }));
+  const channels = users.map((u) => ({
+    ...u,
+    type: "O",
+    team_id: "dev",
+    name: u.username,
+    display_name: u.username,
+  }));
+  const json = (body: unknown, { status = 200 } = {}) =>
+    Response.json(body, { status, headers: { "Content-Type": "application/json" } });
+  using server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      const { page, limit } = (req.method === "GET" ? {} : await req.json()) as {
+        page: number;
+        limit: number;
+      };
+      switch (new URL(req.url).pathname) {
+        case "/api/v4/posts/search": {
+          const order = page === 0 ? Array.from({ length: 12 }, (_, i) => String(i)) : ["exact"];
+          return json({
+            order,
+            posts: Object.fromEntries(
+              order.map((id) => [id, { id, message: "pat", type: "", channel_id: "0" }]),
+            ),
+          });
+        }
+        case "/api/v4/users/search":
+          return json(users.slice(0, limit));
+        case "/api/v4/teams/dev/channels/search":
+          return json([
+            ...channels,
+            { ...channels[0], id: "private", type: "P" },
+            { ...channels[0], id: "gone", delete_at: 1 },
+          ]);
+        case "/api/v4/users/me/channels":
+          return json(channels.slice(0, 1));
+        default:
+          return json({ message: "forbidden" }, { status: 403 });
+      }
+    },
+  });
+  client.setUrl(server.url.origin);
+  const sources = {
+    joinedChannels: () => client.getAllTeamsChannels(),
+    person: async ({ username }: { username: string }) => ({ name: username, username }),
+    teamNames: new Map([
+      ["dev", "Development"],
+      ["restricted", "Restricted"],
+    ]),
+  };
+  const first = await searchMattermost(client, "pat", sources);
+  expect(first.incomplete).toBe(true);
+  expect(first.results.filter((r) => r.kind === "channel").slice(0, 2)).toMatchObject([
+    { id: "0", join: false },
+    { id: "1", detail: "Development", join: true },
+  ]);
+  const pages = await Promise.all(
+    first.more!.map(async (page) => [
+      page.kind,
+      (await searchMattermost(client, "pat", sources, page)).results.map((r) => r.id),
+    ]),
+  );
+  expect(Object.fromEntries(pages)).toEqual({
+    message: ["exact"],
+    channel: ["8", "9"],
+    person: ["8", "9"],
+  });
+});

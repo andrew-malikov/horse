@@ -455,6 +455,9 @@ Then("I can invite someone when the other participant leaves", async ({ page }) 
   const stage = meetingPage(page);
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-alone")));
   await expect(stage.getByText("Invite someone to join you")).toBeVisible();
+  await meetSidebar(page).getByRole("button", { name: "Focus mode" }).click();
+  const videos = meetSidebar(page).getByRole("complementary", { name: "Participant videos" });
+  await expect(videos.getByRole("button", { name: "Copy meeting link" })).toBeVisible();
   await meetSidebar(page).getByRole("button", { name: "Participants", exact: true }).click();
   await meetSidebar(page).getByRole("button", { name: "Invite participants" }).click();
   await meetSidebar(page).getByRole("textbox", { name: "Find people to invite" }).fill("alice");
@@ -573,6 +576,12 @@ Then(
     await expect(stage.getByTitle("Alice Liddell", { exact: true })).toBeVisible();
     await expect(cards.getByTitle("You", { exact: true })).toBeVisible();
     await expect(stage.getByTitle("You", { exact: true })).toBeHidden();
+    const sidebar = page.getByTitle("Toggle sidebar", { exact: true });
+    await sidebar.click();
+    await expect(cards).toBeHidden();
+    await expect(stage.getByTitle("You", { exact: true })).toBeHidden();
+    await sidebar.click();
+    await expect(cards.getByTitle("You", { exact: true })).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("fixture-speaker")));
     await expect(stage.getByTitle("Bob Smith", { exact: true })).toBeVisible();
     await cards.getByTitle("Alice Liddell", { exact: true }).click();
@@ -877,4 +886,8 @@ Given("the picture-in-picture source sends just one frame", async ({ page }) => 
 Then("the video gives way to the speaker initials", async ({ page }) => {
   await expect(page.locator("canvas")).toBeHidden();
   await expect(page.getByText("AL", { exact: true })).toBeVisible();
+});
+
+When("five more people join the meeting", async ({ page }) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-crowd")));
 });

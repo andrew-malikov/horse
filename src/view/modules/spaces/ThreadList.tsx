@@ -39,7 +39,7 @@ import {
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
-import { Avatar } from "../messages/Avatar";
+import { ChannelAvatar } from "../channels/ChannelAvatar";
 import { formatAge } from "../messages/format";
 import { MarkdownPreview } from "../messages/Markdown";
 
@@ -196,13 +196,7 @@ function RecentChannels() {
                 aria-current={selected === channel.id}
                 onClick={() => send({ type: "selectChannel", channelId: channel.id })}
               >
-                {channel.kind === "Direct message" && (
-                  <Avatar
-                    name={channel.name}
-                    src={channel.avatar}
-                    className="size-[18px] text-[10px]"
-                  />
-                )}
+                {channel.kind === "Direct message" && <ChannelAvatar channel={channel} />}
                 <span className="truncate">{channel.name}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>

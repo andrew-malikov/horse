@@ -37,11 +37,12 @@ import { SpaceChoices } from "./spaces/ThreadSpace";
 import { TodayCalendar } from "./calendar/Calendar";
 import { MeetSidebar } from "./meetings/Meeting";
 import { ChannelList } from "./channels/ChannelList";
+import { RoutingActivity } from "./spaces/RoutingActivity";
 import { SpaceRules } from "./spaces/SpaceRules";
 import { SpacesMenu, ThreadList } from "./spaces/ThreadList";
 
 const item =
-  "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground rounded px-1 py-0.5";
+  "text-muted-foreground data-[state=on]:bg-sidebar data-[state=on]:text-sidebar-foreground min-w-9 rounded px-2.5 py-0.5";
 
 function ActivityTab({
   value,
@@ -132,6 +133,9 @@ export function Sidebar({
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
   const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
   const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
+  const routes = AppActor.useSelector((s) => s.context.routing);
+  const running = routes.some((route) => route.status === "running");
+  const waiting = routes.filter((route) => route.status === "queued").length;
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
   const { selection, select, toggleItem } = useSelection();
   const settled = AppActor.useSelector((s) => s.context.settled);
@@ -166,10 +170,7 @@ export function Sidebar({
             }
           }}
           aria-label="List"
-          className={cn(
-            "electrobun-webkit-app-region-no-drag bg-sidebar-accent flex min-w-0 overflow-x-auto rounded-md p-0.5 text-xs",
-            hasMail && "flex-1 [&>button]:flex-1 [&>button]:justify-center",
-          )}
+          className="electrobun-webkit-app-region-no-drag bg-sidebar-accent flex min-w-0 overflow-x-auto rounded-md p-0.5 text-xs"
         >
           <ActivityTab value="spaces" {...spaceActivity(counts)} />
           <ActivityTab value="channels" {...channelActivity(channels)} />
@@ -225,7 +226,7 @@ export function Sidebar({
             </DropdownMenu>
           </div>
         ) : (
-          <div className="flex px-2">
+          <div className="flex px-2 [&>button]:min-w-0 [&>button]:shrink">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -248,6 +249,7 @@ export function Sidebar({
               spaceRules={backend.spaceRules}
               disabled={!connected}
             />
+            <RoutingActivity routes={routes} disabled={!connected} />
             {available && (
               <Button
                 variant="ghost"
@@ -257,7 +259,9 @@ export function Sidebar({
                 disabled={!connected}
                 title={
                   aiRouting
-                    ? "Disable AI routing"
+                    ? running || waiting
+                      ? `Routing · ${waiting} waiting · Click to disable`
+                      : "Disable AI routing"
                     : "Enable AI routing · Configure in Settings → Providers"
                 }
                 className="aria-pressed:bg-sidebar-accent aria-pressed:text-primary"
@@ -265,7 +269,7 @@ export function Sidebar({
                   send({ type: "preferences", preferences: { aiRouting: !aiRouting } })
                 }
               >
-                <Sparkles />
+                <Sparkles className={running ? "motion-safe:animate-pulse" : undefined} />
               </Button>
             )}
             <SpacesMenu />

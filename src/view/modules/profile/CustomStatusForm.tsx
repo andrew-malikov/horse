@@ -1,6 +1,6 @@
-import type { CustomStatus } from "@domain/thread";
+import type { CustomStatus, Status } from "@domain/thread";
 import { useState } from "react";
-import { remember, statusPresets, type StatusPreset } from "@view/preferences";
+import { availabilityLabels, remember, statusPresets, type StatusPreset } from "@view/preferences";
 import { BookmarkCheck, BookmarkPlus, Clock, Smile, X } from "lucide-react";
 import { useConversationServices } from "@view/backend";
 import { standardEmoji } from "@shared/emoji";
@@ -34,6 +34,7 @@ export function CustomStatusForm({
   const [icon, setIcon] = useState({ emoji: current?.emoji ?? "", emojiSrc: current?.emojiSrc });
   const [picking, setPicking] = useState(false);
   const [duration, setDuration] = useState(current?.until ? "keep" : "never");
+  const [availability, setAvailability] = useState<Status>();
   const valid = !!(text.trim() || icon.emoji);
   const key = "horse.statusPresets." + account;
   const [presets, setPresets] = useState(() => statusPresets(key));
@@ -48,10 +49,14 @@ export function CustomStatusForm({
   const minutes =
     duration === "keep" ? remaining : duration === "never" ? undefined : Number(duration);
   const duplicate = presets.some(
-    (p) => p.emoji === draft.emoji && p.text === draft.text && p.minutes === minutes,
+    (p) =>
+      p.emoji === draft.emoji &&
+      p.text === draft.text &&
+      p.minutes === minutes &&
+      p.availability === availability,
   );
-  function apply(status?: CustomStatus) {
-    send({ type: "setCustomStatus", status });
+  function apply(status?: CustomStatus, presence?: Status) {
+    send({ type: "setCustomStatus", status, availability: presence });
     onClose();
   }
   return (
@@ -60,10 +65,13 @@ export function CustomStatusForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!valid || picking) return;
-        apply({
-          ...draft,
-          until: duration === "keep" ? current?.until : minutes && Date.now() + minutes * 60_000,
-        });
+        apply(
+          {
+            ...draft,
+            until: duration === "keep" ? current?.until : minutes && Date.now() + minutes * 60_000,
+          },
+          availability,
+        );
       }}
     >
       <div className="flex items-center">
@@ -111,6 +119,30 @@ export function CustomStatusForm({
         />
       </div>
       <div className="flex items-center gap-1">
+        <Select
+          value={availability ?? "keep"}
+          onValueChange={(value) =>
+            setAvailability(value === "keep" ? undefined : (value as Status))
+          }
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="Availability"
+            className="text-muted-foreground min-w-0 gap-1 border-0 px-1.5 text-xs shadow-none data-[size=sm]:h-6 dark:bg-transparent"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="keep">Keep availability</SelectItem>
+            {Object.entries(availabilityLabels).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex items-center gap-1">
         <Select value={duration} onValueChange={setDuration}>
           <SelectTrigger
             size="sm"
@@ -155,7 +187,10 @@ export function CustomStatusForm({
             className="gap-1.5 disabled:opacity-75 [&_svg]:size-3.5"
             disabled={!valid || duplicate}
             onClick={() =>
-              savePresets([...presets, { ...draft, emojiSrc: icon.emojiSrc, minutes }])
+              savePresets([
+                ...presets,
+                { ...draft, emojiSrc: icon.emojiSrc, minutes, availability },
+              ])
             }
           >
             {duplicate ? (
@@ -178,24 +213,32 @@ export function CustomStatusForm({
           {presets.map((preset, index) => (
             <div
               className="flex items-center"
-              key={JSON.stringify([preset.emoji, preset.text, preset.minutes])}
+              key={JSON.stringify([preset.emoji, preset.text, preset.minutes, preset.availability])}
             >
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 className="min-w-0 flex-1 justify-start px-2"
-                aria-label={`Use ${preset.text || preset.emoji} preset`}
+                aria-label={`Use ${preset.text || preset.emoji} preset${preset.availability ? " · " + availabilityLabels[preset.availability] : ""}`}
                 onClick={() =>
-                  apply({
-                    emoji: preset.emoji,
-                    text: preset.text,
-                    until: preset.minutes && Date.now() + preset.minutes * 60_000,
-                  })
+                  apply(
+                    {
+                      emoji: preset.emoji,
+                      text: preset.text,
+                      until: preset.minutes && Date.now() + preset.minutes * 60_000,
+                    },
+                    preset.availability,
+                  )
                 }
               >
                 <CustomStatusEmoji {...preset} />
                 <span className="truncate">{preset.text}</span>
+                {preset.availability && (
+                  <span className="text-muted-foreground ml-auto text-xs">
+                    {availabilityLabels[preset.availability]}
+                  </span>
+                )}
                 {preset.minutes && (
                   <span className="text-muted-foreground ml-auto text-xs">{preset.minutes}m</span>
                 )}

@@ -24,6 +24,8 @@ import { CustomStatusButton, ProfileMenu } from "./modules/profile/ProfileMenu";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
 import { useSignIn } from "./modules/settings/useSignIn";
+import { themes } from "@pierre/highlights/themes";
+import { CodeTheme } from "./modules/messages/CodeBlock";
 import { useTheme } from "./modules/settings/theme";
 import { ThreadHeader } from "./modules/threads/ThreadHeader";
 import {
@@ -89,7 +91,14 @@ export function App({ backend }: { backend: Backend }) {
           counts: fromPromise(() => backend.counts()),
           me: fromPromise(() => backend.me()),
           setStatus: fromPromise(({ input }) => backend.setStatus(input)),
-          setCustomStatus: fromPromise(({ input }) => backend.setCustomStatus(input)),
+          setCustomStatus: fromPromise(async ({ input: { status, availability }, signal }) => {
+            const profile = await backend.setCustomStatus({ status });
+            if (!availability || signal.aborted) return profile;
+            return backend.setStatus({
+              status: availability,
+              dndUntil: availability === "dnd" ? status?.until : undefined,
+            });
+          }),
           logout: fromPromise(() => backend.logout()),
           channels: fromPromise(() => backend.channels()),
           reorderCategories: fromPromise(({ input }) => backend.reorderCategories(input)),
@@ -122,10 +131,19 @@ export function App({ backend }: { backend: Backend }) {
     >
       <LookUpMention.Provider value={backend.mention}>
         <ConversationServices.Provider value={backend}>
-          <Layout backend={backend} />
+          <ThemedLayout backend={backend} />
         </ConversationServices.Provider>
       </LookUpMention.Provider>
     </AppActor.Provider>
+  );
+}
+
+function ThemedLayout({ backend }: { backend: Backend }) {
+  const id = AppActor.useSelector((s) => s.context.settings.codeTheme);
+  return (
+    <CodeTheme value={themes.find((theme) => theme.id === id)}>
+      <Layout backend={backend} />
+    </CodeTheme>
   );
 }
 

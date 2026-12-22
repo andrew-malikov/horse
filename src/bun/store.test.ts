@@ -510,6 +510,7 @@ it("combines saved preferences and login cookies and clears only login on logout
   });
   const preferences = {
     theme: "light" as const,
+    codeTheme: "nord",
     sounds: false,
     collapsed: ["a", "b"],
     hidden: ["c"],

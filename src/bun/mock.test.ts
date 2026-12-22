@@ -67,9 +67,9 @@ it("patches draft files and text independently and lists only nonempty drafts fo
 it("keeps DM roots and inline replies consistent through edits and deletes", async () => {
   const host = mockBackend();
   const { id: channelId } = await host.resolveLink("/team/messages/@bob");
-  const { id: threadId } = await host.reply({ threadId: channelId, text: "Question" });
+  const { id: threadId } = (await host.reply({ threadId: channelId, text: "Question" }))!;
   await host.messages({ threadId });
-  const reply = await host.reply({ threadId, text: "Answer" });
+  const reply = (await host.reply({ threadId, text: "Answer" }))!;
   await host.postAction({ type: "edit", id: threadId, text: "Updated" });
   expect((await host.posts({ channelId })).messages.at(-1)).toMatchObject({
     text: "Updated",
@@ -84,7 +84,7 @@ it("keeps DM roots and inline replies consistent through edits and deletes", asy
 
 it("adds a custom reaction once and removes the last reactor", async () => {
   const host = mockBackend();
-  const { id } = await host.reply({ threadId: "t3", text: "Ready" });
+  const { id } = (await host.reply({ threadId: "t3", text: "Ready" }))!;
   const post = async () => (await host.messages({ threadId: "t3" })).messages.at(-1);
   const react = (active: boolean) =>
     host.postAction({ type: "react", id, emoji: "ship_it", active });

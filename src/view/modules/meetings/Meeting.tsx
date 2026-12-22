@@ -240,7 +240,7 @@ function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
       <span
         ref={track}
         title={`Meeting volume · ${volume}%`}
-        className="relative me-2 flex h-8 min-w-0 flex-1 items-center gap-px rounded-sm focus-within:ring-2 focus-within:ring-ring"
+        className="relative me-2 flex h-8 max-w-36 min-w-0 flex-1 items-center gap-px rounded-sm focus-within:ring-2 focus-within:ring-ring"
       >
         {Array.from({ length: bars }, (_, i) => {
           // Interpolate the same audio history at roughly 3px per bar plus a 1px gap.
@@ -296,7 +296,7 @@ function MeetingSummary({
     <Button
       type="button"
       variant="ghost"
-      className="h-auto min-h-14 min-w-0 flex-1 justify-start gap-2.5 px-2 py-2.5 text-left hover:bg-transparent focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-transparent"
+      className="@container h-auto min-h-11 min-w-0 flex-1 justify-start gap-2.5 px-2 py-1.5 text-left hover:bg-transparent focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-transparent"
       disabled={expanded === undefined}
       aria-expanded={expanded}
       onClick={onToggle}
@@ -306,14 +306,14 @@ function MeetingSummary({
       ) : (
         <Video aria-hidden="true" className="text-muted-foreground" />
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 @min-[16rem]:flex-row @min-[16rem]:items-center @min-[16rem]:gap-2">
         <span className="truncate text-xs">
           <span className="font-semibold">{meetingName(meeting)}</span>
           {meeting.source?.preview && (
             <span className="text-muted-foreground"> · {meeting.source.preview}</span>
           )}
         </span>
-        <span className="flex max-w-full items-center gap-1.5 text-xs">
+        <span className="flex min-w-0 items-center gap-1.5 text-xs">
           {phase === "joined" && speaking && (
             <span
               className="truncate font-semibold text-emerald-600 dark:text-emerald-400"
@@ -342,9 +342,17 @@ function MeetingSuggestion({
 }) {
   const { send } = AppActor.useActorRef();
   const selection = useContext(MeetingSelection);
-  const [expanded, setExpanded] = useState(false);
+  const { expanded } = session;
   const { meeting, phase, participants, error, activity } = session;
   const { speaker, unread } = useSyncExternalStore(activity.subscribe, activity.snapshot);
+  const visible: string[] = [];
+  for (const id of participants.keys()) {
+    visible.push(id);
+    if (visible.length === 4) break;
+  }
+  if (speaker && participants.has(speaker) && !visible.includes(speaker))
+    visible[visible.length - 1] = speaker;
+  const hidden = participants.size - visible.length;
   const chatLabel = unread ? `Meeting chat · ${unread} unread` : "Meeting chat";
   const name = meetingName(meeting);
   const pinned = selection?.pinnedId === meeting.id;
@@ -368,7 +376,7 @@ function MeetingSuggestion({
           session={session}
           speaker={speaker}
           expanded={hasDetails ? expanded : undefined}
-          onToggle={() => setExpanded(!expanded)}
+          onToggle={() => selection?.toggleDetails(session)}
         />
         {phase === "joined" && (
           <>
@@ -431,7 +439,6 @@ function MeetingSuggestion({
           aria-label="Open meeting"
           title="Open meeting"
           onClick={() => {
-            setExpanded(false);
             send({ type: "openMeeting", id: meeting.id, name });
           }}
         >
@@ -451,7 +458,7 @@ function MeetingSuggestion({
               >
                 You
               </li>
-              {Array.from(participants, ([id, participant]) => (
+              {visible.map((id) => (
                 <li
                   key={id}
                   className={cn(
@@ -459,9 +466,17 @@ function MeetingSuggestion({
                     speaker === id && "border-emerald-500",
                   )}
                 >
-                  {participant}
+                  {participants.get(id)}
                 </li>
               ))}
+              {hidden > 0 && (
+                <li
+                  className="text-muted-foreground px-1 py-1"
+                  aria-label={`${hidden} more participants`}
+                >
+                  +{hidden}
+                </li>
+              )}
             </ul>
           )}
           {error && <p role="alert">{error}</p>}

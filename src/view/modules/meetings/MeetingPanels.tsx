@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Signal, Check, Link2, Plus, UserPlus } from "lucide-react";
+import { MessageSquare, Signal, Check, Link2, Plus, UserPlus } from "lucide-react";
 import type { MeetingRoom } from "@domain/meeting";
 import type { MentionUser, Upload } from "@domain/thread";
 import type { ConferenceCall } from "../../../jitsi/conference";
@@ -80,13 +80,19 @@ export function Invitations({ href }: { href: string }) {
     };
   }, [query, users, me]);
   return (
-    <div className="grid gap-2">
-      <Button aria-expanded={open} onClick={() => setOpen(!open)}>
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        title="Invite participants"
+        aria-label="Invite participants"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         <UserPlus />
-        Invite participants
       </Button>
       {open && (
-        <>
+        <div className="col-span-full grid gap-2">
           <MeetingLink href={href} />
           <Input
             aria-label="Find people to invite"
@@ -138,9 +144,9 @@ export function Invitations({ href }: { href: string }) {
               {error}
             </p>
           )}
-        </>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -153,14 +159,14 @@ export function BreakoutRooms({ call }: { call: ConferenceCall }) {
       {call.rooms.map((room) => (
         <div
           key={room.jid}
-          className="bg-muted flex items-center gap-2 rounded-xl p-2 pl-3 text-sm"
+          className="hover:bg-sidebar-accent/20 flex items-center gap-2 rounded-xl px-3 py-1 text-sm font-semibold"
         >
           <span className="min-w-0 flex-1 truncate">
             {room.name} ({room.count})
           </span>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             aria-label={"Join " + room.name}
             onClick={() =>
               void call.switchRoom(room.jid).catch(() => setError("Couldn’t switch rooms."))
@@ -248,8 +254,13 @@ export function MeetingChat({
         }}
         className="min-h-0 flex-1 overflow-auto px-2 text-sm"
       >
-        {!messages.length && <p className="text-muted-foreground">No messages yet</p>}
-        <ol className="flex flex-col pb-3">
+        {!messages.length && (
+          <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3">
+            <MessageSquare aria-hidden="true" className="size-8" strokeWidth={1.5} />
+            <p>No messages yet</p>
+          </div>
+        )}
+        <ol className="flex flex-col pb-3 empty:hidden">
           {messages.map((message, i) => {
             const previous = messages[i - 1];
             const grouped =

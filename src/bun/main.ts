@@ -57,6 +57,8 @@ const {
     (notification) => active() && rpc.send.notification(notification),
     (online) => active() && rpc.send.online(online),
     (typing) => active() && rpc.send.typing(typing),
+    (event) => active() && rpc.send.routing(event),
+    (statuses) => active() && rpc.send.presence(statuses),
   ),
 );
 
@@ -199,11 +201,13 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       meetingAction: async (action) => (await mattermost()).meetingAction(action),
       meetingRoom: async (href) => (await mattermost()).meetingRoom(href),
       resolveLink: async (href) => (await mattermost()).resolveLink(href),
-      search: async (query) => (await mattermost()).search(query),
+      search: async ({ query, page }) => (await mattermost()).search(query, page),
       searchValues: async (query) => (await mattermost()).searchValues(query),
       openSearchResult: async (result) => (await mattermost()).openSearchResult(result),
       retryQuote: async (href) => (await mattermost()).retryQuote(href),
       asks: async () => (await mattermost()).asks(),
+      scheduled: async () => (await mattermost()).scheduled(),
+      changeSchedule: async (change) => (await mattermost()).changeSchedule(change),
       canSchedule: async () => (await mattermost()).canSchedule(),
       reply: async (params) => (await mattermost()).reply(params),
       submitDialog: async (answer) => (await mattermost()).submitDialog(answer),

@@ -63,6 +63,8 @@ declare global {
     horseOpenSearchResult: Host["openSearchResult"];
     horseRetryQuote: Host["retryQuote"];
     horseAsks: Host["asks"];
+    horseScheduled: Host["scheduled"];
+    horseChangeSchedule: Host["changeSchedule"];
     horseCanSchedule: Host["canSchedule"];
     horseReply: Host["reply"];
     horseSubmitDialog: Host["submitDialog"];
@@ -130,11 +132,13 @@ const app = (
       requestScreenAccess: () => window.horseRequestScreenAccess(),
       meetingAction: (action) => window.horseMeetingAction(action),
       meetingRoom: (href) => window.horseMeetingRoom(href),
-      search: (query) => window.horseSearch(query),
+      search: (query, page) => window.horseSearch(query, page),
       searchValues: (query) => window.horseSearchValues(query),
       openSearchResult: (result) => window.horseOpenSearchResult(result),
       retryQuote: (href) => window.horseRetryQuote(href),
       asks: () => window.horseAsks(),
+      scheduled: () => window.horseScheduled(),
+      changeSchedule: (change) => window.horseChangeSchedule(change),
       canSchedule: () => window.horseCanSchedule(),
       reply: (p) => window.horseReply(p),
       submitDialog: (answer) => window.horseSubmitDialog(answer),

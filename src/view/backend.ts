@@ -1,3 +1,5 @@
+import type { RoutingEvent } from "@domain/routing";
+import type { ScheduledList, ScheduleChange } from "@domain/scheduled";
 import type { MRApproval, MRPreview } from "@domain/gitlab";
 import type { GitLabSettings, Reviews } from "@domain/reviews";
 import type { Inbox, InboxRequest, MailBody } from "@domain/mail";
@@ -17,6 +19,7 @@ import type {
 import type { Connection, Preferences, RoutingOptions, Settings } from "@domain/settings";
 import type {
   SearchResponse,
+  SearchPage,
   SearchSuggestion,
   SearchTarget,
   SearchValueQuery,
@@ -104,11 +107,13 @@ export type Backend = {
   readonly meetingRoom: (href: string) => Promise<MeetingRoom>;
   readonly requestScreenAccess: () => Promise<boolean>;
   readonly meetingAction: (action: MeetingAction) => Promise<MeetingResult>;
-  readonly search: (query: string) => Promise<SearchResponse>;
+  readonly search: (query: string, page?: SearchPage) => Promise<SearchResponse>;
   readonly searchValues: (query: SearchValueQuery) => Promise<SearchSuggestion[]>;
   readonly openSearchResult: (result: SearchTarget) => Promise<ChatDestination>;
   readonly retryQuote: (href: string) => Promise<Quote>;
   readonly asks: () => Promise<Record<string, Ask[]>>;
+  readonly scheduled: () => Promise<ScheduledList>;
+  readonly changeSchedule: (change: ScheduleChange) => Promise<void>;
   readonly canSchedule: () => Promise<boolean>;
   /** Returns the posted message, or null when Mattermost accepted it for later. */
   readonly reply: (params: Reply) => Promise<Message | null>;
@@ -140,7 +145,9 @@ export type Update =
   | { type: "message"; threadId: string; message: Message }
   | { type: "postsChanged"; ids?: string[] }
   | { type: "synced"; threads: Thread[]; removed: string[] }
+  | { type: "routing"; event: RoutingEvent }
   | { type: "typing"; typing: Record<string, string[]> }
+  | { type: "presence"; statuses: Record<string, Status> }
   | { type: "online"; online: boolean }
   | { type: "notification"; notification: MessageNotification }
   | { type: "profile" }

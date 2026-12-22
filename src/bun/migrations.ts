@@ -103,6 +103,18 @@ const migrations = [
       primary key (owner, channel_id)
     )`);
   },
+  function settlementMutes(db: Database) {
+    db.run("alter table threads add column settlement_mute text");
+    db.run(`create index pending_thread_mutes on threads(owner)
+      where settlement_mute='pending' or (settlement_mute='muted' and settled=0)`);
+    // Only claim a mute on a new settlement, never one the user already set.
+    db.run(`create trigger queue_settlement_mute after update of settled on threads
+      when old.settled = 0 and new.settled = 1 and new.settlement_mute is null
+        and json_type(new.data, '$.is_muted') = 'false'
+      begin
+        update threads set settlement_mute = 'pending' where owner = new.owner and id = new.id;
+      end`);
+  },
 ];
 
 export function migrate(db: Database) {

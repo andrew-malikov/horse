@@ -1,3 +1,4 @@
+import { routingHistory } from "@domain/routing";
 import type { CalendarEvent } from "@domain/calendar";
 import { addNotice, emptyHistory, type MailNotice, recentHistory } from "@domain/notifications";
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
@@ -85,6 +86,7 @@ const listPrefix = "list.";
 const placePrefix = "place.";
 // Child id per thread being marked read.
 const readPrefix = "read.";
+const profilePoll = "profile.poll";
 const profileRead = "profile.read";
 const profileWrite = "profile.write";
 // Child id per change to the spaces.
@@ -105,6 +107,7 @@ const appSetup = setup({
       | { type: "meetingScheduled"; event: CalendarEvent }
       | { type: "expireNotifications" }
       | { type: "clearNotifications" }
+      | { type: "routingSeen" }
       | { type: "notificationsSeen" }
       | { type: "resumePage" }
       | { type: "select"; threadId: string; name?: string; link?: ChatDestination }
@@ -129,8 +132,9 @@ const appSetup = setup({
       | { type: "readThread"; threadId: string }
       | { type: "focusChanged"; focused: boolean }
       | { type: "position"; id: string; anchor: Anchor | null }
+      | { type: "pollProfile" }
       | { type: "status"; status: Status; dndUntil?: number }
-      | { type: "setCustomStatus"; status?: CustomStatus }
+      | { type: "setCustomStatus"; status?: CustomStatus; availability?: Status }
       | { type: "logout" }
       | { type: "historyMounted"; id: string; channel?: boolean }
       | { type: "historyClosed"; id: string }
@@ -250,6 +254,7 @@ const appSetup = setup({
       enqueue.stopChild("reorderCategories");
       enqueue.stopChild("channels");
       enqueue.stopChild(countsId);
+      enqueue.stopChild(profilePoll);
       enqueue.stopChild(profileRead);
       enqueue.stopChild(profileWrite);
       for (const id of Object.keys(self.getSnapshot().children))
@@ -301,9 +306,11 @@ const appSetup = setup({
     setStatus: fromPromise<Profile, { status: Status; dndUntil?: number }>(async () => {
       throw new Error("No backend");
     }),
-    setCustomStatus: fromPromise<Profile, { status?: CustomStatus }>(async () => {
-      throw new Error("No backend");
-    }),
+    setCustomStatus: fromPromise<Profile, { status?: CustomStatus; availability?: Status }>(
+      async () => {
+        throw new Error("No backend");
+      },
+    ),
     logout: fromPromise<void>(async () => {}),
     channels: fromPromise<Category[]>(async () => []),
     reorderCategories: fromPromise<void, string[]>(async () => {}),
@@ -316,6 +323,10 @@ const appSetup = setup({
       messages: [],
     })),
     /** Sends an event whenever the server changes a thread or posts in one. */
+    profileTimer: fromCallback(({ sendBack }) => {
+      const timer = setInterval(() => sendBack({ type: "pollProfile" }), 60_000);
+      return () => clearInterval(timer);
+    }),
     updates: fromCallback<Update>(() => () => {}),
     reply: fromPromise<Message | null, Reply>(async () => {
       throw new Error("No backend");
@@ -635,12 +646,14 @@ export const appMachine = appSetup.createMachine({
       actions: enqueueActions(({ enqueue, self }) => {
         // A pending change already returns a fresh profile.
         if (self.getSnapshot().children[profileWrite]) return;
+        enqueue.stopChild(profilePoll);
         enqueue.stopChild(profileRead);
         enqueue.spawnChild("me", { id: profileRead });
       }),
     },
     status: {
       actions: enqueueActions(({ event, enqueue }) => {
+        enqueue.stopChild(profilePoll);
         enqueue.stopChild(profileRead);
         enqueue.stopChild(profileWrite);
         enqueue.spawnChild("setStatus", {
@@ -651,11 +664,12 @@ export const appMachine = appSetup.createMachine({
     },
     setCustomStatus: {
       actions: enqueueActions(({ event, enqueue }) => {
+        enqueue.stopChild(profilePoll);
         enqueue.stopChild(profileRead);
         enqueue.stopChild(profileWrite);
         enqueue.spawnChild("setCustomStatus", {
           id: profileWrite,
-          input: { status: event.status },
+          input: { status: event.status, availability: event.availability },
         });
       }),
     },
@@ -665,6 +679,7 @@ export const appMachine = appSetup.createMachine({
         assign({ me: ({ event }) => event.output }),
       ],
     },
+    "xstate.error.actor.profile.poll": { actions: stopChild(profilePoll) },
     "xstate.error.actor.profile.*": {
       actions: [
         stopChild(({ event }) => event.actorId),
@@ -840,7 +855,18 @@ export const appMachine = appSetup.createMachine({
     thread: {
       actions: [assign(({ context, event }) => fileThread(context, event.thread)), "open", "count"],
     },
+    routingSeen: { actions: assign({ routingErrorUnread: false }) },
+    routing: {
+      actions: assign({
+        routingErrorUnread: ({ context, event }) =>
+          context.routingErrorUnread ||
+          event.event.status === "failed" ||
+          event.event.status === "invalid",
+        routing: ({ context, event }) => routingHistory(context.routing, event.event),
+      }),
+    },
     typing: { actions: assign({ typing: ({ event }) => event.typing }) },
+    presence: { actions: assign({ presence: ({ event }) => event.statuses }) },
     online: {
       actions: assign(({ event }) =>
         event.online ? { online: true } : { online: false, typing: {} },
@@ -1074,6 +1100,22 @@ export const appMachine = appSetup.createMachine({
       },
     },
     ready: {
+      invoke: { src: "profileTimer" },
+      on: {
+        pollProfile: {
+          actions: enqueueActions(({ context, self, enqueue }) => {
+            const { children } = self.getSnapshot();
+            if (
+              !context.me ||
+              children[profileRead] ||
+              children[profileWrite] ||
+              children[profilePoll]
+            )
+              return;
+            enqueue.spawnChild("me", { id: profilePoll });
+          }),
+        },
+      },
       initial: "idle",
       states: {
         idle: {

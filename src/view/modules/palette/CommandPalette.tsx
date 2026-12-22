@@ -1,6 +1,7 @@
 import {
   Archive,
   Bookmark,
+  Clock,
   FilePenLine,
   ArchiveRestore,
   FolderInput,
@@ -27,16 +28,29 @@ import {
   CommandShortcut,
 } from "@view/components/ui/command";
 import { ThreadCollection } from "./ThreadCollection";
+import { Scheduled } from "./Scheduled";
 import { GlobalSearch } from "./GlobalSearch";
 import { FrequentThreads } from "./FrequentThreads";
 import { Reviews } from "./Reviews";
 
-type Page = "commands" | "reviews" | "search" | "Saved" | "Drafts" | { threadId: string } | null;
+type Page =
+  | "commands"
+  | "reviews"
+  | "search"
+  | "Saved"
+  | "Drafts"
+  | "Scheduled"
+  | { threadId: string }
+  | null;
 
 function pageDetails(page: Page, canSearch: boolean) {
-  if (!canSearch && (page === "Saved" || page === "Drafts" || page === "search"))
+  if (
+    !canSearch &&
+    (page === "Scheduled" || page === "Saved" || page === "Drafts" || page === "search")
+  )
     return { page: "commands" as const, shouldFilter: true };
   switch (page) {
+    case "Scheduled":
     case "Saved":
     case "Drafts":
       return {
@@ -83,6 +97,7 @@ export function CommandPalette({
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const server = AppActor.useSelector((s) => s.context.settings.gitlabServer);
+  const canSchedule = AppActor.useSelector((s) => s.context.canSchedule);
   const canSearch = AppActor.useSelector((s) => s.context.me !== null && s.matches("ready"));
   const { send } = AppActor.useActorRef();
   const { page: activePage, ...details } = pageDetails(page, canSearch);
@@ -175,6 +190,8 @@ export function CommandPalette({
             close();
           }}
         />
+      ) : activePage === "Scheduled" ? (
+        <Scheduled backend={backend} onOpen={close} />
       ) : activePage === "Saved" || activePage === "Drafts" ? (
         <ThreadCollection
           kind={activePage}
@@ -276,6 +293,22 @@ export function CommandPalette({
                 <CommandItem onSelect={() => setPage("Drafts")}>
                   <FilePenLine />
                   Drafts
+                </CommandItem>
+                {canSchedule && (
+                  <CommandItem onSelect={() => setPage("Scheduled")}>
+                    <Clock />
+                    Scheduled
+                  </CommandItem>
+                )}
+                <CommandItem
+                  keywords={["discover", "join"]}
+                  onSelect={() => {
+                    setCommand(":channel ");
+                    setPage("search");
+                  }}
+                >
+                  <Search />
+                  Find channels
                 </CommandItem>
               </CommandGroup>
             )}

@@ -1,4 +1,4 @@
-import type { Profile } from "@domain/thread";
+import type { Profile, Status } from "@domain/thread";
 import type { Page } from "./inbox";
 
 export function accountKey(server: string, me: Profile) {
@@ -42,7 +42,20 @@ export function lastPage(account: string): Page | null {
   return null;
 }
 
-export type StatusPreset = { emoji: string; emojiSrc?: string; text: string; minutes?: number };
+export const availabilityLabels = {
+  online: "Online",
+  away: "Away",
+  dnd: "Do Not Disturb",
+  offline: "Offline",
+} satisfies Record<Status, string>;
+
+export type StatusPreset = {
+  availability?: Status;
+  emoji: string;
+  emojiSrc?: string;
+  text: string;
+  minutes?: number;
+};
 
 export function statusPresets(key: string): StatusPreset[] {
   try {
@@ -51,6 +64,9 @@ export function statusPresets(key: string): StatusPreset[] {
       (item: StatusPreset) =>
         typeof item?.emoji === "string" &&
         typeof item.text === "string" &&
+        (item.availability === undefined ||
+          (typeof item.availability === "string" &&
+            Object.hasOwn(availabilityLabels, item.availability))) &&
         (item.minutes === undefined || (Number.isSafeInteger(item.minutes) && item.minutes > 0)),
     );
   } catch {

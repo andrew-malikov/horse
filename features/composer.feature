@@ -193,6 +193,9 @@ Feature: Draft and send messages
     When I schedule the reply "Tomorrow's update"
     Then I see the scheduling confirmation
     And the reply draft is empty
+    When I press Shift twice
+    And I edit the scheduled reply "Tomorrow's update" to "Final report"
+    Then I can cancel the scheduled reply "Final report"
 
   Scenario: Completing a group handle after an underscore
     Given the app is open

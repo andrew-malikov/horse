@@ -210,6 +210,7 @@ export function openStore(path: string, secrets = Bun.secrets) {
       gitlabServer: get("gitlabServer") ?? "",
       channelMcp: get("channelMcp") === "true",
       theme: (get("theme") as Theme | undefined) ?? "dark",
+      codeTheme: get("codeTheme") ?? "auto",
       sounds: get("sounds") !== "false",
       debug: get("debug") === "true",
       collapsed: spaceIds("collapsed"),
@@ -247,8 +248,8 @@ export function openStore(path: string, secrets = Bun.secrets) {
       set("server", server);
       set("userAgent", userAgent);
     },
-    account: (owner: string, onMention?: MentionListener) =>
-      accountStore(db, owner, autoSettleDays, onMention),
+    account: (owner: string, onMention?: MentionListener, onRule?: (row: Filed) => void) =>
+      accountStore(db, owner, autoSettleDays, onMention, onRule),
   };
 }
 
@@ -257,6 +258,7 @@ function accountStore(
   owner: string,
   autoSettleDays: () => number,
   onMention?: MentionListener,
+  onRule?: (row: Filed) => void,
 ) {
   db.transaction(() => {
     if (db.query("select 1 from spaces where owner = ?").get(owner)) return;
@@ -326,8 +328,8 @@ function accountStore(
     const previous =
       (mention ?? activityChannel) !== undefined
         ? db
-            .query<{ count: number; last_at: number }, [string, string]>(
-              "select last_at, coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
+            .query<{ count: number; last_at: number; space: string }, [string, string]>(
+              "select space, last_at, coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
             )
             .get(owner, id)
         : undefined;
@@ -357,6 +359,8 @@ function accountStore(
         )
         .get(id, owner, lastAt, data, destination ?? null)!,
     );
+    if (destination && destination !== guest && (!previous || previous.space === guest))
+      onRule?.(row);
     // Backfill tags on older caches without routing an already-seen mention.
     if (mention && (fresh || !row.tags)) {
       const reopenAfter =
@@ -443,6 +447,20 @@ function accountStore(
 
   return {
     spaceRules,
+    pendingMutes: () =>
+      db
+        .query<{ id: string; settled: number; state: string; channelId: string }, [string]>(
+          `select id, settled, settlement_mute as state, json_extract(data,'$.post.channel_id') as channelId
+       from threads where owner=? and (settlement_mute='pending' or (settlement_mute='muted' and settled=0))`,
+        )
+        .all(owner),
+    recordMute: (id: string, muted: boolean) =>
+      db.run(
+        `update threads set settlement_mute=case when ?1 then 'muted' when settled then 'pending' end,
+       data=case when ?1=0 and json_extract(data,'$.is_muted') then json_set(data,'$.is_muted',json('false')) else data end
+       where owner=? and id=?`,
+        [Number(muted), owner, id],
+      ),
     autoSettle: (now = Date.now()) => {
       const cutoff = now - autoSettleDays() * 24 * 60 * 60 * 1000;
       return db

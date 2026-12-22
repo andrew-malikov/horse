@@ -1,3 +1,5 @@
+import { threadMutes } from "./thread-mutes";
+import type { RoutingEvent, RoutingResult } from "@domain/routing";
 import { filePreviews } from "../bun/file-previews";
 import { typingUsers } from "./typing";
 import { ClientError } from "@mattermost/client";
@@ -9,7 +11,7 @@ import { CustomStatusDuration, type UserProfile, type UserStatus } from "@matter
 
 import { parseMeetingLink, type MeetingAction, type MeetingResult } from "@domain/meeting";
 import { openRoom, enableGuests } from "../jitsi/room";
-import type { SearchTarget, SearchValueQuery } from "@domain/search";
+import type { SearchPage, SearchTarget, SearchValueQuery } from "@domain/search";
 import { isChatZone, type Connection } from "@domain/settings";
 import { guest, parseChatLink, parsePermalink } from "@domain/thread";
 import type {
@@ -45,6 +47,7 @@ import { destinations, mentionReader, routingPrompt, type Classify } from "./rou
 import { organizer } from "./organize";
 import { categorize, mergeCategoryOrder, teamCategoryOrder } from "./categories";
 import { postText } from "./attachments";
+import { schedules } from "./scheduled";
 import { searchMattermost, suggestSearchValues } from "./search";
 import { fetchImage } from "./image";
 import { log } from "../log";
@@ -53,6 +56,7 @@ import type { Filed, openStore, Stored } from "../bun/store";
 import { isSystemPost, postReader, visiblePost } from "./posts";
 import { liveUpdates } from "./live-updates";
 import { createClient, plainFetch } from "./session";
+import { directPresence } from "./presence";
 import { directory, fullName, userStatus } from "./directory";
 
 const pageSize = 30;
@@ -111,6 +115,8 @@ export async function connectMattermost(
   onNotification?: (notification: MessageNotification) => void,
   onConnection?: (online: boolean) => void,
   onTyping?: (typing: Record<string, string[]>) => void,
+  onRouting?: (event: RoutingEvent) => void,
+  onPresence?: (statuses: Record<string, Status>) => void,
 ) {
   const { token, session: etc, antibot } = connection;
   const { url, client, session, authenticatedRequest } = createClient(connection, onSession);
@@ -154,14 +160,26 @@ export async function connectMattermost(
   const channel = cached((id) => client.getChannel(id));
   const owner = JSON.stringify([url, me.id]);
   const addressedPosts = new Map<string, Post>();
+  let nextRoute = 0;
+  function routingReporter(raw: UserThreadWithPost) {
+    const id = ++nextRoute;
+    const title = raw.post.message?.trim().slice(0, 120) || "Thread";
+    return (result: RoutingResult) => {
+      if (!closed) onRouting?.({ id, threadId: raw.id, title, at: Date.now(), ...result });
+    };
+  }
   let routing = Promise.resolve();
   let pending = Promise.resolve();
-  const store = database.account(owner, (snapshot, unmatched, reopenAfter) => {
-    const enabled = unmatched && database.routing().aiRouting;
-    pending = pending
-      .then(() => handleMention(snapshot, enabled, reopenAfter))
-      .catch((error) => log.error("mattermost", "mention routing", { error }));
-  });
+  const store = database.account(
+    owner,
+    (snapshot, unmatched, reopenAfter) => {
+      const enabled = unmatched && database.routing().aiRouting;
+      pending = pending
+        .then(() => handleMention(snapshot, enabled, reopenAfter))
+        .catch((error) => log.error("mattermost", "mention routing", { error }));
+    },
+    (row) => routingReporter(JSON.parse(row.data))({ status: "rule", space: row.space }),
+  );
   const channelOf = cached(async (id) => describe(await channel(id)));
   const download = (id: string, options: RequestInit = {}) =>
     authenticatedRequest(client.getFileUrl(encodeURIComponent(id), 0), options);
@@ -316,6 +334,15 @@ export async function connectMattermost(
     }
   };
   let closed = false;
+  const syncMutes = isChatZone(url)
+    ? threadMutes(
+        store,
+        me.id,
+        async (id) => (await channel(id)).team_id || teamIds[0]!,
+        (path, options) => authenticatedRequest(url + path, options),
+        () => closed,
+      )
+    : () => {};
   const dialogs = botDialogs((request) => {
     if (!closed) onDialog?.(request);
   });
@@ -341,6 +368,7 @@ export async function connectMattermost(
   const publishThread = async (raw: UserThreadWithPost, filed: Filed) => {
     const thread = await toThread(raw, filed);
     if (current(thread.id, filed)) onThread(thread);
+    if (!filed.settled) void syncMutes();
   };
   const readMention = mentionReader(client, me);
   async function handleMention(initial: Filed, enabled: boolean, reopenAfter?: number) {
@@ -364,12 +392,21 @@ export async function connectMattermost(
       await publishThread(latest, store.thread(id)!);
     }
     if (enabled && initial.space === guest && (!initial.settled || reopen)) {
+      const report = routingReporter(raw);
+      report({ status: "queued" });
       routing = routing
-        .then(() => routeMention(raw, text))
-        .catch((error) => log.error("mattermost", "AI routing", { error }));
+        .then(() => routeMention(raw, text, report))
+        .catch((error) => {
+          report({ status: "failed" });
+          log.error("mattermost", "AI routing", { error });
+        });
     }
   }
-  async function routeMention(raw: UserThreadWithPost, text: string) {
+  async function routeMention(
+    raw: UserThreadWithPost,
+    text: string,
+    report: ReturnType<typeof routingReporter>,
+  ) {
     const { id, post: root } = raw;
     const config = () => {
       const settings = database.routing();
@@ -384,23 +421,26 @@ export async function connectMattermost(
       )
         return;
       const spaces = destinations(store.spaces());
-      if (spaces.length) return { ...settings, spaces };
+      return { ...settings, spaces };
     };
     const route = config();
-    if (!classify || !route) return;
+    if (!route) return report({ status: "changed" });
+    if (!classify || !route.spaces.length) return report({ status: "unconfigured" });
+    report({ status: "running" });
     const { channel: channelName } = await channelOf(root.channel_id);
-    if (JSON.stringify(config()) !== JSON.stringify(route)) return;
+    if (JSON.stringify(config()) !== JSON.stringify(route)) return report({ status: "changed" });
     const choice = await classify(
       route,
       routingPrompt(route.spaces, channelName, root.message, text),
     );
-    if (
-      !route.spaces.some((s) => s.id === choice) ||
-      JSON.stringify(config()) !== JSON.stringify(route)
-    )
-      return;
+    if (JSON.stringify(config()) !== JSON.stringify(route)) return report({ status: "changed" });
+    if (!route.spaces.some((s) => s.id === choice))
+      return report({ status: choice === "NONE" ? "none" : "invalid" });
     const moved = store.place(id, { space: choice, settled: false })!;
-    await publishThread(JSON.parse(moved.data), moved);
+    report({ status: "moved", space: choice });
+    await publishThread(JSON.parse(moved.data), moved).catch((error) =>
+      log.error("mattermost", "publish routed thread", { error }),
+    );
   }
   const publishRows = async (rows: Map<string, Filed>, removed = new Set<string>()) => {
     const threads = await Promise.all(
@@ -413,6 +453,7 @@ export async function connectMattermost(
         }
       }),
     );
+    void syncMutes();
     if (!closed)
       onSynced({
         threads: threads.filter(
@@ -472,6 +513,7 @@ export async function connectMattermost(
   };
   await syncThreads(true, false);
   store.autoSettle();
+  void syncMutes();
   const delivering = new Map<string, symbol>();
   const postChanged = async (post: Post, deleted: boolean) => {
     if (closed) return;
@@ -602,6 +644,7 @@ export async function connectMattermost(
       await typing.start(id, data.user_id);
   }
 
+  const presence = onPresence && directPresence(client, onPresence);
   const updates = liveUpdates(url, token, {
     connect: (socketUrl) => openSocket(socketUrl, session.headers()),
     refreshSession() {
@@ -612,6 +655,7 @@ export async function connectMattermost(
     },
     sync: (catchUp) => syncThreads(catchUp, true),
     onResume() {
+      void presence?.refresh();
       searchMembership = undefined;
     },
     onConnection(online) {
@@ -625,7 +669,9 @@ export async function connectMattermost(
     },
     onChannelsChanged,
     async onEvent(event, data, broadcastChannel) {
-      if (event === "typing") {
+      if (event === "status_change") {
+        presence?.update(data.user_id, data.status);
+      } else if (event === "typing") {
         await startedTyping(data, broadcastChannel);
       } else if (event === "open_dialog") {
         dialogs.received(data);
@@ -688,7 +734,8 @@ export async function connectMattermost(
 
   const postDestination = async (id: string): Promise<ChatDestination> => {
     const post = await client.getPost(id);
-    if (post.type.startsWith("system_")) throw new Error("The linked message is unavailable.");
+    if (post.delete_at || post.type.startsWith("system_"))
+      throw new Error("The linked message is unavailable.");
     const { channel: name } = await channelOf(post.channel_id);
     return {
       kind: "thread",
@@ -729,6 +776,7 @@ export async function connectMattermost(
     () => {
       const rows = new Map(store.autoSettle().map((id) => [id, store.thread(id)!]));
       if (rows.size) void publishRows(rows);
+      else void syncMutes();
     },
     5 * 60 * 1000,
   );
@@ -792,8 +840,8 @@ export async function connectMattermost(
         .slice(-50);
       return { messages: await Promise.all(posts.map(toMessage)) };
     },
-    search: (query: string) =>
-      searchMattermost(client, query, { joinedChannels, person: toMentionUser, teamNames }),
+    search: (query: string, page?: SearchPage) =>
+      searchMattermost(client, query, { joinedChannels, person: toMentionUser, teamNames }, page),
     searchValues: (query: SearchValueQuery) =>
       suggestSearchValues(client, query, { joinedChannels, teamNames }),
     savedIds,
@@ -839,7 +887,7 @@ export async function connectMattermost(
       );
       return { messages, nextOffset: more ? next : undefined };
     },
-    openSearchResult: async ({ kind, id }: SearchTarget): Promise<ChatDestination> => {
+    openSearchResult: async ({ kind, id, join }: SearchTarget): Promise<ChatDestination> => {
       if (kind === "person") {
         const found = await client.createDirectChannel([me.id, id]);
         searchMembership = undefined;
@@ -847,6 +895,15 @@ export async function connectMattermost(
         return channelDestination(found);
       }
       if (kind === "channel") {
+        if (join) {
+          const found = await client.getChannel(id);
+          if (found.type !== "O" || found.delete_at || !teamNames.has(found.team_id))
+            throw new Error("This public channel is unavailable.");
+          await client.addToChannel(me.id, id);
+          searchMembership = undefined;
+          updates.channelsChanged();
+          return channelDestination(found);
+        }
         await client.getMyChannelMember(id);
         return channelDestination(await channel(id));
       }
@@ -1019,6 +1076,7 @@ export async function connectMattermost(
       }
       const filed = store.place(threadId, place);
       if (!filed) throw new Error(`No thread ${threadId}`);
+      void syncMutes();
       return toThread(JSON.parse(filed.data), filed);
     },
     reorderCategories: async (names: string[]) => {
@@ -1040,6 +1098,9 @@ export async function connectMattermost(
         Promise.all(teams.map((team) => client.getChannelCategories(me.id, team.id))),
         Promise.all(teamIds.map((teamId) => client.getMyChannelMembers(teamId))),
       ]);
+      presence?.track(
+        new Map(unique.filter((c) => c.type === "D").map((c) => [otherUser(c.name), c.id])),
+      );
       const byChannel = new Map(memberships.flat().map((member) => [member.channel_id, member]));
       const replies = store.threadMentions();
       const interactions = store.channelInteractions();
@@ -1170,7 +1231,16 @@ export async function connectMattermost(
         cursor: more ? JSON.stringify({ id: oldest, at: posts[oldest]!.create_at }) : undefined,
       };
     },
-    canSchedule: async () => (await client.getClientConfig()).ScheduledPosts === "true",
+    ...schedules(
+      client,
+      teamNames,
+      me.id,
+      () => updates.connectionId,
+      async (id) => ({
+        channel: (await channelOf(id)).channel,
+        teamId: (await channel(id)).team_id,
+      }),
+    ),
     submitDialog: async ({ request, submission, cancelled }: DialogAnswer) => {
       const { channelId, dialog, post_id } = request;
       const team_id = (await channel(channelId)).team_id || teamIds[0] || "";
@@ -1249,10 +1319,12 @@ export async function connectMattermost(
         : undefined;
       const post = { channel_id, root_id: top ? "" : threadId, message: text, file_ids, metadata };
       if (scheduledAt !== undefined) {
-        await client.createScheduledPost(
+        const { data } = await client.createScheduledPost(
           { ...post, priority: importance, scheduled_at: scheduledAt },
           updates.connectionId,
         );
+        if (!data?.id)
+          throw new Error("Scheduling not confirmed. Check Scheduled before retrying.");
         return null;
       }
       // The websocket echo of this post reaches the view too; it skips messages it already has.
@@ -1287,6 +1359,7 @@ export async function connectMattermost(
     mention: directory(client, url, authenticatedRequest, toProfile, toMentionUser),
     close: () => {
       closed = true;
+      presence?.close();
       previews.close();
       clearInterval(settling);
       typing.clear();

@@ -121,7 +121,7 @@ Feature: Join and manage meetings
     Then I can see the meeting connection info
     When I mark the full meeting as open
     And I click the thread header button "Go back"
-    Then the composer shows the collapsed meeting
+    Then the meeting suggestion lists "Alice Liddell"
     And the reply draft contains "Notes to keep"
     And forward restores the same full meeting
     When I hang up in the meeting
@@ -214,3 +214,13 @@ Feature: Join and manage meetings
   Scenario: Picture-in-picture stops showing a frozen video
     Given the picture-in-picture source sends just one frame
     Then the video gives way to the speaker initials
+
+  Scenario: Expanded meeting details follow me to another thread
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I expand the meeting suggestion
+    And five more people join the meeting
+    And I open the thread "Thread list on the right"
+    Then the meeting suggestion lists "Alice Liddell"
+    And the meeting suggestion lists "+2"

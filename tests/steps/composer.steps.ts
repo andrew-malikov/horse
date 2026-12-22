@@ -84,7 +84,7 @@ Given("Mattermost supports scheduling", ({ page }) => {
     reply: async (input) => {
       if (input.scheduledAt === undefined) return backend.reply(input);
       if (input.scheduledAt <= Date.now()) throw new Error("Expected a future send time");
-      return null;
+      return backend.reply(input);
     },
   });
 });
@@ -300,4 +300,26 @@ Then("the link to {string} precedes {string} in the draft", async ({ page }, tex
     `https://mock.example.com/team/pl/${id}\n${draft}`,
     { useInnerText: true },
   );
+});
+
+When(
+  "I edit the scheduled reply {string} to {string}",
+  async ({ page }, before: string, after: string) => {
+    await page.getByRole("option", { name: "Scheduled", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByPlaceholder("Search scheduled messages…").fill(before);
+    await dialog.getByRole("option").filter({ hasText: before }).click();
+    await dialog.getByLabel("Message", { exact: true }).fill(after);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await dialog.getByPlaceholder("Search scheduled messages…").fill(after);
+  },
+);
+Then("I can cancel the scheduled reply {string}", async ({ page }, text: string) => {
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("option").filter({ hasText: text }).click();
+  await dialog.getByRole("button", { name: "Cancel message" }).click();
+  await dialog.getByRole("button", { name: "Confirm cancellation" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Scheduled message cancelled.");
+  await dialog.getByPlaceholder("Search scheduled messages…").clear();
+  await expect(dialog.getByRole("status")).toContainText("No scheduled messages.");
 });

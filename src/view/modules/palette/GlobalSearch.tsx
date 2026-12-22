@@ -66,7 +66,7 @@ export function GlobalSearch({
   const [snapshot, send] = useMachine(searchMachine, {
     input: { initialQuery, search, searchValues },
   });
-  const { input, terms, results, suggestions, suggestionHeading, status, busy } =
+  const { more, input, terms, results, suggestions, suggestionHeading, status, busy } =
     searchView(snapshot);
   const field = useRef<HTMLInputElement>(null);
   const restoreCaret = useRef<number>(undefined);
@@ -144,7 +144,8 @@ export function GlobalSearch({
         )}
         {groups.map(({ kind, heading }) => {
           const matches = results.filter((result) => result.kind === kind);
-          if (!matches.length) return null;
+          const page = more?.find((p) => p.kind === kind);
+          if (!matches.length && !page) return null;
           return (
             <CommandGroup key={kind} heading={heading}>
               {matches.map((result) => (
@@ -152,11 +153,29 @@ export function GlobalSearch({
                   key={result.id}
                   value={`${kind}:${result.id}`}
                   className={kind === "message" ? "items-start" : undefined}
-                  onSelect={() => onSelect({ kind, id: result.id })}
+                  onSelect={() =>
+                    onSelect({
+                      kind,
+                      id: result.id,
+                      join: result.kind === "channel" && result.join,
+                    })
+                  }
                 >
                   <ResultPreview result={result} terms={terms} />
+                  {result.kind === "channel" && (
+                    <span className="text-xs">{result.join ? "Join & open" : "Joined"}</span>
+                  )}
                 </CommandItem>
               ))}
+              {page && (
+                <CommandItem
+                  disabled={!!snapshot.context.page}
+                  value={"more:" + kind}
+                  onSelect={() => send({ type: "more", page })}
+                >
+                  Show more {heading.toLowerCase()}
+                </CommandItem>
+              )}
             </CommandGroup>
           );
         })}

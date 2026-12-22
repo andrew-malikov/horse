@@ -303,25 +303,37 @@ export class ConferenceCall {
       if (!call.isModerator()) this.lobby.clear();
       changed();
     });
-    call.on(e.USER_JOINED, (id: string, p: Participant) => {
-      const name = p.getDisplayName();
-      notify({ name: "participant-joined", id, displayName: name });
+    const loadAvatar = (id: string, p: Participant, name: string) => {
       const identity = p.getIdentity() as { user?: { id?: string } } | undefined;
-      void this.events.avatar(name || "Guest", identity?.user?.id).then((src) => {
-        if (!src || this.closed || call !== this.conference || call.getParticipantById(id) !== p)
+      void this.events.avatar(name, identity?.user?.id).then((src) => {
+        if (
+          !src ||
+          this.closed ||
+          call !== this.conference ||
+          call.getParticipantById(id) !== p ||
+          (p.getDisplayName() || "Guest") !== name
+        )
           return;
         this.avatars.set(id, src);
         changed();
       });
+    };
+    call.on(e.USER_JOINED, (id: string, p: Participant) => {
+      const name = p.getDisplayName();
+      notify({ name: "participant-joined", id, displayName: name });
+      loadAvatar(id, p, name || "Guest");
     });
     call.on(e.USER_LEFT, (id: string) => {
       this.avatars.delete(id);
       this.remoteStats.delete(id);
       notify({ name: "participant-left", id });
     });
-    call.on(e.DISPLAY_NAME_CHANGED, (id: string, name: string) =>
-      notify({ name: "display-name-change", id, displayName: name }),
-    );
+    call.on(e.DISPLAY_NAME_CHANGED, (id: string, name: string) => {
+      this.avatars.delete(id);
+      notify({ name: "display-name-change", id, displayName: name });
+      const participant = call.getParticipantById(id);
+      if (participant) loadAvatar(id, participant, name || "Guest");
+    });
     call.on(e.DOMINANT_SPEAKER_CHANGED, (id: string) =>
       activity.setDominantSpeaker(id === call.myUserId() ? null : id),
     );

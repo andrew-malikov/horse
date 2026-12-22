@@ -211,7 +211,7 @@ it("reports unavailable previews and resolves links on the connected server", as
         case "/api/v4/posts/schedule":
           return request.json().then((body) => {
             scheduled = body;
-            return json(body);
+            return json({ ...(body as object), id: "scheduled" });
           });
         case "/api/v4/channels/source/posts":
           return json({
@@ -1190,5 +1190,68 @@ it("matches vacation tags to the requested profile and tolerates unavailable dir
     expect(await lookup("alice")).toMatchObject({ username: "alice", onVacation: undefined });
   } finally {
     void server.stop(true);
+  }
+});
+
+it("only joins on explicit selection and refreshes cached membership and sidebar", async () => {
+  const channel = { id: "open", type: "O", team_id: "team", display_name: "Open", name: "open" };
+  let joined = false;
+  const refreshed = Promise.withResolvers<void>();
+  const json = (body: unknown, { status = 200 } = {}) =>
+    Response.json(body, { status, headers: { "Content-Type": "application/json" } });
+  using server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      switch (new URL(req.url).pathname) {
+        case "/api/v4/users/me":
+          return json({ id: "me", username: "me" });
+        case "/api/v4/users/me/teams":
+          return json([{ id: "team", name: "team" }]);
+        case "/api/v4/users/me/teams/team/threads":
+          return json({ threads: [] });
+        case "/api/v4/users/me/channels":
+          return json(joined ? [channel] : []);
+        case "/api/v4/teams/team/channels/search":
+          return json([channel]);
+        case "/api/v4/channels/open":
+          return json(channel);
+        case "/api/v4/channels/private":
+          return json({ ...channel, type: "P", id: "private" });
+        case "/api/v4/channels/open/members":
+          joined =
+            req.method === "POST" && ((await req.json()) as { user_id: string }).user_id === "me";
+          return json({ channel_id: "open", user_id: "me" });
+        default:
+          return json({ message: "unavailable" }, { status: 404 });
+      }
+    },
+  });
+  const noop = () => {};
+  const client = await connectMattermost(
+    { server: server.url.origin, token: "local-fixture", session: "", antibot: "", userAgent: "" },
+    openStore(":memory:"),
+    noop,
+    noop,
+    noop,
+    noop,
+    () => refreshed.resolve(),
+    noop,
+  );
+  try {
+    const search = async () => (await client.search(":channel open")).results;
+    expect(await search()).toMatchObject([{ id: "open", join: true }]);
+    await expect(
+      client.openSearchResult({ kind: "channel", id: "private", join: true }),
+    ).rejects.toThrow("unavailable");
+    expect(joined).toBe(false);
+    expect(
+      await client.openSearchResult({ kind: "channel", id: "open", join: true }),
+    ).toMatchObject({ kind: "channel", id: "open", name: "~Open" });
+    expect(joined).toBe(true);
+    expect(await search()).toMatchObject([{ id: "open", join: false }]);
+    await refreshed.promise;
+  } finally {
+    client.close();
   }
 });

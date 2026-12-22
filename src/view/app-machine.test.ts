@@ -185,6 +185,30 @@ describe("appMachine", () => {
     actor.stop();
   });
 
+  it("picks up status changes from another client after a missed refresh", async () => {
+    vi.useFakeTimers();
+    const profile = { name: "Me", username: "me" };
+    const actor = start(noReply, undefined, {
+      setStatus: async () => ({ ...profile, status: "away" }),
+      me: vi
+        .fn<() => Promise<Profile>>()
+        .mockRejectedValueOnce(new Error("Offline"))
+        .mockResolvedValue({ ...profile, status: "dnd" }),
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      actor.send({ type: "status", status: "away" });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(actor.getSnapshot().context.me?.status).toBe("away");
+      expect(actor.getSnapshot().context.error).toBeNull();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(actor.getSnapshot().context.me?.status).toBe("dnd");
+    } finally {
+      actor.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps a status change when an earlier profile lookup finishes late", async () => {
     const lookup = Promise.withResolvers<Profile>();
     const change = Promise.withResolvers<Profile>();
@@ -290,7 +314,7 @@ describe("appMachine", () => {
       actor.send({ type: "resume" });
       await vi.advanceTimersByTimeAsync(0);
       expect(actor.getSnapshot().context.error).toBeNull();
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(10_000);
       expect(messages).toHaveBeenCalledTimes(3);
       expect(actor.getSnapshot().context.error).toContain("offline");
       expect(actor.getSnapshot().context.messages.a).toEqual([saved]);
