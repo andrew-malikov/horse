@@ -3,6 +3,7 @@ import type { FileDownload, Message, PostAction } from "@domain/thread";
 import {
   Bookmark,
   Bot,
+  Copy,
   Download,
   Ellipsis,
   Link2,
@@ -93,23 +94,31 @@ export function ReplyWithLink({ message, menu }: { message: Message; menu?: () =
   );
 }
 
-function CopyMessageLink({ message, onError }: { message: Message; onError: () => void }) {
+function CopyActions({ message, onError }: { message: Message; onError: () => void }) {
   const link = useMessageLink(message);
-  if (!link) return null;
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      onError();
+    }
+  }
+
   return (
-    <DropdownMenuItem
-      title="Copy message link"
-      onSelect={async () => {
-        try {
-          await navigator.clipboard.writeText(link);
-        } catch {
-          onError();
-        }
-      }}
-    >
-      <Link2 />
-      <span className="sr-only">Copy message link</span>
-    </DropdownMenuItem>
+    <>
+      {link && (
+        <DropdownMenuItem title="Copy message link" onSelect={() => copy(link)}>
+          <Link2 />
+          <span className="sr-only">Copy message link</span>
+        </DropdownMenuItem>
+      )}
+      {message.text && (
+        <DropdownMenuItem title="Copy raw Markdown" onSelect={() => copy(message.text)}>
+          <Copy />
+          <span className="sr-only">Copy raw Markdown</span>
+        </DropdownMenuItem>
+      )}
+    </>
   );
 }
 
@@ -265,9 +274,7 @@ export function MessageActions({
                 )}
               </>
             )}
-            {!message.ephemeral && (
-              <CopyMessageLink message={message} onError={() => setCopyFailed(true)} />
-            )}
+            <CopyActions message={message} onError={() => setCopyFailed(true)} />
             <DropdownMenuItem
               title={saveLabel}
               disabled={!ids || pending}

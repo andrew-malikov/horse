@@ -78,6 +78,7 @@ const start = (
           debug: false,
           collapsed: [],
           collapsedChannelCategories: [],
+          unmutedChannelsOnly: false,
           channelOrder: [],
           hidden: [],
           hideEmpty: false,

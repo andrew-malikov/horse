@@ -8,6 +8,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { MailBody, MailSummary } from "@domain/mail";
@@ -104,7 +105,9 @@ function Preview({
 }
 
 function RefreshInbox({ busy, onRefresh }: { busy: boolean; onRefresh: () => void }) {
-  const [turns, setTurns] = useState(0);
+  const reducedMotion = useReducedMotion();
+  const [rotation, setRotation] = useState(0);
+  const turn = () => setRotation((angle) => angle + 360);
   return (
     <Button
       size="icon-sm"
@@ -113,17 +116,20 @@ function RefreshInbox({ busy, onRefresh }: { busy: boolean; onRefresh: () => voi
       title="Refresh inbox"
       disabled={busy}
       onClick={() => {
-        // A second click mid-turn should get a full rotation of its own.
-        setTurns(turns ? 2 : 1);
+        if (!reducedMotion) turn();
         onRefresh();
       }}
     >
-      <RefreshCw
-        className={busy || turns ? "animate-spin" : ""}
-        onAnimationIteration={() => {
-          if (turns) setTurns(busy ? 1 : turns - 1);
+      <motion.span
+        className="inline-flex"
+        animate={{ rotate: rotation }}
+        transition={{ duration: 0.65, ease: [0.3, 0, 0.18, 1] }}
+        onAnimationComplete={() => {
+          if (busy && !reducedMotion) turn();
         }}
-      />
+      >
+        <RefreshCw />
+      </motion.span>
     </Button>
   );
 }

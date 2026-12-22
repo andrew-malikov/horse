@@ -514,6 +514,7 @@ it("combines saved preferences and login cookies and clears only login on logout
     collapsed: ["a", "b"],
     hidden: ["c"],
     collapsedChannelCategories: ["one, two"],
+    unmutedChannelsOnly: true,
     channelOrder: [{ name: "one, two", ids: ["ch"] }],
   };
   store.setPreferences(preferences);

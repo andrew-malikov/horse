@@ -1,12 +1,44 @@
 import * as React from "react";
+import { AnimatePresence, motion, useReducedMotion, type Target } from "motion/react";
 import { cn } from "@view/lib/tw";
 import { XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
 import { Button } from "@view/components/ui/button";
 
-function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+const DialogOpen = React.createContext(false);
+
+function Dialog({
+  open,
+  defaultOpen,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  const [localOpen, setLocalOpen] = React.useState(defaultOpen ?? false);
+  const visible = open ?? localOpen;
+  return (
+    <DialogOpen.Provider value={visible}>
+      <DialogPrimitive.Root
+        {...props}
+        open={visible}
+        onOpenChange={(next) => {
+          if (open === undefined) setLocalOpen(next);
+          onOpenChange?.(next);
+        }}
+      />
+    </DialogOpen.Provider>
+  );
+}
+
+function useSurfaceMotion(hidden: Target, shown: Target, sheet = false) {
+  const reduced = useReducedMotion();
+  if (reduced) return { initial: false as const };
+  return {
+    initial: hidden,
+    animate: shown,
+    transition: { duration: sheet ? 0.28 : 0.18, ease: [0.22, 1, 0.36, 1] as const },
+    exit: { ...hidden, transition: { duration: sheet ? 0.18 : 0.11, ease: "easeIn" as const } },
+  };
 }
 
 function DialogTrigger({ ...props }: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
@@ -14,7 +46,10 @@ function DialogTrigger({ ...props }: React.ComponentProps<typeof DialogPrimitive
 }
 
 function DialogPortal({ ...props }: React.ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
+  const open = React.useContext(DialogOpen);
+  return (
+    <AnimatePresence>{open && <DialogPrimitive.Portal {...props} forceMount />}</AnimatePresence>
+  );
 }
 
 function DialogClose({ ...props }: React.ComponentProps<typeof DialogPrimitive.Close>) {
@@ -23,17 +58,19 @@ function DialogClose({ ...props }: React.ComponentProps<typeof DialogPrimitive.C
 
 function DialogOverlay({
   className,
+  sheet = false,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
+}: React.ComponentProps<typeof DialogPrimitive.Overlay> & { sheet?: boolean }) {
+  const fade = useSurfaceMotion({ opacity: 0 }, { opacity: 1 }, sheet);
   return (
     <DialogPrimitive.Overlay
-      data-slot="dialog-overlay"
-      className={cn(
-        "fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
-        className,
-      )}
+      data-slot={sheet ? "sheet-overlay" : "dialog-overlay"}
+      className={cn("fixed inset-0 z-50 bg-black/50", className)}
       {...props}
-    />
+      asChild
+    >
+      <motion.div {...fade} />
+    </DialogPrimitive.Overlay>
   );
 }
 
@@ -45,27 +82,31 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
 }) {
+  const zoom = useSurfaceMotion({ opacity: 0, scale: 0.975 }, { opacity: 1, scale: 1 });
   return (
-    <DialogPortal data-slot="dialog-portal">
+    <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg outline-none sm:max-w-lg",
           className,
         )}
         {...props}
+        asChild
       >
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        )}
+        <motion.div {...zoom}>
+          {children}
+          {showCloseButton && (
+            <DialogPrimitive.Close
+              data-slot="dialog-close"
+              className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            >
+              <XIcon />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+          )}
+        </motion.div>
       </DialogPrimitive.Content>
     </DialogPortal>
   );
@@ -129,6 +170,7 @@ function DialogDescription({
 }
 
 export {
+  useSurfaceMotion,
   Dialog,
   DialogClose,
   DialogContent,

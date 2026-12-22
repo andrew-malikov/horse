@@ -5,6 +5,21 @@ Feature: Browse and organize channels
     When I show the "Channels" list
     Then I see the channel "design"
 
+  Scenario: Remember whether to show muted channels
+    Given the app is open
+    When I show the "Channels" list
+    And I run the channel action "Mute channel" for "design"
+    Then "design" has the channel status "Muted. 2 unread mentions"
+    When I click "Unmuted channels only"
+    And I reload the app
+    And I show the "Channels" list
+    Then I see the channel "agents"
+    And I do not see the channel "design"
+    When I click "Unmuted channels only"
+    And I reload the app
+    And I show the "Channels" list
+    Then I see the channel "design"
+
   Scenario: Rearranging channels survives a reload
     Given the app is open
     When I show the "Channels" list

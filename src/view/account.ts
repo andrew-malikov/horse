@@ -41,6 +41,7 @@ export const defaults: Settings = {
   debug: false,
   collapsed: [],
   collapsedChannelCategories: [],
+  unmutedChannelsOnly: false,
   channelOrder: [],
   hidden: [],
   hideEmpty: false,

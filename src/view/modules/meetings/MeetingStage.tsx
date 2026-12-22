@@ -874,7 +874,7 @@ export function MeetingStage({
             {focus && (
               <aside
                 aria-label="Participant videos"
-                className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
+                className="scroll-fade flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
               >
                 {grid.map((person) => {
                   const card = tile(person);

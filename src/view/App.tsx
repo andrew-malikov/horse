@@ -291,7 +291,7 @@ function Layout({ backend }: { backend: Backend }) {
                 <div className="electrobun-webkit-app-region-no-drag mr-2 ml-auto flex items-center gap-1">
                   {account && (
                     <TodayMeetings
-                      hidden={!showConversation}
+                      hidden={!showConversation && !mailPage}
                       key={account}
                       account={account}
                       calendarEvents={backend.calendarEvents}

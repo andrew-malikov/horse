@@ -214,6 +214,7 @@ export function openStore(path: string, secrets = Bun.secrets) {
       debug: get("debug") === "true",
       collapsed: spaceIds("collapsed"),
       collapsedChannelCategories: JSON.parse(get("collapsedChannelCategories") ?? "[]"),
+      unmutedChannelsOnly: get("unmutedChannelsOnly") === "true",
       channelOrder: JSON.parse(get("channelOrder") ?? "[]"),
       hidden: spaceIds("hidden"),
       reopenOnMentionsOnly: get("reopenOnMentionsOnly") !== "false",

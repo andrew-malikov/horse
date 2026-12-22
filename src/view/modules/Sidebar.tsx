@@ -139,7 +139,6 @@ export function Sidebar({
     for (const threadId of items) send({ type: "place", threadId, place: { space, settled } });
     select(null);
   };
-  const [unmuted, setUnmuted] = useState(false);
   const [channelQuery, setChannelQuery] = useState("");
   const list = mail ? "mail" : calendar ? "calendar" : meet ? "meet" : previous;
   const connected = AppActor.useSelector((s) => s.matches("ready"));
@@ -307,8 +306,6 @@ export function Sidebar({
         {list === "channels" && (
           <ChannelList
             setChannelMuted={backend.setChannelMuted}
-            unmuted={unmuted}
-            setUnmuted={setUnmuted}
             query={channelQuery}
             setQuery={setChannelQuery}
           />

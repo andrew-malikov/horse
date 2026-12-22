@@ -528,7 +528,7 @@ function Replies({
             onPointerDownOutside={(event) => {
               if (!pane.contains(event.target as Node)) event.preventDefault();
             }}
-            className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007] data-[state=open]:duration-200 motion-reduce:animate-none"
+            className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007]"
           >
             <SheetHeader className="flex-row items-center justify-between px-5 py-2">
               <SheetTitle className="mr-auto">Thread</SheetTitle>

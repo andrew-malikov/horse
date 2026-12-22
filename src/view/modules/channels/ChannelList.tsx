@@ -51,17 +51,14 @@ export function ChannelList({
   setChannelMuted,
   query,
   setQuery,
-  unmuted,
-  setUnmuted,
 }: Pick<Backend, "setChannelMuted"> & {
-  unmuted: boolean;
-  setUnmuted: (value: boolean) => void;
   query: string;
   setQuery: (query: string) => void;
 }) {
   const { selection, select, toggleItem } = useSelection();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const unmuted = AppActor.useSelector((s) => s.context.settings.unmutedChannelsOnly);
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsedChannelCategories);
   const source = AppActor.useSelector((s) => s.context.channels);
   const order = AppActor.useSelector((s) => s.context.settings.channelOrder);
@@ -170,7 +167,9 @@ export function ChannelList({
           aria-pressed={unmuted}
           aria-label="Unmuted channels only"
           title={unmuted ? "Show all channels" : "Show unmuted channels only"}
-          onClick={() => setUnmuted(!unmuted)}
+          onClick={() =>
+            send({ type: "preferences", preferences: { unmutedChannelsOnly: !unmuted } })
+          }
         >
           <Bell />
         </Button>

@@ -461,7 +461,7 @@ function QuoteLink({
         {feedback === "Thread still unavailable" ? (
           <span
             aria-hidden="true"
-            className="inline-block leading-none motion-safe:animate-bounce motion-safe:[animation-duration:400ms] motion-safe:[animation-iteration-count:1]"
+            className="inline-block leading-none motion-safe:animate-feedback"
           >
             😢
           </span>

@@ -65,6 +65,18 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+@theme {
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-feedback: feedback 240ms var(--default-transition-timing-function);
+
+  @keyframes feedback {
+    from {
+      translate: 0 0.2em;
+      scale: 0.85;
+    }
+  }
+}
+
 @theme inline {
   --font-sans: "Inter Variable", "Helvetica Neue", sans-serif;
   --font-mono: "MonaspiceAr Nerd Font Mono", ui-monospace, monospace;
@@ -103,6 +115,43 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/* Radix waits for a distinct exit animation before unmounting. */
+@keyframes surface-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+}
+
+@keyframes surface-out {
+  to {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+}
+
+@layer components {
+  .surface-motion {
+    animation: surface-in 180ms var(--default-transition-timing-function);
+  }
+
+  .surface-motion[data-state="closed"] {
+    animation: surface-out 110ms ease-in;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0s !important;
+  }
+
+  .surface-motion,
+  .animate-spin,
+  .animate-pulse {
+    animation: none;
   }
 }
 

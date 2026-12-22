@@ -1,14 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { motion } from "motion/react";
+import { Dialog as Sheet, DialogPortal, DialogOverlay, useSurfaceMotion } from "./dialog";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 import { XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
-
-function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />;
-}
 
 function SheetTrigger({ ...props }: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
   return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />;
@@ -18,25 +16,12 @@ function SheetClose({ ...props }: React.ComponentProps<typeof SheetPrimitive.Clo
   return <SheetPrimitive.Close data-slot="sheet-close" {...props} />;
 }
 
-function SheetPortal({ ...props }: React.ComponentProps<typeof SheetPrimitive.Portal>) {
-  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />;
-}
-
-function SheetOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Overlay>) {
-  return (
-    <SheetPrimitive.Overlay
-      data-slot="sheet-overlay"
-      className={cn(
-        "fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
+const offset = {
+  right: { x: "100%" },
+  left: { x: "-100%" },
+  top: { y: "-100%" },
+  bottom: { y: "100%" },
+};
 
 function SheetContent({
   className,
@@ -46,44 +31,45 @@ function SheetContent({
   showCloseButton = true,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
-  container?: React.ComponentProps<typeof SheetPortal>["container"];
+  container?: React.ComponentProps<typeof DialogPortal>["container"];
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
 }) {
+  const slide = useSurfaceMotion(offset[side], { x: "0%", y: "0%" }, true);
   return (
-    <SheetPortal container={container}>
-      <SheetOverlay />
+    <DialogPortal container={container}>
+      <DialogOverlay sheet />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
-          side === "right" &&
-            "inset-y-0 right-0 h-full w-3/4 border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
+          "fixed z-50 flex flex-col gap-4 bg-background shadow-lg",
+          side === "right" && "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm",
           side === "left" &&
-            "inset-y-10 left-0 w-3/4 rounded-r-xl border-y border-r bg-sidebar text-sidebar-foreground data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
-          side === "top" &&
-            "inset-x-0 top-0 h-auto border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
-          side === "bottom" &&
-            "inset-x-0 bottom-0 h-auto border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+            "inset-y-10 left-0 w-3/4 rounded-r-xl border-y border-r bg-sidebar text-sidebar-foreground sm:max-w-sm",
+          side === "top" && "inset-x-0 top-0 h-auto border-b",
+          side === "bottom" && "inset-x-0 bottom-0 h-auto border-t",
           className,
         )}
         {...props}
+        asChild
       >
-        {children}
-        {showCloseButton && (
-          <SheetPrimitive.Close asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="absolute top-3 right-3 text-muted-foreground"
-              aria-label="Close"
-            >
-              <XIcon />
-            </Button>
-          </SheetPrimitive.Close>
-        )}
+        <motion.div {...slide}>
+          {children}
+          {showCloseButton && (
+            <SheetPrimitive.Close asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="absolute top-3 right-3 text-muted-foreground"
+                aria-label="Close"
+              >
+                <XIcon />
+              </Button>
+            </SheetPrimitive.Close>
+          )}
+        </motion.div>
       </SheetPrimitive.Content>
-    </SheetPortal>
+    </DialogPortal>
   );
 }
 

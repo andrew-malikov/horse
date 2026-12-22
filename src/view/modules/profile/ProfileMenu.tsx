@@ -153,7 +153,7 @@ export function CustomStatusButton() {
         <Button
           variant="ghost"
           size="icon-sm"
-          className="bg-muted text-muted-foreground hover:text-foreground data-[state=open]:text-foreground -mr-3 h-6 w-10 translate-x-1.5 rounded-l-full rounded-r-none pr-2 transition-transform duration-200 ease-out group-hover/profile:translate-x-0 group-focus-within/profile:translate-x-0 data-[state=open]:translate-x-0 motion-reduce:transition-none"
+          className="bg-muted text-muted-foreground hover:text-foreground data-[state=open]:text-foreground -mr-3 h-6 w-10 translate-x-1.5 rounded-l-full rounded-r-none pr-2 transition-transform duration-200 group-hover/profile:translate-x-0 group-focus-within/profile:translate-x-0 data-[state=open]:translate-x-0"
           aria-label={label}
           title={statusOpen ? undefined : me.customStatus?.text || undefined}
         >

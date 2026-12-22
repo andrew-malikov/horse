@@ -37,6 +37,7 @@
     "lib-jitsi-meet": "https://github.com/jitsi/lib-jitsi-meet/releases/download/v2282.0.0+4233135f/lib-jitsi-meet.tgz",
     "lucide-react": "^1.78.0",
     "mdast-util-find-and-replace": "^3.0.5",
+    "motion": "^15.0.3",
     "node-emoji": "^2.2.0",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
