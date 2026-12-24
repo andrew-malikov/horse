@@ -6,29 +6,30 @@ function isStatus(value: string | undefined): value is Status {
   return value === "online" || value === "away" || value === "dnd" || value === "offline";
 }
 
-export function directPresence(
+export function userPresence(
   client: Pick<Client4, "getStatusesByIds">,
   publish: (statuses: Record<string, Status>) => void,
 ) {
-  let contacts = new Map<string, string>();
+  let tracked = new Set<string>();
   const statuses = new Map<string, Status>();
-  let pending: Set<string> | undefined;
   let closed = false;
 
   function update(user: string | undefined, status: string | undefined) {
     if (!user || !isStatus(status)) return;
     // A socket event wins over a snapshot already in flight, even if the value is unchanged.
-    pending?.delete(user);
-    const channel = contacts.get(user);
-    if (!channel || statuses.get(channel) === status) return;
-    statuses.set(channel, status);
+    pending.delete(user);
+    if (!tracked.has(user) || statuses.get(user) === status) return;
+    statuses.set(user, status);
     publish(Object.fromEntries(statuses));
   }
 
-  async function refresh() {
-    if (closed || pending || !contacts.size) return;
-    const ids = [...contacts.keys()];
-    pending = new Set(ids);
+  const pending = new Map<string, symbol>();
+  async function refresh(users = tracked) {
+    if (closed) return;
+    const ids = [...users].filter((id) => !pending.has(id));
+    if (!ids.length) return;
+    const request = Symbol();
+    for (const id of ids) pending.set(id, request);
     const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) =>
       ids.slice(i * 100, (i + 1) * 100),
     );
@@ -39,35 +40,37 @@ export function directPresence(
           if (closed) return;
           const byUser = new Map(rows.map((row) => [row.user_id, row.status]));
           for (const user of batch) {
-            const channel = contacts.get(user);
             const status = byUser.get(user) ?? "offline";
-            if (channel && pending?.has(user) && isStatus(status)) statuses.set(channel, status);
+            if (tracked.has(user) && pending.get(user) === request && isStatus(status))
+              statuses.set(user, status);
           }
         } catch (error) {
-          log.debug("mattermost", "refresh direct message statuses", { error });
+          log.debug("mattermost", "refresh user statuses", { error });
+        } finally {
+          for (const user of batch) if (pending.get(user) === request) pending.delete(user);
         }
       }),
     );
-    pending = undefined;
     if (!closed) publish(Object.fromEntries(statuses));
   }
 
   const timer = setInterval(refresh, 60_000);
   return {
-    track(next: Map<string, string>) {
+    track(next: Set<string>) {
       if (closed) return;
-      const added = [...next.keys()].some((user) => !contacts.has(user));
-      contacts = next;
-      const channels = new Set(next.values());
-      for (const id of statuses.keys()) if (!channels.has(id)) statuses.delete(id);
-      if (added) void refresh();
+      const added = new Set([...next].filter((id) => !tracked.has(id)));
+      tracked = next;
+      const size = statuses.size;
+      for (const id of statuses.keys()) if (!tracked.has(id)) statuses.delete(id);
+      if (size !== statuses.size) publish(Object.fromEntries(statuses));
+      void refresh(added);
     },
     update,
     refresh,
     close() {
       closed = true;
       clearInterval(timer);
-      contacts.clear();
+      tracked.clear();
     },
   };
 }

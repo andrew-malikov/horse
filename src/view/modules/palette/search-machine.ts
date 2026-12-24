@@ -291,28 +291,29 @@ function searchSuggestions({ completion, valueRequest, loadedValues }: Context) 
       suggestions = [];
   }
 
-  return { suggestions, suggestionHeading, values };
+  let filterStatus: string | undefined;
+  if (valueRequest && values === undefined) filterStatus = "Loading suggestions…";
+  else if (values === null) filterStatus = "Suggestions couldn’t be loaded.";
+  else if (!suggestions.length) {
+    if (completion?.kind === "keyword") filterStatus = "No matching filters.";
+    else filterStatus = valueRequest ? "Enter a filter value." : "Enter a date as YYYY-MM-DD.";
+  }
+  return { suggestions, suggestionHeading, filterStatus };
 }
 
 export function searchView(snapshot: SnapshotFrom<typeof searchMachine>) {
-  const { input, query, scope, terms, completion, valueRequest, mode, settled } = snapshot.context;
-  const { suggestions, suggestionHeading, values } = searchSuggestions(snapshot.context);
+  const { input, query, scope, terms, mode, settled } = snapshot.context;
+  const { suggestions, suggestionHeading, filterStatus } = searchSuggestions(snapshot.context);
   const response = mode === "search" && settled?.query === query ? settled.response : undefined;
-  const results = response && response !== "error" ? response.results : [];
+  const { results = [], more } = response && response !== "error" ? response : {};
   const pending =
     !response &&
     (snapshot.matches({ search: "debouncing" }) || snapshot.matches({ search: "loading" }));
   const busy = pending && !suggestions.length;
   let status: string | undefined;
   if (mode === "empty") status = "Type : to see search filters.";
-  else if (mode === "filter") {
-    if (valueRequest && values === undefined) status = "Loading suggestions…";
-    else if (values === null) status = "Suggestions couldn’t be loaded.";
-    else if (!suggestions.length) {
-      if (completion?.kind === "keyword") status = "No matching filters.";
-      else status = valueRequest ? "Enter a filter value." : "Enter a date as YYYY-MM-DD.";
-    }
-  } else if (mode === "directory")
+  else if (mode === "filter") status = filterStatus;
+  else if (mode === "directory")
     status = scope === ":user" ? "Type a name or username." : "Type a channel name.";
   else if (busy) status = "Searching…";
   else if (response === "error") status = "Mattermost search failed.";
@@ -320,11 +321,11 @@ export function searchView(snapshot: SnapshotFrom<typeof searchMachine>) {
   else if (snapshot.context.page) status = "Loading more…";
   else if (response?.incomplete) status = "Some search results couldn’t be loaded.";
   else if (response?.limited) status = "Server result limit reached. Refine your search.";
-  else if (!pending && !response?.more?.length && results.length === 0 && !suggestions.length)
+  else if (!pending && !more?.length && results.length === 0 && !suggestions.length)
     status = "No results.";
 
   return {
-    more: response && response !== "error" ? response.more : undefined,
+    more,
     input,
     terms,
     results,

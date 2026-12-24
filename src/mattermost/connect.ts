@@ -56,7 +56,7 @@ import type { Filed, openStore, Stored } from "../bun/store";
 import { isSystemPost, postReader, visiblePost } from "./posts";
 import { liveUpdates } from "./live-updates";
 import { createClient, plainFetch } from "./session";
-import { directPresence } from "./presence";
+import { userPresence } from "./presence";
 import { directory, fullName, userStatus } from "./directory";
 
 const pageSize = 30;
@@ -214,6 +214,7 @@ export async function connectMattermost(
       log.error("mattermost", "sent post details", { error });
       return {
         id: sent.id,
+        authorId: me.id,
         user: fullName(me),
         avatar: await avatar(me.id),
         username: me.username,
@@ -649,8 +650,18 @@ export async function connectMattermost(
       await typing.start(id, data.user_id);
   }
 
-  let contacts = new Map<string, string>();
-  const presence = onPresence && directPresence(client, onPresence);
+  let contacts = new Set<string>();
+  let authors: string[] = [];
+  const presence = onPresence && userPresence(client, onPresence);
+  function userUpdated(raw: unknown) {
+    const user: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (user && typeof user === "object" && "id" in user && typeof user.id === "string") {
+      userById.invalidate(user.id);
+      username.invalidate(user.id);
+      if (contacts.has(user.id)) updates.channelsChanged();
+    }
+  }
+
   const updates = liveUpdates(url, token, {
     connect: (socketUrl) => openSocket(socketUrl, session.headers()),
     refreshSession() {
@@ -679,12 +690,7 @@ export async function connectMattermost(
       if (event === "status_change") {
         presence?.update(data.user_id, data.status);
       } else if (event === "user_updated" && data.user) {
-        const user: unknown = typeof data.user === "string" ? JSON.parse(data.user) : data.user;
-        if (user && typeof user === "object" && "id" in user && typeof user.id === "string") {
-          userById.invalidate(user.id);
-          username.invalidate(user.id);
-          if (contacts.has(user.id)) updates.channelsChanged();
-        }
+        userUpdated(data.user);
       } else if (event === "typing") {
         await startedTyping(data, broadcastChannel);
       } else if (event === "open_dialog") {
@@ -1117,10 +1123,8 @@ export async function connectMattermost(
         Promise.all(teams.map((team) => client.getChannelCategories(me.id, team.id))),
         Promise.all(teamIds.map((teamId) => client.getMyChannelMembers(teamId))),
       ]);
-      contacts = new Map(
-        unique.filter((c) => c.type === "D").map((c) => [otherUser(c.name), c.id]),
-      );
-      presence?.track(contacts);
+      contacts = new Set(unique.filter((c) => c.type === "D").map((c) => otherUser(c.name)));
+      presence?.track(new Set([...contacts, ...authors]));
       const byChannel = new Map(memberships.flat().map((member) => [member.channel_id, member]));
       const replies = store.threadMentions();
       const interactions = store.channelInteractions();
@@ -1128,6 +1132,7 @@ export async function connectMattermost(
         unique.map(async (item) => {
           const member = byChannel.get(item.id);
           return Object.assign(await toChannel(item), {
+            contactId: item.type === "D" ? otherUser(item.name) : undefined,
             customStatus:
               item.type === "D" ? await statusOf(await userById(otherUser(item.name))) : undefined,
             slug: item.type === "O" || item.type === "P" ? item.name : undefined,
@@ -1188,6 +1193,10 @@ export async function connectMattermost(
         ),
         cursor: order.length === pageSize ? page[0]!.id : undefined,
       };
+    },
+    trackAuthors: (ids: string[]) => {
+      authors = ids;
+      presence?.track(new Set([...contacts, ...authors]));
     },
     latestReply: async (id: string) => {
       const { posts } = await client.getPaginatedPostThread(id, { direction: "up", perPage: 2 });

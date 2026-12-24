@@ -116,6 +116,7 @@ export type HorseRPC = {
       savedIds: { params: void; response: string[] };
       setSaved: { params: SaveMessages; response: void };
       savedMessages: { params: { offset: number }; response: SavedMessagePage };
+      trackAuthors: { params: string[]; response: void };
       latestReply: { params: string; response: string };
       /** The thread's newest messages, or the ones before `cursor`. */
       messages: {

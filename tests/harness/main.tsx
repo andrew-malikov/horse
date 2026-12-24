@@ -145,6 +145,7 @@ const app = (
       savedIds: () => window.horseSavedIds(),
       setSaved: (params) => window.horseSetSaved(params),
       savedMessages: (offset) => window.horseSavedMessages(offset),
+      watchAuthor: () => () => {},
       latestReply: (id) => window.horseLatestReply(id),
       messages: (p) => window.horseMessages(p),
       resolveLink: (href) => window.horseResolveLink(href),

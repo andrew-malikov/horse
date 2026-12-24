@@ -75,6 +75,16 @@ if (isPip) {
   }, 10_000);
 }
 
+// Batch mounted avatars across panes and repeated posts into one presence subscription.
+const authors = new Map<string, number>();
+let pendingAuthors: ReturnType<typeof setTimeout> | undefined;
+function syncAuthors() {
+  clearTimeout(pendingAuthors);
+  pendingAuthors = setTimeout(() => {
+    void rpc.request.trackAuthors([...authors.keys()]).catch(console.error);
+  }, 100);
+}
+
 const app = (
   <App
     backend={{
@@ -115,6 +125,18 @@ const app = (
       savedIds: () => rpc.request.savedIds(),
       setSaved: (params) => rpc.request.setSaved(params),
       savedMessages: (offset) => rpc.request.savedMessages({ offset }),
+      watchAuthor: (id) => {
+        if (!authors.has(id)) syncAuthors();
+        authors.set(id, (authors.get(id) ?? 0) + 1);
+        return () => {
+          const remaining = authors.get(id)! - 1;
+          if (remaining) authors.set(id, remaining);
+          else {
+            authors.delete(id);
+            syncAuthors();
+          }
+        };
+      },
       latestReply: (id) => rpc.request.latestReply(id),
       messages: (params) => rpc.request.messages(params),
       resolveLink: (href) => rpc.request.resolveLink(href),

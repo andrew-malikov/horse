@@ -240,6 +240,8 @@ Then("I can join {string} from its details", async ({ page }, title: string) => 
   const details = page.getByRole("dialog", { name: title });
   await expect(details.getByRole("link", { name: "Join meeting" })).toBeVisible();
   await page.keyboard.press("Escape");
+  const timeline = page.getByRole("region", { name: "Today's calendar" });
+  await expect(timeline.getByRole("button", { name: title })).toBeFocused();
 });
 
 When("I choose {string} on today's timeline with the keyboard", async ({ page }, time: string) => {
@@ -254,8 +256,10 @@ When("I move the meeting start to {string}", async ({ page }, time: string) => {
   const [hour, minute] = time.split(":");
   await page.getByRole("combobox", { name: "Hour" }).click();
   await page.getByRole("option", { name: hour, exact: true }).click();
-  await page.getByRole("combobox", { name: "Minute" }).click();
+  const minutes = page.getByRole("combobox", { name: "Minute" });
+  await minutes.click();
   await page.getByRole("option", { name: minute, exact: true }).click();
+  await expect(minutes).toBeFocused();
   await page.keyboard.press("Escape");
 });
 

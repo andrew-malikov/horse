@@ -187,3 +187,11 @@ Feature: Browse and organize channels
     Then the conversation title includes the link "Board" to "https://example.com/board"
     When I set the window width to 1600
     Then the conversation title includes the link "Board" to "https://example.com/board"
+
+  Scenario: Reorder channel categories with the keyboard
+    Given the app is open
+    When I show the "Channels" list
+    And I move the "Direct Messages" category up with the keyboard
+    Then the first channel category is "Direct Messages"
+    When I move the "Direct Messages" category down with the keyboard
+    Then the first channel category is "Channels"

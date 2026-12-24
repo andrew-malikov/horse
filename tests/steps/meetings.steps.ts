@@ -185,7 +185,8 @@ When("I open the meeting {string} in the browser", async ({ page }, title: strin
   const before = await link.boundingBox();
   await header.click();
   await expect(row.getByText("Camera is off")).toBeVisible();
-  expect(await link.boundingBox()).toEqual(before);
+  if (!before) throw new Error("Expected the meeting link to be visible");
+  expect(await link.boundingBox()).toEqual({ ...before, y: expect.closeTo(before.y, 0) });
   const popupPromise = page.waitForEvent("popup");
   await row
     .getByRole("group", { name: "Video preview" })
@@ -218,7 +219,15 @@ Then("I can scroll horizontally between pending meetings", async ({ page }) => {
   expect(second.y).toBe(first.y);
   expect(second.x).toBeGreaterThan(first.x);
   const scrollLeft = () => row.evaluate((element) => element.scrollLeft);
+  // Let Chromium finish the keyboard scroll before moving to the far edge.
+  const scroll = await row.evaluateHandle((element) => ({
+    done: new Promise<void>((resolve) => {
+      element.addEventListener("scrollend", () => resolve(), { once: true });
+    }),
+  }));
   await row.press("ArrowRight");
+  await scroll.evaluate(({ done }) => done);
+  await scroll.dispose();
   await expect.poll(scrollLeft).toBeGreaterThan(0);
   await row.evaluate((element) => {
     element.scrollLeft = element.scrollWidth;

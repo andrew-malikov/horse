@@ -9,7 +9,9 @@ export function ChannelAvatar({
   channel: ListedChannel;
   large?: boolean;
 }) {
-  const status = AppActor.useSelector((s) => s.context.presence[channel.id]);
+  const status = AppActor.useSelector(
+    (s) => channel.contactId && s.context.presence[channel.contactId],
+  );
   const className = large ? "size-9 shrink-0" : "size-[18px] text-[10px]";
   if (!status) return <Avatar name={channel.name} src={channel.avatar} className={className} />;
   return (

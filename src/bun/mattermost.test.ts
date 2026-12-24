@@ -132,6 +132,7 @@ it("reports unavailable previews and resolves links on the connected server", as
   const notified = Promise.withResolvers<void>();
   const delivered = Promise.withResolvers<import("@domain/thread").Message>();
   let changed = Promise.withResolvers<string[]>();
+  const colleague = { id: "someone", username: "someone", first_name: "Sam" };
   const user = { id: "me", username: "me" };
   const meeting = "https://chatzone.o3t.ru/meet/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
   const reply = {
@@ -169,6 +170,8 @@ it("reports unavailable previews and resolves links on the connected server", as
       if (url.pathname.startsWith("/api/v4/posts/"))
         requested.push(url.pathname.split("/").at(-1)!);
       switch (url.pathname) {
+        case "/api/v4/users/someone":
+          return json(colleague);
         case "/api/v4/users/me":
           return json(user);
         case "/api/v4/users/me/teams":
@@ -404,6 +407,10 @@ it("reports unavailable previews and resolves links on the connected server", as
     expect(await preview()).toMatchObject({ text: "Edited here" });
 
     changed = Promise.withResolvers();
+    notify("reaction_added", reply, { reaction: JSON.stringify({ post_id: longer }) });
+    expect(await changed.promise).toContain("root");
+
+    changed = Promise.withResolvers();
     reply.message = "Edited elsewhere";
     notify("post_edited");
     expect(await changed.promise).toContain("quote");
@@ -417,7 +424,9 @@ it("reports unavailable previews and resolves links on the connected server", as
 
     notify("typing", undefined, { parent_id: "root", user_id: "me" });
     notify("typing", undefined, { parent_id: "root", user_id: "someone" });
-    expect(await typing.promise).toEqual({ root: ["Someone"] });
+    expect(await typing.promise).toEqual({ root: ["Sam"] });
+    colleague.first_name = "Alex";
+    notify("user_updated", undefined, { user: JSON.stringify(colleague) });
     const incoming = { ...reply, user_id: "someone", root_id: "", create_at: 30 };
     notify("posted", { ...incoming, id: "noise", channel_id: "public" });
     notify("posted", { ...incoming, id: "mention", channel_id: "team" }, { mentions: '["me"]' });
@@ -432,8 +441,8 @@ it("reports unavailable previews and resolves links on the connected server", as
     });
     await notified.promise;
     expect(notifications.sort((a, b) => a.kind.localeCompare(b.kind))).toMatchObject([
-      { kind: "direct", conversationId: "direct", sender: "Someone" },
-      { kind: "mention", conversationId: "team", sender: "Someone" },
+      { kind: "direct", conversationId: "direct", sender: "Alex" },
+      { kind: "mention", conversationId: "team", sender: "Alex" },
     ]);
     const account = database.account(JSON.stringify([origin, user.id]));
     expect(Object.fromEntries(account.channelInteractions())).toEqual({

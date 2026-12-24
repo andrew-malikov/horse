@@ -17,6 +17,7 @@ export type MessageNotification = {
 };
 
 export type Message = {
+  readonly authorId?: string;
   readonly priority?: Reply["priority"];
   readonly id: string;
   readonly channelId?: string;
@@ -230,6 +231,7 @@ export type Category = {
 };
 
 export type ListedChannel = Channel & {
+  readonly contactId?: string;
   readonly customStatus?: CustomStatus;
   readonly slug?: string;
   readonly kind?: string;

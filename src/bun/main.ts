@@ -192,6 +192,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       savedIds: async () => (await mattermost()).savedIds(),
       setSaved: async (params) => (await mattermost()).setSaved(params),
       savedMessages: async ({ offset }) => (await mattermost()).savedMessages(offset),
+      trackAuthors: async (ids) => (await mattermost()).trackAuthors(ids),
       latestReply: async (id) => (await mattermost()).latestReply(id),
       messages: async ({ threadId, cursor }) => (await mattermost()).messages(threadId, cursor),
       requestScreenAccess: async () => {

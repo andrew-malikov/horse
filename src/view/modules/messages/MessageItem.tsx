@@ -3,7 +3,7 @@ import { hasProvider } from "@domain/settings";
 import type { Message } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { MessageSquare } from "lucide-react";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AppActor, isPending } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
 import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
@@ -14,7 +14,8 @@ import { AgentPanel, AgentToggle } from "../agent/AgentPanel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/tooltip";
 import { cn } from "@view/lib/tw";
 
-import { Avatar } from "./Avatar";
+import { useConversationServices } from "@view/backend";
+import { Avatar, StatusDot } from "./Avatar";
 import { bubbleReactions, formatTime, messageBodyLimit } from "./format";
 import { AuthorStatus } from "./AuthorStatus";
 import { Markdown, MarkdownPreview } from "./Markdown";
@@ -47,6 +48,11 @@ export function MessageItem({
   onReply,
 }: MessageItemProps & { replyCount?: number; onReply?: () => void }) {
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings)) && !!onExpand;
+  const author = !grouped && !m.bot && m.username ? m.authorId : undefined;
+  const { watchAuthor } = useConversationServices();
+  useEffect(() => (author ? watchAuthor(author) : undefined), [author, watchAuthor]);
+  const presence = AppActor.useSelector((s) => (author ? s.context.presence[author] : undefined));
+  const availability = presence === "dnd" ? "Do not disturb" : presence;
   const replies = replyCount !== undefined;
   const count = replyCount ?? 0;
   // Only this message's agent conversation, so asks elsewhere don't re-render it.
@@ -102,16 +108,29 @@ export function MessageItem({
               type="button"
               aria-label={`Show user card for ${m.user}`}
               tabIndex={-1}
-              className="self-start"
+              title={availability}
+              className="group/portrait relative self-start"
             >
               <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
+              {presence && (
+                <StatusDot
+                  status={presence}
+                  className={cn(
+                    "ring-background absolute -right-px -bottom-px size-1.5 ring-[1.5px]",
+                    "group-hover/portrait:opacity-100 group-has-[[data-author]:focus-visible]/message:opacity-100",
+                    "motion-safe:transition-[scale,opacity] motion-safe:duration-150 motion-safe:ease-[cubic-bezier(0.2,1.8,0.4,1)]",
+                    "motion-safe:group-hover/portrait:scale-125 motion-safe:group-has-[[data-author]:focus-visible]/message:scale-125",
+                    presence === "offline" ? "border opacity-0" : "opacity-60",
+                  )}
+                />
+              )}
             </button>
           </QuickLook>
         )}
         <div>
           {!grouped ? (
             <div className="text-muted-foreground flex min-h-6 items-center gap-1.5 text-xs">
-              <MessageAuthor message={m} />
+              <MessageAuthor message={m} availability={availability} />
               {onEdit && (
                 <>
                   <MessageActions
@@ -159,7 +178,7 @@ export function MessageItem({
   );
 }
 
-function MessageAuthor({ message: m }: { message: Message }) {
+function MessageAuthor({ message: m, availability }: { message: Message; availability?: string }) {
   const status = AppActor.useSelector(({ context: { me } }) =>
     me?.username === m.username ? me.customStatus : m.customStatus,
   );
@@ -177,6 +196,8 @@ function MessageAuthor({ message: m }: { message: Message }) {
         <QuickLook handle={m.username}>
           <button
             type="button"
+            data-author=""
+            aria-label={availability ? `${m.user}, ${availability}` : undefined}
             title={m.user}
             className="text-foreground max-w-[32ch] truncate text-left text-sm font-semibold hover:underline"
           >

@@ -170,3 +170,10 @@ When("I right-click the channel {string} and choose {string}", async ({ page }, 
   await channelRow(page, name).click({ button: "right" });
   await page.evaluate((label) => window.horseSelectMenu([label]), action);
 });
+
+When(
+  /^I move the "([^"]+)" category (up|down) with the keyboard$/,
+  async ({ page }, name: string, direction: string) => {
+    await channelRow(page, name).press(direction === "up" ? "Alt+ArrowUp" : "Alt+ArrowDown");
+  },
+);

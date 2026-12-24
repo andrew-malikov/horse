@@ -333,6 +333,20 @@ function MeetingSummary({
   );
 }
 
+function visibleParticipants(
+  participants: MeetingSession["participants"],
+  speaker: string | null | undefined,
+) {
+  const visible: string[] = [];
+  for (const id of participants.keys()) {
+    visible.push(id);
+    if (visible.length === 4) break;
+  }
+  if (speaker && participants.has(speaker) && !visible.includes(speaker))
+    visible[visible.length - 1] = speaker;
+  return visible;
+}
+
 function MeetingSuggestion({
   session,
   compact = false,
@@ -345,13 +359,7 @@ function MeetingSuggestion({
   const { expanded } = session;
   const { meeting, phase, participants, error, activity } = session;
   const { speaker, unread } = useSyncExternalStore(activity.subscribe, activity.snapshot);
-  const visible: string[] = [];
-  for (const id of participants.keys()) {
-    visible.push(id);
-    if (visible.length === 4) break;
-  }
-  if (speaker && participants.has(speaker) && !visible.includes(speaker))
-    visible[visible.length - 1] = speaker;
+  const visible = visibleParticipants(participants, speaker);
   const hidden = participants.size - visible.length;
   const chatLabel = unread ? `Meeting chat · ${unread} unread` : "Meeting chat";
   const name = meetingName(meeting);

@@ -139,6 +139,7 @@ export function postReader(
       id: post.id,
       channelId: post.channel_id,
       user: fullName(author),
+      authorId: author.is_bot ? undefined : author.id,
       username: author.username,
       customStatus: await statusOf(author).catch(() => undefined),
       avatar: await avatar(post.user_id),

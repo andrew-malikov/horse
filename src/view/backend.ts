@@ -98,6 +98,7 @@ export type Backend = {
   readonly savedIds: () => Promise<string[]>;
   readonly setSaved: (params: SaveMessages) => Promise<void>;
   readonly savedMessages: (offset: number) => Promise<SavedMessagePage>;
+  readonly watchAuthor: (id: string) => () => void;
   readonly latestReply: (id: string) => Promise<string>;
   readonly messages: (params: { threadId: string; cursor?: string }) => Promise<MessagePage>;
   readonly resolveLink: (href: string) => Promise<ChatDestination>;
@@ -156,6 +157,7 @@ export type Update =
 
 export const ConversationServices = createContext<Pick<
   Backend,
+  | "watchAuthor"
   | "latestReply"
   | "searchValues"
   | "activateWindow"

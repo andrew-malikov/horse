@@ -179,3 +179,10 @@ Feature: Organize threads in spaces
     And I run the command "Settings"
     And I click "Providers"
     Then the routing model is "sonnet" for "Claude"
+
+  Scenario: Open a thread from routing activity
+    Given the app is open
+    And a channel rule routed the design thread to Imbox
+    When I click "Routing activity"
+    And I open the design thread from its routing entry
+    Then I see the message "Feels odd at first"

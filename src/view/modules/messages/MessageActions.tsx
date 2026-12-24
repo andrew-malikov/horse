@@ -86,6 +86,27 @@ export function usePostAction() {
 
 type Action = ReturnType<typeof usePostAction>;
 
+function useMessageLink(message: Message) {
+  const thread = useContext(ThreadEditor);
+  const postLink = usePostLink();
+  const link = !message.ephemeral && postLink(message.id, message.channelId);
+  const replyWithLink: MessageAction | undefined =
+    thread && link
+      ? {
+          label: "Reply with message link",
+          icon: Reply,
+          moveFocus: true,
+          run: () => {
+            const editor = thread.current;
+            if (!editor?.isEditable()) return;
+            editor.update(() => $prependLink(link), { discrete: true });
+            editor.focus();
+          },
+        }
+      : undefined;
+  return { link, replyWithLink };
+}
+
 export function MessageActions({
   message,
   action,
@@ -120,23 +141,7 @@ export function MessageActions({
   const menu = joined ?? editMenu;
   const movingFocus = useRef(false);
 
-  const thread = useContext(ThreadEditor);
-  const postLink = usePostLink();
-  const link = !message.ephemeral && postLink(message.id, message.channelId);
-  const replyWithLink =
-    thread && link
-      ? {
-          label: "Reply with message link",
-          icon: Reply,
-          moveFocus: true,
-          run: () => {
-            const editor = thread.current;
-            if (!editor?.isEditable()) return;
-            editor.update(() => $prependLink(link), { discrete: true });
-            editor.focus();
-          },
-        }
-      : undefined;
+  const { link, replyWithLink } = useMessageLink(message);
   const primary: MessageAction[] = [];
   if (replyWithLink) primary.push(replyWithLink);
   if (onReply)

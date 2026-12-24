@@ -1,5 +1,5 @@
 import { AtSign, Bell, CalendarPlus, Mail, MessageCircle, MessagesSquare } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MarkdownPreview } from "./modules/messages/Markdown";
 import { useTextEmojis } from "./modules/messages/useTextEmojis";
 import { AppActor } from "./app-machine";
@@ -43,6 +43,7 @@ function NotificationText({ text }: { text: string }) {
 export function Notifications() {
   const { send } = AppActor.useActorRef();
   const items = AppActor.useSelector((s) => s.context.notices);
+  const openingMessage = useRef(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!items.length) return;
@@ -54,6 +55,7 @@ export function Notifications() {
     <Popover
       open={open}
       onOpenChange={(value) => {
+        openingMessage.current = false;
         setOpen(value);
         if (!value) send({ type: "notificationsSeen" });
       }}
@@ -73,6 +75,9 @@ export function Notifications() {
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        onCloseAutoFocus={(event) => {
+          if (openingMessage.current) event.preventDefault();
+        }}
         side="bottom"
         align="end"
         aria-label="Notifications"
@@ -106,6 +111,7 @@ export function Notifications() {
                     type="button"
                     className="hover:bg-accent focus-visible:bg-accent flex w-full gap-3 px-4 py-3 text-left text-sm outline-none"
                     onClick={() => {
+                      openingMessage.current = "postId" in item;
                       setOpen(false);
                       send({ type: "notificationsSeen" });
                       if (item.kind === "mail") send({ type: "openMail", mailId: item.id });

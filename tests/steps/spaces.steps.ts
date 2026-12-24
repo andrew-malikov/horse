@@ -303,3 +303,23 @@ Then("{string} precedes {string} in spaces", async ({ page }, first: string, sec
 When("I Shift-click {string} in Spaces", async ({ page }, text) => {
   await threadButton(page, text).click({ modifiers: ["Shift"] });
 });
+
+Given("a channel rule routed the design thread to Imbox", async ({ page }) => {
+  await page.evaluate(() => {
+    const event = {
+      id: 1,
+      at: Date.now(),
+      threadId: "e".repeat(26),
+      title: "Design discussion",
+      status: "rule",
+      space: "imbox",
+    };
+    window.dispatchEvent(new CustomEvent("horse:update", { detail: { type: "routing", event } }));
+  });
+});
+
+When("I open the design thread from its routing entry", async ({ page }) => {
+  await page
+    .getByRole("button", { name: /Design discussion.*Guest → Imbox · Channel rule/ })
+    .click();
+});

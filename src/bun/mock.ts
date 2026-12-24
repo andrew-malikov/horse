@@ -639,6 +639,8 @@ export function mockBackend(
       if (roots.length === 0) throw new Error(`No channel ${channelId}`);
       return { messages: roots };
     },
+    trackAuthors: () => {},
+    watchAuthor: () => () => {},
     latestReply: async (id: string) =>
       searchThreads()
         .find((t) => t.id === id)
