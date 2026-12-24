@@ -1,8 +1,7 @@
 import { AtSign, Bell, CalendarPlus, Mail, MessageCircle, MessagesSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MarkdownPreview } from "./modules/messages/Markdown";
-import { emojiNames, standardEmoji } from "@shared/emoji";
-import { useConversationServices } from "./backend";
+import { useTextEmojis } from "./modules/messages/useTextEmojis";
 import { AppActor } from "./app-machine";
 import { Button } from "./components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover";
@@ -37,23 +36,7 @@ function heading(item: Notice) {
 }
 
 function NotificationText({ text }: { text: string }) {
-  const { emojiImage } = useConversationServices();
-  const [emojis, setEmojis] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let active = true;
-    for (const name of emojiNames(text)) {
-      if (standardEmoji(name)) continue;
-      void emojiImage(name).then(
-        (src) => {
-          if (active && src) setEmojis((current) => ({ ...current, [name]: src }));
-        },
-        () => {},
-      );
-    }
-    return () => {
-      active = false;
-    };
-  }, [emojiImage, text]);
+  const emojis = useTextEmojis(text);
   return <MarkdownPreview text={text} emojis={emojis} />;
 }
 

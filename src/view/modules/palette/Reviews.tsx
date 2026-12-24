@@ -207,6 +207,7 @@ function PresetEditor({
   cancel: () => void;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [channelId, setChannelId] = useState(preset?.channelId ?? "");
   const template = useRef<HTMLTextAreaElement>(null);
   const destinations = channels?.filter((channel) => !channel.direct);
   return (
@@ -248,9 +249,9 @@ function PresetEditor({
               defaultValue={preset?.name}
             />
           </label>
-          <ChannelSelect destinations={destinations} selected={preset?.channelId} />
+          <ChannelSelect destinations={destinations} selected={channelId} onSelect={setChannelId} />
         </div>
-        <ReviewMentions users={users} mentions={preset?.mentions} />
+        <ReviewMentions users={users} channelId={channelId} mentions={preset?.mentions} />
         <div className="grid gap-1.5">
           <label htmlFor="review-template" className="text-xs font-medium">
             Message template
@@ -325,20 +326,22 @@ function PresetEditor({
 function ChannelSelect({
   destinations,
   selected,
+  onSelect,
 }: {
   destinations?: ListedChannel[];
-  selected?: string;
+  selected: string;
+  onSelect: (id: string) => void;
 }) {
   return (
     <label className="grid min-w-0 gap-1.5 text-xs font-medium">
       Channel
       <span className="relative min-w-0">
         <select
-          key={destinations ? "ready" : "loading"}
           className="h-9 w-full appearance-none truncate rounded-md border border-input bg-transparent pr-8 pl-3 text-sm font-normal shadow-xs outline-none invalid:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
           required
           name="channel"
-          defaultValue={destinations?.some((c) => c.id === selected) ? selected : ""}
+          onChange={(event) => onSelect(event.currentTarget.value)}
+          value={destinations?.some((c) => c.id === selected) ? selected : ""}
         >
           <option disabled value="">
             {!destinations

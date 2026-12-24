@@ -1,3 +1,5 @@
+import { connectContextMenu, selectContextMenu } from "@view/components/ui/context-menu";
+import type { NativeMenuItem } from "@shared/rpc";
 import "@view/index.css";
 
 import { createRoot } from "react-dom/client";
@@ -10,11 +12,33 @@ import type { Backend, Update } from "@view/backend";
 
 window.leaveMeetings = leaveMeetings;
 
+// Stand in for the OS menu. Only the serialized items reach the host.
+connectContextMenu((items) => {
+  window.horseMenu = structuredClone(items);
+});
+window.horseSelectMenu = (path) => {
+  let items = window.horseMenu;
+  for (const label of path) {
+    const item = items.find((entry) => entry.type !== "divider" && entry.label === label);
+    if (!item || item.type === "divider" || item.enabled === false)
+      throw new Error("Unavailable menu item: " + label);
+    if (item.action) {
+      window.horseMenu = [];
+      selectContextMenu(item.action);
+      return;
+    }
+    items = item.submenu ?? [];
+  }
+  throw new Error("Expected a menu action");
+};
+
 type Host = Omit<Backend, "subscribe">;
 
 // Playwright exposes the mock host through `page.exposeFunction`, one `horse<Name>` per call.
 declare global {
   interface Window {
+    horseMenu: NativeMenuItem[];
+    horseSelectMenu: (path: string[]) => void;
     leaveMeetings: typeof leaveMeetings;
     horseSettings: Host["settings"];
     horseSetPreferences: Host["setPreferences"];

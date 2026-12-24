@@ -1,6 +1,7 @@
+import { showContextMenu, copyItem } from "@view/components/ui/context-menu";
 import type { MessageFile } from "@domain/file";
 import { ChevronDown, ChevronRight, Play, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { Button } from "@view/components/ui/button";
 import {
   Dialog,
@@ -12,7 +13,7 @@ import {
 import { useConversationServices } from "@view/backend";
 import { CopyButton } from "../messages/CopyButton";
 import { mediaPreviewLimit } from "../messages/format";
-import { DownloadButton } from "../messages/MessageActions";
+import { DownloadButton, useDownload } from "../messages/MessageActions";
 
 async function imagePng(src: string) {
   const image = new Image();
@@ -42,9 +43,29 @@ function CopyImage({ src, name, expanded }: { src: string; name: string; expande
 export function FilePreview({ file }: { file: MessageFile }) {
   const { name, kind, src } = file;
   const [open, setOpen] = useState(true);
-  if (!src) return <DownloadButton file={file} />;
+  const download = useDownload(file);
+  const [preview, setPreview] = useState<HTMLButtonElement | null>(null);
+  const image = src && kind !== "text" && kind !== "video" ? (file.originalSrc ?? src) : undefined;
+  function show(event: React.MouseEvent) {
+    showContextMenu(event, [
+      !!src &&
+        (!open || !!preview) && {
+          label: open ? "Open preview" : "Show preview",
+          run: () => (open ? preview?.click() : setOpen(true)),
+        },
+      !!image && copyItem("Copy image", () => new ClipboardItem({ "image/png": imagePng(image) })),
+      { label: "Download", disabled: download.pending, run: download.run },
+      copyItem("Copy filename", name),
+    ]);
+  }
+  if (!src)
+    return (
+      <div onContextMenu={show}>
+        <DownloadButton download={download} file={file} />
+      </div>
+    );
   return (
-    <div className="flex max-w-full flex-col items-start gap-1">
+    <div onContextMenu={show} className="flex max-w-full flex-col items-start gap-1">
       <div className="flex max-w-full items-center gap-1">
         <Button
           variant="ghost"
@@ -60,13 +81,13 @@ export function FilePreview({ file }: { file: MessageFile }) {
         {kind !== "text" && kind !== "video" && (
           <CopyImage src={file.originalSrc ?? src} name={name} />
         )}
-        <DownloadButton file={file} iconOnly />
+        <DownloadButton download={download} file={file} iconOnly />
       </div>
       {open &&
         (kind === "video" ? (
-          <VideoPreview key={src} id={file.id} src={src} name={name} />
+          <VideoPreview trigger={setPreview} key={src} id={file.id} src={src} name={name} />
         ) : (
-          <Preview key={src} {...file} src={src} />
+          <Preview trigger={setPreview} key={src} {...file} src={src} />
         ))}
     </div>
   );
@@ -81,7 +102,17 @@ function PlayIcon() {
   );
 }
 
-function VideoPreview({ id, src, name }: { id: string; src: string; name: string }) {
+function VideoPreview({
+  id,
+  src,
+  name,
+  trigger,
+}: {
+  trigger: Ref<HTMLButtonElement>;
+  id: string;
+  src: string;
+  name: string;
+}) {
   const { videoPoster, playVideo } = useConversationServices();
   const native = videoPoster && playVideo && /\.(mp4|mov|m4v)$/i.test(name);
   const [poster, setPoster] = useState<string | null>();
@@ -97,10 +128,12 @@ function VideoPreview({ id, src, name }: { id: string; src: string; name: string
       active = false;
     };
   }, [id, native, videoPoster]);
-  if (!native || poster === null) return <Preview src={src} name={name} kind="video" />;
+  if (!native || poster === null)
+    return <Preview trigger={trigger} src={src} name={name} kind="video" />;
   if (!poster) return <p className="text-muted-foreground text-xs">Loading…</p>;
   return (
     <button
+      ref={trigger}
       type="button"
       aria-label={`View ${name}`}
       className="relative max-w-full cursor-pointer overflow-hidden rounded-md border"
@@ -132,12 +165,16 @@ async function readText(src: string, signal: AbortSignal) {
 }
 
 function Preview({
+  trigger,
   src,
   name,
   kind,
   originalSrc,
   dimensions,
-}: Pick<MessageFile, "kind" | "name" | "originalSrc" | "dimensions"> & { src: string }) {
+}: Pick<MessageFile, "kind" | "name" | "originalSrc" | "dimensions"> & {
+  src: string;
+  trigger: Ref<HTMLButtonElement>;
+}) {
   const [text, setText] = useState<string>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -156,6 +193,7 @@ function Preview({
   return (
     <Dialog>
       <DialogTrigger
+        ref={trigger}
         aria-label={`View ${name}`}
         className="relative max-w-full cursor-zoom-in overflow-hidden rounded-md border"
       >

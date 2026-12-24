@@ -104,7 +104,7 @@ function markCodeHandles(parent: Parents) {
     if ("children" in node) markCodeHandles(node);
     if (node.type !== "inlineCode") continue;
     const handle = mentionLabel.exec(node.value)?.[1];
-    if (handle && !everyone.has(handle))
+    if (handle && !everyone.has(handle.toLowerCase()))
       node.data = { hName: "span", hProperties: { dataMention: handle } };
   }
 }
@@ -128,25 +128,25 @@ const mentions = () => (tree: Root) => {
     tree,
     [
       inlineMention,
-      (match: string, handle: string) =>
-        // Not a bare text node, which would merge into the text around it.
-        !everyone.has(handle) && {
-          type: "emphasis",
-          children: [{ type: "text", value: match }],
-          data: { hName: "span", hProperties: { dataMention: handle } },
-        },
+      (match: string, handle: string) => ({
+        type: "emphasis",
+        children: [{ type: "text", value: match }],
+        data: { hName: "span", hProperties: { dataMention: handle } },
+      }),
     ],
     // Email addresses and links keep their text.
     { ignore: ["link", "linkReference"] },
   );
 };
 
-/** A mention opens a quick look; any other span stays a span. */
+const mentionStyle = "bg-primary/15 text-primary rounded px-1";
+
 const span = ({ node: _node, ...props }: ExtraProps & ComponentProps<"span">) => {
   const slug = (props as { "data-channel"?: string })["data-channel"];
   if (slug) return <ChannelLink slug={slug} />;
   const handle = (props as { "data-mention"?: string })["data-mention"];
   if (handle === undefined) return <span {...props} />;
+  if (everyone.has(handle.toLowerCase())) return <mark className={mentionStyle}>@{handle}</mark>;
   return <Mention handle={handle} />;
 };
 
@@ -192,6 +192,7 @@ function ChannelLink({ slug }: { slug: string }) {
     </button>
   );
 }
+
 function Mention({ handle }: { handle: string }) {
   const lookup = useContext(ConversationServices)?.mentionPeople;
   const [person, setPerson] = useState<MentionUser>();
@@ -212,7 +213,7 @@ function Mention({ handle }: { handle: string }) {
   }, [lookup, handle]);
   return (
     <QuickLook handle={handle}>
-      <button type="button" className="bg-primary/15 text-primary rounded px-1 hover:underline">
+      <button type="button" className={`${mentionStyle} hover:underline`}>
         {person && person.username.toLowerCase() === handle.toLowerCase() && (
           <Avatar
             name={person.name}
@@ -250,7 +251,7 @@ const QuoteLinks = createContext<
 function profileHandle(href: string | undefined, children: ReactNode) {
   // Directory links can arrive with the same handle in the label and the profile URL.
   const handle = typeof children === "string" ? mentionLabel.exec(children)?.[1] : undefined;
-  if (handle && href && !everyone.has(handle)) {
+  if (handle && href && !everyone.has(handle.toLowerCase())) {
     const url = URL.parse(href);
     if (
       url?.protocol === "https:" &&
@@ -748,11 +749,13 @@ const clipExcerpt = () => (tree: HtmlRoot) => {
 export function MarkdownPreview({
   text,
   emojis,
+  links = false,
   excerpt = false,
   searchTerms,
 }: {
   text: string;
   emojis?: Emojis;
+  links?: boolean;
   excerpt?: boolean;
   searchTerms?: readonly string[];
 }) {
@@ -765,6 +768,7 @@ export function MarkdownPreview({
       urlTransform={urlTransform}
       allowElement={(element) =>
         inline.includes(element.tagName) ||
+        (links && element.tagName === "a") ||
         element.properties.dataEmoji === true ||
         (searchTerms !== undefined && element.tagName === "mark") ||
         (excerpt &&
@@ -772,7 +776,7 @@ export function MarkdownPreview({
             Object.hasOwn(excerptComponents, element.tagName)))
       }
       unwrapDisallowed
-      components={excerpt ? excerptComponents : { code }}
+      components={excerpt ? excerptComponents : links ? { code, a: MarkdownLink } : { code }}
     >
       {expandTableDividers(text)}
     </ReactMarkdown>

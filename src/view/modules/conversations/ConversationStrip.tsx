@@ -4,7 +4,11 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppActor } from "@view/app-machine";
 import { pageName, selectedThread, type Page } from "@view/inbox";
 import { MarkdownPreview } from "../messages/Markdown";
-import { ThreadHeader } from "../threads/ThreadHeader";
+import { showContextMenu, copyItem, type MenuEntry } from "@view/components/ui/context-menu";
+import { useChannelActions } from "../channels/ChannelList";
+import { ChannelHeader } from "../channels/ChannelHeader";
+import { ChannelDetails } from "../channels/ChannelDetails";
+import { useThreadHeader } from "../threads/ThreadHeader";
 import { Conversation } from "./Conversation";
 
 type Chat = Extract<Page, { kind: "channel" | "thread" }>;
@@ -48,18 +52,14 @@ export function ConversationStrip({ current, columns }: { current: Chat; columns
       className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
     >
       {chats.map((chat) => (
-        <div
+        <ChatPane
           key={chat.id === single ? "single" : chat.id}
-          className="faded-divider first:before:hidden relative mx-auto flex min-w-0 shrink-0 snap-end flex-col"
-          style={{ width: 100 / visible + "%", maxWidth: wide && visible === 1 ? 960 : undefined }}
-        >
-          <ChatPane
-            chat={chat.id === current.id ? current : chat}
-            active={chat.id === current.id}
-            wide={wide}
-            dismiss={() => setRecent(recent.filter((entry) => entry.id !== chat.id))}
-          />
-        </div>
+          visible={visible}
+          chat={chat.id === current.id ? current : chat}
+          active={chat.id === current.id}
+          wide={wide}
+          dismiss={() => setRecent((prev) => prev.filter((entry) => entry.id !== chat.id))}
+        />
       ))}
     </div>
   );
@@ -69,11 +69,13 @@ function ChatPane({
   chat,
   active,
   wide,
+  visible,
   dismiss,
 }: {
   chat: Chat;
   active: boolean;
   wide: boolean;
+  visible: number;
   dismiss: () => void;
 }) {
   const { send } = AppActor.useActorRef();
@@ -94,10 +96,55 @@ function ChatPane({
   );
   const title = rootText === undefined ? name : rootText || "Thread in " + name;
   const preview = rootText ? <MarkdownPreview text={rootText} emojis={emojis} /> : title;
+  const thread = useThreadHeader(chat, name, true);
+  const channelActions = useChannelActions();
+  const channel = AppActor.useSelector(({ context }) =>
+    chat.kind === "channel"
+      ? context.channels?.flatMap((c) => c.channels).find((c) => c.id === chat.id)
+      : undefined,
+  );
+  const [detailsId, setDetailsId] = useState<string>();
+  const [pane, setPane] = useState<HTMLDivElement | null>(null);
+  const focus = () =>
+    chat.kind === "thread"
+      ? send({ type: "select", threadId: chat.id, name })
+      : send({ type: "selectChannel", channelId: chat.id, link: chat.link });
+  function menu(event: React.MouseEvent) {
+    const items: MenuEntry[] =
+      chat.kind === "thread"
+        ? thread.items()
+        : [
+            ...(channel ? channelActions(channel, () => setDetailsId(channel.id)) : []),
+            copyItem("Copy channel name", channel?.name ?? name),
+          ];
+    showContextMenu(event, [
+      !active && { label: "Focus pane", run: focus },
+      ...items,
+      "separator",
+      !active && { label: "Close pane", run: dismiss },
+    ]);
+  }
   return (
-    <>
+    <div
+      ref={setPane}
+      className="faded-divider first:before:hidden relative mx-auto flex min-w-0 shrink-0 snap-end flex-col"
+      style={{ width: 100 / visible + "%", maxWidth: wide && visible === 1 ? 960 : undefined }}
+      onContextMenu={(event) => {
+        if (event.target instanceof Element && event.target.matches("[data-history]")) menu(event);
+      }}
+    >
+      {channel && detailsId === channel.id && pane && (
+        <ChannelDetails
+          channel={channel}
+          container={pane}
+          onClose={() => setDetailsId(undefined)}
+        />
+      )}
       {wide && (
-        <header className="flex h-10 shrink-0 items-center gap-1 px-4 text-sm select-none">
+        <header
+          onContextMenu={menu}
+          className="@container flex h-10 shrink-0 items-center gap-1 px-4 text-sm select-none"
+        >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {active ? (
               <span className="truncate font-semibold" title={title}>
@@ -108,16 +155,12 @@ function ChatPane({
                 type="button"
                 title={title}
                 className="truncate text-left font-medium hover:underline"
-                onClick={() =>
-                  chat.kind === "thread"
-                    ? send({ type: "select", threadId: chat.id, name })
-                    : send({ type: "selectChannel", channelId: chat.id, link: chat.link })
-                }
+                onClick={focus}
               >
                 {preview}
               </button>
             )}
-            {chat.kind === "thread" && <ThreadHeader chat={chat} name={name} compact />}
+            {chat.kind === "thread" ? thread.controls : <ChannelHeader id={chat.id} />}
           </div>
           {!active && (
             <button
@@ -139,6 +182,6 @@ function ChatPane({
         active={active}
         wide={wide}
       />
-    </>
+    </div>
   );
 }

@@ -25,7 +25,8 @@ import { Button } from "@view/components/ui/button";
 import { preference, remember } from "@view/preferences";
 import { cn } from "@view/lib/tw";
 import { CalendarMeetings } from "@view/modules/meetings/Meeting";
-import { AgendaItem, time, timeRange } from "./AgendaItem";
+import { showContextMenu } from "@view/components/ui/context-menu";
+import { AgendaItem, eventCopyItems, time, timeRange } from "./AgendaItem";
 import { useEvents } from "./useEvents";
 import { ScheduleMeeting } from "./ScheduleMeeting";
 
@@ -563,6 +564,17 @@ function TimeGrid({
                   width: `calc(${100 / columns}% - 2px)`,
                 }}
                 onClick={() => select?.(day, event.id)}
+                onContextMenu={(e) => {
+                  const button = e.currentTarget;
+                  showContextMenu(e, [
+                    !event.cancelled && {
+                      label: select ? "Show in agenda" : "Open event",
+                      run: () => button.click(),
+                    },
+                    "separator",
+                    ...eventCopyItems(event),
+                  ]);
+                }}
               >
                 <span
                   className={cn(

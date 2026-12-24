@@ -1,21 +1,23 @@
 import { settleInterval } from "@domain/settings";
 import { AlarmClockOff, Archive, ArchiveRestore, Clock } from "lucide-react";
-import type { Place } from "@domain/thread";
+import { copyItem, showContextMenu, type MenuEntry } from "@view/components/ui/context-menu";
+import { usePostLink } from "../messages/MessageActions";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { selectedThread, type Page } from "@view/inbox";
-import { ThreadBookmark } from "../saved/SavedPosts";
+import { ThreadBookmark, useSavedPosts } from "../saved/SavedPosts";
 import { ThreadSpace } from "../spaces/ThreadSpace";
 
-export function ThreadHeader({
-  chat,
-  name,
-  compact = false,
-}: {
-  chat: Page;
-  name: string;
-  compact?: boolean;
-}) {
+export function ThreadHeader({ chat, name }: { chat: Page; name: string }) {
+  const { controls, items } = useThreadHeader(chat, name, false);
+  return (
+    <div className="contents" onContextMenu={(event) => showContextMenu(event, items())}>
+      {controls}
+    </div>
+  );
+}
+
+export function useThreadHeader(chat: Page, name: string, compact: boolean) {
   const { send } = AppActor.useActorRef();
   const { id } = chat;
   const selected = AppActor.useSelector(({ context }) =>
@@ -27,7 +29,53 @@ export function ThreadHeader({
   );
   const place = selected ?? details?.place;
   const replies = selected?.replies ?? details?.replies;
-  return (
+  const { ids, pending, change } = useSavedPosts();
+  const postLink = usePostLink();
+  const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
+  const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
+  const openChannel = channelId
+    ? () =>
+        send({
+          type: "selectChannel",
+          channelId,
+          link: { kind: "channel", id: channelId, name },
+        })
+    : undefined;
+  const keepOpen = place &&
+    autoSettle && {
+      label: place.keepOpen
+        ? `Allow auto-settling after ${interval}`
+        : "Disable auto-settling for this thread",
+      run: () =>
+        send({
+          type: "place",
+          threadId: id,
+          place: { space: place.space, settled: place.settled, keepOpen: !place.keepOpen },
+        }),
+    };
+  const settle = place && {
+    label: place.settled ? "Unsettle" : "Settle",
+    run: () =>
+      send({ type: "place", threadId: id, place: { space: place.space, settled: !place.settled } }),
+  };
+  function items(): MenuEntry[] {
+    const link = postLink(id, channelId);
+    const saved = ids?.has(id);
+    return [
+      openChannel && { label: "Open channel", run: openChannel },
+      {
+        label: saved ? "Unsave thread" : "Save thread",
+        disabled: !ids || pending,
+        run: () => void change([id], !saved),
+      },
+      keepOpen,
+      settle,
+      "separator",
+      link ? copyItem("Copy thread link", link) : undefined,
+      copyItem("Copy channel name", name),
+    ];
+  }
+  const controls = (
     <>
       <div
         className={
@@ -37,7 +85,22 @@ export function ThreadHeader({
         }
       >
         {(details || place) && <ThreadSpace threadId={id} place={place} />}
-        {place && <SettleButton threadId={id} place={place} />}
+        {keepOpen && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={keepOpen.label}
+            title={keepOpen.label}
+            onClick={keepOpen.run}
+          >
+            {place.keepOpen ? <AlarmClockOff /> : <Clock />}
+          </Button>
+        )}
+        {settle && (
+          <Button variant="ghost" size="icon-sm" aria-label={settle.label} onClick={settle.run}>
+            {place.settled ? <ArchiveRestore /> : <Archive />}
+          </Button>
+        )}
         <ThreadBookmark id={id} />
       </div>
       <div
@@ -45,17 +108,11 @@ export function ThreadHeader({
           compact ? "text-muted-foreground flex max-w-48 shrink-0 items-center text-xs" : "contents"
         }
       >
-        {channelId ? (
+        {openChannel ? (
           <button
             type="button"
             className="electrobun-webkit-app-region-no-drag truncate hover:underline"
-            onClick={() =>
-              send({
-                type: "selectChannel",
-                channelId,
-                link: { kind: "channel", id: channelId, name },
-              })
-            }
+            onClick={openChannel}
           >
             {name}
           </button>
@@ -76,48 +133,5 @@ export function ThreadHeader({
       </div>
     </>
   );
-}
-
-function SettleButton({ threadId, place }: { threadId: string; place: Place }) {
-  const { send } = AppActor.useActorRef();
-  const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
-  const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
-  const label = place.keepOpen
-    ? `Allow auto-settling after ${interval}`
-    : "Disable auto-settling for this thread";
-  return (
-    <>
-      {autoSettle && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          title={label}
-          onClick={() =>
-            send({
-              type: "place",
-              threadId,
-              place: { space: place.space, settled: place.settled, keepOpen: !place.keepOpen },
-            })
-          }
-        >
-          {place.keepOpen ? <AlarmClockOff /> : <Clock />}
-        </Button>
-      )}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={place.settled ? "Unsettle" : "Settle"}
-        onClick={() =>
-          send({
-            type: "place",
-            threadId,
-            place: { space: place.space, settled: !place.settled },
-          })
-        }
-      >
-        {place.settled ? <ArchiveRestore /> : <Archive />}
-      </Button>
-    </>
-  );
+  return { controls, items };
 }

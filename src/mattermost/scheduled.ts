@@ -1,5 +1,41 @@
 import type { Client4 } from "@mattermost/client";
 import type { ScheduleChange, ScheduledList, ScheduledMessage } from "@domain/scheduled";
+import type { Reply } from "@domain/thread";
+
+// ChatZone uses its own scheduler, independent of Mattermost scheduled posts.
+export function chatZoneSchedules(request: (path: string, init: RequestInit) => Promise<Response>) {
+  return {
+    async canSchedule() {
+      const response = await request("/api/v5/features/access/me/check", { method: "GET" });
+      if (!response.ok) return false;
+      const config = (await response.json()) as { featureToIsAvailable?: Record<string, boolean> };
+      return !config.featureToIsAvailable?.disable_schedule;
+    },
+    async create(
+      post: { channel_id: string; root_id: string; message: string; file_ids: string[] },
+      at: number,
+      priority?: Reply["priority"],
+    ) {
+      const response = await request("/api/v5/scheduled", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: post.channel_id,
+          rootId: post.root_id || undefined,
+          message: post.message,
+          scheduleTime: { at: new Date(at).toISOString() },
+          attachedFilesIds: post.file_ids,
+          priority: { kind: priority },
+          properties: { hidePreview: false },
+        }),
+      });
+      if (!response.ok)
+        throw new Error(`ChatZone rejected the scheduled message (${response.status}).`);
+      if (response.status !== 204 && !(await response.json().catch(() => null)))
+        throw new Error("Scheduling not confirmed. Check ChatZone before retrying.");
+    },
+  };
+}
 
 export function schedules(
   client: Client4,

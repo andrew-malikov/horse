@@ -206,3 +206,8 @@ Feature: Draft and send messages
     Given the app is open
     When I mention "Alice Liddell" in a reply
     Then I see the message "@alice"
+
+  Scenario: Completing a channel sends its URL name
+    Given the app is open
+    When I complete the channel in "Ask ~DESIGN-t" with Enter
+    Then I see the message "Ask ~design-team"

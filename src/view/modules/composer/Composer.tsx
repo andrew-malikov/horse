@@ -1,4 +1,4 @@
-import type { MentionUser, Message, Reply, Upload } from "@domain/thread";
+import type { Category, MentionUser, Message, Reply, Upload } from "@domain/thread";
 import { AutoFocusPlugin } from "@lexical/react/LexicalAutoFocusPlugin";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
@@ -494,6 +494,7 @@ function MessageInput(props: MessageInputProps) {
       </div>
       <HistoryPlugin />
       <Mentions users={users} box={suggestionSlot} />
+      <ChannelMentions box={suggestionSlot} />
       <SendOnEnter onSend={submit} />
       <Editable editable={!disabled} />
       {reply && <RememberDraft revision={draft.revision} updateDraft={reply.updateDraft} />}
@@ -556,7 +557,7 @@ function RememberDraft({ revision, updateDraft }: { revision: number; updateDraf
   return null;
 }
 
-/** Mention chips contribute their `@username` to the Markdown sent to Mattermost. */
+/** Mention chips contribute their `@username` or `~channel` to the Markdown sent to Mattermost. */
 type Submit = (text: string, scheduledAt?: number) => boolean;
 function send(editor: LexicalEditor, onSend: Submit, scheduledAt?: number) {
   const text = editor.getEditorState().read(() => $getRoot().getTextContent());
@@ -640,7 +641,7 @@ function Editable({ editable }: { editable: boolean }) {
   return null;
 }
 
-/** A mention chip; its text is the `@username` that gets sent, and it deletes as one piece. */
+/** A mention chip; its text is the handle that gets sent, and it deletes as one piece. */
 class MentionNode extends TextNode {
   static override getType() {
     return "mention";
@@ -659,14 +660,83 @@ class MentionNode extends TextNode {
   }
 }
 
+function $insertMention(option: MenuOption, typed: TextNode | null, close: () => void) {
+  if (!typed) return;
+  const mention = new MentionNode(option.key).setMode("token");
+  const space = $createTextNode(" ");
+  typed.replace(mention);
+  mention.insertAfter(space);
+  space.select();
+  close();
+}
+
+class ChannelOption extends MenuOption {
+  constructor(
+    slug: string,
+    readonly name: string,
+  ) {
+    super(`~${slug}`);
+  }
+}
+
+function channelOptions(categories: readonly Category[] | undefined, query: string | null) {
+  if (query === null || !categories) return [];
+  const term = query.toLowerCase();
+  const matches = new Map<string, ChannelOption>();
+  for (const { channels } of categories) {
+    for (const { slug, name } of channels) {
+      if (!slug || matches.has(slug)) continue;
+      // A complete channel link should leave Enter free to send.
+      if (slug === query) return [];
+      if (slug.includes(term) || name.toLowerCase().includes(term)) {
+        matches.set(slug, new ChannelOption(slug, name));
+      }
+    }
+  }
+  const prefix = (option: ChannelOption) =>
+    option.key.startsWith("~" + term) || option.name.toLowerCase().startsWith(term);
+  return [...matches.values()].sort((a, b) => Number(prefix(b)) - Number(prefix(a))).slice(0, 10);
+}
+
+function ChannelMentions({ box }: { box: HTMLElement | null }) {
+  const [query, setQuery] = useState<string | null>(null);
+  const categories = AppActor.useSelector((s) => s.context.channels);
+  const { send: dispatch } = AppActor.useActorRef();
+  useEffect(() => {
+    if (query !== null && !categories) dispatch({ type: "channels" });
+  }, [query, categories, dispatch]);
+  const trigger = useBasicTypeaheadTriggerMatch("~", {
+    minLength: 0,
+    punctuation: PUNCTUATION.replace("_", "").replace("\\-", ""),
+  });
+  const options = useMemo(() => channelOptions(categories, query), [categories, query]);
+
+  return (
+    <LexicalTypeaheadMenuPlugin
+      options={options}
+      triggerFn={trigger}
+      onQueryChange={setQuery}
+      commandPriority={COMMAND_PRIORITY_NORMAL}
+      onSelectOption={$insertMention}
+      menuRenderFn={(_, menu) =>
+        suggestions("Channel", box, options, menu, ({ name, key }) => (
+          <>
+            <span className="truncate">{name}</span>
+            <span className="text-muted-foreground truncate">{key}</span>
+          </>
+        ))
+      }
+    />
+  );
+}
+
 class UserOption extends MenuOption {
   constructor(readonly user: MentionUser) {
-    super(user.username);
+    super(`@${user.username}`);
   }
 }
 
 function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null }) {
-  const [editor] = useLexicalComposerContext();
   const [query, setQuery] = useState<string | null>(null);
   const [found, setFound] = useState<MentionUser[]>([]);
   const trigger = useBasicTypeaheadTriggerMatch("@", {
@@ -699,16 +769,7 @@ function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null })
       triggerFn={trigger}
       onQueryChange={setQuery}
       commandPriority={COMMAND_PRIORITY_NORMAL}
-      onSelectOption={(option, typed, close) => {
-        editor.update(() => {
-          const mention = new MentionNode(`@${option.user.username}`).setMode("token");
-          const space = $createTextNode(" ");
-          typed?.replace(mention);
-          mention.insertAfter(space);
-          space.select();
-        });
-        close();
-      }}
+      onSelectOption={$insertMention}
       menuRenderFn={(_, menu) =>
         suggestions("Mention", box, options, menu, ({ user }) => (
           <>

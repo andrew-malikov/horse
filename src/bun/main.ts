@@ -1,3 +1,4 @@
+import * as ContextMenu from "electrobun/main/context-menu";
 import { homedir } from "node:os";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -227,6 +228,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       mention: async ({ handle }) => (await mattermost()).mention(handle),
     }),
     messages: {
+      showContextMenu: (items) => ContextMenu.showContextMenu(items),
       activateWindow: () => main.activate(),
       startWindowDrag: () => startWindowDrag(main),
       meetingPip: (active) => setMeetingPip(active),
@@ -276,6 +278,11 @@ electrobunEventEmitter.on("before-quit", beforeQuit);
 main.on("will-close", (event) => beforeQuit(event as ElectrobunEvent<unknown, { allow: boolean }>));
 
 const quitPressed = doublePress(1000);
+ContextMenu.on("context-menu-clicked", (event) => {
+  const { action } = (event as { data: { action: string } }).data;
+  rpc.send.contextMenuSelected(action);
+});
+
 ApplicationMenu.setApplicationMenu([
   { submenu: [{ label: "Quit Horse", action: "quit", accelerator: "q" }] },
   {

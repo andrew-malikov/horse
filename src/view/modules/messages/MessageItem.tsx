@@ -1,3 +1,4 @@
+import { showContextMenu, type MenuEntry } from "@view/components/ui/context-menu";
 import { hasProvider } from "@domain/settings";
 import type { Message } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
@@ -19,7 +20,7 @@ import { AuthorStatus } from "./AuthorStatus";
 import { Markdown, MarkdownPreview } from "./Markdown";
 import { MeetingLink } from "../meetings/Meeting";
 import { BotMenu } from "../bot/BotMenu";
-import { AddReactionButton, ReplyWithLink, MessageActions, usePostAction } from "./MessageActions";
+import { AddReactionButton, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
 
 export type MessageItemProps = {
@@ -43,7 +44,8 @@ export function MessageItem({
   onExpand,
   onEdit,
   replyCount,
-}: MessageItemProps & { replyCount?: number }) {
+  onReply,
+}: MessageItemProps & { replyCount?: number; onReply?: () => void }) {
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings)) && !!onExpand;
   const replies = replyCount !== undefined;
   const count = replyCount ?? 0;
@@ -56,25 +58,30 @@ export function MessageItem({
   const open = available && (expanded ?? asked);
   const agentTrigger = useRef<HTMLButtonElement>(null);
   const action = usePostAction();
-  const canStartThread = replies && !count;
+  const contextMenu = useRef<MenuEntry[]>([]);
+  const agent = {
+    agentOpen: open,
+    agentCount: available ? conversation.length : 0,
+    onToggleAgent: available ? () => onExpand(!open) : undefined,
+  };
   const joinedActions = grouped && onEdit && (
     <MessageActions
       message={m}
       action={action}
       onEdit={onEdit}
-      canStartThread={canStartThread}
-      joined={{
-        trigger: agentTrigger,
-        agentOpen: open,
-        agentCount: available ? conversation.length : 0,
-        onToggleAgent: available ? () => onExpand(!open) : undefined,
-      }}
+      onReply={onReply}
+      joined={agentTrigger}
+      agent={agent}
+      contextMenu={contextMenu}
     />
   );
 
   return (
     <li
       data-message-id={m.id}
+      onContextMenu={
+        onEdit ? (event) => showContextMenu(event, contextMenu.current ?? []) : undefined
+      }
       tabIndex={-1}
       className={cn(
         "relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2.5",
@@ -107,9 +114,10 @@ export function MessageItem({
               <MessageAuthor message={m} />
               {onEdit && (
                 <>
-                  <ReplyWithLink message={m} />
                   <MessageActions
-                    canStartThread={canStartThread}
+                    agent={agent}
+                    contextMenu={contextMenu}
+                    onReply={onReply}
                     message={m}
                     action={action}
                     onEdit={onEdit}
@@ -496,16 +504,18 @@ function Reactions({
       <TooltipContent
         side="bottom"
         align="start"
-        className="max-w-[min(24rem,var(--radix-tooltip-content-available-width))] text-left text-wrap wrap-anywhere"
+        className="max-w-(--radix-tooltip-content-available-width) text-left whitespace-nowrap"
       >
         <ul>
           {ranked.slice(0, 10).map(([name, users]) => {
             const shown = users.slice(0, 3);
             const remaining = users.length - shown.length;
             return (
-              <li key={name}>
-                {emoji(name)} {shown.join(", ")}
-                {remaining > 0 && ` +${remaining} more`}
+              <li key={name} className="flex items-center gap-1">
+                <span className="truncate">
+                  {emoji(name)} {shown.join(", ")}
+                </span>
+                {remaining > 0 && <span>{` +${remaining} more`}</span>}
               </li>
             );
           })}

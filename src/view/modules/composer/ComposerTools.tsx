@@ -8,10 +8,11 @@ import {
   type LexicalEditor,
   type RangeSelection,
 } from "lexical";
+import { localTime } from "@domain/scheduled";
 import type { Reply } from "@domain/thread";
 import {
   Bold,
-  Check,
+  CalendarClock,
   CircleAlert,
   Clock,
   Flag,
@@ -188,19 +189,8 @@ export function DeliveryOptions({
 }) {
   const [editor] = useLexicalComposerContext();
   const [open, setOpen] = useState(false);
-  const [suggested, setSuggested] = useState("");
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) {
-          const hourFromNow = new Date(Date.now() + 60 * 60_000);
-          const local = new Date(hourFromNow.getTime() - hourFromNow.getTimezoneOffset() * 60_000);
-          setSuggested(local.toISOString().slice(0, 16));
-        }
-      }}
-    >
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
@@ -226,70 +216,126 @@ export function DeliveryOptions({
         aria-label="Delivery options"
         side="top"
         align="end"
-        className={cn("rounded-xl p-1", !canSchedule && "w-52")}
+        sideOffset={8}
+        collisionPadding={8}
+        className="w-80 max-w-[calc(100vw-1rem)] space-y-3 rounded-xl p-3"
       >
-        <fieldset>
-          <legend className="text-muted-foreground px-2 py-1.5 text-xs font-medium">
-            Importance
-          </legend>
-          {(
-            [
-              [undefined, "Normal", Minus, "text-muted-foreground"],
-              ["important", "Important", Flag, "text-amber-600 dark:text-amber-400"],
-              ["urgent", "Urgent", CircleAlert, "text-destructive"],
-            ] as const
-          ).map(([value, label, Icon, color]) => (
-            <button
-              type="button"
-              key={label}
-              aria-pressed={priority === value}
-              className="hover:bg-accent focus-visible:bg-accent aria-pressed:bg-muted flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm"
-              onClick={() => onPriority(value)}
-            >
-              <Icon className={cn("size-4", color)} />
-              {label}
-              {priority === value && <Check className="ml-auto size-4" />}
-            </button>
-          ))}
+        <fieldset className="min-w-0">
+          <legend className="text-muted-foreground mb-2 text-xs font-medium">Importance</legend>
+          <div className="bg-muted flex rounded-lg p-0.5">
+            {(
+              [
+                [undefined, "Normal", Minus, "text-muted-foreground"],
+                ["important", "Important", Flag, "text-amber-600 dark:text-amber-400"],
+                ["urgent", "Urgent", CircleAlert, "text-destructive"],
+              ] as const
+            ).map(([value, label, Icon, color]) => (
+              <button
+                type="button"
+                key={label}
+                aria-pressed={priority === value}
+                className="text-muted-foreground hover:text-foreground aria-pressed:bg-popover aria-pressed:text-foreground focus-visible:ring-ring flex h-8 flex-1 items-center justify-center gap-1 rounded-md text-xs font-medium outline-none focus-visible:ring-2 aria-pressed:shadow-sm"
+                onClick={() => onPriority(value)}
+              >
+                <Icon className={cn("size-3.5", color)} />
+                {label}
+              </button>
+            ))}
+          </div>
           {threadReply && (
-            <p className="text-muted-foreground p-2 text-xs leading-relaxed">
+            <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
               Important and urgent replies start with a bold label in the message.
             </p>
           )}
         </fieldset>
         {canSchedule && (
-          <form
-            className="mt-1 space-y-3 border-t p-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const input = event.currentTarget.elements.namedItem(
-                "scheduledAt",
-              ) as HTMLInputElement;
-              const at = new Date(input.value).getTime();
-              if (!(at > Date.now())) {
-                input.setCustomValidity("Choose a send time in the future.");
-                input.reportValidity();
-                return;
-              }
+          <ScheduleForm
+            canSubmit={canSubmit}
+            onSubmit={(at) => {
               if (onSchedule(editor, at)) setOpen(false);
             }}
-          >
-            <label className="block space-y-1 text-sm">
-              <span>Send at (local time)</span>
-              <Input
-                type="datetime-local"
-                name="scheduledAt"
-                required
-                defaultValue={suggested}
-                onChange={(event) => event.currentTarget.setCustomValidity("")}
-              />
-            </label>
-            <Button size="sm" type="submit" disabled={!canSubmit}>
-              Schedule
-            </Button>
-          </form>
+          />
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function ScheduleForm({
+  canSubmit,
+  onSubmit,
+}: {
+  canSubmit: boolean;
+  onSubmit: (at: number) => void;
+}) {
+  const [now] = useState(Date.now);
+  const later = localTime(now + 60 * 60_000);
+  const tomorrow = localTime(new Date(now).setHours(24 + 9, 0, 0, 0));
+  const [time, setTime] = useState(later);
+  const [error, setError] = useState(false);
+
+  function choose(value: string) {
+    setTime(value);
+    setError(false);
+  }
+
+  return (
+    <form
+      className="space-y-2 border-t pt-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const at = new Date(time).getTime();
+        if (!(at > Date.now())) return setError(true);
+        if (canSubmit) onSubmit(at);
+      }}
+    >
+      <label className="block">
+        <span className="text-muted-foreground mb-2 flex justify-between text-xs">
+          <span className="font-medium">Send later</span>
+          <span>Local time</span>
+        </span>
+        <Input
+          aria-label="Send at (local time)"
+          type="datetime-local"
+          required
+          className="rounded-lg px-2.5 text-sm tabular-nums"
+          value={time}
+          aria-invalid={error}
+          onChange={(event) => choose(event.currentTarget.value)}
+        />
+      </label>
+      <div className="flex gap-2">
+        {(
+          [
+            [later, "In 1 hour"],
+            [tomorrow, "Tomorrow 9 AM"],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            key={label}
+            type="button"
+            variant="outline"
+            size="xs"
+            className="h-7 flex-1 rounded-lg aria-pressed:bg-accent aria-pressed:border-foreground/30"
+            aria-pressed={time === value}
+            onClick={() => choose(value)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {error && (
+        <p role="alert" className="text-destructive text-xs">
+          Choose a future time.
+        </p>
+      )}
+      <Button
+        type="submit"
+        disabled={!canSubmit}
+        className="mt-1 w-full rounded-lg disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+      >
+        <CalendarClock /> Schedule
+      </Button>
+    </form>
   );
 }

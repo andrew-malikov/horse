@@ -6,6 +6,8 @@ import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { CommandInput, CommandItem, CommandList } from "@view/components/ui/command";
+import { copyItem, showContextMenu } from "@view/components/ui/context-menu";
+import { usePostLink } from "../messages/MessageActions";
 import { MarkdownPreview } from "../messages/Markdown";
 import { useSavedPosts } from "../saved/SavedPosts";
 import { formatAge, formatTime } from "../messages/format";
@@ -106,6 +108,7 @@ function useCollection(
 }
 
 function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string }) {
+  const postLink = usePostLink();
   const saved = useSavedPosts();
   const drafts = kind === "Drafts";
   const { send } = AppActor.useActorRef();
@@ -113,7 +116,10 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
   const lists = AppActor.useSelector((s) => s.context.lists);
   const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId);
   const [query, setQuery] = useState("");
-  const { selection, select, toggleItem } = useSelection();
+  const activeId = AppActor.useSelector(({ context: { page } }) =>
+    page?.kind === "thread" || (drafts && page?.kind === "channel") ? page.id : undefined,
+  );
+  const { selection, select, toggleItem } = useSelection(activeId);
   const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState(false);
   const { messages, setMessages, loading, status, offset, term, loadMore } = useCollection(
@@ -127,6 +133,7 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
 
   const busy = drafts ? discarding : saved.pending || !saved.ids;
   const action = drafts ? "Discard" : "Unsave";
+  const removeLabel = drafts ? "Discard draft" : "Unsave message";
   const Remove = drafts ? Trash2 : BookmarkMinus;
   const label = drafts ? "drafts" : "saved messages";
   async function remove(ids: string[]) {
@@ -216,17 +223,44 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
       )}
       <CommandList className="max-h-[min(55vh,24rem)] p-1">
         {rows.map(({ id, title, at, text, emojis }) => {
+          const disabled = busy || (drafts && sending === id);
           const checked = selection?.includes(id);
           const Check = checked ? SquareCheck : Square;
           return (
-            <div key={id} className="relative">
+            <div
+              key={id}
+              className="relative"
+              onMouseDown={(event) => {
+                if (event.button === 2) event.preventDefault();
+              }}
+              onContextMenu={(event) => {
+                const link = !drafts && postLink(id);
+                showContextMenu(event, [
+                  !selection && {
+                    label: drafts ? "Open draft" : "Open message",
+                    run: () => open(id),
+                  },
+                  {
+                    label: checked ? "Deselect" : "Select",
+                    disabled,
+                    run: () => (selection ? toggleItem(id) : select([id])),
+                  },
+                  "separator",
+                  link ? copyItem("Copy message link", link) : undefined,
+                  text
+                    ? copyItem(drafts ? "Copy draft preview" : "Copy raw Markdown", text)
+                    : undefined,
+                  "separator",
+                  !selection && { label: removeLabel, disabled, run: () => void remove([id]) },
+                ]);
+              }}
+            >
               <CommandItem
                 value={id}
                 disabled={discarding || (!!selection && drafts && sending === id)}
                 onClickCapture={(event) => {
                   // cmdk's onSelect drops the click modifiers.
-                  if (!selection || !event.shiftKey || discarding || (drafts && sending === id))
-                    return;
+                  if (!event.shiftKey || discarding || (drafts && sending === id)) return;
                   event.stopPropagation();
                   toggleItem(
                     id,
@@ -255,8 +289,8 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
                   size="icon-xs"
                   variant="ghost"
                   className="absolute top-1/2 right-1 -translate-y-1/2"
-                  aria-label={drafts ? "Discard draft" : "Unsave message"}
-                  disabled={busy || (drafts && sending === id)}
+                  aria-label={removeLabel}
+                  disabled={disabled}
                   onClick={() => void remove([id])}
                 >
                   <Remove />

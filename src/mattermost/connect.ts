@@ -47,7 +47,7 @@ import { destinations, mentionReader, routingPrompt, type Classify } from "./rou
 import { organizer } from "./organize";
 import { categorize, mergeCategoryOrder, teamCategoryOrder } from "./categories";
 import { postText } from "./attachments";
-import { schedules } from "./scheduled";
+import { chatZoneSchedules, schedules } from "./scheduled";
 import { searchMattermost, suggestSearchValues } from "./search";
 import { fetchImage } from "./image";
 import { log } from "../log";
@@ -335,6 +335,9 @@ export async function connectMattermost(
     }
   };
   let closed = false;
+  const chatZoneScheduler = isChatZone(url)
+    ? chatZoneSchedules((path, options) => authenticatedRequest(url + path, options))
+    : undefined;
   const syncMutes = isChatZone(url)
     ? threadMutes(
         store,
@@ -1265,6 +1268,7 @@ export async function connectMattermost(
         teamId: (await channel(id)).team_id,
       }),
     ),
+    ...(chatZoneScheduler && { canSchedule: chatZoneScheduler.canSchedule }),
     submitDialog: async ({ request, submission, cancelled }: DialogAnswer) => {
       const { channelId, dialog, post_id } = request;
       const team_id = (await channel(channelId)).team_id || teamIds[0] || "";
@@ -1343,6 +1347,10 @@ export async function connectMattermost(
         : undefined;
       const post = { channel_id, root_id: top ? "" : threadId, message: text, file_ids, metadata };
       if (scheduledAt !== undefined) {
+        if (chatZoneScheduler) {
+          await chatZoneScheduler.create(post, scheduledAt, priority);
+          return null;
+        }
         const { data } = await client.createScheduledPost(
           { ...post, priority: importance, scheduled_at: scheduledAt },
           updates.connectionId,

@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Backend } from "@view/backend";
 import { ChevronDown, Video } from "lucide-react";
 import type { CalendarDetails, CalendarEvent, CalendarRange } from "@domain/calendar";
+import { copyItem, showContextMenu } from "@view/components/ui/context-menu";
 import { MeetingLink } from "@view/modules/meetings/Meeting";
 
 const invitationComponents: Components = {
@@ -23,6 +24,16 @@ export const time = new Intl.DateTimeFormat(undefined, {
 });
 export const timeRange = (event: CalendarRange) =>
   time.format(event.start) + " – " + time.format(event.end);
+
+export function eventCopyItems(event: CalendarEvent) {
+  return [
+    copyItem("Copy event title", event.title),
+    event.meeting && copyItem("Copy meeting link", event.meeting.href),
+    !!event.location &&
+      event.location !== event.meeting?.href &&
+      copyItem("Copy location", event.location),
+  ];
+}
 
 function invitationText({ description, html }: CalendarDetails) {
   if (!html) return description.trim();
@@ -74,6 +85,13 @@ export function AgendaItem({
         type="button"
         aria-expanded={expanded}
         onClick={toggle}
+        onContextMenu={(e) =>
+          showContextMenu(e, [
+            { label: expanded ? "Hide details" : "Show details", run: toggle },
+            "separator",
+            ...eventCopyItems(event),
+          ])
+        }
         className="group flex w-full cursor-pointer items-start gap-2 text-left"
       >
         <span className="min-w-0 flex-1">

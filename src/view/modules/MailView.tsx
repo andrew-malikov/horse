@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import type { MailBody, MailSummary } from "@domain/mail";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
+import { copyItem, showContextMenu } from "@view/components/ui/context-menu";
 import { Input } from "@view/components/ui/input";
 import { useMailbox } from "./useMailbox";
 import { MailContent } from "./MailContent";
@@ -25,6 +26,13 @@ import { SidebarMenuButton, useSidebar } from "@view/components/ui/sidebar";
 type MailBackend = Pick<Backend, "inbox" | "mailPreview" | "markMailRead">;
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const shortTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
+function mailCopyItems(message: MailSummary) {
+  return [
+    copyItem("Copy subject", message.subject),
+    !!message.address && copyItem("Copy sender address", message.address),
+  ];
+}
 
 function Preview({
   message,
@@ -52,34 +60,44 @@ function Preview({
       className="scroll-fade min-h-0 flex-1 overflow-y-auto px-5 py-4 select-text"
     >
       <div className="mx-auto max-w-2xl wrap-anywhere">
-        <div className="flex items-start gap-2">
-          <h1 className="flex-1 text-lg font-semibold tracking-tight">{message.subject}</h1>
-          {close && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={"Close " + message.subject}
-              onClick={close}
-            >
-              <X />
-            </Button>
-          )}
-        </div>
-        <div className="mt-4 mb-5 flex items-start gap-2.5 text-sm">
-          <Avatar name={message.sender} className="mt-0.5 rounded-lg" />
-          <div className="min-w-0 flex-1">
-            <strong>{message.sender}</strong>
-            {message.address !== message.sender && (
-              <p className="text-muted-foreground text-xs">{message.address}</p>
+        <header
+          onContextMenu={(event) =>
+            showContextMenu(event, [
+              ...mailCopyItems(message),
+              "separator",
+              close && { label: "Close email", run: close },
+            ])
+          }
+        >
+          <div className="flex items-start gap-2">
+            <h1 className="flex-1 text-lg font-semibold tracking-tight">{message.subject}</h1>
+            {close && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={"Close " + message.subject}
+                onClick={close}
+              >
+                <X />
+              </Button>
             )}
           </div>
-          <time
-            dateTime={message.received}
-            className="text-muted-foreground text-xs leading-5 tabular-nums"
-          >
-            {formatTime(Date.parse(message.received))}
-          </time>
-        </div>
+          <div className="mt-4 mb-5 flex items-start gap-2.5 text-sm">
+            <Avatar name={message.sender} className="mt-0.5 rounded-lg" />
+            <div className="min-w-0 flex-1">
+              <strong>{message.sender}</strong>
+              {message.address !== message.sender && (
+                <p className="text-muted-foreground text-xs">{message.address}</p>
+              )}
+            </div>
+            <time
+              dateTime={message.received}
+              className="text-muted-foreground text-xs leading-5 tabular-nums"
+            >
+              {formatTime(Date.parse(message.received))}
+            </time>
+          </div>
+        </header>
         {failed ? (
           <div role="alert">
             Couldn’t load this email.{" "}
@@ -213,16 +231,24 @@ export function MailView({
                 )}
                 {inbox.messages.map((row) => {
                   const date = new Date(row.received);
+                  const openEmail = () => {
+                    open(row.id);
+                    if (isMobile) setOpenMobile(false);
+                  };
                   return (
                     <SidebarMenuButton
                       key={row.id}
                       isActive={row.id === active?.id}
                       aria-current={row.id === active?.id}
                       className="h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
-                      onClick={() => {
-                        open(row.id);
-                        if (isMobile) setOpenMobile(false);
-                      }}
+                      onClick={openEmail}
+                      onContextMenu={(event) =>
+                        showContextMenu(event, [
+                          { label: "Open email", run: openEmail },
+                          "separator",
+                          ...mailCopyItems(row),
+                        ])
+                      }
                     >
                       <div className="text-muted-foreground flex items-center gap-2 text-xs">
                         <span className="text-sidebar-foreground/80 flex-1 truncate">

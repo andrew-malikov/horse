@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { Client4 } from "@mattermost/client";
-import { schedules } from "../mattermost/scheduled";
+import { chatZoneSchedules, schedules } from "../mattermost/scheduled";
 
 it("edits a pending thread reply without losing files, rejects stale edits and cancels once", async () => {
   const at = Date.now() + 3600000;
@@ -132,4 +132,49 @@ it("checks scheduling with a read-only team request when configuration is inconc
   config = { ScheduledPosts: "false" };
   expect(await service.canSchedule()).toBe(false);
   expect(requests).toEqual([]);
+});
+
+it("allows ChatZone scheduling unless the user's feature flag disables it", async () => {
+  let flags = {};
+  const scheduler = chatZoneSchedules(async (path) =>
+    path === "/api/v5/features/access/me/check"
+      ? Response.json({ featureToIsAvailable: flags })
+      : new Response(null, { status: 404 }),
+  );
+  expect(await scheduler.canSchedule()).toBe(true);
+  flags = { disable_schedule: true };
+  expect(await scheduler.canSchedule()).toBe(false);
+});
+
+it("schedules ChatZone replies and channel posts without requiring a Mattermost post id", async () => {
+  const bodies: unknown[] = [];
+  const scheduler = chatZoneSchedules(async (path, init) => {
+    if (path !== "/api/v5/scheduled" || init.method !== "POST")
+      return new Response(null, { status: 404 });
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({});
+  });
+  const post = { channel_id: "channel", root_id: "thread", message: "later", file_ids: ["file"] };
+  const at = "2030-01-01T09:00:00.000Z";
+  await scheduler.create(post, Date.parse(at), "urgent");
+  await scheduler.create({ ...post, root_id: "" }, Date.parse(at));
+  expect(bodies[0]).toMatchObject({
+    channelId: "channel",
+    rootId: "thread",
+    message: "later",
+    attachedFilesIds: ["file"],
+    scheduleTime: { at },
+    priority: { kind: "urgent" },
+  });
+  expect(bodies[1]).not.toHaveProperty("rootId");
+});
+
+it("does not report a rejected ChatZone schedule as sent", async () => {
+  const scheduler = chatZoneSchedules(async () => new Response(null, { status: 403 }));
+  await expect(
+    scheduler.create(
+      { channel_id: "channel", root_id: "", message: "later", file_ids: [] },
+      Date.now() + 60000,
+    ),
+  ).rejects.toThrow("403");
 });

@@ -1,3 +1,4 @@
+import { connectContextMenu, selectContextMenu } from "./components/ui/context-menu";
 import "./index.css";
 
 import { Electroview } from "electrobun/view";
@@ -20,6 +21,7 @@ const rpc = Electroview.defineRPC<HorseRPC>({
   handlers: {
     requests: { leaveMeetings },
     messages: {
+      contextMenuSelected: selectContextMenu,
       pipVisible: (visible) => pipVisible?.(visible),
       thread: (thread) => notify({ type: "thread", thread }),
       botDialog: (request) => notify({ type: "botDialog", request }),
@@ -51,6 +53,7 @@ if (isPip) {
     />,
   );
 } else {
+  connectContextMenu((items) => rpc.send.showContextMenu(items));
   new Electroview({ rpc });
   window.addEventListener("pagehide", leaveMeetings);
   let lastCheck = Date.now();

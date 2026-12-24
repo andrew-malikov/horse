@@ -200,6 +200,8 @@
   animation:
     fade-start linear both,
     fade-end linear both;
+  /* Without an explicit duration the CSS minifier emits 0s and pins the start fade on. */
+  animation-duration: auto;
   animation-timeline: scroll(self);
   animation-range:
     0px 16px,

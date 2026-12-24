@@ -1,4 +1,10 @@
 import {
+  showContextMenu,
+  copyItem,
+  DropdownActions,
+  type MenuAction,
+} from "@view/components/ui/context-menu";
+import {
   Bell,
   BellOff,
   ChevronRight,
@@ -17,7 +23,6 @@ import { Button } from "@view/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
 import { Input } from "@view/components/ui/input";
@@ -43,8 +48,9 @@ const channelDrag = "application/x-horse-channel";
 const mentionLabel = (count: number) => `${count} unread ${count === 1 ? "mention" : "mentions"}`;
 
 type ChannelSelection = {
-  ids: string[];
+  ids: string[] | null;
   busy: boolean;
+  actions: MenuAction[];
   toggle: (id: string, shift: boolean) => void;
 };
 
@@ -56,7 +62,10 @@ export function ChannelList({
   query: string;
   setQuery: (query: string) => void;
 }) {
-  const { selection, select, toggleItem } = useSelection();
+  const activeId = AppActor.useSelector((s) =>
+    s.context.page?.kind === "channel" ? s.context.page.id : undefined,
+  );
+  const { selection, select, toggleItem } = useSelection(activeId);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const unmuted = AppActor.useSelector((s) => s.context.settings.unmutedChannelsOnly);
@@ -92,13 +101,17 @@ export function ChannelList({
     );
   }
 
-  const picking: ChannelSelection | undefined = selection
-    ? {
-        ids: selection,
-        busy,
-        toggle: (id, shift) => toggleItem(id, shift ? visibleChannels() : undefined),
-      }
-    : undefined;
+  const picking: ChannelSelection = {
+    ids: selection,
+    actions: selection
+      ? [
+          { label: `Mute (${selection.length})`, run: () => void applyMute(selection, true) },
+          { label: `Unmute (${selection.length})`, run: () => void applyMute(selection, false) },
+        ]
+      : [],
+    busy,
+    toggle: (id, shift) => toggleItem(id, shift ? visibleChannels() : undefined),
+  };
 
   async function applyMute(ids: string[], muted: boolean) {
     setBusy(true);
@@ -268,7 +281,7 @@ function ChannelCategory({
   onMove,
 }: {
   category: Category;
-  picking?: ChannelSelection;
+  picking: ChannelSelection;
   moveCategory: (name: string, gap: number) => void;
   filtering: boolean;
   searching: boolean;
@@ -390,7 +403,7 @@ function ChannelCategory({
                 <ChannelRow
                   channel={channel}
                   picking={picking}
-                  draggable={!filtering && !picking}
+                  draggable={!filtering && !picking.ids}
                   onDetails={() => onDetails(channel.id)}
                 />
               </SidebarMenuItem>
@@ -409,7 +422,7 @@ function ChannelRow({
   onDetails,
 }: {
   channel: ListedChannel;
-  picking?: ChannelSelection;
+  picking: ChannelSelection;
   draggable: boolean;
   onDetails: () => void;
 }) {
@@ -419,14 +432,17 @@ function ChannelRow({
   );
   const { send } = AppActor.useActorRef();
   const { name, mentions, muted } = channel;
-  const checked = picking?.ids.includes(channel.id);
+  const checked = picking.ids?.includes(channel.id);
   const Mark = checked ? SquareCheck : Square;
   const unread = !!channel.unread && !muted;
   const hasStatus = muted || mentions > 0 || unread;
 
+  const actions = useChannelActions();
+  const items = checked ? picking.actions : actions(channel, onDetails);
   return (
     <>
       <SidebarMenuButton
+        onContextMenu={picking.busy ? undefined : (event) => showContextMenu(event, items)}
         draggable={draggable}
         onDragStart={(event) => {
           event.dataTransfer.effectAllowed = "move";
@@ -434,12 +450,12 @@ function ChannelRow({
         }}
         isActive={checked ?? active}
         aria-pressed={checked}
-        disabled={picking?.busy}
+        disabled={picking.busy}
         aria-label={name}
         aria-describedby={hasStatus ? id : undefined}
         aria-current={active}
         onClick={(event) =>
-          picking
+          picking.ids || event.shiftKey
             ? picking.toggle(channel.id, event.shiftKey)
             : send({ type: "selectChannel", channelId: channel.id })
         }
@@ -449,7 +465,7 @@ function ChannelRow({
           (mentions > 0 || unread) && "font-semibold data-[active=true]:font-semibold",
         )}
       >
-        {picking && <Mark aria-hidden="true" />}
+        {picking.ids && <Mark aria-hidden="true" />}
         <ChannelAvatar channel={channel} />
         <span className="truncate">{name}</span>
         {channel.customStatus && (
@@ -464,7 +480,7 @@ function ChannelRow({
           {mentions > 0 ? mentionLabel(mentions) : unread && "Unread"}
         </span>
       )}
-      {!picking && (
+      {!picking.ids && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <SidebarMenuAction showOnHover aria-label={`${name} actions`}>
@@ -472,14 +488,7 @@ function ChannelRow({
             </SidebarMenuAction>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={onDetails}>Channel details</DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() =>
-                send({ type: "setChannelMuted", channelId: channel.id, muted: !muted })
-              }
-            >
-              {muted ? "Unmute channel" : "Mute channel"}
-            </DropdownMenuItem>
+            <DropdownActions items={items} />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -496,4 +505,23 @@ function MentionBadge({ count }: { count: number }) {
       {count > 99 ? "99+" : count}
     </Badge>
   );
+}
+
+export function useChannelActions() {
+  const { send } = AppActor.useActorRef();
+  const server = AppActor.useSelector((s) => s.context.settings.server);
+  return (channel: ListedChannel, onDetails: () => void) => {
+    const { teamSlug, slug, muted } = channel;
+    const url =
+      teamSlug && slug ? URL.parse(`/${teamSlug}/channels/${slug}`, server)?.href : undefined;
+    const items: MenuAction[] = [
+      {
+        label: muted ? "Unmute channel" : "Mute channel",
+        run: () => send({ type: "setChannelMuted", channelId: channel.id, muted: !muted }),
+      },
+    ];
+    if (!channel.direct) items.unshift({ label: "Channel details", run: onDetails });
+    if (url) items.push(copyItem("Copy channel link", url));
+    return items;
+  };
 }

@@ -5,7 +5,6 @@ import type { ChatDestination, Message } from "@domain/thread";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
   Fragment,
-  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -448,29 +447,18 @@ function ConversationItem({ replies, ...props }: MessageItemProps & { replies?: 
       : 0,
   );
   if (!replies) return <MessageItem {...props} />;
-  return (
-    <Replies root={m} count={count} {...replies}>
-      <MessageItem {...props} replyCount={count} />
-    </Replies>
-  );
+  return <Replies item={props} count={count} {...replies} />;
 }
 
 /** The reply button opens a sheet and loads the thread on demand. */
 function Replies({
-  root,
+  item,
   count,
   pane,
   open,
   onOpen,
-  children,
-}: {
-  root: Message;
-  count: number;
-  pane: HTMLElement;
-  open: boolean;
-  onOpen: (open: boolean) => void;
-  children: ReactNode;
-}) {
+}: ReplyControls & { item: MessageItemProps; count: number }) {
+  const root = item.message;
   // The thread's messages, root post included, once loaded.
   const thread = AppActor.useSelector((s) => s.context.messages[root.id]);
   const details = AppActor.useSelector((s) => open && s.context.threadDetails[root.id]);
@@ -496,16 +484,17 @@ function Replies({
   // Agent boxes the user opened or closed by hand, as in the conversation.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const replies = thread?.filter((m) => m.id !== root.id) ?? [];
+  function changeOpen(next: boolean) {
+    if (next && !thread && !fetching) send({ type: "older", id: root.id });
+    onOpen(next);
+  }
   return (
-    <Sheet
-      modal={false}
-      open={open}
-      onOpenChange={(next) => {
-        if (next && !thread && !fetching) send({ type: "older", id: root.id });
-        onOpen(next);
-      }}
-    >
-      {children}
+    <Sheet modal={false} open={open} onOpenChange={changeOpen}>
+      <MessageItem
+        {...item}
+        replyCount={count}
+        onReply={count ? undefined : () => changeOpen(true)}
+      />
       {open && (
         <ThreadEditor value={thread?.length && !edit ? threadEditor : null}>
           <SheetContent

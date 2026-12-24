@@ -8,6 +8,8 @@ import type { Backend } from "@view/backend";
 import { CommandGroup, CommandInput, CommandItem, CommandList } from "@view/components/ui/command";
 import { Avatar } from "@view/modules/messages/Avatar";
 import { formatTime } from "@view/modules/messages/format";
+import { copyItem, showContextMenu } from "@view/components/ui/context-menu";
+import { usePostLink } from "../messages/MessageActions";
 import { MarkdownPreview } from "@view/modules/messages/Markdown";
 import { completeSearchInput, searchMachine, searchView } from "./search-machine";
 
@@ -68,6 +70,32 @@ export function GlobalSearch({
   });
   const { more, input, terms, results, suggestions, suggestionHeading, status, busy } =
     searchView(snapshot);
+  const postLink = usePostLink();
+  function open(result: SearchResult) {
+    onSelect({ kind: result.kind, id: result.id, join: result.kind === "channel" && result.join });
+  }
+
+  function menu(result: SearchResult) {
+    const run = () => open(result);
+    switch (result.kind) {
+      case "message": {
+        const link = postLink(result.id);
+        return [
+          { label: "Open message", run },
+          link ? copyItem("Copy message link", link) : undefined,
+          result.label ? copyItem("Copy raw Markdown", result.label) : undefined,
+        ];
+      }
+      case "channel":
+        return [
+          { label: result.join ? "Join & open" : "Open channel", run },
+          copyItem("Copy channel name", result.label),
+        ];
+      case "person":
+        return [{ label: "Open direct message", run }, copyItem("Copy username", result.detail)];
+    }
+  }
+
   const field = useRef<HTMLInputElement>(null);
   const restoreCaret = useRef<number>(undefined);
   const selected = useCommandState((state) => state.value);
@@ -153,13 +181,11 @@ export function GlobalSearch({
                   key={result.id}
                   value={`${kind}:${result.id}`}
                   className={kind === "message" ? "items-start" : undefined}
-                  onSelect={() =>
-                    onSelect({
-                      kind,
-                      id: result.id,
-                      join: result.kind === "channel" && result.join,
-                    })
-                  }
+                  onSelect={() => open(result)}
+                  onMouseDown={(event) => {
+                    if (event.button === 2) event.preventDefault();
+                  }}
+                  onContextMenu={(event) => showContextMenu(event, menu(result))}
                 >
                   <ResultPreview result={result} terms={terms} />
                   {result.kind === "channel" && (

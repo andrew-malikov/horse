@@ -161,6 +161,7 @@ export type HorseRPC = {
       activateWindow: undefined;
       startWindowDrag: undefined;
       meetingPip: boolean;
+      showContextMenu: NativeMenuItem[];
       resume: undefined;
     };
   };
@@ -182,7 +183,18 @@ export type HorseRPC = {
       profileChanged: undefined;
       spacesChanged: undefined;
       channelsChanged: undefined;
+      contextMenuSelected: string;
       pipVisible: boolean;
     };
   };
 };
+
+export type NativeMenuItem =
+  | { type: "divider" }
+  | {
+      type?: "normal";
+      label: string;
+      enabled?: boolean;
+      action?: string;
+      submenu?: NativeMenuItem[];
+    };

@@ -1,3 +1,5 @@
+import { Markdown } from "../messages/Markdown";
+import { useTextEmojis } from "../messages/useTextEmojis";
 import type { ListedChannel } from "@domain/thread";
 import { Sheet, SheetContent, SheetTitle } from "@view/components/ui/sheet";
 import { ChannelAvatar } from "./ChannelAvatar";
@@ -11,13 +13,17 @@ export function ChannelDetails({
   container: HTMLElement;
   onClose: () => void;
 }) {
+  const emojis = useTextEmojis(channel.header ?? "");
   const fields = [
     ["Purpose", channel.purpose],
-    ["Header", channel.header],
+    [
+      "Header",
+      channel.header && <Markdown text={channel.header} emojis={emojis} channelId={channel.id} />,
+    ],
     ["Team", channel.team],
     ["URL name", channel.slug],
     ["Channel ID", channel.id],
-  ];
+  ] as const;
   return (
     <Sheet
       modal={false}
@@ -47,7 +53,9 @@ export function ChannelDetails({
               value && (
                 <div key={label}>
                   <dt className="text-muted-foreground mb-0.5 text-xs">{label}</dt>
-                  <dd className="whitespace-pre-wrap">{value}</dd>
+                  <dd className={typeof value === "string" ? "whitespace-pre-wrap" : undefined}>
+                    {value}
+                  </dd>
                 </div>
               ),
           )}

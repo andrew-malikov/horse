@@ -682,6 +682,7 @@ export function mockBackend(
           channels: threads.map(({ channel, messages, unread, replyMentions = 0 }) => ({
             id: channel,
             name: channel,
+            header: channel === "design" ? "[Board](https://example.com/board)" : undefined,
             slug: channel === "design" ? "design-team" : channel,
             kind: "Public channel",
             teamSlug: "team",

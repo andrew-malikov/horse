@@ -1,3 +1,4 @@
+import { showContextMenu, copyItem } from "@view/components/ui/context-menu";
 import type { MentionTarget, Status } from "@domain/thread";
 import { ChevronRight, TreePalm } from "lucide-react";
 import { type ReactNode, createContext, useContext, useRef, useState } from "react";
@@ -73,7 +74,16 @@ export function QuickLook({ handle, children }: { handle: string; children: Reac
         );
       }}
     >
-      <PopoverTrigger ref={trigger} asChild>
+      <PopoverTrigger
+        onContextMenu={(event) =>
+          showContextMenu(event, [
+            { label: "View profile", run: () => trigger.current?.click() },
+            copyItem("Copy handle", "@" + handle),
+          ])
+        }
+        ref={trigger}
+        asChild
+      >
         {children}
       </PopoverTrigger>
       <PopoverContent

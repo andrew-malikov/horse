@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { isChatZone } from "@domain/settings";
 import { parseMR } from "@domain/reviews";
 import { doublePress } from "@shared/double-press";
 import { selectedThread } from "@view/inbox";
@@ -97,7 +98,9 @@ export function CommandPalette({
   const thread = AppActor.useSelector((s) => selectedThread(s.context));
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const server = AppActor.useSelector((s) => s.context.settings.gitlabServer);
-  const canSchedule = AppActor.useSelector((s) => s.context.canSchedule);
+  const canManageScheduled = AppActor.useSelector(
+    (s) => s.context.canSchedule && !isChatZone(s.context.settings.server),
+  );
   const canSearch = AppActor.useSelector((s) => s.context.me !== null && s.matches("ready"));
   const { send } = AppActor.useActorRef();
   const { page: activePage, ...details } = pageDetails(page, canSearch);
@@ -294,7 +297,7 @@ export function CommandPalette({
                   <FilePenLine />
                   Drafts
                 </CommandItem>
-                {canSchedule && (
+                {canManageScheduled && (
                   <CommandItem onSelect={() => setPage("Scheduled")}>
                     <Clock />
                     Scheduled

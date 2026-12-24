@@ -323,3 +323,11 @@ Then("I can cancel the scheduled reply {string}", async ({ page }, text: string)
   await dialog.getByPlaceholder("Search scheduled messages…").clear();
   await expect(dialog.getByRole("status")).toContainText("No scheduled messages.");
 });
+
+When("I complete the channel in {string} with Enter", async ({ page }, text: string) => {
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.pressSequentially(text);
+  await expect(page.getByRole("option", { name: /~design-team/ })).toBeVisible();
+  await reply.press("Enter");
+  await reply.press("Enter");
+});

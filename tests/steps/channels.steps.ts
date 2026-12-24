@@ -140,3 +140,33 @@ Then(
     );
   },
 );
+
+Then("the channel header links {string} to {string}", async ({ page }, name, url) => {
+  await expect(channelList(page).getByRole("dialog").getByRole("link", { name })).toHaveAttribute(
+    "href",
+    url,
+  );
+});
+Then(
+  "the context menu for {string} offers mute without channel details",
+  async ({ page }, name) => {
+    await channelRow(page, name).click({ button: "right" });
+    const menu = await page.evaluate(() => window.horseMenu);
+    expect(menu).toContainEqual(expect.objectContaining({ label: "Mute channel", enabled: true }));
+    expect(menu).not.toContainEqual(expect.objectContaining({ label: "Channel details" }));
+  },
+);
+
+Then(
+  "the conversation title includes the link {string} to {string}",
+  async ({ page }, name, url) => {
+    const link = page.locator("main header").getByRole("link", { name });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", url);
+  },
+);
+
+When("I right-click the channel {string} and choose {string}", async ({ page }, name, action) => {
+  await channelRow(page, name).click({ button: "right" });
+  await page.evaluate((label) => window.horseSelectMenu([label]), action);
+});

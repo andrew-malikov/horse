@@ -1,3 +1,4 @@
+import { pageMenu } from "./components/ui/context-menu";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { fromCallback, fromPromise } from "xstate";
@@ -27,6 +28,7 @@ import { useSignIn } from "./modules/settings/useSignIn";
 import { themes } from "@pierre/highlights/themes";
 import { CodeTheme } from "./modules/messages/CodeBlock";
 import { useTheme } from "./modules/settings/theme";
+import { ChannelHeader } from "./modules/channels/ChannelHeader";
 import { ThreadHeader } from "./modules/threads/ThreadHeader";
 import {
   ConversationStrip,
@@ -204,6 +206,13 @@ function WindowTitle({
 }) {
   if (columns !== 1 && page && isConversation(page)) return null;
   if (page?.kind === "thread" && name) return <ThreadHeader chat={page} name={name} />;
+  if (page?.kind === "channel")
+    return (
+      <div className="flex min-w-0 max-w-[75%] items-center gap-2">
+        <span className="max-w-full shrink-0 truncate">{name ?? "Horse"}</span>
+        <ChannelHeader key={page.id} id={page.id} />
+      </div>
+    );
   return (
     <span className={page?.kind === "calendar" ? "truncate @max-[34rem]:sr-only" : "truncate"}>
       {name ?? "Horse"}
@@ -241,10 +250,12 @@ function Layout({ backend }: { backend: Backend }) {
   const appError = AppActor.useSelector((s) => s.context.error);
   const error = signIn.error || (connectionError(appError) ? null : appError);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+
   useTheme(AppActor.useSelector((s) => s.context.settings.theme));
 
   return (
     <SidebarProvider
+      onContextMenuCapture={(event) => pageMenu(event, actor.getSnapshot().context.settings.server)}
       className="relative h-screen flex-col"
       style={{ "--sidebar-width": "320px" } as CSSProperties}
       onKeyDown={(event) => {

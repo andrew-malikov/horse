@@ -1,3 +1,14 @@
+import { useChannelActions } from "../channels/ChannelList";
+import { ChannelDetails } from "../channels/ChannelDetails";
+import { usePostLink } from "../messages/MessageActions";
+import {
+  showContextMenu,
+  copyItem,
+  DropdownActions,
+  type MenuAction,
+} from "@view/components/ui/context-menu";
+import { useSavedPosts } from "../saved/SavedPosts";
+import type { Thread, Place, ListedChannel } from "@domain/thread";
 import { Checkbox } from "@view/components/ui/checkbox";
 import { Pin, PinOff } from "lucide-react";
 import {
@@ -7,7 +18,7 @@ import {
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
 import { ChevronRight, Eye, Ellipsis, MessageSquare, Square, SquareCheck } from "lucide-react";
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { type DragEvent, useImperativeHandle, useEffect, useRef, useState } from "react";
 
 import { hasProvider } from "@domain/settings";
 import { guest, type Space } from "@domain/thread";
@@ -30,7 +41,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
 import {
@@ -107,7 +117,7 @@ export function ThreadList({
           }}
         />
       )}
-      {!settled && !selection && !hidden.includes(recent.id) && <RecentChannels />}
+      {!settled && !hidden.includes(recent.id) && <RecentChannels />}
       {shown.map((space, index) => (
         <SpaceList
           key={space.id}
@@ -171,6 +181,10 @@ function RecentChannels() {
   const categories = AppActor.useSelector((s) => s.context.channels);
   const showPeople = AppActor.useSelector((s) => s.context.settings.showRecentPeople);
   const channels = recentChannels(categories, showPeople);
+  const channelActions = useChannelActions();
+  const [details, setDetails] = useState<ListedChannel>();
+  const [pane, setPane] = useState<HTMLElement | null>(null);
+
   const selected = AppActor.useSelector((s) =>
     s.context.page?.kind === "channel" ? s.context.page.id : undefined,
   );
@@ -179,6 +193,7 @@ function RecentChannels() {
   if (!channels.length) return null;
   return (
     <section
+      ref={setPane}
       aria-label={recent.name}
       className={cn(sectionClass, channels.some((c) => c.id === selected) && activeClass)}
     >
@@ -193,10 +208,21 @@ function RecentChannels() {
           {recent.name}
         </button>
       </div>
+      {pane && details && (
+        <ChannelDetails channel={details} container={pane} onClose={() => setDetails(undefined)} />
+      )}
       {open && (
         <SidebarMenu>
           {channels.map((channel) => (
-            <SidebarMenuItem key={channel.id}>
+            <SidebarMenuItem
+              key={channel.id}
+              onContextMenu={(event) => {
+                showContextMenu(
+                  event,
+                  channelActions(channel, () => setDetails(channel)),
+                );
+              }}
+            >
               <SidebarMenuButton
                 isActive={selected === channel.id}
                 aria-current={selected === channel.id}
@@ -292,6 +318,8 @@ function SpaceList({
   const page = AppActor.useSelector((s) => s.context.page);
   const selectedId = page?.kind === "thread" ? page.id : null;
   const { send } = AppActor.useActorRef();
+  const threadMenu = useThreadActions();
+  const menu = useRef<MenuAction[]>([]);
   const [renaming, setRenaming] = useState(false);
   const [over, setOver] = useState(false);
   const active = list?.threads.some((thread) => thread.id === selectedId);
@@ -330,7 +358,14 @@ function SpaceList({
         over && "ring-primary ring-2",
       )}
     >
-      <div className={headerClass}>
+      <div
+        className={headerClass}
+        onContextMenu={
+          !selection && !renaming
+            ? (event) => showContextMenu(event, menu.current ?? [])
+            : undefined
+        }
+      >
         {renaming ? (
           <SpaceName
             label="Space name"
@@ -362,6 +397,7 @@ function SpaceList({
         )}
         {!selection && !renaming && (space !== guest || above || below) && (
           <SpaceMenu
+            menu={menu}
             above={above}
             below={below}
             id={space}
@@ -370,6 +406,7 @@ function SpaceList({
           />
         )}
       </div>
+
       {open && list && (
         <div className={space !== guest ? "scroll-fade overflow-y-auto" : undefined}>
           <SidebarMenu>
@@ -379,7 +416,20 @@ function SpaceList({
               const checked = selection?.includes(thread.id);
               const Mark = checked ? SquareCheck : Square;
               return (
-                <SidebarMenuItem key={thread.id}>
+                <SidebarMenuItem
+                  key={thread.id}
+                  onContextMenu={(event) =>
+                    showContextMenu(
+                      event,
+                      threadMenu(
+                        thread,
+                        checked && selection
+                          ? (destination) => move(destination, selection)
+                          : undefined,
+                      ),
+                    )
+                  }
+                >
                   <SidebarMenuButton
                     draggable={checked ?? true}
                     aria-pressed={checked}
@@ -387,7 +437,7 @@ function SpaceList({
                     isActive={checked ?? thread.id === selectedId}
                     aria-current={thread.id === selectedId}
                     onClick={(event) =>
-                      selection
+                      selection || event.shiftKey
                         ? toggleItem(thread.id, event.shiftKey)
                         : send({ type: "select", threadId: thread.id })
                     }
@@ -472,12 +522,14 @@ function SpaceList({
 }
 
 function SpaceMenu({
+  menu,
   above,
   below,
   id,
   name,
   onRename,
 }: Neighbors & {
+  menu: React.RefObject<MenuAction[]>;
   id: string;
   name: string;
   onRename: () => void;
@@ -489,6 +541,20 @@ function SpaceMenu({
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
+  const items: MenuAction[] = [];
+  if (above) items.push({ label: "Move up", run: () => move(above) });
+  if (below) items.push({ label: "Move down", run: () => move(below) });
+  if (id !== guest)
+    items.push(
+      {
+        label: "Hide",
+        run: () => send({ type: "preferences", preferences: { hidden: [...hidden, id] } }),
+      },
+      { label: available ? "Description & AI…" : "Description…", run: () => setEditing(true) },
+      { label: "Rename", run: onRename },
+      { label: "Delete", run: () => setDeleting(true) },
+    );
+  useImperativeHandle(menu, () => items);
   return (
     <>
       {/* Not modal, so the dialog it opens isn't left behind the menu's pointer lock. */}
@@ -506,24 +572,7 @@ function SpaceMenu({
         </DropdownMenuTrigger>
         {/* Focus stays in the rename field rather than going back to this button. */}
         <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-          {above && <DropdownMenuItem onSelect={() => move(above)}>Move up</DropdownMenuItem>}
-          {below && <DropdownMenuItem onSelect={() => move(below)}>Move down</DropdownMenuItem>}
-          {id !== guest && (
-            <>
-              <DropdownMenuItem
-                onSelect={() =>
-                  send({ type: "preferences", preferences: { hidden: [...hidden, id] } })
-                }
-              >
-                Hide
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setEditing(true)}>
-                {available ? "Description & AI…" : "Description…"}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setDeleting(true)}>Delete</DropdownMenuItem>
-            </>
-          )}
+          <DropdownActions items={items} />
         </DropdownMenuContent>
       </DropdownMenu>
       <Sheet open={editing} onOpenChange={setEditing}>
@@ -679,4 +728,51 @@ export function SpacesMenu() {
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+function useThreadActions() {
+  const { send } = AppActor.useActorRef();
+  const { ids, pending, change } = useSavedPosts();
+  const auto = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
+  const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
+  const postLink = usePostLink();
+  return (
+    { id, space, settled, pinned, keepOpen }: Thread,
+    moveSelected?: (destination: string) => void,
+  ) => {
+    const moveMenu = {
+      label: "Move to space",
+      submenu: spaces.map(({ id: destination, name }) => ({
+        label: name + (hidden.includes(destination) ? " (hidden)" : ""),
+        disabled: !moveSelected && destination === space,
+        run: () => (moveSelected ? moveSelected(destination) : place({ space: destination })),
+      })),
+    };
+    if (moveSelected) return [moveMenu];
+    const link = postLink(id);
+    const saved = ids?.has(id);
+    function place(update: Partial<Place>) {
+      send({ type: "place", threadId: id, place: { space, settled, ...update } });
+    }
+    const items: MenuAction[] = [
+      { label: pinned ? "Unpin thread" : "Pin thread", run: () => place({ pinned: !pinned }) },
+      {
+        label: saved ? "Unsave thread" : "Save thread",
+        disabled: !ids || pending,
+        run: () => void change([id], !saved),
+      },
+    ];
+    return [
+      ...items,
+      moveMenu,
+      "separator" as const,
+      auto && {
+        label: keepOpen ? "Allow auto-settling" : "Keep open",
+        run: () => place({ keepOpen: !keepOpen }),
+      },
+      { label: settled ? "Unsettle" : "Settle", run: () => place({ settled: !settled }) },
+      link ? copyItem("Copy thread link", link) : undefined,
+    ];
+  };
 }

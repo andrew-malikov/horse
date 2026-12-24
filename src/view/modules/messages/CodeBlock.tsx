@@ -1,3 +1,4 @@
+import { showContextMenu, copyItem } from "@view/components/ui/context-menu";
 import { codeToTokens, isSupportedLanguage, pierreDark, pierreLight } from "@pierre/highlights";
 import { themes } from "@pierre/highlights/themes";
 import { WrapText } from "lucide-react";
@@ -90,7 +91,15 @@ export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps
     code?.type === "element" && code.children.length === 1 ? code.children[0] : undefined;
 
   return (
-    <div className="bg-muted rounded-md">
+    <div
+      className="bg-muted rounded-md"
+      onContextMenu={(event) =>
+        showContextMenu(event, [
+          copyItem("Copy code", () => pre.current?.textContent ?? ""),
+          { label: wrap ? "Disable soft wrap" : "Enable soft wrap", run: () => setWrap(!wrap) },
+        ])
+      }
+    >
       <div className="text-muted-foreground flex items-center gap-1 px-3 py-1 text-xs">
         <span className="mr-1 font-mono empty:hidden">{language}</span>
         <Button

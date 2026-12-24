@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import type { ScheduledList, ScheduledMessage, ScheduleChange } from "@domain/scheduled";
+import {
+  localTime,
+  type ScheduledList,
+  type ScheduledMessage,
+  type ScheduleChange,
+} from "@domain/scheduled";
 import type { Backend } from "@view/backend";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { CommandInput, CommandItem, CommandList } from "@view/components/ui/command";
-
-function localTime(at: number) {
-  return new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
 
 export function Scheduled({ backend, onOpen }: { backend: Backend; onOpen: () => void }) {
   const { send } = AppActor.useActorRef();

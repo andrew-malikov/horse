@@ -20,8 +20,10 @@ function handleAt(input: HTMLInputElement) {
 
 export function ReviewMentions({
   users,
+  channelId,
   mentions,
 }: {
+  channelId: string;
   users: Backend["users"];
   mentions?: string[];
 }) {
@@ -34,7 +36,7 @@ export function ReviewMentions({
     if (!handle) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void users(handle.term, "").then(
+      void users(handle.term, channelId).then(
         (people) => {
           if (!cancelled) setResults(people.slice(0, 6));
         },
@@ -45,7 +47,7 @@ export function ReviewMentions({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [handle, users]);
+  }, [channelId, handle, users]);
 
   function search(field: HTMLInputElement) {
     setHandle(handleAt(field));

@@ -97,7 +97,7 @@ it("keeps a pipeline report aligned and fades before a partial results row", () 
   expect(html).toContain("data-quote-truncated");
 });
 
-it("turns @usernames into mentions, but not email addresses, @here or a sentence's dot", () => {
+it("opens profiles for @usernames, but not email addresses, @here or a sentence's dot", () => {
   const html = renderToStaticMarkup(
     createElement(Markdown, {
       text: "cc @carol.d. and @bob, mail bob@x.test or @here, `@on_call`, `use @decorator`, [`@link`](https://example.org)",
@@ -105,6 +105,19 @@ it("turns @usernames into mentions, but not email addresses, @here or a sentence
   );
   const mentioned = [...html.matchAll(/<button[^>]*>(@[^<]*)<\/button>/g)].map((m) => m[1]);
   expect(mentioned).toEqual(["@carol.d", "@bob", "@on_call"]);
+});
+
+it("highlights broadcast mentions without offering a user profile", () => {
+  const html = renderToStaticMarkup(
+    createElement(Markdown, { text: "достойно @channel ⤴️ @here, @ALL. `@channel`" }),
+  );
+  expect([...html.matchAll(/<mark[^>]*>(@[^<]*)<\/mark>/g)].map((m) => m[1])).toEqual([
+    "@channel",
+    "@here",
+    "@ALL",
+  ]);
+  expect(html).not.toContain("<button");
+  expect(html).toMatch(/<code[^>]*>@channel<\/code>/);
 });
 
 it("opens the same profile card for plain and profile-linked mentions", () => {

@@ -45,3 +45,17 @@ Then("both reviewers remain in the preset editor", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: /Mentions/ })).toHaveValue("@carol, @bob, ");
   await expect(page.getByRole("listbox", { name: "Mention", exact: true })).toBeHidden();
 });
+
+When("I add a review group by typing an underscored prefix", async ({ page }) => {
+  await page.getByRole("option", { name: "New review preset" }).click();
+  await page.getByRole("combobox", { name: "Channel" }).selectOption("design");
+  const mentions = page.getByRole("combobox", { name: /Mentions/ });
+  await mentions.fill("@carol @release_");
+  await page.getByRole("option", { name: /@release_duty/ }).click();
+});
+
+Then("the preset mentions both the reviewer and the group", async ({ page }) => {
+  await expect(page.getByRole("combobox", { name: /Mentions/ })).toHaveValue(
+    "@carol @release_duty, ",
+  );
+});

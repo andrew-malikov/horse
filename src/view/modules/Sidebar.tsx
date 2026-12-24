@@ -137,7 +137,10 @@ export function Sidebar({
   const running = routes.some((route) => route.status === "running");
   const waiting = routes.filter((route) => route.status === "queued").length;
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
-  const { selection, select, toggleItem } = useSelection();
+  const activeId = AppActor.useSelector((s) =>
+    s.context.page?.kind === "thread" ? s.context.page.id : undefined,
+  );
+  const { selection, select, toggleItem } = useSelection(activeId);
   const settled = AppActor.useSelector((s) => s.context.settled);
   const move = (space: string, items: string[]) => {
     for (const threadId of items) send({ type: "place", threadId, place: { space, settled } });
@@ -226,7 +229,7 @@ export function Sidebar({
             </DropdownMenu>
           </div>
         ) : (
-          <div className="flex px-2 [&>button]:min-w-0 [&>button]:shrink">
+          <div className="flex gap-1 px-2 [&>button]:min-w-0 [&>button]:shrink">
             <Button
               variant="ghost"
               size="icon-sm"

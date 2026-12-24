@@ -299,3 +299,7 @@ Then("{string} precedes {string} in spaces", async ({ page }, first: string, sec
     second,
   ]);
 });
+
+When("I Shift-click {string} in Spaces", async ({ page }, text) => {
+  await threadButton(page, text).click({ modifiers: ["Shift"] });
+});

@@ -37,6 +37,12 @@ Feature: Browse and organize channels
     And I filter channels for "design-team"
     And I run the channel action "Channel details" for "design"
     Then the sidebar shows channel ID "design" and URL name "design-team"
+    And the channel header links "Board" to "https://example.com/board"
+
+  Scenario: Muting a person without channel details
+    Given the app is open
+    When I show the "Channels" list
+    Then the context menu for "alice" offers mute without channel details
 
   Scenario: Reopening the app resumes a channel
     Given the app is open
@@ -98,11 +104,21 @@ Feature: Browse and organize channels
     Then the "Channels" tab reports ""
     And the "Spaces" tab reports "1 unread thread"
 
-  Scenario: Muting a range of channels in reverse order
+  Scenario: Right-clicking a selected channel controls the whole selection
     Given the app is open
     When I show the "Channels" list
     And I click "Select"
-    And I select the channel "agents"
+    And I select the channel "design"
+    And I select the channel "alice"
+    And I right-click the channel "alice" and choose "Mute (2)"
+    Then "design" has the channel status "Muted. 2 unread mentions"
+    And "alice" has the channel status "Muted."
+    And "agents" has the channel status ""
+
+  Scenario: Muting a range of channels in reverse order
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "agents"
     And I Shift-click the channel "town-square"
     And I click "Mute (3)"
     Then "town-square" has the channel status "Muted."
@@ -162,3 +178,12 @@ Feature: Browse and organize channels
     And I open the search result "Carol Danvers" under "People"
     And I show the "Channels" list
     Then "carol" shows the status emoji "pepe-dance" for "Holidays December 7-13th" in the channel list
+
+  Scenario: Channel resources stay accessible when switching to a wide layout
+    Given the app is open
+    When I set the window width to 900
+    And I show the "Channels" list
+    And I open the channel "design"
+    Then the conversation title includes the link "Board" to "https://example.com/board"
+    When I set the window width to 1600
+    Then the conversation title includes the link "Board" to "https://example.com/board"

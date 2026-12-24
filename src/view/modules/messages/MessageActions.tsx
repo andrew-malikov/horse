@@ -1,3 +1,4 @@
+import { copyItem, type MenuAction, type MenuEntry } from "@view/components/ui/context-menu";
 import { ThreadEditor, $prependLink } from "../composer/PreparedDraft";
 import type { FileDownload, Message, PostAction } from "@domain/thread";
 import {
@@ -15,7 +16,7 @@ import {
 } from "lucide-react";
 import { useEmojiUsage } from "./useEmojiSearch";
 import { useSavedPosts } from "../saved/SavedPosts";
-import { type RefObject, useContext, useRef, useState } from "react";
+import { type RefObject, useImperativeHandle, useContext, useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
@@ -41,87 +42,24 @@ import {
   PopoverTrigger,
 } from "@view/components/ui/popover";
 
-import { SheetTrigger } from "@view/components/ui/sheet";
 import { ReactionPicker } from "./ReactionPicker";
 
 const actionButton =
   "opacity-0 group-hover/message:opacity-100 group-has-focus-visible/message:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100";
 
-function useMessageLink(message: Message) {
+export function usePostLink() {
   const server = AppActor.useSelector((s) => s.context.settings.server);
   const categories = AppActor.useSelector((s) => s.context.channels);
-  const channels = categories?.flatMap((category) => category.channels);
-  const team =
-    channels?.find((channel) => channel.id === message.channelId)?.teamSlug ??
-    channels?.[0]?.teamSlug;
-  return team && !message.ephemeral
-    ? URL.parse(`/${team}/pl/${message.id}`, server)?.href
-    : undefined;
+  return (id: string, channelId?: string) => {
+    const channels = categories?.flatMap((category) => category.channels);
+    const team =
+      channels?.find((channel) => channel.id === channelId)?.teamSlug ??
+      channels?.find((channel) => channel.teamSlug)?.teamSlug;
+    return team ? URL.parse(`/${team}/pl/${id}`, server)?.href : undefined;
+  };
 }
 
-export function ReplyWithLink({ message, menu }: { message: Message; menu?: () => void }) {
-  const thread = useContext(ThreadEditor);
-  const link = useMessageLink(message);
-  if (!thread || !link) return null;
-  function reply() {
-    const editor = thread?.current;
-    if (!editor || !link || !editor.isEditable()) return;
-    editor.update(() => $prependLink(link), { discrete: true });
-    editor.focus();
-  }
-  const label = "Reply with message link";
-  return menu ? (
-    <DropdownMenuItem
-      title={label}
-      onSelect={() => {
-        menu();
-        reply();
-      }}
-    >
-      <Reply />
-      <span className="sr-only">{label}</span>
-    </DropdownMenuItem>
-  ) : (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      title={label}
-      aria-label={label}
-      onClick={reply}
-    >
-      <Reply />
-    </Button>
-  );
-}
-
-function CopyActions({ message, onError }: { message: Message; onError: () => void }) {
-  const link = useMessageLink(message);
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      onError();
-    }
-  }
-
-  return (
-    <>
-      {link && (
-        <DropdownMenuItem title="Copy message link" onSelect={() => copy(link)}>
-          <Link2 />
-          <span className="sr-only">Copy message link</span>
-        </DropdownMenuItem>
-      )}
-      {message.text && (
-        <DropdownMenuItem title="Copy raw Markdown" onSelect={() => copy(message.text)}>
-          <Copy />
-          <span className="sr-only">Copy raw Markdown</span>
-        </DropdownMenuItem>
-      )}
-    </>
-  );
-}
+type MessageAction = MenuAction & { icon: typeof Reply; moveFocus?: boolean };
 
 export function usePostAction() {
   const { remember } = useEmojiUsage();
@@ -152,15 +90,18 @@ export function MessageActions({
   message,
   action,
   onEdit,
-  canStartThread,
+  onReply,
   joined,
+  agent,
+  contextMenu,
 }: {
   message: Message;
   action: Action;
   onEdit: () => void;
-  canStartThread: boolean;
-  joined?: {
-    trigger: RefObject<HTMLButtonElement | null>;
+  onReply?: () => void;
+  joined?: RefObject<HTMLButtonElement | null>;
+  contextMenu: RefObject<MenuEntry[]>;
+  agent: {
     agentOpen: boolean;
     agentCount: number;
     onToggleAgent?: () => void;
@@ -170,29 +111,115 @@ export function MessageActions({
   const saved = ids?.has(message.id);
   const saveLabel = saved ? "Unsave message" : "Save message";
   const own = AppActor.useSelector(
-    (snapshot) => snapshot.context.me?.username === message.username,
+    (snapshot) => !!message.username && snapshot.context.me?.username === message.username,
   );
   const [copyFailed, setCopyFailed] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reacting, setReacting] = useState(false);
   const editMenu = useRef<HTMLButtonElement>(null);
-  const menu = joined?.trigger ?? editMenu;
+  const menu = joined ?? editMenu;
   const movingFocus = useRef(false);
 
+  const thread = useContext(ThreadEditor);
+  const postLink = usePostLink();
+  const link = !message.ephemeral && postLink(message.id, message.channelId);
+  const replyWithLink =
+    thread && link
+      ? {
+          label: "Reply with message link",
+          icon: Reply,
+          moveFocus: true,
+          run: () => {
+            const editor = thread.current;
+            if (!editor?.isEditable()) return;
+            editor.update(() => $prependLink(link), { discrete: true });
+            editor.focus();
+          },
+        }
+      : undefined;
+  const primary: MessageAction[] = [];
+  if (replyWithLink) primary.push(replyWithLink);
+  if (onReply)
+    primary.push({
+      label: "Reply",
+      icon: MessageSquare,
+      moveFocus: true,
+      run: onReply,
+    });
+  primary.push({
+    label: "Add reaction",
+    icon: SmilePlus,
+    disabled: action.pending,
+    run: () => setReacting(true),
+  });
+  if (agent.onToggleAgent)
+    primary.push({
+      label: agent.agentOpen
+        ? "Close agent panel"
+        : agent.agentCount > 0
+          ? `Open agent conversation (${agent.agentCount})`
+          : "Ask the agent",
+      icon: Bot,
+      moveFocus: !agent.agentOpen,
+      run: agent.onToggleAgent,
+    });
+  const common: MessageAction[] = [];
+  const failed = () => setCopyFailed(true);
+  if (link) common.push({ ...copyItem("Copy message link", link, failed), icon: Link2 });
+  if (message.text)
+    common.push({ ...copyItem("Copy raw Markdown", message.text, failed), icon: Copy });
+  common.push({
+    label: saveLabel,
+    icon: Bookmark,
+    disabled: !ids || pending,
+    run: () => void change([message.id], !saved),
+  });
+  const ownActions: MessageAction[] = own
+    ? [
+        {
+          label: "Edit message",
+          icon: Pencil,
+          disabled: action.pending,
+          moveFocus: true,
+          run: onEdit,
+        },
+        {
+          label: "Delete message",
+          icon: Trash2,
+          disabled: action.pending,
+          run: () => setDeleting(true),
+        },
+      ]
+    : [];
+  useImperativeHandle(
+    contextMenu,
+    () => [...primary, "separator", ...common, "separator", ...ownActions] as MenuEntry[],
+  );
   return (
     <>
-      {!joined && canStartThread && (
-        <SheetTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className={actionButton}
-            aria-label="Reply"
-            title="Reply"
-          >
-            <MessageSquare />
-          </Button>
-        </SheetTrigger>
+      {!joined && replyWithLink && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          title={replyWithLink.label}
+          aria-label={replyWithLink.label}
+          onClick={replyWithLink.run}
+        >
+          <Reply />
+        </Button>
+      )}
+      {!joined && onReply && (
+        <Button
+          onClick={onReply}
+          variant="ghost"
+          size="icon-xs"
+          className={actionButton}
+          aria-label="Reply"
+          title="Reply"
+        >
+          <MessageSquare />
+        </Button>
       )}
       {!joined && Object.keys(message.reactions ?? {}).length === 0 && (
         <AddReactionButton message={message} action={action} hoverOnly />
@@ -216,7 +243,9 @@ export function MessageActions({
                 variant="ghost"
                 size="icon-xs"
                 className={
-                  reacting || joined?.agentOpen || joined?.agentCount ? undefined : actionButton
+                  reacting || (joined && (agent.agentOpen || agent.agentCount))
+                    ? undefined
+                    : actionButton
                 }
                 aria-label="Message actions"
                 disabled={!joined && action.pending}
@@ -227,100 +256,52 @@ export function MessageActions({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="center"
-            className="flex min-w-0 flex-col *:size-8 *:justify-center *:p-0 pointer-coarse:*:size-11"
+            // A closing menu can regain focus on pointer leave after the editor opens.
+            className="data-[state=closed]:animate-none! flex min-w-0 flex-col *:size-8 *:justify-center *:p-0 pointer-coarse:*:size-11"
             onCloseAutoFocus={(event) => {
               if (deleting || reacting || movingFocus.current) event.preventDefault();
               movingFocus.current = false;
             }}
           >
-            {joined && (
-              <>
-                <ReplyWithLink
-                  message={message}
-                  menu={() => {
-                    movingFocus.current = true;
-                  }}
-                />
-                {canStartThread && (
-                  <SheetTrigger asChild>
-                    <DropdownMenuItem
-                      title="Reply"
-                      onSelect={() => {
-                        movingFocus.current = true;
-                      }}
-                    >
-                      <MessageSquare />
-                      <span className="sr-only">Reply</span>
-                    </DropdownMenuItem>
-                  </SheetTrigger>
-                )}
-                <DropdownMenuItem disabled={action.pending} onSelect={() => setReacting(true)}>
-                  <SmilePlus />
-                  <span className="sr-only">Add reaction</span>
-                </DropdownMenuItem>
-                {joined.onToggleAgent && (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      movingFocus.current = !joined.agentOpen;
-                      joined.onToggleAgent?.();
-                    }}
-                  >
-                    <Bot />
-                    <span className="sr-only">
-                      {joined.agentOpen
-                        ? "Close agent panel"
-                        : joined.agentCount > 0
-                          ? `Open agent conversation (${joined.agentCount})`
-                          : "Ask the agent"}
-                    </span>
-                  </DropdownMenuItem>
-                )}
-              </>
-            )}
-            <CopyActions message={message} onError={() => setCopyFailed(true)} />
-            <DropdownMenuItem
-              title={saveLabel}
-              disabled={!ids || pending}
-              onSelect={() => void change([message.id], !saved)}
-            >
-              <Bookmark className={saved ? "fill-current" : undefined} />
-              <span className="sr-only">{saveLabel}</span>
-            </DropdownMenuItem>
-            {own && (
-              <>
+            {[...(joined ? primary : []), ...common, ...ownActions].map(
+              ({ label, icon: Icon, disabled, run, moveFocus }) => (
                 <DropdownMenuItem
-                  disabled={action.pending}
+                  key={label}
+                  title={label}
+                  disabled={disabled}
                   onSelect={() => {
-                    movingFocus.current = true;
-                    onEdit();
+                    movingFocus.current = !!moveFocus;
+                    run();
                   }}
                 >
-                  <Pencil />
-                  <span className="sr-only">Edit message</span>
+                  <Icon
+                    className={
+                      Icon === Bookmark && saved
+                        ? "fill-current"
+                        : Icon === Trash2
+                          ? "text-destructive"
+                          : undefined
+                    }
+                  />
+                  <span className="sr-only">{label}</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled={action.pending} onSelect={() => setDeleting(true)}>
-                  <Trash2 className="text-destructive" />
-                  <span className="sr-only">Delete message</span>
-                </DropdownMenuItem>
-              </>
+              ),
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-        {joined && (
-          <ReactionPopover
-            message={message}
-            action={action}
-            onPick={() => setReacting(false)}
-            align="start"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              const button = menu.current;
-              if (button && button.ownerDocument.activeElement === button.ownerDocument.body) {
-                button.focus();
-              }
-            }}
-          />
-        )}
+        <ReactionPopover
+          message={message}
+          action={action}
+          onPick={() => setReacting(false)}
+          align="start"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const button = menu.current;
+            if (button && button.ownerDocument.activeElement === button.ownerDocument.body) {
+              button.focus();
+            }
+          }}
+        />
       </Popover>
       {own && (
         <Dialog
@@ -435,10 +416,36 @@ function ReactionPopover({
   );
 }
 
-export function DownloadButton({ file, iconOnly }: { file: FileDownload; iconOnly?: boolean }) {
+export function useDownload(file: FileDownload) {
   const { download } = useConversationServices();
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<{ message: string; error?: boolean }>();
+  const run = async () => {
+    setPending(true);
+    setResult(undefined);
+    try {
+      const name = await download({ id: file.id, name: file.name });
+      setResult({ message: `Saved to Downloads as ${name}.` });
+    } catch (reason) {
+      setResult({
+        message: reason instanceof Error ? reason.message : "Download failed.",
+        error: true,
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+  return { pending, run, result };
+}
+export function DownloadButton({
+  file,
+  iconOnly,
+  download: { pending, run, result },
+}: {
+  file: FileDownload;
+  iconOnly?: boolean;
+  download: ReturnType<typeof useDownload>;
+}) {
   return (
     <div className="flex max-w-full flex-wrap items-center gap-1">
       <Button
@@ -448,21 +455,7 @@ export function DownloadButton({ file, iconOnly }: { file: FileDownload; iconOnl
         aria-label={`Download ${file.name}`}
         title={`Download ${file.name}`}
         disabled={pending}
-        onClick={async () => {
-          setPending(true);
-          setResult(undefined);
-          try {
-            const name = await download({ id: file.id, name: file.name });
-            setResult({ message: `Saved to Downloads as ${name}.` });
-          } catch (reason) {
-            setResult({
-              message: reason instanceof Error ? reason.message : "Download failed.",
-              error: true,
-            });
-          } finally {
-            setPending(false);
-          }
-        }}
+        onClick={run}
       >
         <Download />
         {!iconOnly && <span className="truncate">{file.name}</span>}

@@ -23,6 +23,14 @@ Feature: Organize threads in spaces
     And the "Imbox" space lists the thread "Thread list on the right"
     And the "Imbox" space shows "1" items
 
+  Scenario: Shift-click extends the open thread into a selection
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I Shift-click "Thread list on the right" in Spaces
+    And I right-click the thread "Thread list on the right" and move it to "Imbox"
+    Then the "Imbox" space lists the thread "Thread list on the right"
+    And the "Imbox" space lists the thread "Anyone looked at why"
+
   Scenario: Moving multiple threads together
     Given the app is open
     When I click "Select"
@@ -79,7 +87,11 @@ Feature: Organize threads in spaces
     When I open the channel "alice"
     And I show the "Spaces" list
     Then the "Recent channels" space lists "ci-bot"
-    When I open "ci-bot" from the "Recent channels" space
+    When I click "Select"
+    And I select "Thread list on the right" in Spaces
+    Then the "Recent channels" space lists "ci-bot"
+    When I click "Cancel"
+    And I open "ci-bot" from the "Recent channels" space
     Then I see the message "Nightly build failed"
 
   Scenario: Renaming a space

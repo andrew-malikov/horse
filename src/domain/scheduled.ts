@@ -13,3 +13,7 @@ export type ScheduledMessage = {
 export type ScheduledList = { items: ScheduledMessage[]; incomplete: boolean };
 export type ScheduleChange = Pick<ScheduledMessage, "id" | "teamId" | "version"> &
   ({ action: "cancel" } | { action: "update"; text: string; at: number });
+
+export function localTime(at: number) {
+  return new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
