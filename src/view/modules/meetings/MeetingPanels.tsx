@@ -220,6 +220,7 @@ export function BreakoutRooms({ call }: { call: ConferenceCall }) {
 
 export function MeetingChat({
   messages,
+  usernames,
   avatars,
   chat,
   id,
@@ -227,6 +228,7 @@ export function MeetingChat({
   onError,
 }: {
   messages: MeetingMessage[];
+  usernames: ReadonlyMap<string, string>;
   avatars: ReadonlyMap<string, string>;
   chat: MeetingRoom["chat"];
   id: string;
@@ -271,8 +273,12 @@ export function MeetingChat({
               <MessageItem
                 key={message.id}
                 message={
-                  message.participantId && !message.avatar
-                    ? { ...message, avatar: avatars.get(message.participantId) }
+                  message.participantId && !message.username
+                    ? {
+                        ...message,
+                        username: usernames.get(message.participantId) ?? "",
+                        avatar: message.avatar ?? avatars.get(message.participantId),
+                      }
                     : message
                 }
                 grouped={grouped}

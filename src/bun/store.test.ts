@@ -53,6 +53,25 @@ it("restores the draft for its account and preserves attachments when only its t
   expect(reopened.listDrafts({ owner: "account" })).toEqual([]);
 });
 
+it("keeps pins ahead of newer threads across restarts and page boundaries", async () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const store = openStore(path).account("me");
+  for (const lastAt of [1, 2, 3])
+    store.saveThread({ id: String(lastAt), lastAt, data: JSON.stringify(lastAt) });
+  store.place("1", { ...guest, pinned: true });
+  const reopened = openStore(path).account("me");
+  const page = (cursor?: string) =>
+    reopened.threads([], { ...guest, limit: 1, cursor }, async () => ({
+      threads: [],
+      before: null,
+    }));
+  const first = await page();
+  expect(first.threads[0]).toMatchObject({ data: "1", pinned: true });
+  expect((await page(first.cursor)).threads[0]?.data).toBe("3");
+  reopened.place("1", { ...guest, pinned: false });
+  expect((await page()).threads[0]?.data).toBe("3");
+});
+
 it("lists guest threads newest first across teams, fetching older ones only as the list reaches them", async () => {
   // Arrange
   const store = tempStore();
@@ -489,9 +508,9 @@ it("keeps the latest interaction per account and channel across restarts and rep
   expect(openStore(path).account("me").channelInteractions().get("chat")).toBe(30);
 });
 
-function localStore() {
+function localStore(path = ":memory:") {
   const values = new Map<string, string>();
-  return openStore(":memory:", {
+  return openStore(path, {
     get: async ({ name }) => values.get(name) ?? null,
     set: async ({ name, value }) => {
       values.set(name, value);
@@ -500,6 +519,14 @@ function localStore() {
   });
 }
 
+it("restores collapsed and re-expanded categories after restart", async () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  localStore(path).setPreferences({ collapsedChannelCategories: ["A, B", "C"] });
+  const reopened = localStore(path);
+  expect((await reopened.settings()).collapsedChannelCategories).toEqual(["A, B", "C"]);
+  reopened.setPreferences({ collapsedChannelCategories: ["C"] });
+  expect((await localStore(path).settings()).collapsedChannelCategories).toEqual(["C"]);
+});
 it("combines saved preferences and login cookies and clears only login on logout", async () => {
   const store = localStore();
   expect(await store.settings()).toMatchObject({

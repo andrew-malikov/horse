@@ -1,4 +1,14 @@
-import { Mic, MicOff, Video, VideoOff, MonitorUp, MonitorOff, Maximize2, X } from "lucide-react";
+import {
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  MonitorUp,
+  MonitorOff,
+  Maximize2,
+  PhoneOff,
+  X,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { pipFrames } from "./pip-frames";
@@ -33,7 +43,9 @@ export function usePipSource(
   onActivationRequired: () => void,
   message: MeetingMessage | undefined,
   reaction: string,
+  onLeave: () => void,
 ) {
+  const leave = useEffectEvent(onLeave);
   const overlays = useEffectEvent((since: number) => ({
     reaction,
     comment:
@@ -122,6 +134,7 @@ export function usePipSource(
     channel.onmessage = ({ data }) => {
       if (data.ready) publish(true);
       if (data.attempt !== attempt) return;
+      if (data.device === "leave") return leave();
       if (data.requestFrame) {
         publish();
         channel.postMessage({ frame: capture(previous!, data.density ?? 1), attempt });
@@ -274,6 +287,7 @@ export function MeetingPip({ onBack, onClose }: { onBack: () => void; onClose: (
                   label: state.sharing ? "Stop sharing" : "Share screen",
                   Icon: state.sharing ? MonitorOff : MonitorUp,
                 },
+                { device: "leave", label: "Leave meeting", Icon: PhoneOff },
               ].map(({ device, label, Icon, disabled }) => {
                 return (
                   <button
@@ -292,7 +306,7 @@ export function MeetingPip({ onBack, onClose }: { onBack: () => void; onClose: (
                       })
                     }
                   >
-                    <Icon size={15} />
+                    <Icon className={device === "leave" ? "text-red-400" : undefined} size={15} />
                   </button>
                 );
               })}

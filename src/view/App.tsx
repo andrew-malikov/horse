@@ -12,7 +12,7 @@ import { WindowDragSpace } from "./WindowDragSpace";
 import { BottomBar } from "./BottomBar";
 import { chime, enableAudio } from "./chime";
 import { pageName, type Page } from "./inbox";
-import { AppActor, appMachine } from "./app-machine";
+import { AppActor, appMachine, connectionError } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { accountKey, lastPage, remember } from "./preferences";
 import { BotPrompt, useBotForm } from "./modules/bot/BotDialogs";
@@ -239,7 +239,7 @@ function Layout({ backend }: { backend: Backend }) {
       (s.matches("ready") || s.matches({ opening: "offline" }) || !!s.context.error),
   );
   const appError = AppActor.useSelector((s) => s.context.error);
-  const error = signIn.error || appError;
+  const error = signIn.error || (connectionError(appError) ? null : appError);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   useTheme(AppActor.useSelector((s) => s.context.settings.theme));
 

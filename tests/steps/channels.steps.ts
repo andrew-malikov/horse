@@ -130,3 +130,13 @@ When(
     await page.getByRole("menuitem", { name: action, exact: true }).click();
   },
 );
+
+Then(
+  "{string} shows the status emoji {string} for {string} in the channel list",
+  async ({ page }, name: string, emoji: string, text: string) => {
+    await expect(channelRow(page, name).getByTitle(text).getByRole("img")).toHaveAttribute(
+      "alt",
+      `:${emoji}:`,
+    );
+  },
+);

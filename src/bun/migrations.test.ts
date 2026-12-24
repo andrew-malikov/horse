@@ -55,3 +55,15 @@ it("leaves a database from a newer Horse release untouched", () => {
   expect(db.query("select name from sqlite_master").all()).toEqual([]);
   db.close();
 });
+
+it("keeps existing threads unpinned when upgrading from version 5", () => {
+  const db = new Database(":memory:");
+  db.exec(`
+    pragma user_version = 5;
+    create table threads (owner text, id text, space text, settled integer, last_at integer);
+    insert into threads values ('me', 't', 'guest', 0, 123);
+  `);
+  migrate(db);
+  expect(db.query("select id, pinned from threads").all()).toEqual([{ id: "t", pinned: 0 }]);
+  db.close();
+});

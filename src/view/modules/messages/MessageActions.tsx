@@ -13,6 +13,7 @@ import {
   SmilePlus,
   Trash2,
 } from "lucide-react";
+import { useEmojiUsage } from "./useEmojiSearch";
 import { useSavedPosts } from "../saved/SavedPosts";
 import { type RefObject, useContext, useRef, useState } from "react";
 
@@ -123,6 +124,7 @@ function CopyActions({ message, onError }: { message: Message; onError: () => vo
 }
 
 export function usePostAction() {
+  const { remember } = useEmojiUsage();
   const { postAction } = useConversationServices();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -132,6 +134,7 @@ export function usePostAction() {
     setError("");
     try {
       await postAction(action);
+      if (action.type === "react" && action.active) remember(action.emoji);
       return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Couldn’t update this message.");

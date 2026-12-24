@@ -6,7 +6,17 @@ import { search } from "node-emoji";
 import { useEffect, useMemo, useState } from "react";
 
 export type PickerEmoji = CustomEmojiPreview & { emoji?: string };
-const empty: PickerEmoji[] = [];
+const quick = [
+  { name: "+1", emoji: "👍" },
+  { name: "heart", emoji: "❤️" },
+  { name: "tada", emoji: "🎉" },
+  { name: "eyes", emoji: "👀" },
+  { name: "white_check_mark", emoji: "✅" },
+  { name: "smile", emoji: "😄" },
+  { name: "fire", emoji: "🔥" },
+  { name: "rocket", emoji: "🚀" },
+];
+
 const catalog = search("");
 
 /** Emoji whose name contains the query, with prefix matches first. */
@@ -35,17 +45,32 @@ function readUsage(key: string): Record<string, number> {
   return {};
 }
 
-function useFavorites(enabled: boolean) {
+export function useEmojiUsage() {
   const key = AppActor.useSelector(
     ({ context: { settings, me } }) =>
       `horse.emoji-usage:${JSON.stringify([settings.server, me?.username])}`,
   );
+  function remember(name: string) {
+    const counts = readUsage(key);
+    const next = { ...counts, [name]: (Object.hasOwn(counts, name) ? counts[name]! : 0) + 1 };
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Storage can be unavailable in the webview.
+    }
+  }
+  return { key, remember };
+}
+
+function useFavorites(enabled: boolean) {
+  const { key, remember } = useEmojiUsage();
   const { emojiImage } = useConversationServices();
+  const usage = useMemo(() => (enabled ? readUsage(key) : {}), [key, enabled]);
   const [favorites, setFavorites] = useState<PickerEmoji[]>([]);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    const usage = readUsage(key);
+
     const names = Object.keys(usage)
       .toSorted((a, b) => usage[b]! - usage[a]!)
       .slice(0, 8);
@@ -62,20 +87,11 @@ function useFavorites(enabled: boolean) {
     return () => {
       active = false;
     };
-  }, [key, enabled, emojiImage]);
-  function remember(name: string) {
-    const usage = readUsage(key);
-    const next = { ...usage, [name]: (Object.hasOwn(usage, name) ? usage[name]! : 0) + 1 };
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      // Storage can be unavailable in the webview.
-    }
-  }
-  return { favorites, remember };
+  }, [usage, enabled, emojiImage]);
+  return { favorites, remember, usage };
 }
 
-export function useEmojiSearch(query: string | null, quick: PickerEmoji[] = empty) {
+export function useEmojiSearch(query: string | null) {
   const { reactionEmojis } = useConversationServices();
   const [custom, setCustom] = useState<{
     term: string;
@@ -83,7 +99,7 @@ export function useEmojiSearch(query: string | null, quick: PickerEmoji[] = empt
     failed?: boolean;
   }>();
   const enabled = query !== null;
-  const { favorites, remember } = useFavorites(enabled);
+  const { favorites, remember, usage } = useFavorites(enabled);
   const term = (query ?? "").trim().toLowerCase().replace(/^:|:$/g, "");
   useEffect(() => {
     if (!enabled) return;
@@ -115,7 +131,9 @@ export function useEmojiSearch(query: string | null, quick: PickerEmoji[] = empt
     for (const item of [...first, ...(result?.items ?? []), ...standard]) {
       if (!entries.has(item.name)) entries.set(item.name, item);
     }
-    return [...entries.values()];
-  }, [term, result, enabled, quick, favorites]);
+    const score = (name: string) =>
+      term && name === term ? Infinity : Object.hasOwn(usage, name) ? usage[name]! : 0;
+    return [...entries.values()].sort((a, b) => score(b.name) - score(a.name));
+  }, [term, result, enabled, favorites, usage]);
   return { options, result, favorites, remember };
 }

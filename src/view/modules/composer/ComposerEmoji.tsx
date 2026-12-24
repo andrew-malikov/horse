@@ -34,15 +34,21 @@ class EmojiOption extends MenuOption {
   }
 }
 
-function emojiOptions(results: PickerEmoji[], query: string, favorites: PickerEmoji[]) {
+function emojiOptions(
+  results: PickerEmoji[],
+  query: string,
+  favorites: PickerEmoji[],
+  limit: number,
+) {
   if (!results.length) return [];
   const matches = results
     .filter(({ name }) => query || !favorites.some((item) => item.name === name))
+    .slice(0, limit)
     .map(({ name, emoji, src }) => new EmojiOption(name, emoji, false, src));
   return [
     ...matches,
     ...favorites
-      .filter(({ name }) => !query || !results.some((item) => item.name === name))
+      .filter(({ name }) => !query || !matches.some((item) => item.name === name))
       .map(({ name, emoji, src }) => new EmojiOption(name, emoji, true, src)),
   ];
 }
@@ -72,7 +78,19 @@ export function ComposerEmoji({ box, disabled, onPick }: PickerProps) {
   const [search, setSearch] = useState("");
   const term = browsing ? search : (query ?? "");
   const { options: results, result, favorites, remember } = useEmojiSearch(open ? term : null);
-  const options = useMemo(() => emojiOptions(results, term, favorites), [results, term, favorites]);
+  const [columns, setColumns] = useState(10);
+  useEffect(() => {
+    if (!open || !box) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setColumns(Math.max(1, Math.floor((entry.contentRect.width - 12) / 32)));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [box, open]);
+  const options = useMemo(
+    () => emojiOptions(results, term, favorites, columns * 4),
+    [results, term, favorites, columns],
+  );
   const empty = !result
     ? "Searching…"
     : result.failed
@@ -237,7 +255,7 @@ function EmojiSuggestions({
 }) {
   const matches = options.filter((option) => !option.favorite);
   const favorites = options.slice(matches.length);
-  const grid = "grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))]";
+  const grid = "grid grid-cols-[repeat(auto-fill,minmax(2rem,1fr))]";
 
   useEffect(() => {
     if (selectedIndex === null) return;
@@ -254,7 +272,7 @@ function EmojiSuggestions({
       aria-selected={selectedIndex === index}
       title={`:${option.name}:`}
       className={cn(
-        "flex h-11 cursor-pointer items-center justify-center rounded-lg text-xl",
+        "flex h-8 cursor-pointer items-center justify-center rounded-md text-base [&_img]:size-5",
         selectedIndex === index && "bg-accent text-accent-foreground",
       )}
       onMouseDown={(event) => event.preventDefault()}
@@ -270,11 +288,7 @@ function EmojiSuggestions({
       {children}
       <div id={listId} role="listbox" aria-label="Emoji">
         {matches.length ? (
-          <div
-            role="group"
-            aria-label="Emoji results"
-            className={cn(grid, "max-h-44 overflow-y-auto overscroll-contain p-1.5")}
-          >
+          <div role="group" aria-label="Emoji results" className={cn(grid, "p-1.5")}>
             {matches.map(cell)}
           </div>
         ) : (

@@ -187,6 +187,7 @@ export type Place = {
   readonly space: string;
   readonly settled: boolean;
   readonly keepOpen?: boolean;
+  readonly pinned?: boolean;
 };
 
 export type ThreadPlacement = Place & { threadId: string; follow?: boolean };
@@ -229,6 +230,7 @@ export type Category = {
 };
 
 export type ListedChannel = Channel & {
+  readonly customStatus?: CustomStatus;
   readonly slug?: string;
   readonly kind?: string;
   readonly team?: string;

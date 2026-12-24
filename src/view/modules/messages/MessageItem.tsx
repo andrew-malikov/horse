@@ -1,8 +1,8 @@
 import { hasProvider } from "@domain/settings";
-import type { CustomStatus, Message } from "@domain/thread";
+import type { Message } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { MessageSquare } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { AppActor, isPending } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
 import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
@@ -15,33 +15,12 @@ import { cn } from "@view/lib/tw";
 
 import { Avatar } from "./Avatar";
 import { bubbleReactions, formatTime, messageBodyLimit } from "./format";
-import { CustomStatusEmoji, Markdown, MarkdownPreview } from "./Markdown";
+import { AuthorStatus } from "./AuthorStatus";
+import { Markdown, MarkdownPreview } from "./Markdown";
 import { MeetingLink } from "../meetings/Meeting";
 import { BotMenu } from "../bot/BotMenu";
 import { AddReactionButton, ReplyWithLink, MessageActions, usePostAction } from "./MessageActions";
 import { QuickLook } from "./QuickLook";
-
-function AuthorStatus({ status }: { status: CustomStatus }) {
-  const { until } = status;
-  const [expired, setExpired] = useState(() => !!until && until <= Date.now());
-  useEffect(() => {
-    if (!until || expired) return;
-    let timer: number;
-    function check() {
-      const remaining = until! - Date.now();
-      if (remaining <= 0) setExpired(true);
-      else timer = window.setTimeout(check, Math.min(remaining, 2_147_483_647));
-    }
-    check();
-    return () => window.clearTimeout(timer);
-  }, [until, expired]);
-  if (expired) return null;
-  return (
-    <span className="max-w-32 truncate" title={status.text || status.emoji}>
-      {status.emoji ? <CustomStatusEmoji {...status} /> : status.text}
-    </span>
-  );
-}
 
 export type MessageItemProps = {
   message: Message;
@@ -112,7 +91,12 @@ export function MessageItem({
         ) : (
           <QuickLook handle={m.username}>
             {/* The name next to it opens the same card for keyboard and screen reader users. */}
-            <button type="button" tabIndex={-1} className="self-start">
+            <button
+              type="button"
+              aria-label={`Show user card for ${m.user}`}
+              tabIndex={-1}
+              className="self-start"
+            >
               <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
             </button>
           </QuickLook>
@@ -512,7 +496,7 @@ function Reactions({
       <TooltipContent
         side="bottom"
         align="start"
-        className="max-w-[min(24rem,var(--radix-tooltip-content-available-width))] text-left wrap-anywhere"
+        className="max-w-[min(24rem,var(--radix-tooltip-content-available-width))] text-left text-wrap wrap-anywhere"
       >
         <ul>
           {ranked.slice(0, 10).map(([name, users]) => {

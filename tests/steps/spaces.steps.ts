@@ -285,3 +285,17 @@ Then(/^AI routing is (enabled|disabled)$/, async ({ page }, state: string) => {
     String(state === "enabled"),
   );
 });
+
+for (const action of ["Pin", "Unpin"]) {
+  When(`I ${action.toLowerCase()} the thread {string}`, async ({ page }, text: string) => {
+    const row = threadButton(page, text).locator("..");
+    await threadButton(page, text).hover();
+    await row.getByRole("button", { name: action + " thread", exact: true }).click();
+  });
+}
+Then("{string} precedes {string} in spaces", async ({ page }, first: string, second: string) => {
+  await expect(threadButton(page, first).or(threadButton(page, second))).toContainText([
+    first,
+    second,
+  ]);
+});

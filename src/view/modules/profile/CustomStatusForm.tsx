@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@view/components/ui/select";
 import { formatUntil } from "@view/modules/messages/format";
+import { useEmojiUsage } from "../messages/useEmojiSearch";
 import { CustomStatusEmoji } from "@view/modules/messages/Markdown";
 import { ReactionPicker } from "@view/modules/messages/ReactionPicker";
 
@@ -36,6 +37,7 @@ export function CustomStatusForm({
   const [duration, setDuration] = useState(current?.until ? "keep" : "never");
   const [availability, setAvailability] = useState<Status>();
   const valid = !!(text.trim() || icon.emoji);
+  const { remember: rememberEmoji } = useEmojiUsage();
   const key = "horse.statusPresets." + account;
   const [presets, setPresets] = useState(() => statusPresets(key));
   const savePresets = (next: StatusPreset[]) => {
@@ -93,6 +95,7 @@ export function CustomStatusForm({
           >
             <ReactionPicker
               onPick={(emoji) => {
+                rememberEmoji(emoji);
                 setIcon({ emoji, emojiSrc: undefined });
                 setPicking(false);
                 if (!standardEmoji(emoji))
@@ -117,6 +120,18 @@ export function CustomStatusForm({
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
+        {current && (
+          <Button
+            type="button"
+            size="xs"
+            variant="secondary"
+            className="shrink-0"
+            onClick={() => apply()}
+          >
+            <X />
+            Clear status
+          </Button>
+        )}
       </div>
       <div className="flex items-center gap-1">
         <Select
@@ -203,11 +218,6 @@ export function CustomStatusForm({
               </>
             )}
           </Button>
-          {current && (
-            <Button type="button" size="xs" variant="ghost" onClick={() => apply()}>
-              Clear status
-            </Button>
-          )}
         </div>
         <div className="max-h-40 overflow-y-auto">
           {presets.map((preset, index) => (

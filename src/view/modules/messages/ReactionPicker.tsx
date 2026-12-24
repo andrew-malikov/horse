@@ -1,30 +1,19 @@
 import { Input } from "@view/components/ui/input";
 import { Search } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 
 import { PickerImage } from "./PickerImage";
 import { useEmojiSearch } from "./useEmojiSearch";
 
-const quick = [
-  { name: "+1", emoji: "👍" },
-  { name: "heart", emoji: "❤️" },
-  { name: "tada", emoji: "🎉" },
-  { name: "eyes", emoji: "👀" },
-  { name: "white_check_mark", emoji: "✅" },
-  { name: "smile", emoji: "😄" },
-];
-const columns = quick.length;
+const columns = 8;
 
 export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
   const listId = useId();
   const viewport = useRef<HTMLDivElement>(null);
-  const { options, result, remember } = useEmojiSearch(query, quick);
-  function pick(name: string) {
-    remember(name);
-    onPick(name);
-  }
+  const { options, result, favorites } = useEmojiSearch(query);
+
   const index = Math.max(
     0,
     options.findIndex(({ name }) => name === selected),
@@ -65,13 +54,19 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
               return;
             if (event.key === "Enter" && active) {
               event.preventDefault();
-              pick(active);
+              onPick(active);
               return;
             }
             const { selectionStart, selectionEnd, value } = event.currentTarget;
+            // Favorites occupy their own row even when it isn't full.
+            const favoritesCount = query ? 0 : favorites.length;
+            const firstRow = index >= favoritesCount && index < favoritesCount + columns;
             const step = {
-              ArrowUp: -columns,
-              ArrowDown: columns,
+              ArrowUp:
+                firstRow && favoritesCount
+                  ? Math.min(index - favoritesCount, favoritesCount - 1) - index
+                  : -columns,
+              ArrowDown: index < favoritesCount ? favoritesCount : columns,
               ArrowLeft: selectionEnd === 0 ? -1 : 0,
               ArrowRight: selectionStart === value.length ? 1 : 0,
             }[event.key];
@@ -86,22 +81,31 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
         />
       </div>
       <div ref={viewport} className="max-h-72 min-h-0 overflow-y-auto overscroll-contain">
-        <div id={listId} role="listbox" aria-label="Emoji" className="grid grid-cols-6 p-1">
-          {options.map(({ name, emoji, src }) => (
-            <div
-              key={name}
-              id={optionId(name)}
-              role="option"
-              aria-label={name}
-              aria-selected={active === name}
-              title={`:${name}:`}
-              className="aria-selected:bg-accent aria-selected:text-accent-foreground flex h-11 min-w-0 cursor-pointer items-center justify-center rounded-lg text-xl"
-              onMouseDown={(event) => event.preventDefault()}
-              onPointerMove={() => setSelected(name)}
-              onClick={() => pick(name)}
-            >
-              {emoji ?? <PickerImage name={name} src={src} />}
-            </div>
+        <div id={listId} role="listbox" aria-label="Emoji" className="grid grid-cols-8 p-1">
+          {!query && favorites.length > 0 && (
+            <div className="col-span-full px-2 py-1 text-xs text-muted-foreground">Favorites</div>
+          )}
+          {options.map(({ name, emoji, src }, i) => (
+            <Fragment key={name}>
+              {!query && favorites.length > 0 && i === favorites.length && (
+                <div className="col-span-full mt-1 border-t px-2 py-1 text-xs text-muted-foreground">
+                  Emoji
+                </div>
+              )}
+              <div
+                id={optionId(name)}
+                role="option"
+                aria-label={name}
+                aria-selected={active === name}
+                title={`:${name}:`}
+                className="aria-selected:bg-accent aria-selected:text-accent-foreground flex h-8 min-w-0 cursor-pointer items-center justify-center rounded-md text-base [&_img]:size-5"
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerMove={() => setSelected(name)}
+                onClick={() => onPick(name)}
+              >
+                {emoji ?? <PickerImage name={name} src={src} />}
+              </div>
+            </Fragment>
           ))}
         </div>
         {!options.length && (

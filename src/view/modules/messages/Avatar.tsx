@@ -9,10 +9,12 @@ import { hue } from "./format";
 export function Avatar({
   name,
   src,
+  onLoad,
   className,
 }: {
   name: string;
   src?: string;
+  onLoad?: (image: HTMLImageElement) => void;
   className?: string;
 }) {
   const h = hue(name);
@@ -22,7 +24,12 @@ export function Avatar({
   // Decorative: the name is always shown next to it.
   return (
     <AvatarRoot aria-hidden className={cn("rounded", className)}>
-      <AvatarImage src={src} alt="" className="object-cover" />
+      <AvatarImage
+        onLoad={(event) => onLoad?.(event.currentTarget)}
+        src={src}
+        alt=""
+        className="object-cover"
+      />
       <AvatarFallback
         className="rounded-none text-[length:inherit] font-bold"
         style={{ color: `oklch(0.7 0.17 ${h})`, background: `oklch(0.7 0.17 ${h} / 15%)` }}

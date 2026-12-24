@@ -1,5 +1,11 @@
 import { Checkbox } from "@view/components/ui/checkbox";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@view/components/ui/sidebar";
+import { Pin, PinOff } from "lucide-react";
+import {
+  SidebarMenuAction,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@view/components/ui/sidebar";
 import { ChevronRight, Eye, Ellipsis, MessageSquare, Square, SquareCheck } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
@@ -368,6 +374,7 @@ function SpaceList({
         <div className={space !== guest ? "scroll-fade overflow-y-auto" : undefined}>
           <SidebarMenu>
             {list.threads.map((thread) => {
+              const pinLabel = thread.pinned ? "Unpin thread" : "Pin thread";
               const replies = thread.replies;
               const checked = selection?.includes(thread.id);
               const Mark = checked ? SquareCheck : Square;
@@ -423,6 +430,22 @@ function SpaceList({
                       </div>
                     )}
                   </SidebarMenuButton>
+                  {!selection && (
+                    <SidebarMenuAction
+                      showOnHover={!thread.pinned}
+                      title={pinLabel}
+                      aria-label={pinLabel}
+                      onClick={() =>
+                        send({
+                          type: "place",
+                          threadId: thread.id,
+                          place: { space, settled, pinned: !thread.pinned },
+                        })
+                      }
+                    >
+                      {thread.pinned ? <PinOff /> : <Pin />}
+                    </SidebarMenuAction>
+                  )}
                 </SidebarMenuItem>
               );
             })}

@@ -55,6 +55,19 @@ Feature: Browse and organize channels
     And I show the "Channels" list
     Then the first channel category is "Direct Messages"
 
+  Scenario: Category choices survive reloads with muted channels hidden
+    Given the app is open
+    When I show the "Channels" list
+    And I click "Unmuted channels only"
+    And I toggle the "Channels" category
+    And I reload the app
+    And I show the "Channels" list
+    Then I do not see the channel "design"
+    When I toggle the "Channels" category
+    And I reload the app
+    And I show the "Channels" list
+    Then I see the channel "design"
+
   Scenario: Filtering finds channels in collapsed categories
     Given the app is open
     When I show the "Channels" list
@@ -141,3 +154,11 @@ Feature: Browse and organize channels
     And I open the channel "alice"
     And I reply "On my way"
     Then I see the message "On my way"
+
+  Scenario: Direct messages show the person's custom status
+    Given the app is open
+    When I press Shift twice
+    And I type "@carol" in the command palette and press Tab
+    And I open the search result "Carol Danvers" under "People"
+    And I show the "Channels" list
+    Then "carol" shows the status emoji "pepe-dance" for "Holidays December 7-13th" in the channel list

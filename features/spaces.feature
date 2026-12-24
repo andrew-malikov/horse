@@ -1,5 +1,14 @@
 Feature: Organize threads in spaces
 
+  Scenario: A pinned thread leads its space until unpinned
+    Given the app is open
+    When I pin the thread "Thread list on the right"
+    Then "Thread list on the right" precedes "Anyone looked at why" in spaces
+    When I reload the app
+    Then "Thread list on the right" precedes "Anyone looked at why" in spaces
+    When I unpin the thread "Thread list on the right"
+    Then "Anyone looked at why" precedes "Thread list on the right" in spaces
+
   Scenario: Moving a thread files it under its space
     Given the app is open
     When I open the thread "Thread list on the right"

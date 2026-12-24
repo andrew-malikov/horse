@@ -115,6 +115,14 @@ const migrations = [
         update threads set settlement_mute = 'pending' where owner = new.owner and id = new.id;
       end`);
   },
+  function threadPins(db: Database) {
+    if (!db.query("select 1 from pragma_table_info('threads') where name = 'pinned'").get())
+      db.run("alter table threads add column pinned integer not null default 0");
+    db.run("drop index if exists account_threads_list");
+    db.run(
+      "create index if not exists account_threads_pinned on threads (owner, space, settled, pinned desc, last_at desc, id desc)",
+    );
+  },
 ];
 
 export function migrate(db: Database) {

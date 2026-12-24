@@ -46,6 +46,7 @@ import { cn } from "@view/lib/tw";
 import { MeetingDevices } from "./MeetingSetup";
 import { useDeviceSelection } from "./meeting-media";
 import { AppActor } from "@view/app-machine";
+import { QuickLook } from "../messages/QuickLook";
 import { Avatar } from "../messages/Avatar";
 import { hue } from "../messages/format";
 import { MeetingGallery } from "./MeetingGallery";
@@ -373,14 +374,50 @@ function meetingLayout(
     };
   });
   const shared = people.find((person) => person.screen);
+  const priority = (p: (typeof people)[number]) =>
+    p.id === active ? 0 : p.raised ? 1 : !p.muted ? 2 : p.camera ? 3 : 4;
+  const ordered = focus ? people.toSorted((a, b) => priority(a) - priority(b)) : people;
   const focused =
     people.find((p) => p.id === pin) ??
     (speaker || focus
-      ? (people.find((p) => p.id === active) ?? people[1] ?? people[0])
+      ? (people.find((p) => p.id === active) ?? ordered.find((p) => p.id !== null) ?? people[0])
       : undefined);
   const stage = shared ?? (focus || people.length > 1 ? focused : undefined);
-  const grid = shared ? people : people.filter((p) => p !== stage);
+  const grid = shared ? ordered : ordered.filter((p) => p !== stage);
   return { people, stage, grid, shared, alone: people.length === 1 && !shared };
+}
+
+function MeetingAvatar({ name, src }: { name: string; src?: string }) {
+  const [tint, setTint] = useState<string>();
+  const color = tint ?? `oklch(0.55 0.1 ${hue(name)})`;
+  return (
+    <span
+      className="absolute inset-0 grid place-items-center"
+      style={{
+        background: `radial-gradient(ellipse at center, color-mix(in oklab, ${color} 85%, white), color-mix(in oklab, ${color} 50%, black))`,
+      }}
+    >
+      <Avatar
+        name={name}
+        src={src}
+        onLoad={(image) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const context = canvas.getContext("2d");
+          if (!context) return;
+          try {
+            context.imageSmoothingQuality = "high";
+            context.drawImage(image, 0, 0, 1, 1);
+            const [r, g, b, alpha] = context.getImageData(0, 0, 1, 1).data;
+            if (alpha) setTint(`rgb(${r} ${g} ${b})`);
+          } catch {
+            // Cross-origin images can be displayed but may block pixel reads.
+          }
+        }}
+        className="aspect-square h-auto w-1/5 max-w-28 rounded-full bg-black/30 text-xl text-white [&_span]:text-white!"
+      />
+    </span>
+  );
 }
 
 function ParticipantList({
@@ -430,10 +467,10 @@ function ParticipantList({
           .filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
           .map((p) => (
             <div key={p.id ?? "me"} className="flex items-center gap-2 rounded-md p-2 text-sm">
-              <Avatar
+              <ParticipantAvatar
                 name={p.name}
+                handle={p.id === null ? me?.username : call.usernames.get(p.id)}
                 src={p.id === null ? me?.avatar : call.avatars.get(p.id)}
-                className="size-5 rounded-full text-xs"
               />
               <span title={p.name} className="flex-1 truncate">
                 {p.name}
@@ -549,7 +586,20 @@ function MeetingOptions({
   );
 }
 
+function ParticipantAvatar({ name, handle, src }: { name: string; handle?: string; src?: string }) {
+  const avatar = <Avatar name={name} src={src} className="size-5 rounded-full text-xs" />;
+  return handle ? (
+    <QuickLook handle={handle}>
+      <button type="button" aria-label={`Show user card for ${name}`}>
+        {avatar}
+      </button>
+    </QuickLook>
+  ) : (
+    avatar
+  );
+}
 export function MeetingStage({
+  onLeave,
   requests,
   session,
   room,
@@ -558,6 +608,7 @@ export function MeetingStage({
   sidebar,
   footer,
 }: {
+  onLeave: () => void;
   session: MeetingSession;
   room: MeetingRoom;
   requests: HTMLDivElement | null;
@@ -602,7 +653,7 @@ export function MeetingStage({
     setConfirmShare(true);
     activateWindow?.();
   }, [activateWindow]);
-  usePipSource(pip, call, cameras, screens, requestShare, messages.at(-1), reaction);
+  usePipSource(pip, call, cameras, screens, requestShare, messages.at(-1), reaction, onLeave);
   if (!call?.joined)
     return (
       <div
@@ -642,7 +693,7 @@ export function MeetingStage({
     const { id, name, camera, raised, muted } = person;
     const video = screen ?? camera;
     const display = id === null ? me?.name || name : name;
-    const color = hue(display);
+    const avatar = id === null ? me?.avatar : call.avatars.get(id);
     return {
       key: screen ? "screen" : (id ?? "local"),
       ratio: video && ratios.get(video),
@@ -650,18 +701,6 @@ export function MeetingStage({
         <div className="relative size-full">
           <button
             type="button"
-            style={
-              video
-                ? undefined
-                : {
-                    background:
-                      "radial-gradient(ellipse at center, oklch(0.57 0.085 " +
-                      color +
-                      "), oklch(0.31 0.055 " +
-                      color +
-                      "))",
-                  }
-            }
             aria-pressed={shared ? undefined : pin === id}
             title={screen ? "Shared screen" : name}
             onClick={() => {
@@ -697,11 +736,7 @@ export function MeetingStage({
                 }}
               />
             ) : (
-              <Avatar
-                name={display}
-                src={id === null ? me?.avatar : call.avatars.get(id)}
-                className="aspect-square h-auto w-1/5 max-w-28 rounded-full bg-black/30 text-xl text-white [&_span]:text-white!"
-              />
+              <MeetingAvatar key={avatar} name={display} src={avatar} />
             )}
             <span className="absolute bottom-2 left-2 flex max-w-[calc(100%-3.5rem)] items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs text-white">
               {!shared && pin === id && <Pin className="size-3.5" />}
@@ -892,7 +927,7 @@ export function MeetingStage({
             {focus && (
               <aside
                 aria-label="Participant videos"
-                className="scroll-fade flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
+                className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
               >
                 {alone && (
                   <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-3 text-center text-sm">
@@ -904,7 +939,15 @@ export function MeetingStage({
                 {grid.map((person) => {
                   const card = tile(person);
                   return (
-                    <div key={card.key} className="aspect-video w-full shrink-0">
+                    <div
+                      key={card.key}
+                      className={cn(
+                        "w-full shrink-0",
+                        person.camera || person.id === active || person.raised || !person.muted
+                          ? "aspect-video"
+                          : "aspect-[5/2]",
+                      )}
+                    >
                       {card.content}
                     </div>
                   );
@@ -933,6 +976,7 @@ export function MeetingStage({
                 ) : (
                   <MeetingChat
                     messages={messages}
+                    usernames={call.usernames}
                     avatars={call.avatars}
                     chat={room.chat}
                     id={session.meeting.id}

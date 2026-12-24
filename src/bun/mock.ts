@@ -527,6 +527,7 @@ export function mockBackend(
       const filed = trackedThreads().filter(
         (t) => placeOf(t.id).space === space && placeOf(t.id).settled === settled,
       );
+      filed.sort((a, b) => Number(!!placeOf(b.id).pinned) - Number(!!placeOf(a.id).pinned));
       const from = Number(cursor ?? 0);
       const next = from + 2;
       return {
@@ -534,10 +535,15 @@ export function mockBackend(
         cursor: next < filed.length ? String(next) : undefined,
       };
     },
-    place: async ({ threadId, space, settled, keepOpen, follow }: ThreadPlacement) => {
+    place: async ({ threadId, space, settled, keepOpen, pinned, follow }: ThreadPlacement) => {
       const thread = searchThreads().find((t) => t.id === threadId);
       if (!thread || (!follow && !places[threadId])) throw new Error(`No thread ${threadId}`);
-      places[threadId] = { space, settled, keepOpen: keepOpen ?? placeOf(threadId).keepOpen };
+      places[threadId] = {
+        space,
+        settled,
+        pinned: pinned ?? placeOf(threadId).pinned,
+        keepOpen: keepOpen ?? placeOf(threadId).keepOpen,
+      };
       return summary(thread, places[threadId]);
     },
     read: async ({ threadId }: { threadId: string }) => {
@@ -690,6 +696,7 @@ export function mockBackend(
           name: "Direct Messages",
           channels: people.map(({ channel }) => ({
             ...channel,
+            customStatus: team.find((user) => user.username === channel.name)?.customStatus,
             teamSlug: "team",
             lastViewedAt: viewed.get(channel.id),
             lastAt: Math.max(channel.lastAt, interactions.get(channel.id) ?? 0),

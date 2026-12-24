@@ -10,7 +10,7 @@ export function ComposerSuggestions({
 }) {
   if (!anchor) return null;
   return createPortal(
-    <div className="bg-muted/40 text-card-foreground max-h-[30dvh] overflow-y-auto border-b">
+    <div className="bg-muted/40 text-card-foreground max-h-[min(18rem,50dvh)] overflow-y-auto border-b">
       {children}
     </div>,
     anchor,

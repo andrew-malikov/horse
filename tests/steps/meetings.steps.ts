@@ -67,6 +67,7 @@ async function openMeetings(
         id: username,
       })),
     meetingAction: async (action) => {
+      if (action.type === "avatar" && action.name === "Alice Liddell") return { username: "alice" };
       if (action.type === "invite" && (action.userId !== "alice" || action.href !== meetingUrl))
         throw new Error("Unexpected invitation");
       return {};
@@ -588,6 +589,7 @@ Then(
     await expect(stage.getByTitle("Alice Liddell", { exact: true })).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("fixture-share")));
     await expect(stage.getByTitle("Shared screen")).toBeVisible();
+    await expect(cards.locator("button[title]").first()).toHaveAttribute("title", "Bob Smith");
     await expect(cards.getByTitle("Alice Liddell", { exact: true })).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("fixture-stop-share")));
     await expect(stage.getByTitle("Alice Liddell", { exact: true })).toBeVisible();
@@ -656,6 +658,32 @@ When("I pin the meeting {string}", async ({ page }, title: string) => {
     .click();
 });
 
+Then("I can inspect Alice from the participant list", async ({ page }) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-comment")));
+  await meetSidebar(page)
+    .getByRole("listitem")
+    .filter({ hasText: "See the chart" })
+    .getByRole("button", { name: "Show user card for Alice Liddell" })
+    .click();
+  await expect(page.getByRole("dialog").getByText("@alice", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await meetSidebar(page).getByRole("button", { name: "Participants", exact: true }).click();
+  await meetSidebar(page).getByRole("button", { name: "Show user card for Alice Liddell" }).click();
+  await expect(page.getByRole("dialog").getByText("@alice", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+When("I leave from picture-in-picture", async ({ page }) => {
+  const pip = await page.context().newPage();
+  try {
+    await pip.goto("/#pip");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+    await pip.getByRole("button", { name: "Leave meeting" }).click();
+    await expect(pip.getByRole("button", { name: "Leave meeting" })).toBeHidden();
+  } finally {
+    await pip.close();
+  }
+});
 Then("only {string} appears in picture-in-picture", async ({ page }, title: string) => {
   await expect(currentMeeting(page).filter({ hasText: title }).getByRole("status")).toContainText(
     "In meeting",

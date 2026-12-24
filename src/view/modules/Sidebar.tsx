@@ -289,7 +289,7 @@ export function Sidebar({
             <SettledToggle />
           </div>
         ))}
-      <SidebarContent className={list === "spaces" || list === "meet" ? "scroll-fade" : undefined}>
+      <SidebarContent className={list === "spaces" ? "scroll-fade" : undefined}>
         {list === "meet" && (isMobile ? openMobile : open) && (
           <MeetSidebar>
             <TodayCalendar backend={backend} />

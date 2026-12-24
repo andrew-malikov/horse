@@ -1,6 +1,7 @@
 import { parseMeetingLink } from "@domain/meeting";
 import { quoteForLink, type CustomStatus, type MentionUser, type Quote } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
+import { AppActor } from "@view/app-machine";
 import { ConversationServices } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/tooltip";
@@ -114,6 +115,18 @@ const mentions = () => (tree: Root) => {
   findAndReplace(
     tree,
     [
+      /(?<![\w~/])~([\w-]+)(?![\w~-])/g,
+      (match: string, slug: string) => ({
+        type: "emphasis",
+        children: [{ type: "text", value: match }],
+        data: { hName: "span", hProperties: { dataChannel: slug } },
+      }),
+    ],
+    { ignore: ["link", "linkReference"] },
+  );
+  findAndReplace(
+    tree,
+    [
       inlineMention,
       (match: string, handle: string) =>
         // Not a bare text node, which would merge into the text around it.
@@ -130,11 +143,55 @@ const mentions = () => (tree: Root) => {
 
 /** A mention opens a quick look; any other span stays a span. */
 const span = ({ node: _node, ...props }: ExtraProps & ComponentProps<"span">) => {
+  const slug = (props as { "data-channel"?: string })["data-channel"];
+  if (slug) return <ChannelLink slug={slug} />;
   const handle = (props as { "data-mention"?: string })["data-mention"];
   if (handle === undefined) return <span {...props} />;
   return <Mention handle={handle} />;
 };
 
+function ChannelLink({ slug }: { slug: string }) {
+  const source = useContext(QuoteLinks);
+  const { send } = AppActor.useActorRef();
+  const categories = AppActor.useSelector((s) => s.context.channels);
+  useEffect(() => {
+    if (!categories) send({ type: "channels" });
+  }, [categories, send]);
+  const channels = categories?.flatMap((c) => c.channels) ?? [];
+  const matches = channels.filter((c) => c.slug === slug.toLowerCase());
+  const team = channels.find((c) => c.id === source?.channelId)?.teamSlug;
+  const channel =
+    matches.length === 1 ? matches[0] : team ? matches.find((c) => c.teamSlug === team) : undefined;
+  const label = "~" + slug;
+  if (!channel) return <>{label}</>;
+  const card = source?.source.trim() === label;
+  const info = channel.purpose || channel.header;
+  return (
+    <button
+      type="button"
+      title={channel.name}
+      onClick={() => send({ type: "selectChannel", channelId: channel.id })}
+      className={
+        card
+          ? "bg-muted/50 hover:bg-muted flex w-fit max-w-full flex-col gap-1 rounded-lg border px-3 py-2 text-left"
+          : "text-blue-600 hover:underline dark:text-blue-400"
+      }
+    >
+      {card ? (
+        <>
+          <strong>{channel.name}</strong>
+          <span className="text-muted-foreground text-xs">
+            {label}
+            {channel.team && " · " + channel.team}
+          </span>
+          {info && <span className="line-clamp-2 text-sm">{info}</span>}
+        </>
+      ) : (
+        label
+      )}
+    </button>
+  );
+}
 function Mention({ handle }: { handle: string }) {
   const lookup = useContext(ConversationServices)?.mentionPeople;
   const [person, setPerson] = useState<MentionUser>();
@@ -525,7 +582,7 @@ export function Markdown({
 }) {
   const source = expandTableDividers(text);
   const quoteLinks = useMemo(
-    () => (quotes?.length ? { quotes, source, channelId, compactQuotes } : undefined),
+    () => ({ quotes: quotes ?? [], source, channelId, compactQuotes }),
     [quotes, source, channelId, compactQuotes],
   );
   return (

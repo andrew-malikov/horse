@@ -134,20 +134,21 @@ export function fileThread(
           replies,
           lastViewedAt: thread.lastViewedAt,
           rootText: text,
-          place: { space, settled, keepOpen: thread.keepOpen },
+          place: { space, settled, keepOpen: thread.keepOpen, pinned: thread.pinned },
         },
       },
     }),
   };
 }
 
-export const newestFirst = (a: Thread, b: Thread) => b.lastAt - a.lastAt;
+export const newestFirst = (a: Thread, b: Thread) =>
+  Number(!!b.pinned) - Number(!!a.pinned) || b.lastAt - a.lastAt;
 function upsert(threads: Thread[], thread: Thread) {
   const index = threads.findIndex((t) => t.id === thread.id);
-  if (threads[index]?.lastAt === thread.lastAt) return threads.with(index, thread);
+  if (index >= 0 && newestFirst(threads[index]!, thread) === 0) return threads.with(index, thread);
   const next = threads.slice();
   if (index >= 0) next.splice(index, 1);
-  const position = next.findIndex((t) => t.lastAt <= thread.lastAt);
+  const position = next.findIndex((t) => newestFirst(thread, t) <= 0);
   next.splice(position < 0 ? next.length : position, 0, thread);
   return next;
 }

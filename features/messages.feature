@@ -1,5 +1,13 @@
 Feature: Read and interact with messages
 
+  Scenario: Channel references open a joined channel by its URL name
+    Given the app is open
+    When I reply "Ask ~design-team here"
+    Then I see the message "Ask ~design-team here"
+    When I reply "~design-team"
+    And I click "design ~design-team"
+    Then I see the message "Thread list on the right"
+
   Scenario: Copy a link to a specific reply
     Given the app is open
     When I open the thread "Thread list on the right"

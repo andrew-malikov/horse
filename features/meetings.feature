@@ -128,6 +128,15 @@ Feature: Join and manage meetings
     Then the meeting has ended in Horse
     And the reply draft contains "Notes to keep"
 
+  Scenario: Inspect a participant and leave from picture-in-picture
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I open the full meeting
+    Then I can inspect Alice from the participant list
+    When I leave from picture-in-picture
+    Then the meeting has ended in Horse
+
   Scenario: The floating meeting shows my camera while I share my screen
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"

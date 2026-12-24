@@ -33,6 +33,7 @@ import type { Backend } from "@view/backend";
 import { useSelection } from "@view/lib/useSelection";
 import { cn } from "@view/lib/tw";
 
+import { AuthorStatus } from "../messages/AuthorStatus";
 import { ChannelAvatar } from "./ChannelAvatar";
 import { ChannelDetails } from "./ChannelDetails";
 import { arrangeChannels, moveChannel } from "./channel-order";
@@ -87,7 +88,7 @@ export function ChannelList({
 
   function visibleChannels() {
     return shown?.flatMap(({ name, channels }) =>
-      !filtering && collapsed.includes(name) ? [] : channels.map((channel) => channel.id),
+      !term && collapsed.includes(name) ? [] : channels.map((channel) => channel.id),
     );
   }
 
@@ -222,6 +223,7 @@ export function ChannelList({
             category={category}
             picking={picking}
             filtering={filtering}
+            searching={!!term}
             onDetails={setDetailsId}
             moveCategory={(name, gap) => {
               const names = shown.map((c) => c.name);
@@ -260,6 +262,7 @@ function ChannelCategory({
   category: { name, channels },
   picking,
   filtering,
+  searching,
   onDetails,
   moveCategory,
   onMove,
@@ -268,6 +271,7 @@ function ChannelCategory({
   picking?: ChannelSelection;
   moveCategory: (name: string, gap: number) => void;
   filtering: boolean;
+  searching: boolean;
   onDetails: (id: string) => void;
   onMove: (id: string, index: number) => void;
 }) {
@@ -294,7 +298,7 @@ function ChannelCategory({
     });
     setGap(next < 0 ? channels.length : next);
   }
-  const open = filtering || !collapsed.includes(name);
+  const open = searching || !collapsed.includes(name);
   const mentions = open ? 0 : channels.reduce((total, channel) => total + channel.mentions, 0);
 
   return (
@@ -321,7 +325,7 @@ function ChannelCategory({
         else moveCategory(event.dataTransfer.getData(categoryDrag), gap === "after" ? 1 : 0);
       }}
     >
-      {filtering ? (
+      {searching ? (
         <SidebarGroupLabel className="pl-3 uppercase">{name}</SidebarGroupLabel>
       ) : (
         <SidebarGroupLabel
@@ -335,14 +339,15 @@ function ChannelCategory({
             aria-describedby={mentions > 0 ? `${id}-mentions` : undefined}
             aria-expanded={open}
             aria-controls={id}
-            draggable
+            draggable={!filtering}
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = "move";
               event.dataTransfer.setData(categoryDrag, name);
             }}
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             onKeyDown={(event) => {
-              if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+              if (filtering || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key))
+                return;
               event.preventDefault();
               moveCategory(name, event.key === "ArrowUp" ? -1 : 2);
             }}
@@ -447,6 +452,9 @@ function ChannelRow({
         {picking && <Mark aria-hidden="true" />}
         <ChannelAvatar channel={channel} />
         <span className="truncate">{name}</span>
+        {channel.customStatus && (
+          <AuthorStatus key={channel.customStatus.until} status={channel.customStatus} />
+        )}
         {muted && <BellOff aria-hidden="true" className="text-muted-foreground" />}
         {mentions > 0 && <MentionBadge count={mentions} />}
       </SidebarMenuButton>

@@ -449,10 +449,10 @@ function MeetingSuggestion({
       {hasDetails && expanded && (
         <div className="max-h-36 space-y-2 overflow-y-auto px-4 pt-2 pb-3 text-xs">
           {phase === "joined" && (
-            <ul aria-label="Participants" className="flex flex-wrap gap-1.5">
+            <ul aria-label="Participants" className="flex gap-1.5 overflow-hidden">
               <li
                 className={cn(
-                  "bg-background rounded-md border px-2 py-1",
+                  "bg-background shrink-0 rounded-md border px-2 py-1",
                   speaker === null && "border-emerald-500",
                 )}
               >
@@ -471,7 +471,7 @@ function MeetingSuggestion({
               ))}
               {hidden > 0 && (
                 <li
-                  className="text-muted-foreground px-1 py-1"
+                  className="text-muted-foreground shrink-0 px-1 py-1"
                   aria-label={`${hidden} more participants`}
                 >
                   +{hidden}
@@ -589,6 +589,7 @@ function MeetingSurface({
       {room ? (
         <div className="min-h-0 flex-1">
           <MeetingStage
+            onLeave={() => selection.leave(meeting.id)}
             requests={requests}
             key={attempt}
             pip={pip ? session : undefined}

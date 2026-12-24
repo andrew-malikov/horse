@@ -868,8 +868,10 @@ export const appMachine = appSetup.createMachine({
     typing: { actions: assign({ typing: ({ event }) => event.typing }) },
     presence: { actions: assign({ presence: ({ event }) => event.statuses }) },
     online: {
-      actions: assign(({ event }) =>
-        event.online ? { online: true } : { online: false, typing: {} },
+      actions: assign(({ event, context }) =>
+        event.online
+          ? { online: true, error: connectionError(context.error) ? null : context.error }
+          : { online: false, typing: {} },
       ),
     },
     expireNotifications: {
@@ -1186,6 +1188,14 @@ export const appMachine = appSetup.createMachine({
   },
 });
 
+export function connectionError(error: string | null) {
+  return error &&
+    /ENOTFOUND|EAI_AGAIN|ECONN(?:RESET|REFUSED)|ETIMEDOUT|network request failed|failed to fetch|fetch failed/i.test(
+      error,
+    )
+    ? error
+    : null;
+}
 /** The running app machine; modules select what they show and send what they do. */
 export const AppActor = createActorContext(appMachine);
 

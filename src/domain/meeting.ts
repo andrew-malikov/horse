@@ -51,6 +51,7 @@ export type MeetingAction =
 
 export type MeetingResult = {
   avatar?: string;
+  username?: string;
   guestsUntil?: number;
   messages?: Message[];
   quotes?: Quote[];

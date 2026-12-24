@@ -283,7 +283,7 @@ export async function connectMattermost(
 
   const toThread = async (
     { id, post, reply_count, last_reply_at, last_viewed_at }: UserThreadWithPost,
-    { space, settled, keepOpen, unread, tags, customTags }: Filed,
+    { space, settled, keepOpen, pinned, unread, tags, customTags }: Filed,
   ): Promise<Thread> => {
     channels.set(id, post.channel_id);
     return {
@@ -291,6 +291,7 @@ export async function connectMattermost(
       space,
       settled,
       keepOpen,
+      pinned,
       unread,
       tags: customTags ? [...new Set([...(tags ?? []), ...customTags])] : tags,
       lastViewedAt: last_viewed_at,
@@ -356,6 +357,7 @@ export async function connectMattermost(
       row.space === filed.space &&
       JSON.stringify(row.tags) === JSON.stringify(filed.tags) &&
       JSON.stringify(row.customTags) === JSON.stringify(filed.customTags) &&
+      row.pinned === filed.pinned &&
       row.keepOpen === filed.keepOpen &&
       row.settled === filed.settled
     );
@@ -644,6 +646,7 @@ export async function connectMattermost(
       await typing.start(id, data.user_id);
   }
 
+  let contacts = new Map<string, string>();
   const presence = onPresence && directPresence(client, onPresence);
   const updates = liveUpdates(url, token, {
     connect: (socketUrl) => openSocket(socketUrl, session.headers()),
@@ -663,6 +666,7 @@ export async function connectMattermost(
       onConnection?.(online);
     },
     onConnected() {
+      for (const id of contacts.keys()) userById.invalidate(id);
       muted.clear();
       linked.clear();
       onPostsChanged();
@@ -671,6 +675,13 @@ export async function connectMattermost(
     async onEvent(event, data, broadcastChannel) {
       if (event === "status_change") {
         presence?.update(data.user_id, data.status);
+      } else if (event === "user_updated" && data.user) {
+        const user: unknown = typeof data.user === "string" ? JSON.parse(data.user) : data.user;
+        if (user && typeof user === "object" && "id" in user && typeof user.id === "string") {
+          userById.invalidate(user.id);
+          username.invalidate(user.id);
+          if (contacts.has(user.id)) updates.channelsChanged();
+        }
       } else if (event === "typing") {
         await startedTyping(data, broadcastChannel);
       } else if (event === "open_dialog") {
@@ -723,13 +734,18 @@ export async function connectMattermost(
     action: Extract<MeetingAction, { type: "avatar" }>,
   ): Promise<MeetingResult> {
     if (action.userId && /^[a-z0-9]{26}$/.test(action.userId))
-      return { avatar: await avatar(action.userId) };
+      return {
+        avatar: await avatar(action.userId),
+        username: (await userById(action.userId).catch(() => undefined))?.username,
+      };
     // Standalone conferences may expose only a display name. Never pick the first fuzzy match.
     const name = action.name.trim();
     if (!name || name === "Guest") return {};
     const { users, out_of_channel = [] } = await client.autocompleteUsers(name, "", "");
     const matches = [...users, ...out_of_channel].filter((user) => fullName(user) === name);
-    return matches.length === 1 ? { avatar: await avatar(matches[0]!.id) } : {};
+    return matches.length === 1
+      ? { avatar: await avatar(matches[0]!.id), username: matches[0]!.username }
+      : {};
   }
 
   const postDestination = async (id: string): Promise<ChatDestination> => {
@@ -1098,9 +1114,10 @@ export async function connectMattermost(
         Promise.all(teams.map((team) => client.getChannelCategories(me.id, team.id))),
         Promise.all(teamIds.map((teamId) => client.getMyChannelMembers(teamId))),
       ]);
-      presence?.track(
-        new Map(unique.filter((c) => c.type === "D").map((c) => [otherUser(c.name), c.id])),
+      contacts = new Map(
+        unique.filter((c) => c.type === "D").map((c) => [otherUser(c.name), c.id]),
       );
+      presence?.track(contacts);
       const byChannel = new Map(memberships.flat().map((member) => [member.channel_id, member]));
       const replies = store.threadMentions();
       const interactions = store.channelInteractions();
@@ -1108,6 +1125,8 @@ export async function connectMattermost(
         unique.map(async (item) => {
           const member = byChannel.get(item.id);
           return Object.assign(await toChannel(item), {
+            customStatus:
+              item.type === "D" ? await statusOf(await userById(otherUser(item.name))) : undefined,
             slug: item.type === "O" || item.type === "P" ? item.name : undefined,
             kind: channelKinds[item.type],
             team: teamNames.get(item.team_id),
@@ -1226,7 +1245,12 @@ export async function connectMattermost(
             : undefined,
           replies: root.reply_count,
           rootText: postText(root),
-          place: filed && { space: filed.space, settled: filed.settled, keepOpen: filed.keepOpen },
+          place: filed && {
+            space: filed.space,
+            settled: filed.settled,
+            keepOpen: filed.keepOpen,
+            pinned: filed.pinned,
+          },
         },
         cursor: more ? JSON.stringify({ id: oldest, at: posts[oldest]!.create_at }) : undefined,
       };

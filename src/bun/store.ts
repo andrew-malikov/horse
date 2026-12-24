@@ -280,7 +280,7 @@ function accountStore(
   // The server's view of the thread: unread until the user views its latest post.
   const isUnread =
     "json_extract(data, '$.last_viewed_at') < coalesce(json_extract(data, '$.last_reply_at'), last_at)";
-  const columns = `customTags, tags, data, space, settled, keepOpen, ${isUnread} as unread`;
+  const columns = `customTags, tags, data, space, settled, keepOpen, pinned, ${isUnread} as unread`;
   type Row = {
     customTags: string | null;
     tags: string | null;
@@ -288,14 +288,25 @@ function accountStore(
     space: string;
     settled: number;
     keepOpen: number;
+    pinned: number;
     unread: number;
   };
-  const filed = ({ customTags, tags, data, space, settled, keepOpen, unread }: Row): Filed => ({
+  const filed = ({
+    customTags,
+    tags,
+    data,
+    space,
+    settled,
+    keepOpen,
+    pinned,
+    unread,
+  }: Row): Filed => ({
     ...(customTags && { customTags: JSON.parse(customTags) }),
     ...(tags && { tags: JSON.parse(tags) }),
     data,
     space,
     settled: settled === 1,
+    ...(pinned && { pinned: true }),
     ...(keepOpen && { keepOpen: true }),
     unread: unread === 1,
   });
@@ -466,7 +477,7 @@ function accountStore(
       return db
         .query<{ id: string }, [string, number]>(
           `update threads set settled = 1
-         where owner = ?1 and settled = 0 and keepOpen = 0 and last_at <= ?2
+         where owner = ?1 and settled = 0 and keepOpen = 0 and pinned = 0 and last_at <= ?2
            and (reopened_at is null or reopened_at <= ?2)
            and not exists (select 1 from settings where key = 'autoSettle' and value = 'false')
          returning id`,
@@ -538,16 +549,17 @@ function accountStore(
       return row ? filed(row) : undefined;
     },
     /** Files the thread; undefined when it isn't stored. */
-    place: (id: string, { space, settled, keepOpen }: Place) => {
+    place: (id: string, { space, settled, keepOpen, pinned }: Place) => {
       const row = db
-        .query<Row, [string, number, number | null, number, string, string]>(
-          `update threads set space = ?, settled = ?, keepOpen = coalesce(?, keepOpen),
+        .query<Row, [string, number, number | null, number | null, number, string, string]>(
+          `update threads set space = ?, settled = ?, keepOpen = coalesce(?, keepOpen), pinned = coalesce(?, pinned),
            reopened_at = case when ?2=0 and settled=1 then ? else reopened_at end where id = ? and owner = ? returning ${columns}`,
         )
         .get(
           space,
           Number(settled),
           keepOpen === undefined ? null : Number(keepOpen),
+          pinned === undefined ? null : Number(pinned),
           Date.now(),
           id,
           owner,
@@ -646,7 +658,7 @@ function accountStore(
       older: Older,
       onRouted?: (rows: Map<string, Filed>) => Promise<void>,
     ): Promise<{ threads: Filed[]; cursor?: string }> => {
-      const after: { at: number; id: string } = cursor
+      const after: { pinned?: number; at: number; id: string } = cursor
         ? JSON.parse(cursor)
         : { at: Number.MAX_SAFE_INTEGER, id: "" };
       for (;;) {
@@ -667,20 +679,20 @@ function accountStore(
         const rows = db
           .query<
             Row & { id: string; last_at: number },
-            [string, string, number, number, number, string, number]
+            [string, string, number, number, number, number, string, number]
           >(
             `select id, last_at, ${columns} from threads
-             where owner = ? and space = ? and settled = ? and last_at >= ? and (last_at, id) < (?, ?)
-             order by last_at desc, id desc limit ?`,
+             where owner = ? and space = ? and settled = ? and (pinned or last_at >= ?) and (pinned, last_at, id) < (?, ?, ?)
+             order by pinned desc, last_at desc, id desc limit ?`,
           )
-          .all(owner, space, settled ? 1 : 0, floor, after.at, after.id, limit);
+          .all(owner, space, settled ? 1 : 0, floor, after.pinned ?? 2, after.at, after.id, limit);
         const last = rows.at(-1);
         if (rows.length === limit || !edge)
           return {
             threads: rows.map(filed),
             cursor:
               rows.length === limit && last
-                ? JSON.stringify({ at: last.last_at, id: last.id })
+                ? JSON.stringify({ pinned: last.pinned, at: last.last_at, id: last.id })
                 : undefined,
           };
         const synced = edge.horizon?.synced ?? Date.now();
