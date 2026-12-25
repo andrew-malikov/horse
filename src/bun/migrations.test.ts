@@ -60,8 +60,8 @@ it("keeps existing threads unpinned when upgrading from version 5", () => {
   const db = new Database(":memory:");
   db.exec(`
     pragma user_version = 5;
-    create table threads (owner text, id text, space text, settled integer, last_at integer);
-    insert into threads values ('me', 't', 'guest', 0, 123);
+    create table threads (owner text, id text, space text, settled integer, last_at integer, data text);
+    insert into threads values ('me', 't', 'guest', 0, 123, '{"last_viewed_at":0}');
   `);
   migrate(db);
   expect(db.query("select id, pinned from threads").all()).toEqual([{ id: "t", pinned: 0 }]);

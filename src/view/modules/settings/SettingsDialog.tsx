@@ -1,5 +1,4 @@
-import { themes } from "@pierre/highlights/themes";
-import { CodePreview, CodeTheme } from "../messages/CodeBlock";
+import { CodePreview, CodeTheme, useCodeThemes } from "../messages/CodeBlock";
 import { Row } from "./Row";
 import { Checkbox } from "@view/components/ui/checkbox";
 import { Providers } from "./Providers";
@@ -64,6 +63,7 @@ export function SettingsDialog({
   const [manual, setManual] = useState(false);
   const busy = !!signIn.progress;
   const selectedTheme = useContext(CodeTheme);
+  const themes = useCodeThemes(sectionId === "appearance");
   const settings = AppActor.useSelector((s) => s.context.settings);
   const days = settings.autoSettleDays ?? defaultAutoSettleDays;
   function setDays(value: number) {

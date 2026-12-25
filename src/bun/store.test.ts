@@ -72,6 +72,25 @@ it("keeps pins ahead of newer threads across restarts and page boundaries", asyn
   expect((await page()).threads[0]?.data).toBe("3");
 });
 
+it("does not store or route a partial page when a thread fails to save", async () => {
+  const routed: string[] = [];
+  const store = openStore(":memory:").account("s", (row) => routed.push(row.data));
+  const first = {
+    id: "first",
+    lastAt: 2,
+    data: JSON.stringify({ unread_mentions: 1 }),
+    mention: { channelId: "chat" },
+  };
+  const older = async () => ({
+    threads: [first, { ...first, id: "broken", data: "{" }],
+    before: null,
+  });
+  await expect(store.threads(["team"], guest, older)).rejects.toThrow(SyntaxError);
+  expect(store.thread(first.id)).toBeUndefined();
+  expect(store.horizon("team")).toBeUndefined();
+  expect(routed).toEqual([]);
+});
+
 it("lists guest threads newest first across teams, fetching older ones only as the list reaches them", async () => {
   // Arrange
   const store = tempStore();
@@ -205,6 +224,31 @@ it("counts open, settled, and unread threads per space for the current server", 
     guest: { open: 3, settled: 1, unread: 0 },
     imbox: { open: 1, settled: 0, unread: 1 },
   });
+});
+
+it("counts unread replies by reply time even when the root was edited later", () => {
+  const store = openStore(":memory:").account("s");
+  const save = (lastReply: number) =>
+    store.saveThread({
+      id: "thread",
+      lastAt: 5,
+      data: JSON.stringify({
+        last_viewed_at: 2,
+        last_reply_at: lastReply,
+        unread_mentions: 1,
+        post: { channel_id: "chat" },
+      }),
+    });
+  save(2);
+  expect(store.counts().guest).toEqual({ open: 1, settled: 0, unread: 0 });
+  expect(store.threadMentions()).toEqual({});
+
+  save(3);
+  expect(store.counts().guest).toEqual({ open: 1, settled: 0, unread: 1, mentions: 1 });
+  expect(store.threadMentions()).toEqual({ chat: 1 });
+  store.readAllBut([]);
+  expect(store.counts().guest).toEqual({ open: 1, settled: 0, unread: 0 });
+  expect(store.threadMentions()).toEqual({});
 });
 
 it("counts unread reply mentions per channel, including filed threads", () => {

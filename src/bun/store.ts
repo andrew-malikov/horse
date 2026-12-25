@@ -31,7 +31,7 @@ import {
   type SpaceCounts,
   type Upload,
 } from "@domain/thread";
-import { migrate } from "./migrations";
+import { isUnread, migrate } from "./migrations";
 
 // The session cookies live in the OS keychain, never in the database file.
 const cookiesKey = { service: "dev.horse.app", name: "mattermost-cookies" };
@@ -277,9 +277,6 @@ function accountStore(
       [owner],
     );
   })();
-  // The server's view of the thread: unread until the user views its latest post.
-  const isUnread =
-    "json_extract(data, '$.last_viewed_at') < coalesce(json_extract(data, '$.last_reply_at'), last_at)";
   const columns = `customTags, tags, data, space, settled, keepOpen, pinned, ${isUnread} as unread`;
   type Row = {
     customTags: string | null;
@@ -335,7 +332,7 @@ function accountStore(
       .map(({ spaceId, channels }) => ({ spaceId, channelIds: JSON.parse(channels) }));
   };
 
-  const saveThread = ({ id, lastAt, data, mention, activityChannel }: Stored) => {
+  const writeThread = ({ id, lastAt, data, mention, activityChannel }: Stored) => {
     const previous =
       (mention ?? activityChannel) !== undefined
         ? db
@@ -370,17 +367,33 @@ function accountStore(
         )
         .get(id, owner, lastAt, data, destination ?? null)!,
     );
-    if (destination && destination !== guest && (!previous || previous.space === guest))
-      onRule?.(row);
-    // Backfill tags on older caches without routing an already-seen mention.
-    if (mention && (fresh || !row.tags)) {
-      const reopenAfter =
-        fresh && row.settled && previous && lastAt > previous.last_at
-          ? previous.last_at
-          : undefined;
-      onMention?.(row, fresh && !destination, reopenAfter);
+    // Route only after the entire batch commits.
+    return {
+      id,
+      row,
+      notify() {
+        if (destination && destination !== guest && (!previous || previous.space === guest))
+          onRule?.(row);
+        // Backfill tags on older caches without routing an already-seen mention.
+        if (mention && (fresh || !row.tags)) {
+          const reopenAfter =
+            fresh && row.settled && previous && lastAt > previous.last_at
+              ? previous.last_at
+              : undefined;
+          onMention?.(row, fresh && !destination, reopenAfter);
+        }
+      },
+    };
+  };
+  const writeBatch = db.transaction((threads: readonly Stored[]) => threads.map(writeThread));
+  const saveThreads = (threads: readonly Stored[]) => {
+    const rows = new Map<string, Filed>();
+    if (!threads.length) return rows;
+    for (const { id, row, notify } of writeBatch(threads)) {
+      notify();
+      rows.set(id, row);
     }
-    return row;
+    return rows;
   };
   const horizon = (teamId: string) =>
     db
@@ -528,7 +541,12 @@ function accountStore(
     ),
     tag: (id: string, tags: string[]) =>
       db.run("update threads set tags=? where owner=? and id=?", [JSON.stringify(tags), owner, id]),
-    saveThread,
+    saveThread: (thread: Stored) => {
+      const { row, notify } = writeThread(thread);
+      notify();
+      return row;
+    },
+    saveThreads,
     horizon,
     setHorizon,
     spaces,
@@ -600,12 +618,15 @@ function accountStore(
             },
             [string]
           >(
-            `select space,
-                    count(case when settled = 0 then 1 end) as open,
-                    count(case when settled = 1 then 1 end) as settled,
-                    count(case when settled = 0 and ${isUnread} then 1 end) as unread,
-                    sum(case when settled = 0 and ${isUnread} then json_extract(data, '$.unread_mentions') end) as mentions
-             from threads where owner = ? group by space`,
+            `with totals as (
+               select space, count(*) - sum(settled) as open, sum(settled) as settled
+               from threads where owner = ?1 group by space
+             ), badges as (
+               select space, count(*) as unread, sum(json_extract(data, '$.unread_mentions')) as mentions
+               from threads where owner = ?1 and settled = 0 and ${isUnread} group by space
+             )
+             select totals.*, coalesce(badges.unread, 0) as unread, badges.mentions
+             from totals left join badges using (space)`,
           )
           .all(owner)
           .map(({ space, mentions, ...count }) => [
@@ -699,10 +720,9 @@ function accountStore(
         // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
         const page = await older(edge.teamId, edge.horizon?.before ?? undefined);
         // Older Guest pages can also populate spaces the view has already listed.
-        const routed = new Map<string, Filed>();
-        for (const thread of page.threads) {
-          const row = saveThread(thread);
-          if (row.space !== guest) routed.set(thread.id, row);
+        const routed = saveThreads(page.threads);
+        for (const [id, row] of routed) {
+          if (row.space === guest) routed.delete(id);
         }
         setHorizon(edge.teamId, {
           before: page.before,

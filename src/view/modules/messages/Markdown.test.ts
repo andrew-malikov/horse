@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 
 import { TooltipProvider } from "@view/components/ui/tooltip";
@@ -242,9 +242,13 @@ it("leaves example tables inside code fences alone", () => {
   expect(html).toContain("|---|");
 });
 
-it("highlights labelled code while preserving blank lines and literal markup for copying", () => {
+it("highlights labelled code while preserving blank lines and literal markup for copying", async () => {
   const source = 'const tag = "<script>";\n\n  console.log(tag);\n';
-  const html = renderToStaticMarkup(createElement(Markdown, { text: "```ts\n" + source + "```" }));
+  const stream = await renderToReadableStream(
+    createElement(Markdown, { text: "```ts\n" + source + "```" }),
+  );
+  await stream.allReady;
+  const html = await new Response(stream).text();
   const code = html.match(/<code[^>]*>(.*?)<\/code>/s)?.[1] ?? "";
   expect(code).toContain("<span");
   expect(code.replace(/<[^>]+>/g, "")).toBe(

@@ -25,8 +25,7 @@ import { CustomStatusButton, ProfileMenu } from "./modules/profile/ProfileMenu";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
 import { useSignIn } from "./modules/settings/useSignIn";
-import { themes } from "@pierre/highlights/themes";
-import { CodeTheme } from "./modules/messages/CodeBlock";
+import { CodeTheme, useCodeThemes } from "./modules/messages/CodeBlock";
 import { useTheme } from "./modules/settings/theme";
 import { ChannelHeader } from "./modules/channels/ChannelHeader";
 import { ThreadHeader } from "./modules/threads/ThreadHeader";
@@ -142,6 +141,7 @@ export function App({ backend }: { backend: Backend }) {
 
 function ThemedLayout({ backend }: { backend: Backend }) {
   const id = AppActor.useSelector((s) => s.context.settings.codeTheme);
+  const themes = useCodeThemes(!!id && id !== "auto");
   return (
     <CodeTheme value={themes.find((theme) => theme.id === id)}>
       <Layout backend={backend} />

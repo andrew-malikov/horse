@@ -492,16 +492,17 @@ export async function connectMattermost(
         await Promise.all(teamIds.map((teamId) => drain(teamId, { unread: true })))
       ).flat();
       if (closed) return;
-      const rows = new Map<string, Filed>();
+      const updates: Stored[] = [];
       const removed = new Set<string>();
       for (const thread of new Map([...recent, ...unread].map((t) => [t.id, t])).values()) {
         if (changed.has(thread.id)) continue;
         if (thread.post.delete_at) {
           if (store.removeThread(thread.id)) removed.add(thread.id);
         } else {
-          rows.set(thread.id, store.saveThread(stored(thread, true)));
+          updates.push(stored(thread, true));
         }
       }
+      const rows = store.saveThreads(updates);
       for (const filed of store.readAllBut([...changed, ...unread.map((thread) => thread.id)])) {
         rows.set((JSON.parse(filed.data) as UserThreadWithPost).id, filed);
       }

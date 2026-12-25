@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
 
+// The server's view of the thread: unread until the user views its latest post.
+export const isUnread =
+  "json_extract(data, '$.last_viewed_at') < coalesce(json_extract(data, '$.last_reply_at'), last_at)";
+
 // Append only. Each position is a released user_version, starting at 1.
 const migrations = [
   function baseline(db: Database) {
@@ -122,6 +126,10 @@ const migrations = [
     db.run(
       "create index if not exists account_threads_pinned on threads (owner, space, settled, pinned desc, last_at desc, id desc)",
     );
+  },
+  function unreadThreads(db: Database) {
+    db.run(`create index unread_threads on threads(owner, space, settled, json_extract(data, '$.unread_mentions'))
+      where ${isUnread}`);
   },
 ];
 

@@ -1,13 +1,14 @@
 import { showContextMenu, copyItem } from "@view/components/ui/context-menu";
-import { codeToTokens, isSupportedLanguage, pierreDark, pierreLight } from "@pierre/highlights";
-import { themes } from "@pierre/highlights/themes";
+import type { themes } from "@pierre/highlights/themes";
 import { WrapText } from "lucide-react";
 import {
   type ComponentProps,
-  type CSSProperties,
+  Suspense,
   createContext,
   useContext,
+  lazy,
   memo,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -17,6 +18,17 @@ import { cn } from "@view/lib/tw";
 import { CopyButton } from "./CopyButton";
 
 export const CodeTheme = createContext<(typeof themes)[number] | undefined>(undefined);
+
+export function useCodeThemes(enabled: boolean) {
+  const [catalog, setCatalog] = useState<typeof themes>([]);
+  useEffect(() => {
+    if (enabled)
+      void import("@pierre/highlights/themes")
+        .then(({ themes }) => setCatalog(themes))
+        .catch(console.error);
+  }, [enabled]);
+  return catalog;
+}
 
 export function CodePreview() {
   const theme = useContext(CodeTheme);
@@ -35,6 +47,12 @@ function codeColors(theme: (typeof themes)[number] | undefined) {
   };
 }
 
+const Highlighter = lazy(() => import("./HighlightedCode").catch(() => ({ default: PlainCode })));
+
+function PlainCode({ source }: { source: string }) {
+  return <code>{source}</code>;
+}
+
 const HighlightedCode = memo(function HighlightedCode({
   source,
   language,
@@ -43,29 +61,10 @@ const HighlightedCode = memo(function HighlightedCode({
   language: string;
 }) {
   const theme = useContext(CodeTheme);
-  if (!isSupportedLanguage(language)) return <code>{source}</code>;
-  let tokens;
-  try {
-    ({ tokens } = codeToTokens(source, {
-      lang: language,
-      themes: { light: theme ?? pierreLight, dark: theme ?? pierreDark },
-      defaultColor: false,
-    }));
-  } catch {
-    // Keep the message readable if WebAssembly or a lexer fails.
-    return <code>{source}</code>;
-  }
   return (
-    <code className="[&>span]:text-(--hls-light) dark:[&>span]:text-(--hls-dark)">
-      {tokens.map((line, index) => [
-        index > 0 && "\n",
-        line.map((token) => (
-          <span key={token.offset} style={token.htmlStyle as CSSProperties}>
-            {token.content}
-          </span>
-        )),
-      ])}
-    </code>
+    <Suspense fallback={<PlainCode source={source} />}>
+      <Highlighter source={source} language={language} theme={theme} />
+    </Suspense>
   );
 });
 
