@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Throwaway pane study. Which conversations should stay visible when focus changes?
-     Open directly, or append ?variant=A, B, C or D. Only local fixtures. -->
+     Open directly, or append ?variant=A, B, C, D or E. Only local fixtures. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -627,15 +627,15 @@
         margin-right: 5px;
         padding-inline: 10px;
       }
-      #deck[data-mode="D"] .head {
+      #deck:is([data-mode="D"], [data-mode="E"]) .head {
         padding: 0 7px;
         gap: 3px;
         border-bottom: 1px solid var(--line);
       }
-      #deck[data-mode="D"] .head .title {
+      #deck:is([data-mode="D"], [data-mode="E"]) .head .title {
         font-size: 13px;
       }
-      #deck[data-mode="D"] .head[draggable="true"] {
+      #deck:is([data-mode="D"], [data-mode="E"]) .head[draggable="true"] {
         cursor: grab;
       }
       .grip {
@@ -785,23 +785,321 @@
         cursor: default;
       }
       @container (max-width:310px) {
-        #deck[data-mode="D"] .msg {
+        #deck:is([data-mode="D"], [data-mode="E"]) .msg {
           gap: 6px;
           font-size: 12px;
         }
-        #deck[data-mode="D"] .msg b {
+        #deck:is([data-mode="D"], [data-mode="E"]) .msg b {
           font-size: 12px;
         }
-        #deck[data-mode="D"] .msg time {
+        #deck:is([data-mode="D"], [data-mode="E"]) .msg time {
           margin-left: 4px;
           font-size: 10px;
         }
-        #deck[data-mode="D"] .msg .avatar {
+        #deck:is([data-mode="D"], [data-mode="E"]) .msg .avatar {
           width: 22px;
           height: 22px;
         }
-        #deck[data-mode="D"] form {
+        #deck:is([data-mode="D"], [data-mode="E"]) form {
           padding: 0 8px 9px;
+        }
+      }
+      /* E • space navigation stays outside the horizontal scroller. */
+      #shelf {
+        display: contents;
+      }
+      #window:not([data-spaces]) :is(#modebar, #spaces, #directory, #other),
+      #window[data-spaces] :is(header, .tabs, #parent, #rail, [data-act="keep"]) {
+        display: none;
+      }
+      #window[data-spaces] #shelf {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      #modebar,
+      #spaces,
+      .mode-links,
+      .space-links,
+      .steps {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+      }
+      #modebar,
+      #spaces {
+        flex: none;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--line);
+        font-size: 13px;
+        color: var(--dim);
+      }
+      #modebar {
+        height: 48px;
+        gap: 8px;
+      }
+      #modebar .logo {
+        margin-right: 6px;
+      }
+      #modebar [aria-pressed="true"],
+      #spaces [aria-pressed="true"] {
+        color: white;
+        background: #29292c;
+      }
+      #modebar .today {
+        border-radius: 18px;
+        background: #222225;
+        color: #e6e6e7;
+        font-size: 12px;
+        padding: 5px 9px;
+      }
+      #modebar .me {
+        padding: 0;
+        position: relative;
+      }
+      #modebar .avatar {
+        height: 28px;
+        width: 28px;
+        color: #ff9786;
+        font-size: 11px;
+      }
+      .me i,
+      .status-light {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--presence);
+      }
+      .me i {
+        position: absolute;
+        bottom: -2px;
+        right: -2px;
+        border: 2px solid var(--bg);
+        width: 13px;
+        height: 13px;
+      }
+      .space-links {
+        overflow: auto;
+        scrollbar-width: none;
+      }
+      .space-links button {
+        white-space: nowrap;
+        padding: 5px 9px;
+      }
+      .steps {
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+        gap: 0;
+        white-space: nowrap;
+      }
+      .steps button {
+        padding: 5px;
+      }
+      #directory {
+        width: clamp(201px, 26%, 305px);
+        background: #121214;
+        display: flex;
+        flex-direction: column;
+        border-right: 1px solid var(--line);
+        flex: none;
+        min-height: 0;
+      }
+      #directory .query {
+        margin: 9px 10px 7px;
+        min-height: 30px;
+        padding: 4px 8px;
+      }
+      #directory input {
+        font-size: 12px;
+      }
+      #choices {
+        flex: 1;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #333338 transparent;
+        padding: 0 6px 10px;
+      }
+      .choice {
+        display: flex;
+        width: 100%;
+        align-items: stretch;
+        flex-direction: column;
+        gap: 3px;
+        margin: 2px 0;
+        padding: 10px;
+        text-align: left;
+        font-size: 13px;
+        border-radius: 8px;
+      }
+      .choice[aria-current="true"] {
+        background: #252528;
+        box-shadow: inset 2px 0 var(--tone);
+      }
+      .choice b,
+      .choice .last {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .choice b {
+        font-size: 13px;
+        font-weight: 590;
+      }
+      .choice .last,
+      .choice .meta {
+        color: #aba9b1;
+        font-size: 12px;
+      }
+      .choice .meta {
+        display: flex;
+        align-items: center;
+        font-size: 11px;
+        gap: 4px;
+      }
+      .choice .meta svg {
+        width: 13px;
+      }
+      .choice .draft {
+        margin-left: auto;
+      }
+      #other {
+        display: grid;
+        grid-template-columns: minmax(180px, 32%) 1fr;
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+      }
+      #other nav {
+        padding: 16px 10px;
+        border-right: 1px solid var(--line);
+      }
+      #other article {
+        padding: clamp(16px, 4%, 46px);
+        max-width: 670px;
+      }
+      #other h2 {
+        font-size: 20px;
+        letter-spacing: -0.45px;
+      }
+      #other small {
+        font-size: 12px;
+        color: var(--dim);
+      }
+      #other article p {
+        line-height: 1.65;
+      }
+      #other nav > strong {
+        padding: 8px 10px;
+        display: block;
+      }
+      #other .choice {
+        --tone: #8cbcff;
+      }
+      #deck[data-mode="E"] .head {
+        color: var(--dim);
+      }
+      #deck[data-mode="E"] .head button {
+        padding: 4px;
+      }
+      #deck[data-mode="E"] .head .title {
+        font-weight: 550;
+      }
+      #deck[data-mode="E"] .head [data-act="manage"] {
+        flex: none;
+      }
+      @container (max-width:600px) {
+        #directory {
+          width: clamp(106px, 33%, 185px);
+        }
+        #choices {
+          padding: 0 4px;
+        }
+        .choice {
+          padding: 8px 6px;
+          gap: 4px;
+        }
+        .choice b {
+          font-size: 12px;
+          white-space: normal;
+        }
+        .choice .last {
+          font-size: 11px;
+        }
+        .choice .meta .count {
+          display: none;
+        }
+        #directory .query {
+          margin-inline: 5px;
+          padding-inline: 4px;
+          gap: 3px;
+        }
+        #modebar,
+        #spaces {
+          padding-inline: 6px;
+          gap: 4px;
+          font-size: 12px;
+        }
+        .mode-links button,
+        .space-links button {
+          padding: 6px;
+        }
+        #modebar .logo,
+        .today span,
+        .mode-links svg {
+          display: none;
+        }
+        #modebar .today {
+          padding: 5px 7px;
+        }
+        .space-links button {
+          padding-inline: 4px;
+          font-size: 11px;
+          gap: 4px;
+        }
+        .steps span {
+          display: none;
+        }
+        .steps button {
+          padding: 3px;
+        }
+        #other {
+          display: block;
+        }
+        #other nav {
+          padding: 6px;
+          border-bottom: 1px solid var(--line);
+        }
+      }
+      @container (max-width:255px) {
+        #deck[data-mode="E"] .head .grip {
+          display: none;
+        }
+        #deck[data-mode="E"] .head {
+          padding: 0 4px;
+        }
+        #deck[data-mode="E"] .head .title {
+          font-size: 12px;
+        }
+        #deck[data-mode="E"] .history article {
+          padding: 10px;
+        }
+      }
+      @container (max-width:223px) {
+        #deck[data-mode="E"] .msg .avatar {
+          display: none;
+        }
+      }
+      @media (max-width: 560px) {
+        .bar button span {
+          display: none;
+        }
+        .bar button {
+          padding: 7px 6px;
+          font-size: 12px;
+        }
+        .bar button:first-child,
+        .bar button:last-child {
+          padding: 5px 3px;
         }
       }
     </style>
@@ -839,7 +1137,24 @@
           </header>
           <nav class="tabs" aria-label="Conversations"></nav>
           <div id="parent"></div>
-          <div id="deck"></div>
+          <div id="modebar"></div>
+          <nav id="spaces" aria-label="Spaces">
+            <div class="space-links"></div>
+            <div class="space"></div>
+            <div class="steps"></div>
+          </nav>
+          <div id="shelf">
+            <aside id="directory">
+              <label class="query"
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6" /></svg
+                ><input id="filter" type="search" aria-label="Filter this space"
+              /></label>
+              <div id="choices"></div>
+            </aside>
+            <div id="deck"></div>
+          </div>
+          <div id="other"></div>
         </div>
         <button id="veil" hidden data-act="rail" aria-label="Dismiss conversations"></button>
         <aside id="rail"></aside>
@@ -856,6 +1171,10 @@
         frame = $("#window"),
         rail = $("#rail");
       const paths = {
+        Chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2z",
+        Meetings: "M3 6h12v12H3zM15 10l6-4v12l-6-4z",
+        Emails: "M2 5h20v14H2zM2 6l10 7L22 6",
+        calendar: "M3 5h18v16H3zM7 3v4M17 3v4M3 10h18M7 14h2M13 14h2M7 17h2",
         search: "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6",
         more: "M5 12h.3M12 12h.3M19 12h.3",
         choose: "M12 4v16M4 12h16",
@@ -899,6 +1218,10 @@
         D: [
           "Deck",
           "Open a thread, then choose Keep to give it a column. Drag headers to reorder, or search for “fix”.",
+        ],
+        E: [
+          "Spaces",
+          "Select Ship checklist, then Nightly build. Switch to Design and back to find the same layout.",
         ],
       };
       const people = {
@@ -1004,32 +1327,148 @@
         "</button>";
       const esc = (value) =>
         value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      // Extra local conversations for the space layouts, isolated from A–D.
+      Object.assign(chats, {
+        checklist: {
+          name: "Ship checklist",
+          tone: "#79d6bf",
+          channel: "release",
+          rows: [
+            ["Dave", "Anything left before we sign the build?"],
+            ["Maya", "The release notes are ready for review."],
+            ["Alice", "I’ll verify the upgrade path."],
+            ["Ben", "I can check a fresh install on Linux."],
+            ["Dave", "Great. Let’s compare results before lunch."],
+          ],
+        },
+        updater: {
+          name: "Mac updater",
+          tone: "#ff9e99",
+          channel: "release",
+          rows: [
+            ["Ben", "Can we test an upgrade from last month’s build?"],
+            ["Dave", "I tried it on my laptop. It asked me to pick a server again."],
+            ["Alice", "I’ll check the migration."],
+            ["Ben", "My settings came back after a restart."],
+          ],
+        },
+        sidebar: {
+          name: "Thread list",
+          tone: "#93c6fa",
+          channel: "design",
+          rows: [
+            ["Maya", "Does the list still feel right on the left?"],
+            ["Alice", "Yes, I can find my place after reading a thread."],
+            ["Dave", "Can we show which conversation has a draft?"],
+            ["Maya", "I’ll try a small label next to the channel."],
+          ],
+        },
+        keys: {
+          name: "Shortcuts",
+          tone: "#d6abff",
+          channel: "design",
+          rows: [
+            ["Dave", "How do I get to the next pane?"],
+            ["Ben", "Option and the arrow keys."],
+            ["Maya", "Let’s make the arrows visible too."],
+          ],
+        },
+        unread: {
+          name: "Unread markers",
+          tone: "#f4b888",
+          channel: "design",
+          rows: [
+            ["Maya", "A dot or a number for unread messages?"],
+            ["Alice", "A count for mentions and a dot for the rest."],
+            ["Ben", "Can we hide both while presenting?"],
+          ],
+        },
+        town: {
+          name: "town-square",
+          kind: "channel",
+          tone: "#bca0fc",
+          rows: [
+            ["Dave", "Demo at two today."],
+            ["Alice", "Do you want a quick tour of the new spaces?"],
+            ["Maya", "Yes. I’ll show the mobile layout after that."],
+          ],
+        },
+        ben: {
+          name: "ben",
+          kind: "dm",
+          tone: "#ffc376",
+          rows: [
+            ["Ben", "The build queue is clear."],
+            ["Alice", "Can you run the Mac job again?"],
+            ["Ben", "Started a new run."],
+          ],
+        },
+      });
+      function freshSpaces() {
+        const layouts = {};
+        for (const [name, color, list] of [
+          ["Recent", "#b2b4bb", ["alice", "release", "design"]],
+          ["Channels", "#75d6c3", ["town", "design", "release", "alice", "ben"]],
+          ["Release", "#82b4fa", ["build", "notes", "icon", "checklist", "updater"]],
+          ["Design", "#c69bff", ["sidebar", "keys", "unread"]],
+        ]) {
+          layouts[name] = {
+            color,
+            list,
+            items: [...list],
+            focus: list[0],
+            scroll: {},
+            detail: {},
+            filter: "",
+            left: 0,
+            top: 0,
+          };
+        }
+        return {
+          layouts,
+          space: "Release",
+          area: "Chat",
+          presence: "Online",
+          draft: {},
+          sent: {},
+          selected: { Meetings: 0, Emails: 0 },
+          ...layouts.Release,
+        };
+      }
+
       const options = new URLSearchParams(location.search);
-      let mode = Object.hasOwn(modes, options.get("variant")) ? options.get("variant") : "D";
+      let mode = Object.hasOwn(modes, options.get("variant")) ? options.get("variant") : "E";
       let drawer = false,
         hiddenRail = false;
-      const fresh = (key) => ({
-        detail: {},
-        query: "build",
-        items:
-          key === "D"
-            ? ["threads", "release", "search"]
-            : key === "C"
-              ? ["release", "notes", "build"]
-              : ["release", "build"],
-        focus: key === "D" ? (frame.clientWidth < 460 ? "threads" : "release") : "build",
-        back: [],
-        forward: [],
-        draft: {},
-        sent: {},
-        scroll: {},
-      });
+      const fresh = (key) =>
+        key === "E"
+          ? freshSpaces()
+          : {
+              detail: {},
+              query: "build",
+              items:
+                key === "D"
+                  ? ["threads", "release", "search"]
+                  : key === "C"
+                    ? ["release", "notes", "build"]
+                    : ["release", "build"],
+              focus: key === "D" ? (frame.clientWidth < 460 ? "threads" : "release") : "build",
+              back: [],
+              forward: [],
+              draft: {},
+              sent: {},
+              scroll: {},
+            };
       const examples = Object.fromEntries(Object.keys(modes).map((k) => [k, fresh(k)]));
       let state = examples[mode];
       const floating = () => frame.clientWidth <= 930;
       const preview = () => mode === "B" && state.items.length === 2;
       const small = () => deck.clientWidth < 590;
       function remember() {
+        if (mode === "E") {
+          if (state.area !== "Chat") return;
+          saveSpace();
+        }
         for (const p of deck.querySelectorAll(".pane")) {
           const h = p.querySelector(".history");
           if (!h) {
@@ -1080,6 +1519,7 @@
         return state.draft[id]?.trim() ? '<span class="draft">Draft</span>' : "";
       }
       function navigation() {
+        if (mode === "E") return syncSpace();
         if (mode === "D") return boardNavigation();
         const active = (id) => (id === state.focus ? " selected" : "");
         rail.innerHTML =
@@ -1177,7 +1617,7 @@
           .map(([name, body, thread], i) => {
             const time = chats[id].kind
               ? 1 + 4 * i
-              : { build: 17, notes: 21, icon: 25 }[id] + 4 * i;
+              : ({ build: 17, notes: 21, icon: 25 }[id] ?? 5) + 4 * i;
             const replies = thread
               ? '<button data-act="open" data-id="' +
                 thread +
@@ -1282,12 +1722,13 @@
         search: { name: "Search", tone: "#f1bd79", kind: "search" },
         ...chats,
       };
+
       const sourceName = (k) => (chats[k] ? label(k) : sources[k].name);
       const sourceIcon = (k) => (chats[k] ? symbol(k) : icon(sources[k].kind));
       const boardMenu = $("#board-menu");
       const visibleId = (k) => state.detail[k] || k;
       deck.addEventListener("scrollend", () => {
-        if (mode !== "D") return;
+        if (mode !== "D" && (mode !== "E" || state.area !== "Chat")) return;
         const w = deck.clientWidth / boardWidth();
         const start = Math.round(deck.scrollLeft / w);
         const index = state.items.indexOf(state.focus);
@@ -1301,6 +1742,210 @@
           state.items.length,
           Math.max(1, Math.floor(deck.clientWidth / (deck.clientWidth < 900 ? 230 : 300))),
         );
+      const modebar = $("#modebar");
+      const spaces = $("#spaces");
+      const directory = $("#directory");
+      const statusColors = { Online: "#45cb86", Away: "#ffbe62", "Do not disturb": "#ef737d" };
+      const otherViews = {
+        Meetings: [
+          [
+            "Release sync",
+            "10:30 – 11:00",
+            "Alice, Dave, Maya and you",
+            "Review the nightly build, confirm the Mac upgrade path and decide when to tag the release.",
+          ],
+          [
+            "Design review",
+            "14:00 – 14:45",
+            "Maya, Ben and you",
+            "Walk through the new thread list and the keyboard shortcuts.",
+          ],
+        ],
+        Emails: [
+          [
+            "Release sign-off",
+            "Alice · 10:12",
+            "Alice to you",
+            "The nightly build passed on the last ten runs. Can you review the fix before our sync?",
+          ],
+          [
+            "New app icon",
+            "Maya · 09:40",
+            "Maya to you and Dave",
+            "Both icon sizes are ready. I’ll bring the light and dark variants to the design review.",
+          ],
+        ],
+      };
+      function saveSpace() {
+        if (state.area !== "Chat") return;
+        Object.assign(state.layouts[state.space], {
+          focus: state.focus,
+          left: deck.scrollLeft,
+          top: $("#choices").scrollTop,
+          filter: state.filter,
+        });
+      }
+      function spaceRows() {
+        const choices = $("#choices");
+        const term = state.filter.trim().toLowerCase();
+        const matches = state.list.filter((id) =>
+          [label(id), ...messages(id).flat()].join(" ").toLowerCase().includes(term),
+        );
+        choices.innerHTML =
+          matches
+            .map((id) => {
+              const lines = messages(id),
+                chat = chats[id];
+              const channel = chat.kind
+                ? chat.kind === "dm"
+                  ? "Direct message"
+                  : "Channel"
+                : "~" + (chat.channel || "release");
+              return `<button class="choice" data-act="jump" data-id="${id}" ${tone(id)} aria-current="${state.focus === id}">
+ <span class="meta">${channel}<i class="space"></i><span class="draft"></span>${chat.kind ? "" : '<span class="count">' + icon("thread") + " " + (lines.length - 1) + "</span>"}</span>
+ <b>${label(id)}</b><span class="last">${esc(lines.at(-1)[1])}</span></button>`;
+            })
+            .join("") || '<p class="empty">No matches</p>';
+        syncSpace();
+      }
+      function syncSpace() {
+        if (state.area !== "Chat") return;
+        for (const b of directory.querySelectorAll(".choice")) {
+          const key = b.dataset.id;
+          b.setAttribute("aria-current", key === state.focus);
+          b.querySelector(".draft").textContent =
+            state.draft[key]?.trim() || state.draft[state.detail[key]]?.trim() ? "Draft" : "";
+        }
+        if (state.space === "Channels" && state.focus !== state.lastChannel) {
+          state.lastChannel = state.focus;
+          const recent = state.layouts.Recent;
+          recent.list = [state.focus, ...recent.list.filter((id) => id !== state.focus)];
+          if (!recent.items.includes(state.focus)) recent.items.push(state.focus);
+        }
+        const index = state.items.indexOf(state.focus);
+        $(".steps span").textContent = index + 1 + " / " + state.items.length;
+        $("[data-act=earlier]").disabled = index === 0;
+        $("[data-act=later]").disabled = index === state.items.length - 1;
+      }
+      function paintSpaces() {
+        const chat = state.area === "Chat";
+        modebar.innerHTML =
+          $("header .logo").outerHTML +
+          '<nav class="mode-links" aria-label="Modes">' +
+          ["Chat", "Meetings", "Emails"]
+            .map(
+              (name) =>
+                `<button data-act="area" data-id="${name}" aria-pressed="${state.area === name}">${icon(name)}${name}</button>`,
+            )
+            .join("") +
+          `</nav><div class="space"></div><button class="today" title="Today's meetings" data-act="area" data-id="Meetings">${icon("calendar")} 2<span>meetings</span></button>
+ <button class="me" style="--presence:${statusColors[state.presence]}" title="Your status · ${state.presence}" aria-label="Your status · ${state.presence}" data-act="status"><span class="avatar">AM</span><i></i></button>`;
+        spaces.hidden = !chat;
+
+        $("#other").hidden = chat;
+        if (!chat) {
+          const rows = otherViews[state.area],
+            selected = state.selected[state.area];
+          const [title, time, people, body] = rows[selected];
+          $("#other").innerHTML =
+            `<nav><strong>${state.area === "Meetings" ? "Today" : "Inbox"}</strong>${rows.map(([t, when], i) => `<button class="choice" aria-current="${i === selected}" data-act="read" data-id="${i}"><small>${when}</small><b>${t}</b></button>`).join("")}</nav>
+ <article><small>${time}</small><h2>${title}</h2><strong>${people}</strong><p>${body}</p></article>`;
+          return;
+        }
+        const links = $(".space-links");
+        const left = links.scrollLeft;
+        links.innerHTML = Object.entries(state.layouts)
+          .map(
+            ([name, layout]) =>
+              `<button data-act="space" data-id="${name}" aria-pressed="${state.space === name}" style="--tone:${layout.color}"><i class="dot"></i>${name}</button>`,
+          )
+          .join("");
+        links.scrollLeft = left;
+        const selected = links.querySelector("[aria-pressed=true]");
+        const dx = selected.getBoundingClientRect(),
+          box = links.getBoundingClientRect();
+        if (dx.right > box.right) links.scrollLeft += dx.right - box.right;
+        if (dx.left < box.left) links.scrollLeft += dx.left - box.left;
+        $(".steps").innerHTML =
+          button("earlier", "Previous pane", "back") +
+          "<span></span>" +
+          button("later", "Next pane", "forward");
+        directory.style.setProperty("--tone", state.color);
+        directory.setAttribute("aria-label", state.space + " conversations");
+        const field = $("#filter");
+        field.placeholder =
+          directory.clientWidth < 145
+            ? "Find…"
+            : state.list.some((k) => chats[k].kind)
+              ? "Find channel"
+              : "Find thread";
+        field.value = state.filter;
+        spaceRows();
+        $("#choices").scrollTop = state.layouts[state.space].top;
+      }
+      function focusSpacePane(id) {
+        activate(id);
+        syncSpace();
+        const target = deck.querySelector(".active");
+        const dx = target.getBoundingClientRect(),
+          box = deck.getBoundingClientRect();
+        const delta =
+          dx.left < box.left - 1
+            ? dx.left - box.left
+            : dx.right > box.right + 1
+              ? dx.right - box.right
+              : 0;
+        deck.scrollBy({
+          left: delta,
+          behavior:
+            !delta || matchMedia("(prefers-reduced-motion:reduce)").matches ? "instant" : "smooth",
+        });
+        const row = directory.querySelector("[aria-current=true]");
+        if (row) {
+          const r = row.getBoundingClientRect(),
+            list = $("#choices"),
+            rect = list.getBoundingClientRect();
+          if (r.top < rect.top) list.scrollTop += r.top - rect.top;
+          if (r.bottom > rect.bottom) list.scrollTop += r.bottom - rect.bottom;
+        }
+      }
+      function spaceAction(action, id, btn) {
+        if (action === "jump" || action === "earlier" || action === "later") {
+          const key =
+            action === "jump"
+              ? id
+              : state.items[state.items.indexOf(state.focus) + (action === "later" ? 1 : -1)];
+          if (key) focusSpacePane(key);
+          return;
+        }
+        if (action === "status") {
+          boardMenu.innerHTML = Object.entries(statusColors)
+            .map(
+              ([name, color]) =>
+                `<button data-act="presence" data-id="${name}" style="--presence:${color}"><i class="status-light"></i>${name}${state.presence === name ? " ✓" : ""}</button>`,
+            )
+            .join("");
+          boardMenu.style.left = frame.clientWidth - 206 + "px";
+          boardMenu.style.top = "44px";
+          boardMenu.hidden = false;
+          boardMenu.querySelector("button").focus({ preventScroll: true });
+          return;
+        }
+        remember();
+        if (action === "space") {
+          state.space = id;
+          Object.assign(state, state.layouts[id]);
+        } else if (action === "area") state.area = id;
+        else if (action === "read") state.selected[state.area] = Number(id);
+        else if (action === "presence") state.presence = id;
+        else return boardAction(action, id, btn);
+        render();
+      }
+      $("#filter").addEventListener("input", (e) => {
+        state.filter = e.target.value;
+        spaceRows();
+      });
+
       function boardNavigation() {
         const tabs = $(".tabs");
         tabs.hidden = state.items.length <= boardWidth();
@@ -1356,9 +2001,9 @@
         );
       }
       function renderBoard(smooth) {
-        boardNavigation();
+        if (mode === "D") boardNavigation();
         const count = boardWidth();
-        const prev = deck.scrollLeft;
+        const prev = mode === "E" ? state.layouts[state.space].left : deck.scrollLeft;
         deck.replaceChildren();
         for (const key of state.items) {
           const id = visibleId(key);
@@ -1418,14 +2063,14 @@
           ? [
               ["left", "Move left", "back", i === 0],
               ["right", "Move right", "forward", i === state.items.length - 1],
-              ["remove", "Remove column", "x", state.items.length === 1],
+              ...(mode === "E" ? [] : [["remove", "Remove column", "x", state.items.length === 1]]),
             ]
               .map(
                 ([act, title, g, off]) =>
                   `<button data-act="${act}" data-id="${key}" ${off ? "disabled" : ""}>${icon(g)}${title}</button>`,
               )
               .join("")
-          : Object.keys(sources)
+          : ["threads", "search", ...ids]
               .map(
                 (k) =>
                   `<button data-act="add" data-id="${k}" style="--tone:${sources[k].tone}">${sourceIcon(k)}${sourceName(k)}${state.items.includes(k) ? "<small>Go to</small>" : ""}</button>`,
@@ -1521,6 +2166,8 @@
       function render(smooth = false) {
         boardMenu.hidden = true;
         frame.toggleAttribute("data-board", mode === "D");
+        frame.toggleAttribute("data-spaces", mode === "E");
+        $("#shelf").hidden = mode === "E" && state.area !== "Chat";
         rail.classList.toggle("off", mode === "D" || (floating() ? !drawer : hiddenRail));
         $("#veil").hidden = !(drawer && floating());
         const narrow = frame.classList.contains("narrow");
@@ -1530,7 +2177,10 @@
         width.title = narrow ? "Return to full width" : "Try a narrow window";
         width.setAttribute("aria-label", width.title);
         deck.dataset.mode = mode;
-        if (mode === "D") {
+        if (mode === "E") {
+          paintSpaces();
+          if (state.area === "Chat") renderBoard(smooth);
+        } else if (mode === "D") {
           $("#parent").replaceChildren();
           renderBoard(smooth);
         } else {
@@ -1630,13 +2280,15 @@
       }
       function activate(id) {
         if (state.focus === id) return;
-        if (mode === "D") state.focus = id;
+        if (mode === "D" || mode === "E") state.focus = id;
         else change(state.items, id);
         for (const p of deck.querySelectorAll(".pane"))
           p.classList.toggle("active", (p.dataset.key || p.dataset.id) === id);
         navigation();
       }
       function act(action, id, btn) {
+        if (mode === "E" && !["mode", "prev", "next", "reset", "width"].includes(action))
+          return spaceAction(action, id, btn);
         if (mode === "D" && !["reset", "mode", "prev", "next", "width"].includes(action)) {
           remember();
           return boardAction(action, id, btn);
@@ -1725,9 +2377,10 @@
             deck.querySelector(".active .title")?.focus({ preventScroll: true });
             return;
           }
-          if (mode === "D") {
+          if (mode === "D" || mode === "E") {
             if (e.target.matches("input")) return;
-            if (state.detail[state.focus])
+            if (mode === "E" && state.area !== "Chat") act("area", "Chat");
+            else if (state.detail[state.focus])
               act("return", state.focus, deck.querySelector(".active [data-act=return]"));
             else e.target.blur();
             return;
@@ -1749,7 +2402,8 @@
           e.preventDefault();
           if (e.altKey) {
             const to = state.items.indexOf(state.focus) + (e.key === "ArrowLeft" ? -1 : 1);
-            if (state.items[to]) act(mode === "D" ? "jump" : "open", state.items[to]);
+            if (state.items[to] && !(mode === "E" && state.area !== "Chat"))
+              act(mode === "D" || mode === "E" ? "jump" : "open", state.items[to]);
           } else act(e.key === "ArrowLeft" ? "prev" : "next");
         }
       });
@@ -1764,7 +2418,8 @@
         drawer = false;
         render();
         if (editor) {
-          const input = deck.querySelector(".active textarea,.active input");
+          const input =
+            editor.id === "filter" ? editor : deck.querySelector(".active textarea,.active input");
           input.focus({ preventScroll: true });
           input.setSelectionRange(editor.selectionStart, editor.selectionEnd);
         }
