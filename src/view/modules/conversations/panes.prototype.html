@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Throwaway pane study. Which conversations should stay visible when focus changes?
-     Open directly, or append ?variant=A, B or C. Only local fixtures. -->
+     Open directly, or append ?variant=A, B, C or D. Only local fixtures. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -610,6 +610,200 @@
           }
         }
       }
+
+      /* Variant D. The source owns its column even while reading a conversation. */
+      #window[data-board] header [data-act="back"],
+      #window[data-board] header [data-act="forward"],
+      #window[data-board] header [data-act="rail"] {
+        display: none;
+      }
+      #window:not([data-board]) .board-add {
+        display: none;
+      }
+      .board-add {
+        color: var(--ink);
+        font-size: 13px;
+        background: #262628;
+        margin-right: 5px;
+        padding-inline: 10px;
+      }
+      #deck[data-mode="D"] .head {
+        padding: 0 7px;
+        gap: 3px;
+        border-bottom: 1px solid var(--line);
+      }
+      #deck[data-mode="D"] .head .title {
+        font-size: 13px;
+      }
+      #deck[data-mode="D"] .head[draggable="true"] {
+        cursor: grab;
+      }
+      .grip {
+        width: 10px;
+        height: 16px;
+        background: radial-gradient(circle, #78787d 1px, transparent 1.4px) 0 0/5px 5px;
+      }
+      [data-act="manage"] svg {
+        stroke-width: 3.3;
+      }
+      #deck .target {
+        box-shadow: inset 3px 0 var(--tone);
+      }
+      #deck .stream {
+        padding: 0 12px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: #3d3d40 transparent;
+        flex: 1;
+        min-height: 0;
+      }
+      .stream .event {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        padding: 15px 3px;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      .event .meta,
+      .event .by,
+      .query,
+      .detail-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .event .meta {
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .event .meta svg {
+        width: 13px;
+      }
+      .event .by {
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .event .avatar {
+        width: 22px;
+        height: 22px;
+        font-size: 10px;
+        border-radius: 6px;
+      }
+      .event .by small {
+        color: var(--dim);
+        font-weight: 400;
+        font-size: 11px;
+      }
+      .event .summary {
+        color: #d4d4d8;
+        white-space: pre-wrap;
+        display: -webkit-box;
+        -webkit-line-clamp: 4;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .query {
+        margin: 12px 12px 0;
+        background: #202023;
+        border-radius: 8px;
+        color: var(--dim);
+        border: 1px solid #ffffff14;
+        padding: 6px 9px;
+      }
+      .query:focus-within {
+        border-color: var(--tone);
+      }
+      .query input {
+        font: inherit;
+        color: var(--ink);
+        background: none;
+        outline: none;
+        border: 0;
+        width: 100%;
+        min-width: 0;
+        font-size: 13px;
+      }
+      .event mark {
+        background: #ffc77726;
+        color: #ffd493;
+        border-radius: 3px;
+      }
+      .empty {
+        color: var(--dim);
+        font-size: 13px;
+        padding: 14px 4px;
+      }
+      .detail-actions {
+        padding: 6px 8px;
+        justify-content: space-between;
+        color: var(--dim);
+        font-size: 12px;
+        background: #151516;
+      }
+      .detail-actions button {
+        padding: 4px;
+        min-width: 0;
+      }
+      .detail-actions button:last-child {
+        color: var(--glow);
+        flex: none;
+      }
+      #board-menu {
+        position: absolute;
+        z-index: 8;
+        width: 196px;
+        max-height: 85%;
+        overflow: auto;
+        padding: 5px;
+        border: 1px solid #39393e;
+        background: #1b1b1e;
+        border-radius: 10px;
+        box-shadow: 0 10px 30px #0008;
+      }
+      #board-menu button {
+        width: 100%;
+        justify-content: flex-start;
+        font-size: 13px;
+        padding: 8px;
+      }
+      #board-menu button svg {
+        color: var(--tone, var(--dim));
+      }
+      #board-menu button small {
+        color: var(--dim);
+        margin-left: auto;
+      }
+      #board-menu [data-act="remove"] {
+        color: #ff9494;
+      }
+      #board-menu button:disabled {
+        cursor: default;
+      }
+      @container (max-width:310px) {
+        #deck[data-mode="D"] .msg {
+          gap: 6px;
+          font-size: 12px;
+        }
+        #deck[data-mode="D"] .msg b {
+          font-size: 12px;
+        }
+        #deck[data-mode="D"] .msg time {
+          margin-left: 4px;
+          font-size: 10px;
+        }
+        #deck[data-mode="D"] .msg .avatar {
+          width: 22px;
+          height: 22px;
+        }
+        #deck[data-mode="D"] form {
+          padding: 0 8px 9px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -638,7 +832,8 @@
             <button data-act="back" title="Go back"></button
             ><button data-act="forward" title="Go forward"></button> <span id="where"></span
             ><span class="space"></span>
-            <button data-act="reset" title="Reset this example"></button>
+            <button class="board-add" data-act="choose" title="Add column"></button
+            ><button data-act="reset" title="Reset this example"></button>
             <button data-act="width" title="Try a narrow window"></button>
             <button data-act="rail" title="Toggle conversations"></button>
           </header>
@@ -648,6 +843,7 @@
         </div>
         <button id="veil" hidden data-act="rail" aria-label="Dismiss conversations"></button>
         <aside id="rail"></aside>
+        <div id="board-menu" hidden></div>
       </div>
       <footer>
         <nav class="bar" aria-label="Prototype switcher"></nav>
@@ -660,6 +856,10 @@
         frame = $("#window"),
         rail = $("#rail");
       const paths = {
+        search: "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6",
+        more: "M5 12h.3M12 12h.3M19 12h.3",
+        choose: "M12 4v16M4 12h16",
+        plus: "M12 4v16M4 12h16",
         back: "M15 5l-7 7 7 7",
         forward: "M9 5l7 7-7 7",
         reset: "M3 10a9 9 0 1 1 2 8 M3 4v6h6",
@@ -682,6 +882,7 @@
         b.innerHTML = icon(b.dataset.act);
         b.setAttribute("aria-label", b.title);
       }
+      $(".board-add").append("Add column");
       const modes = {
         A: [
           "Strip",
@@ -694,6 +895,10 @@
         C: [
           "Stack",
           "Select a vertical title to unfold it. Only the conversation you’re reading has a reply box.",
+        ],
+        D: [
+          "Deck",
+          "Open a thread, then choose Keep to give it a column. Drag headers to reorder, or search for “fix”.",
         ],
       };
       const people = {
@@ -800,12 +1005,19 @@
       const esc = (value) =>
         value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
       const options = new URLSearchParams(location.search);
-      let mode = Object.hasOwn(modes, options.get("variant")) ? options.get("variant") : "A";
+      let mode = Object.hasOwn(modes, options.get("variant")) ? options.get("variant") : "D";
       let drawer = false,
         hiddenRail = false;
       const fresh = (key) => ({
-        items: key === "C" ? ["release", "notes", "build"] : ["release", "build"],
-        focus: "build",
+        detail: {},
+        query: "build",
+        items:
+          key === "D"
+            ? ["threads", "release", "search"]
+            : key === "C"
+              ? ["release", "notes", "build"]
+              : ["release", "build"],
+        focus: key === "D" ? (frame.clientWidth < 460 ? "threads" : "release") : "build",
         back: [],
         forward: [],
         draft: {},
@@ -820,6 +1032,10 @@
       function remember() {
         for (const p of deck.querySelectorAll(".pane")) {
           const h = p.querySelector(".history");
+          if (!h) {
+            state.scroll[p.dataset.key] = p.querySelector(".stream").scrollTop;
+            continue;
+          }
           if (h.clientHeight)
             state.scroll[p.dataset.id] = h.scrollHeight - h.clientHeight - h.scrollTop;
         }
@@ -864,6 +1080,7 @@
         return state.draft[id]?.trim() ? '<span class="draft">Draft</span>' : "";
       }
       function navigation() {
+        if (mode === "D") return boardNavigation();
         const active = (id) => (id === state.focus ? " selected" : "");
         rail.innerHTML =
           '<div class="group">' +
@@ -1059,8 +1276,252 @@
           "</button>"
         );
       }
+      // Keep the column list separate from the conversation opened inside each source.
+      const sources = {
+        threads: { name: "Threads", tone: "#aaafff", kind: "thread" },
+        search: { name: "Search", tone: "#f1bd79", kind: "search" },
+        ...chats,
+      };
+      const sourceName = (k) => (chats[k] ? label(k) : sources[k].name);
+      const sourceIcon = (k) => (chats[k] ? symbol(k) : icon(sources[k].kind));
+      const boardMenu = $("#board-menu");
+      const visibleId = (k) => state.detail[k] || k;
+      deck.addEventListener("scrollend", () => {
+        if (mode !== "D") return;
+        const w = deck.clientWidth / boardWidth();
+        const start = Math.round(deck.scrollLeft / w);
+        const index = state.items.indexOf(state.focus);
+        if (index < start || index >= start + boardWidth()) {
+          const k = state.items[index < start ? start : start + boardWidth() - 1];
+          if (k) activate(k);
+        }
+      });
+      const boardWidth = () =>
+        Math.min(
+          state.items.length,
+          Math.max(1, Math.floor(deck.clientWidth / (deck.clientWidth < 900 ? 230 : 300))),
+        );
+      function boardNavigation() {
+        const tabs = $(".tabs");
+        tabs.hidden = state.items.length <= boardWidth();
+        tabs.innerHTML = state.items
+          .map(
+            (k) =>
+              `<button class="tab ${state.focus === k ? "selected" : ""}" data-act="jump" data-id="${k}" style="--tone:${sources[k].tone}"><i class="dot"></i>${sourceName(k)}${draft(visibleId(k))}</button>`,
+          )
+          .join("");
+        if (!tabs.hidden) {
+          const t = tabs.querySelector(".selected");
+          if (t.offsetLeft < tabs.scrollLeft) tabs.scrollLeft = t.offsetLeft;
+          else if (t.offsetLeft + t.offsetWidth > tabs.scrollLeft + tabs.clientWidth)
+            tabs.scrollLeft = t.offsetLeft + t.offsetWidth - tabs.clientWidth;
+        }
+        $("#where").textContent =
+          "Deck  ·  " + state.items.length + (state.items.length === 1 ? " column" : " columns");
+      }
+      function streamHTML(key) {
+        const threads = key === "threads";
+        const q = state.query.trim().toLowerCase();
+        const rows = [];
+        for (const id of ids) {
+          const lines = messages(id);
+          if (threads) {
+            if (!chats[id].kind) rows.push([id, ...lines.at(-1)]);
+          } else {
+            lines.forEach(([author, text, target], i) => {
+              if (!i && !chats[id].kind) return; // channel already has the root
+              if (text.toLowerCase().includes(q)) rows.push([target || id, author, text]);
+            });
+          }
+        }
+        return (
+          rows
+            .map(([id, author, text]) => {
+              const match = threads || !q ? -1 : text.toLowerCase().indexOf(q);
+              const excerpt =
+                match < 0
+                  ? esc(text)
+                  : esc(text.slice(0, match)) +
+                    "<mark>" +
+                    esc(text.slice(match, match + q.length)) +
+                    "</mark>" +
+                    esc(text.slice(match + q.length));
+              return `<button class="event" data-act="inspect" data-id="${id}">
+ <span class="meta">${symbol(id)}${threads ? "~release" : label(id)}<i class="space"></i>${draft(id)}${threads ? messages(id).length - 1 + " replies" : ""}</span>
+ ${threads ? "<b>" + label(id) + "</b>" : ""}
+ <span class="by"><span class="avatar" style="color:${people[author]}">${author.slice(0, 2).toUpperCase()}</span>${author}${threads ? "<small>replied</small>" : ""}</span>
+ <span class="summary">${excerpt}</span></button>`;
+            })
+            .join("") || '<div class="empty">No matches. Try “fix” or “thread”.</div>'
+        );
+      }
+      function renderBoard(smooth) {
+        boardNavigation();
+        const count = boardWidth();
+        const prev = deck.scrollLeft;
+        deck.replaceChildren();
+        for (const key of state.items) {
+          const id = visibleId(key);
+          const el = chats[id] ? pane(id, false) : document.createElement("section");
+          el.className = "pane" + (key === state.focus ? " active" : "");
+          el.dataset.key = key;
+          el.dataset.id = id;
+          el.style.width = 100 / count + "%";
+          el.style.setProperty("--tone", sources[key].tone);
+          el.setAttribute("aria-label", sourceName(key) + " column");
+          const head = `<div class="head" draggable="true" title="Drag to reorder"><span class="grip"></span>
+ <button class="title" data-act="jump" data-id="${key}">${sourceIcon(key)}${sourceName(key)}</button>
+ ${button("manage", "Manage " + sourceName(key), "more", key)}</div>`;
+          const inside = state.detail[key];
+          if (chats[id]) {
+            el.querySelector(".head").outerHTML =
+              head +
+              (inside
+                ? `<div class="detail-actions"><button data-act="return" data-id="${key}" title="Back to ${sourceName(key)}">${icon("back")}<span class="label">${label(id)}</span></button><button data-act="keep" data-id="${id}" title="Open as a separate column">${icon("plus")} Keep</button></div>`
+                : "");
+          } else {
+            el.innerHTML =
+              head +
+              (key === "search"
+                ? '<label class="query">' +
+                  icon("search") +
+                  '<input type="search" aria-label="Filter messages" placeholder="Search messages"></label>'
+                : "") +
+              '<div class="stream">' +
+              streamHTML(key) +
+              "</div>";
+            if (key === "search") el.querySelector("input").value = state.query;
+          }
+          deck.append(el);
+          const h = el.querySelector(".history");
+          if (h) {
+            h.scrollTop = h.scrollHeight - h.clientHeight - (state.scroll[id] || 0);
+            const fade = () => h.classList.toggle("scrolled", h.scrollTop > 1);
+            fade();
+            h.onscroll = fade;
+          } else el.querySelector(".stream").scrollTop = state.scroll[key] || 0;
+        }
+        const w = deck.clientWidth / count;
+        const x = state.items.indexOf(state.focus) * w;
+        deck.scrollLeft = prev;
+        deck.scrollTo({
+          left: Math.max(x + w - deck.clientWidth, Math.min(prev, x)),
+          behavior:
+            smooth && !matchMedia("(prefers-reduced-motion:reduce)").matches ? "smooth" : "instant",
+        });
+      }
+      function showBoardMenu(btn, key) {
+        const pos = btn.getBoundingClientRect(),
+          bounds = frame.getBoundingClientRect();
+        const i = state.items.indexOf(key);
+        boardMenu.innerHTML = key
+          ? [
+              ["left", "Move left", "back", i === 0],
+              ["right", "Move right", "forward", i === state.items.length - 1],
+              ["remove", "Remove column", "x", state.items.length === 1],
+            ]
+              .map(
+                ([act, title, g, off]) =>
+                  `<button data-act="${act}" data-id="${key}" ${off ? "disabled" : ""}>${icon(g)}${title}</button>`,
+              )
+              .join("")
+          : Object.keys(sources)
+              .map(
+                (k) =>
+                  `<button data-act="add" data-id="${k}" style="--tone:${sources[k].tone}">${sourceIcon(k)}${sourceName(k)}${state.items.includes(k) ? "<small>Go to</small>" : ""}</button>`,
+              )
+              .join("");
+        boardMenu.style.top = pos.bottom - bounds.top + 4 + "px";
+        boardMenu.style.left = Math.max(4, pos.right - bounds.left - 196) + "px";
+        boardMenu.hidden = false;
+        boardMenu.querySelector("button:enabled").focus({ preventScroll: true });
+      }
+      function reorder(key, target) {
+        const items = state.items;
+        items.splice(target, 0, items.splice(items.indexOf(key), 1)[0]);
+        state.focus = key;
+      }
+      function boardAction(action, id, btn) {
+        const key = btn?.closest(".pane")?.dataset.key || state.focus;
+        const at = state.items.indexOf(id);
+        if (action === "manage" || action === "choose") {
+          showBoardMenu(btn, id);
+          return;
+        }
+        if (action === "jump") state.focus = id;
+        if (action === "open" || action === "inspect") {
+          const existing =
+            state.items.find((k) => visibleId(k) === id) || state.items.find((k) => k === id);
+          if (existing === id) delete state.detail[id];
+          state.focus = existing || key;
+          if (!existing) state.detail[key] = id;
+        }
+        if (action === "return") {
+          delete state.detail[id];
+          state.focus = id;
+        }
+        if (action === "add" || action === "keep") {
+          for (const k of state.items) if (state.detail[k] === id) delete state.detail[k];
+          if (at < 0)
+            state.items.splice(
+              action === "keep" ? state.items.indexOf(key) + 1 : state.items.length,
+              0,
+              id,
+            );
+          delete state.detail[id];
+          state.focus = id;
+        }
+        if (action === "left" || action === "right") reorder(id, at + (action === "left" ? -1 : 1));
+        if (action === "remove") {
+          state.items.splice(at, 1);
+          delete state.detail[id];
+          if (state.focus === id) state.focus = state.items[Math.min(at, state.items.length - 1)];
+        }
+        render(true);
+        const active = deck.querySelector(".active");
+        const target =
+          action === "return"
+            ? [...active.querySelectorAll(".event,.replies")].find(
+                (b) => b.dataset.id === btn?.closest(".pane")?.dataset.id,
+              )
+            : null;
+        (target || active.querySelector(".title")).focus({ preventScroll: true });
+      }
+      let moving;
+      deck.addEventListener("dragstart", (e) => {
+        if (!e.target.matches(".head[draggable]")) return;
+        moving = e.target.closest(".pane").dataset.key;
+        e.dataTransfer.setData("text/plain", moving);
+      });
+      function clearDrag() {
+        deck.querySelector(".target")?.classList.remove("target");
+      }
+      deck.addEventListener("dragover", (e) => {
+        if (!moving) return;
+        e.preventDefault();
+        clearDrag();
+        e.target.closest(".pane")?.classList.add("target");
+      });
+      deck.addEventListener("drop", (e) => {
+        if (!moving) return;
+        e.preventDefault();
+        const dest = e.target.closest(".pane")?.dataset.key;
+        if (dest) {
+          remember();
+          reorder(moving, state.items.indexOf(dest));
+          render();
+        }
+        moving = null;
+      });
+      deck.addEventListener("dragend", () => {
+        moving = null;
+        clearDrag();
+      });
+
       function render(smooth = false) {
-        rail.classList.toggle("off", floating() ? !drawer : hiddenRail);
+        boardMenu.hidden = true;
+        frame.toggleAttribute("data-board", mode === "D");
+        rail.classList.toggle("off", mode === "D" || (floating() ? !drawer : hiddenRail));
         $("#veil").hidden = !(drawer && floating());
         const narrow = frame.classList.contains("narrow");
         const width = $("[data-act=width]");
@@ -1068,76 +1529,85 @@
         width.innerHTML = icon(narrow ? "wide" : "width");
         width.title = narrow ? "Return to full width" : "Try a narrow window";
         width.setAttribute("aria-label", width.title);
-        navigation();
-        const old = [...deck.querySelectorAll(".pane")].map((p) => p.dataset.id);
-        const previous = deck.scrollLeft;
-        const from = state.items.indexOf(old[0]);
-        $("#parent").innerHTML =
-          small() && preview() && state.items[1] === state.focus
-            ? '<button class="return" data-act="close" data-id="' +
-              state.focus +
-              '">' +
-              icon("back") +
-              "Back to " +
-              label(state.items[0]) +
-              "</button>"
-            : "";
         deck.dataset.mode = mode;
-        deck.replaceChildren();
-        const columns = Math.min(
-          state.items.length,
-          Math.max(1, Math.floor(deck.clientWidth / (deck.clientWidth < 960 ? 295 : 430))),
-        );
-        for (const id of state.items) {
-          if (mode === "C" && id !== state.focus) {
-            const room = Math.floor((deck.clientWidth - 235) / (deck.clientWidth <= 550 ? 31 : 44));
+        if (mode === "D") {
+          $("#parent").replaceChildren();
+          renderBoard(smooth);
+        } else {
+          navigation();
+          const old = [...deck.querySelectorAll(".pane")].map((p) => p.dataset.id);
+          const previous = deck.scrollLeft;
+          const from = state.items.indexOf(old[0]);
+          $("#parent").innerHTML =
+            small() && preview() && state.items[1] === state.focus
+              ? '<button class="return" data-act="close" data-id="' +
+                state.focus +
+                '">' +
+                icon("back") +
+                "Back to " +
+                label(state.items[0]) +
+                "</button>"
+              : "";
+
+          deck.replaceChildren();
+          const columns = Math.min(
+            state.items.length,
+            Math.max(1, Math.floor(deck.clientWidth / (deck.clientWidth < 960 ? 295 : 430))),
+          );
+          for (const id of state.items) {
+            if (mode === "C" && id !== state.focus) {
+              const room = Math.floor(
+                (deck.clientWidth - 235) / (deck.clientWidth <= 550 ? 31 : 44),
+              );
+              if (
+                state.items
+                  .filter((k) => k !== state.focus)
+                  .reverse()
+                  .indexOf(id) < room
+              )
+                deck.insertAdjacentHTML("beforeend", spine(id));
+              continue;
+            }
+            if (mode !== "C" && small() && id !== state.focus) continue;
+            const el = pane(id, smooth && !old.includes(id));
             if (
-              state.items
-                .filter((k) => k !== state.focus)
-                .reverse()
-                .indexOf(id) < room
-            )
-              deck.insertAdjacentHTML("beforeend", spine(id));
-            continue;
+              mode === "C" &&
+              smooth &&
+              from >= 0 &&
+              old[0] !== id &&
+              !matchMedia("(prefers-reduced-motion:reduce)").matches
+            ) {
+              const edge = from < state.items.indexOf(id) ? "left" : "right";
+              const clip = edge === "left" ? "inset(0 0 0 92%)" : "inset(0 92% 0 0)";
+              el.animate([{ clipPath: clip }, { clipPath: "inset(0 0 0 0)" }], {
+                duration: 210,
+                easing: "cubic-bezier(.2,.75,.3,1)",
+              });
+            }
+            if (mode === "A") el.style.width = 100 / columns + "%";
+            if (mode === "B")
+              el.style.width =
+                !preview() || small() ? "100%" : id === state.items[0] ? "56%" : "44%";
+            deck.append(el);
+            const h = el.querySelector(".history");
+            h.scrollTop = h.scrollHeight - (state.scroll[id] || 0) - h.clientHeight;
+            const fade = () => h.classList.toggle("scrolled", h.scrollTop > 1);
+            fade();
+            h.onscroll = fade;
           }
-          if (mode !== "C" && small() && id !== state.focus) continue;
-          const el = pane(id, smooth && !old.includes(id));
-          if (
-            mode === "C" &&
-            smooth &&
-            from >= 0 &&
-            old[0] !== id &&
-            !matchMedia("(prefers-reduced-motion:reduce)").matches
-          ) {
-            const edge = from < state.items.indexOf(id) ? "left" : "right";
-            const clip = edge === "left" ? "inset(0 0 0 92%)" : "inset(0 92% 0 0)";
-            el.animate([{ clipPath: clip }, { clipPath: "inset(0 0 0 0)" }], {
-              duration: 210,
-              easing: "cubic-bezier(.2,.75,.3,1)",
+          if (mode === "A" && !small()) {
+            const w = deck.clientWidth / columns;
+            const x = state.items.indexOf(state.focus) * w;
+            const target = Math.max(x + w - deck.clientWidth, Math.min(previous, x));
+            deck.scrollLeft = previous;
+            deck.scrollTo({
+              left: target,
+              behavior:
+                smooth && !matchMedia("(prefers-reduced-motion:reduce)").matches
+                  ? "smooth"
+                  : "instant",
             });
           }
-          if (mode === "A") el.style.width = 100 / columns + "%";
-          if (mode === "B")
-            el.style.width = !preview() || small() ? "100%" : id === state.items[0] ? "56%" : "44%";
-          deck.append(el);
-          const h = el.querySelector(".history");
-          h.scrollTop = h.scrollHeight - (state.scroll[id] || 0) - h.clientHeight;
-          const fade = () => h.classList.toggle("scrolled", h.scrollTop > 1);
-          fade();
-          h.onscroll = fade;
-        }
-        if (mode === "A" && !small()) {
-          const w = deck.clientWidth / columns;
-          const x = state.items.indexOf(state.focus) * w;
-          const target = Math.max(x + w - deck.clientWidth, Math.min(previous, x));
-          deck.scrollLeft = previous;
-          deck.scrollTo({
-            left: target,
-            behavior:
-              smooth && !matchMedia("(prefers-reduced-motion:reduce)").matches
-                ? "smooth"
-                : "instant",
-          });
         }
         $(".bar").innerHTML =
           button("prev", "Previous variant", "back") +
@@ -1160,12 +1630,17 @@
       }
       function activate(id) {
         if (state.focus === id) return;
-        change(state.items, id);
+        if (mode === "D") state.focus = id;
+        else change(state.items, id);
         for (const p of deck.querySelectorAll(".pane"))
-          p.classList.toggle("active", p.dataset.id === id);
+          p.classList.toggle("active", (p.dataset.key || p.dataset.id) === id);
         navigation();
       }
-      function act(action, id) {
+      function act(action, id, btn) {
+        if (mode === "D" && !["reset", "mode", "prev", "next", "width"].includes(action)) {
+          remember();
+          return boardAction(action, id, btn);
+        }
         remember();
         const previousFocus = state.focus;
         const hadPreview = preview();
@@ -1180,8 +1655,12 @@
         if (action === "pin") change([id], id);
         if (action === "back" || action === "forward") travel(action);
         if (action === "mode") switchTo(id);
-        if (action === "prev" || action === "next")
-          switchTo("ABC"[("ABC".indexOf(mode) + (action === "next" ? 1 : 2)) % 3]);
+        if (action === "prev" || action === "next") {
+          const keys = Object.keys(modes);
+          switchTo(
+            keys[(keys.indexOf(mode) + (action === "next" ? 1 : keys.length - 1)) % keys.length],
+          );
+        }
         render(action === "open" || action === "close");
         if (action === "close" && hadPreview) {
           const target =
@@ -1195,17 +1674,31 @@
       }
       document.addEventListener("click", (e) => {
         const btn = e.target.closest("[data-act]");
+        if (!boardMenu.hidden) {
+          boardMenu.hidden = true;
+          if (!boardMenu.contains(e.target) && ["manage", "choose"].includes(btn?.dataset.act))
+            return;
+        }
         if (btn) {
-          act(btn.dataset.act, btn.dataset.id);
+          act(btn.dataset.act, btn.dataset.id, btn);
           return;
         }
         const parent = e.target.closest(".pane");
-        if (parent) activate(parent.dataset.id);
+        if (parent) activate(parent.dataset.key || parent.dataset.id);
       });
       deck.addEventListener("focusin", (e) => {
-        if (e.target.matches("textarea,.history")) activate(e.target.closest(".pane").dataset.id);
+        const p = e.target.closest(".pane");
+        if (p && e.target.matches("input,textarea,.history"))
+          activate(p.dataset.key || p.dataset.id);
       });
       deck.addEventListener("input", (e) => {
+        if (e.target.matches("input")) {
+          state.query = e.target.value;
+          const list = e.target.closest(".pane").querySelector(".stream");
+          list.innerHTML = streamHTML("search");
+          list.scrollTop = 0;
+          return;
+        }
         const id = e.target.closest(".pane").dataset.id;
         state.draft[id] = e.target.value;
         e.target.form.querySelector("button").disabled = !e.target.value.trim();
@@ -1217,7 +1710,7 @@
         const msg = state.draft[id]?.trim();
         if (!msg) return;
         remember();
-        activate(id);
+        activate(e.target.closest(".pane").dataset.key || id);
         (state.sent[id] ??= []).push(["You", msg]);
         state.scroll[id] = 0;
         state.draft[id] = "";
@@ -1227,6 +1720,18 @@
       document.addEventListener("keydown", (e) => {
         if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey) return;
         if (e.key === "Escape") {
+          if (!boardMenu.hidden) {
+            boardMenu.hidden = true;
+            deck.querySelector(".active .title")?.focus({ preventScroll: true });
+            return;
+          }
+          if (mode === "D") {
+            if (e.target.matches("input")) return;
+            if (state.detail[state.focus])
+              act("return", state.focus, deck.querySelector(".active [data-act=return]"));
+            else e.target.blur();
+            return;
+          }
           if (drawer) act("rail");
           else if (preview()) act("close", state.items[1]);
           else if (e.target.matches("textarea")) e.target.blur();
@@ -1244,7 +1749,7 @@
           e.preventDefault();
           if (e.altKey) {
             const to = state.items.indexOf(state.focus) + (e.key === "ArrowLeft" ? -1 : 1);
-            if (state.items[to]) act("open", state.items[to]);
+            if (state.items[to]) act(mode === "D" ? "jump" : "open", state.items[to]);
           } else act(e.key === "ArrowLeft" ? "prev" : "next");
         }
       });
@@ -1252,12 +1757,14 @@
       new ResizeObserver(() => {
         if (frame.clientWidth === lastWidth) return;
         lastWidth = frame.clientWidth;
-        const editor = document.activeElement.matches("textarea") ? document.activeElement : null;
+        const editor = document.activeElement.matches("textarea,input")
+          ? document.activeElement
+          : null;
         remember();
         drawer = false;
         render();
         if (editor) {
-          const input = deck.querySelector(".active textarea");
+          const input = deck.querySelector(".active textarea,.active input");
           input.focus({ preventScroll: true });
           input.setSelectionRange(editor.selectionStart, editor.selectionEnd);
         }
