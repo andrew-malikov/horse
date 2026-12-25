@@ -196,16 +196,16 @@ function ChannelLink({ slug }: { slug: string }) {
 
 function Mention({ handle }: { handle: string }) {
   const lookup = useContext(ConversationServices)?.mentionPeople;
-  const [person, setPerson] = useState<MentionUser>();
+  const [person, setPerson] = useState<MentionUser | null>();
   useEffect(() => {
     if (!lookup) return;
     let active = true;
     void mentionPerson(lookup, handle).then(
       (user) => {
-        if (active) setPerson(user);
+        if (active) setPerson(user ?? null);
       },
       () => {
-        // A failed lookup leaves the handle clickable.
+        if (active) setPerson(null);
       },
     );
     return () => {
@@ -215,6 +215,9 @@ function Mention({ handle }: { handle: string }) {
   return (
     <QuickLook handle={handle}>
       <button type="button" className={`${mentionStyle} hover:underline`}>
+        {lookup && person === undefined && (
+          <span className="mr-1 inline-block size-4 align-[-0.2em]" />
+        )}
         {person && person.username.toLowerCase() === handle.toLowerCase() && (
           <Avatar
             name={person.name}

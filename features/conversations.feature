@@ -37,7 +37,25 @@ Feature: Navigate conversations and read message history
     And I open the channel "alice"
     Then I can scroll through the entire history without mounting every message
 
-  Scenario: A new message brings a conversation back to the latest message
+  Scenario: Reversing a fast scroll past tall messages keeps the reading position
+    Given a direct message has a mix of short and tall messages
+    When I show the "Channels" list
+    And I open the channel "alice"
+    Then visible messages follow my scroll through bursts and pauses
+
+  Scenario: Incoming messages leave the reader in history
+    Given a direct message has 1000 earlier messages
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I scroll to the oldest message
+    And Alice sends "One more thing"
+    Then the message "Earlier message 0" is in view
+    When I scroll to the newest message
+    Then the message "One more thing" is in view
+    When Alice sends "All done"
+    Then the message "All done" is in view
+
+  Scenario: Sending a reply brings a conversation back to the latest message
     Given a direct message has 1000 earlier messages
     When I show the "Channels" list
     And I open the channel "alice"

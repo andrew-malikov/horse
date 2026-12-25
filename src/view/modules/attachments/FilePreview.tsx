@@ -83,12 +83,13 @@ export function FilePreview({ file }: { file: MessageFile }) {
         )}
         <DownloadButton download={download} file={file} iconOnly />
       </div>
-      {open &&
-        (kind === "video" ? (
+      {/* Keep the same footprint when a virtualized preview mounts again. */}
+      {open && kind === "video" && (
+        <div className="flex max-w-full items-start" style={{ minHeight: mediaPreviewLimit + 2 }}>
           <VideoPreview trigger={setPreview} key={src} id={file.id} src={src} name={name} />
-        ) : (
-          <Preview trigger={setPreview} key={src} {...file} src={src} />
-        ))}
+        </div>
+      )}
+      {open && kind !== "video" && <Preview trigger={setPreview} key={src} {...file} src={src} />}
     </div>
   );
 }
@@ -185,10 +186,14 @@ function Preview({
     });
     return () => controller.abort();
   }, [kind, src]);
-  if (failed) return <p className="text-muted-foreground text-xs">Preview unavailable</p>;
-  if (kind === "text" && !text)
+  if (failed || (kind === "text" && !text))
     return (
-      <p className="text-muted-foreground text-xs">{text === "" ? "Empty file" : "Loading…"}</p>
+      <p
+        className="text-muted-foreground text-xs"
+        style={{ minHeight: kind === "text" ? "calc(6lh + 1.5rem + 2px)" : undefined }}
+      >
+        {failed ? "Preview unavailable" : text === "" ? "Empty file" : "Loading…"}
+      </p>
     );
   return (
     <Dialog>
@@ -198,7 +203,7 @@ function Preview({
         className="relative max-w-full cursor-zoom-in overflow-hidden rounded-md border"
       >
         {kind === "text" ? (
-          <span className="bg-muted/50 line-clamp-6 w-96 max-w-full p-3 text-left font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+          <span className="bg-muted/50 line-clamp-6 min-h-[calc(6lh+1.5rem)] w-96 max-w-full p-3 text-left font-mono text-xs whitespace-pre-wrap wrap-anywhere">
             {text?.slice(0, 1500)}
           </span>
         ) : kind === "video" ? (

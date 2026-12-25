@@ -26,12 +26,80 @@ Given("a direct message has {int} earlier messages", ({ page }, count: number) =
   });
 });
 
+Given("a direct message has a mix of short and tall messages", ({ page }) => {
+  const backend = mockBackend();
+  return open(page, {
+    ...backend,
+    posts: async (params) => {
+      const result = await backend.posts(params);
+      const first = result.messages[0];
+      if (params.channelId !== "dm-alice" || !first) return result;
+      const messages = Array.from({ length: 120 }, (_, i) => ({
+        ...first,
+        id: `mixed-${i}`,
+        at: first.at + i * 600_000,
+        text: i % 5 === 0 ? "A long message.\n\n".repeat(24) : `Short message ${i}`,
+      }));
+      return { messages };
+    },
+  });
+});
+
+Then("visible messages follow my scroll through bursts and pauses", async ({ page }) => {
+  const main = page.getByRole("main");
+  await expect(main.getByText("Short message 119", { exact: true })).toBeInViewport();
+  const drift = await main.locator("[data-history]").evaluate(async (list) => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const center = list.getBoundingClientRect().top + list.clientHeight / 2;
+    let worst = 0;
+    for (const direction of [-1, -1, 1, 1]) {
+      for (const speed of [50, 150, 270, 340, 310, 260, 180, 120, 60, 20, 0, 0, 0, 0]) {
+        list.scrollTop += direction * speed;
+        const anchor = Array.from(list.querySelectorAll("[data-message-id]")).find(
+          (row) => row.getBoundingClientRect().bottom > center,
+        );
+        if (!anchor) throw new Error("No message at the reading position");
+        const top = anchor.getBoundingClientRect().top;
+        // oxlint-disable-next-line no-await-in-loop -- one input per animation frame
+        await frame();
+        if (!anchor.isConnected) throw new Error("Lost the visible message");
+        worst = Math.max(worst, Math.abs(anchor.getBoundingClientRect().top - top));
+      }
+    }
+    return worst;
+  });
+  expect(drift).toBeLessThanOrEqual(2);
+});
+
 When("I scroll to the oldest message", async ({ page }) => {
   const main = page.getByRole("main");
   await main.locator("[data-history]").evaluate((list) => {
     list.scrollTop = -list.scrollHeight;
   });
   await expect(main.getByText("Earlier message 0", { exact: true })).toBeInViewport();
+});
+
+When("Alice sends {string}", async ({ page }, body: string) => {
+  await page.evaluate((text) => {
+    const message = {
+      id: crypto.randomUUID(),
+      user: "Alice",
+      username: "alice",
+      at: Date.now(),
+      text,
+    };
+    window.dispatchEvent(
+      new CustomEvent("horse:update", {
+        detail: { type: "message", threadId: "dm-alice", message },
+      }),
+    );
+  }, body);
+});
+
+When("I scroll to the newest message", async ({ page }) => {
+  await page.locator("main [data-history]").evaluate((list) => {
+    list.scrollTop = 0;
+  });
 });
 
 Then("the message {string} is in view", async ({ page }, text: string) => {

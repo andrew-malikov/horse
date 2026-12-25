@@ -34,18 +34,22 @@ export function useHistoryScroller(
   channel = false,
 ) {
   const previous = useRef<{ id: string; message: Message } | undefined>(undefined);
+  const username = AppActor.useSelector((s) => s.context.me?.username);
   useLayoutEffect(() => {
     const last = previous.current;
     previous.current = id && newest ? { id, message: newest } : undefined;
+    // The reversed list follows arrivals at the bottom. Only our own reply
+    // should bring us back there while we're reading older messages.
     if (
       last &&
       last.id === id &&
       newest &&
+      newest.username === username &&
       newest.id !== last.message.id &&
       newest.at >= last.message.at
     )
       scrollerRef.current?.scrollTo(0, 0);
-  }, [id, newest, scrollerRef]);
+  }, [id, newest, scrollerRef, username]);
 
   const cursor = AppActor.useSelector((s) => (id ? s.context.older[id] : undefined));
   const { send } = AppActor.useActorRef();

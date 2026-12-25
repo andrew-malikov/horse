@@ -320,6 +320,8 @@ function MessageBody({ children }: { children: ReactNode }) {
   // add and remove the disclosure without measuring every row on scroll.
   const measure = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
+    // Include the disclosure in the virtualizer's first measurement.
+    if (element.offsetHeight > messageBodyLimit) setLong(true);
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setLong(entry.contentRect.height > messageBodyLimit);
     });

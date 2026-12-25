@@ -41,8 +41,7 @@ export function useMessageWindow(
       });
     return indexes;
   }, [rows, destination, firstUnread, editing, openRoot]);
-  // With every row mounted, browser anchoring already handles late resizes.
-  // Measuring and compensating for them again can move a restored message twice.
+  // Skip measurement when the entire conversation fits within the overscan.
   const windowed = rows.length > overscan + 1;
   // oxlint-disable-next-line react/incompatible-library -- read the mutable virtualizer only in this hook
   const virtual = useVirtualizer({
@@ -62,18 +61,14 @@ export function useMessageWindow(
       },
       [pinned],
     ),
-    observeElementOffset: (instance, update) =>
-      observeElementOffset(instance, (offset, scrolling) => update(-offset, scrolling)),
-    scrollToFn: (offset, { adjustments = 0 }, instance) => {
-      // The visit owns the initial scroll position. Only compensate for row resizes.
-      const element = instance.scrollElement;
-      if (!element || (!offset && !adjustments)) return;
-      // At the oldest edge, let the browser clamp the scroll position as
-      // estimates shrink. A second correction would pull the first row away.
-      if (adjustments < 0 && element.scrollHeight - element.clientHeight + element.scrollTop <= 1)
-        return;
-      element.scrollTo(0, -(offset + adjustments));
+    // Rows and spacers are in normal flow. Chromium anchors them as they resize.
+    // Follow its actual offset even during a burst, when a measurement can
+    // arrive after the user has already scrolled again.
+    observeElementOffset: (instance, update) => {
+      instance.shouldAdjustScrollPositionOnItemSizeChange = () => false;
+      return observeElementOffset(instance, (offset, scrolling) => update(-offset, scrolling));
     },
+    scrollToFn: () => {},
   });
   if (!windowed)
     return {

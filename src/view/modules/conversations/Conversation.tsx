@@ -10,6 +10,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -27,7 +28,7 @@ import {
 import { cn } from "@view/lib/tw";
 
 import { Composer, EditComposer, type MessageEdit } from "../composer/Composer";
-import { formatTime, systemSummary, type MessageRow as Row } from "../messages/format";
+import { formatTime, systemSummary } from "../messages/format";
 import { MarkdownPreview } from "../messages/Markdown";
 import { MeetingSource, PendingMeetings } from "../meetings/Meeting";
 import { MessageItem, type MessageItemProps } from "../messages/MessageItem";
@@ -35,6 +36,14 @@ import { useMessageWindow } from "./useMessageWindow";
 import { useFirstUnread } from "./useFirstUnread";
 import { BotPrompt } from "../bot/BotDialogs";
 import { padComposer, useHistoryScroller, useReadingPosition } from "./useHistoryScroller";
+
+function useExpandedMessages() {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const onExpand = useCallback((id: string, value: boolean) => {
+    setExpanded((current) => ({ ...current, [id]: value }));
+  }, []);
+  return { expanded, onExpand };
+}
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
 export function Conversation({
@@ -55,12 +64,14 @@ export function Conversation({
   const { send } = AppActor.useActorRef();
   // Undefined while they load.
   const messages = AppActor.useSelector((s) => s.context.messages[id]);
-  const root =
-    rootText === undefined
-      ? undefined
-      : (messages?.find((message) => message.id === id) ?? { text: rootText ?? "" });
+  const original =
+    rootText === undefined ? undefined : messages?.find((message) => message.id === id);
+  const root = useMemo(
+    () => (rootText === undefined ? undefined : (original ?? { text: rootText ?? "" })),
+    [original, rootText],
+  );
   // Agent boxes the user opened or closed by hand; conversations themselves live in the machine.
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const { expanded, onExpand } = useExpandedMessages();
   const [pane, setPane] = useState<HTMLElement | null>(null);
   const [thread, setThread] = useState<{
     conversationId: string;
@@ -82,6 +93,20 @@ export function Conversation({
     if (wide && active && openRoot) send({ type: "select", threadId: openRoot, name });
   }, [wide, active, openRoot, send, name]);
   useReadingPosition(id, link, messages, scroller, active);
+  const replies = useCallback(
+    (m: Message): ReplyControls | undefined =>
+      pane
+        ? {
+            pane,
+            open: openRoot === m.id,
+            onOpen: (open) => {
+              if (wide && open) send({ type: "select", threadId: m.id, name });
+              else setThread(open ? { conversationId: id, rootId: m.id, link } : null);
+            },
+          }
+        : undefined,
+    [pane, openRoot, wide, send, name, id, link],
+  );
 
   return (
     <ThreadEditor value={root && !edit ? threadEditor : null}>
@@ -108,20 +133,9 @@ export function Conversation({
             root={root}
             className="overflow-x-clip px-5 py-4"
             expanded={expanded}
-            onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
+            onExpand={onExpand}
             onEdit={onEdit}
-            replies={(m) =>
-              pane && root === undefined
-                ? {
-                    pane,
-                    open: openRoot === m.id,
-                    onOpen: (open) => {
-                      if (wide && open) send({ type: "select", threadId: m.id, name });
-                      else setThread(open ? { conversationId: id, rootId: m.id, link } : null);
-                    },
-                  }
-                : undefined
-            }
+            replies={root ? undefined : replies}
           />
         </div>
         {/* Outside the scroller: the mention menu closes when its caret sits in a scrolling box. */}
@@ -175,15 +189,18 @@ function useMessageEdit(
   return {
     scroller,
     edit,
-    onEdit: (message: Message) => {
-      if (conversationId) {
-        setTarget((current) =>
-          current?.conversationId === conversationId && current.message.id === message.id
-            ? current
-            : { conversationId, message },
-        );
-      }
-    },
+    onEdit: useCallback(
+      (message: Message) => {
+        if (conversationId) {
+          setTarget((current) =>
+            current?.conversationId === conversationId && current.message.id === message.id
+              ? current
+              : { conversationId, message },
+          );
+        }
+      },
+      [conversationId],
+    ),
   };
 }
 
@@ -329,7 +346,12 @@ function MessageList({
                     New messages
                   </li>
                 )}
-                <MessageRow {...rowProps} row={row} />
+                <MessageRow
+                  {...rowProps}
+                  grouped={row.grouped}
+                  imageOnly={row.imageOnly}
+                  messages={posts.length === 1 ? posts[0]! : posts}
+                />
               </ul>
             </li>
             {gap > 0 && <li role="presentation" style={{ height: gap }} />}
@@ -357,16 +379,19 @@ function MessageList({
   );
 }
 
-// Scrolling changes the virtual window, but most rows stay in it.
+// Single posts keep their identity when loading a page rebuilds the row groups.
 const MessageRow = memo(function MessageRow({
-  row: { posts, imageOnly, grouped },
+  messages,
+  imageOnly,
+  grouped,
   channel,
   root,
   expanded,
   onExpand,
   onEdit,
   replies,
-}: MessageRowProps & { row: Row }) {
+}: MessageRowProps & { messages: Message | Message[]; imageOnly: boolean; grouped: boolean }) {
+  const posts = Array.isArray(messages) ? messages : [messages];
   const inImageRow = imageOnly && posts.length > 1;
   const spacing = grouped ? "mt-0.5" : "mt-3.5";
   const renderItem = (m: Message, index: number) => {
@@ -493,7 +518,7 @@ function Replies({
       send({ type: "readThread", threadId: root.id });
   }, [open, thread, root.id, send, focused, fetching, unread]);
   // Agent boxes the user opened or closed by hand, as in the conversation.
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const { expanded, onExpand } = useExpandedMessages();
   const replies = thread?.filter((m) => m.id !== root.id) ?? [];
   function changeOpen(next: boolean) {
     if (next && !thread && !fetching) send({ type: "older", id: root.id });
@@ -550,7 +575,7 @@ function Replies({
                     message={root}
                     grouped={false}
                     expanded={expanded[root.id]}
-                    onExpand={(value) => setExpanded({ ...expanded, [root.id]: value })}
+                    onExpand={(value) => onExpand(root.id, value)}
                     onEdit={() => onEdit(root)}
                   />
                 </ul>
@@ -589,7 +614,7 @@ function Replies({
                   label={`Replies to ${root.user}`}
                   className="mt-4"
                   expanded={expanded}
-                  onExpand={(messageId, value) => setExpanded({ ...expanded, [messageId]: value })}
+                  onExpand={onExpand}
                   onEdit={onEdit}
                 />
               </div>
