@@ -1,0 +1,1268 @@
+<!doctype html>
+<!-- Throwaway pane study. Which conversations should stay visible when focus changes?
+     Open directly, or append ?variant=A, B or C. Only local fixtures. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Horse · Pane prototypes</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--foreground, #202124);
+        font: 14px/1.45
+          var(--font-sans, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif);
+      }
+      button,
+      textarea {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border-radius: 6px;
+        padding: 5px 7px;
+        text-align: left;
+        transition: background 0.14s;
+      }
+      button:disabled {
+        opacity: 0.28;
+        cursor: default;
+      }
+      button:focus-visible {
+        outline: 2px solid #8fb8ff;
+        outline-offset: -2px;
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      main {
+        max-width: 1780px;
+        margin: auto;
+        container-type: inline-size;
+      }
+      #window {
+        --dim: #a4a4a8;
+        --line: #29292c;
+        --ink: #f5f5f6;
+        --glow: #9cc9ff;
+        --bg: #0d0d0e;
+        color-scheme: dark;
+        background: var(--bg);
+        color: var(--ink);
+        border-radius: var(--radius, 13px);
+        overflow: hidden;
+        position: relative;
+        display: flex;
+        height: 604px;
+        max-width: 100%;
+        margin: 0 auto;
+        box-shadow: 0 0 0 1px #8883;
+        container-type: inline-size;
+      }
+      @media (min-width: 900px) {
+        #window {
+          height: 650px;
+        }
+      }
+      #window.narrow {
+        max-width: 428px;
+      }
+      #window button:not(:disabled):hover {
+        background: #ffffff10;
+        color: white;
+      }
+      #work {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+      header,
+      .head,
+      .tools,
+      .tabs,
+      .row,
+      .bar,
+      .group {
+        display: flex;
+        align-items: center;
+      }
+      header {
+        padding: 7px 10px;
+        height: 45px;
+        border-bottom: 1px solid var(--line);
+        gap: 2px;
+        color: var(--dim);
+      }
+      header button {
+        padding: 6px;
+      }
+      header strong {
+        color: var(--ink);
+        margin: 0 6px 0 3px;
+        letter-spacing: -0.4px;
+      }
+      .logo {
+        height: 25px;
+        width: 25px;
+        fill: white;
+        stroke: none;
+      }
+      .space {
+        flex: 1;
+      }
+      #where {
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        padding: 0 8px;
+      }
+      #rail {
+        width: clamp(235px, 21%, 312px);
+        border-left: 1px solid var(--line);
+        padding: 0 10px 10px;
+        overflow: auto;
+        background: var(--bg);
+      }
+      #rail.off,
+      [hidden] {
+        display: none !important;
+      }
+      #rail h3 {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        margin: 18px 7px 5px;
+      }
+      #rail h3 small {
+        font-weight: 400;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .row {
+        width: 100%;
+        justify-content: flex-start;
+        gap: 9px;
+        padding: 7px 9px;
+      }
+      .row .label {
+        flex: 1;
+      }
+      #rail .group {
+        height: 45px;
+        gap: 6px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--line);
+        font-weight: 600;
+      }
+      .group button {
+        margin-left: auto;
+        color: var(--dim);
+      }
+      .entry {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 2px;
+        padding: 10px;
+        margin: 2px 0;
+        font-size: 13px;
+      }
+      .entry b {
+        font-size: 14px;
+        letter-spacing: -0.18px;
+      }
+      .entry span {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .entry .meta {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .meta svg {
+        width: 13px;
+      }
+      .entry :is(b, span),
+      .label,
+      .title,
+      .tab {
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+        min-width: 0;
+      }
+      .entry.selected,
+      .row.selected,
+      .tab.selected {
+        background: #262628;
+      }
+      .dot {
+        height: 6px;
+        width: 6px;
+        border-radius: 50%;
+        background: var(--tone);
+        flex: none;
+      }
+      .draft {
+        color: #ffd190 !important;
+        font-size: 11px;
+      }
+      .tabs {
+        gap: 5px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--line);
+        overflow: auto;
+        scrollbar-width: none;
+        flex: none;
+      }
+      .tab {
+        flex: none;
+        max-width: 180px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .tab.selected {
+        color: white;
+      }
+      #deck {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        overflow-x: auto;
+        scrollbar-width: none;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x mandatory;
+      }
+      .pane {
+        flex: none;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        scroll-snap-align: start;
+        overflow: hidden;
+        container-type: inline-size;
+      }
+      .pane + .pane {
+        border-left: 1px solid var(--line);
+      }
+      .head {
+        height: 46px;
+        flex: none;
+        gap: 2px;
+        padding: 0 9px 0 13px;
+        border-top: 2px solid transparent;
+      }
+      .head button {
+        color: var(--dim);
+        padding: 5px;
+      }
+      .head .title {
+        flex: 1;
+        text-align: left;
+        font-weight: 600;
+        font-size: 14px;
+        color: #c7c7cc;
+        justify-content: flex-start;
+        display: block;
+        letter-spacing: -0.15px;
+      }
+      .head .title svg {
+        vertical-align: -3px;
+        margin-right: 6px;
+        color: var(--tone);
+      }
+      .active .head {
+        border-color: var(--tone);
+        background: linear-gradient(color-mix(in srgb, var(--tone) 7%, transparent), transparent);
+      }
+      .active .title {
+        color: white;
+      }
+      .head .pin {
+        color: var(--tone);
+        font-size: 12px;
+      }
+      .history {
+        min-height: 0;
+        flex: 1;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #38383c transparent;
+        overflow-anchor: none;
+        overscroll-behavior-y: contain;
+      }
+      .history.scrolled {
+        mask-image: linear-gradient(transparent, #000 16px);
+      }
+      .history article {
+        max-width: 850px;
+        min-height: 100%;
+        margin: auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        gap: 16px;
+        padding: 15px 19px 21px;
+      }
+      .msg {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        overflow-wrap: anywhere;
+      }
+      .msg > div {
+        min-width: 0;
+        flex: 1;
+      }
+      .avatar {
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        background: color-mix(in srgb, currentColor 14%, transparent);
+        font-size: 12px;
+        font-weight: 700;
+        width: 31px;
+        height: 31px;
+        border-radius: 7px;
+      }
+      .msg b {
+        font-size: 13px;
+      }
+      .msg time {
+        margin-left: 7px;
+        font-size: 11px;
+        white-space: nowrap;
+        color: var(--dim);
+      }
+      .msg p {
+        margin: 2px 0 0;
+        white-space: pre-wrap;
+      }
+      .replies {
+        color: var(--glow);
+        font-size: 12px;
+        font-weight: 500;
+        margin: 5px 0 0 -6px;
+        padding: 3px 6px;
+      }
+      .replies svg {
+        width: 14px;
+      }
+      .replies.viewed {
+        background: #9cc9ff15;
+      }
+      .sep {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--dim);
+        font-size: 11px;
+      }
+      .sep::after,
+      .sep::before {
+        content: "";
+        height: 1px;
+        flex: 1;
+        background: var(--line);
+      }
+      form {
+        margin: 0 auto;
+        width: 100%;
+        max-width: 850px;
+        padding: 0 17px 15px;
+      }
+      .box {
+        border-radius: 13px;
+        border: 1px solid #333337;
+        background: #19191b;
+        padding: 10px 10px 8px 13px;
+      }
+      .box:focus-within {
+        border-color: var(--tone);
+      }
+      textarea {
+        width: 100%;
+        outline: 0;
+        display: block;
+        resize: none;
+        padding: 0;
+        height: 36px;
+        line-height: 18px;
+      }
+      textarea::placeholder {
+        color: var(--dim);
+      }
+      .tools {
+        font-size: 12px;
+        color: var(--dim);
+        gap: 7px;
+      }
+      .tools button {
+        background: #efeff1;
+        color: #121214;
+        border-radius: 50%;
+        padding: 6px;
+      }
+      #window .tools button:enabled:hover {
+        background: var(--tone);
+        color: black;
+      }
+      .tools button:disabled {
+        opacity: 0.42;
+      }
+      .return {
+        width: 100%;
+        justify-content: flex-start;
+        gap: 6px;
+        color: var(--dim);
+        font-size: 12px;
+        flex: none;
+        padding: 9px 12px;
+      }
+      .spine {
+        width: 44px;
+        flex: none;
+        writing-mode: vertical-rl;
+        border-radius: 0;
+        border-right: 1px solid var(--line);
+        border-left: 1px solid var(--line);
+        background: #151517;
+        color: #d6d6d9;
+        justify-content: flex-start;
+        padding: 18px 0;
+        gap: 12px;
+        font-weight: 500;
+        font-size: 13px;
+      }
+      .spine svg {
+        color: var(--tone);
+        transform: rotate(-90deg);
+      }
+      #deck[data-mode="C"] .pane {
+        flex: 1;
+      }
+      #deck[data-mode="B"] .pane:nth-child(2) {
+        background: #151516;
+      }
+      #deck[data-mode="B"] .pane:nth-child(2) .box {
+        background: #202022;
+      }
+      #veil {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        background: #0007;
+        border-radius: 0;
+      }
+      @container (max-width:930px) {
+        #rail {
+          position: absolute;
+          right: 0;
+          top: 0;
+          bottom: 0;
+          z-index: 4;
+          width: min(290px, 88%);
+          box-shadow: -15px 0 36px #0004;
+        }
+      }
+      @container (max-width:550px) {
+        #where {
+          display: none;
+        }
+        .spine {
+          width: 31px;
+        }
+        .head {
+          padding: 0 5px;
+        }
+        .history article {
+          gap: 13px;
+          padding: 12px;
+        }
+        .msg {
+          gap: 8px;
+        }
+        form {
+          padding: 0 11px 12px;
+        }
+      }
+      @container (max-width:370px) {
+        .msg {
+          font-size: 13px;
+        }
+        .avatar {
+          width: 25px;
+          height: 25px;
+          font-size: 10px;
+        }
+        .head .title {
+          font-size: 13px;
+        }
+        span.pin span {
+          display: none;
+        }
+        .history article {
+          padding: 12px 10px;
+        }
+        .box {
+          padding: 8px 9px;
+        }
+        .tools {
+          font-size: 11px;
+        }
+        .head button {
+          padding: 4px;
+        }
+      }
+      footer {
+        display: flex;
+        align-items: center;
+        flex-direction: column;
+        padding: 16px 0 10px;
+        gap: 11px;
+      }
+      footer {
+        position: relative;
+        z-index: 5;
+      }
+      .bar {
+        pointer-events: auto;
+        border-radius: 24px;
+        background: #242427;
+        color: #e1e1e3;
+        box-shadow:
+          0 3px 12px #0002,
+          0 0 0 1px #8884;
+        padding: 4px;
+        gap: 2px;
+        font-size: 13px;
+      }
+      .bar button {
+        border-radius: 25px;
+        padding: 7px 11px;
+        white-space: nowrap;
+      }
+      .bar button:hover {
+        background: #ffffff17;
+      }
+      .bar [aria-pressed="true"] {
+        background: #f5f5f5;
+        color: #141416;
+        font-weight: 600;
+      }
+      .bar button:first-child,
+      .bar button:last-child {
+        padding: 7px;
+      }
+      #tip {
+        text-align: center;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--muted-foreground, #53565b);
+        max-width: 670px;
+      }
+      @container (max-width:470px) {
+        .bar {
+          font-size: 12px;
+        }
+        .bar button {
+          padding: 7px 8px;
+        }
+        .bar button span {
+          display: none;
+        }
+        #tip {
+          font-size: 12px;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .enter {
+          animation: enter 0.18s ease-out;
+        }
+        @keyframes enter {
+          from {
+            opacity: 0.45;
+            transform: translateX(12px);
+          }
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div id="window">
+        <div id="work">
+          <header>
+            <svg class="logo" viewBox="-37 3 1254 1254" aria-hidden="true">
+              <path
+                fill="#fff"
+                d="
+      M132 523 Q321 351 604 225 Q763 236 877 259
+      Q991 150 1094 43 Q1060 295 991 477
+      L1049 597 1037.5 678 1151 1032 1068 1174 912.5 1171.5 828 1020
+      L636 887 577 798 Q413 981 304 1217
+      C343 965 478 791 674 619 L611 747 Q647 813 675 842
+      L855 982 Q867 997 877 1015 L940 1121 1034 1122.5 1100 1019
+      L982.5 663.5 Q892 605 814 538 L1002.5 603.5 918.5 412 957 450.5
+      L1030 176 860 365.5
+      C532 443 176 624 30 839
+      C109 665 282 501 468 424 Q617 365 828 312
+      L864.5 273 Q650 274 480 342 Q270 425 132 523 Z"
+              />
+            </svg>
+            <strong>Horse</strong>
+            <button data-act="back" title="Go back"></button
+            ><button data-act="forward" title="Go forward"></button> <span id="where"></span
+            ><span class="space"></span>
+            <button data-act="reset" title="Reset this example"></button>
+            <button data-act="width" title="Try a narrow window"></button>
+            <button data-act="rail" title="Toggle conversations"></button>
+          </header>
+          <nav class="tabs" aria-label="Conversations"></nav>
+          <div id="parent"></div>
+          <div id="deck"></div>
+        </div>
+        <button id="veil" hidden data-act="rail" aria-label="Dismiss conversations"></button>
+        <aside id="rail"></aside>
+      </div>
+      <footer>
+        <nav class="bar" aria-label="Prototype switcher"></nav>
+        <div id="tip" aria-live="polite"></div>
+      </footer>
+    </main>
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const deck = $("#deck"),
+        frame = $("#window"),
+        rail = $("#rail");
+      const paths = {
+        back: "M15 5l-7 7 7 7",
+        forward: "M9 5l7 7-7 7",
+        reset: "M3 10a9 9 0 1 1 2 8 M3 4v6h6",
+        rail: "M3 4h18v16H3zM15 4v16",
+        width: "M7 2h10v20H7zM11 19h2",
+        wide: "M2 4h20v16H2zM8 4v16M16 4v16",
+        x: "M6 6l12 12M6 18L18 6",
+        send: "M12 20V4M5 11l7-7 7 7",
+        thread: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2zM8 9h8M8 13h5",
+        channel: "M3 14q4-9 9-3t9-2",
+        dm: "M17 12a5 5 0 1 1-5-5q5 0 5 5v2a2.5 2.5 0 0 0 5 0v-2A10 10 0 1 0 17 21",
+        pin: "M15 3l6 6-3 1-5 5-1 5-8-8 5-1 5-5zM8 16l-6 6",
+        down: "M5 9l7 7 7-7",
+        draft: "M4 16l13-13 4 4-13 13-5 1zM14 6l4 4",
+        list: "M4 5h16M4 12h16M4 19h16",
+      };
+      const icon = (k) =>
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[k] + '"/></svg>';
+      for (const b of document.querySelectorAll("header button")) {
+        b.innerHTML = icon(b.dataset.act);
+        b.setAttribute("aria-label", b.title);
+      }
+      const modes = {
+        A: [
+          "Strip",
+          "Open Release notes, then return to ~release. Use ⌥ ← or ⌥ → to move between open panes.",
+        ],
+        B: [
+          "Peek",
+          "Open Release notes to replace the preview. Pin it to keep it on the left, or press Esc to return.",
+        ],
+        C: [
+          "Stack",
+          "Select a vertical title to unfold it. Only the conversation you’re reading has a reply box.",
+        ],
+      };
+      const people = {
+        Alice: "#ff78aa",
+        Ben: "#57d3a1",
+        Maya: "#b891ff",
+        Dave: "#58bbff",
+        You: "#ffb65c",
+      };
+      const chats = {
+        release: {
+          name: "release",
+          kind: "channel",
+          tone: "#84d7bc",
+          rows: [
+            ["Ben", "Do we want to ship before lunch?"],
+            ["Dave", "Yes, if we can get a clean run."],
+            ["Maya", "I’ll be around for the next hour."],
+            ["Dave", "The release branch is ready."],
+            ["Alice", "Anyone looked at why the nightly build is flaky?", "build"],
+
+            ["Maya", "Who’s writing the release notes?", "notes"],
+            ["Dave", "Can we ship the new icon today?", "icon"],
+            ["Alice", "Let’s wait for one more clean run before tagging."],
+          ],
+        },
+        build: {
+          name: "Nightly build",
+          tone: "#95bcff",
+          rows: [
+            ["Alice", "Anyone looked at why the nightly build is flaky?"],
+            ["Ben", "Looks like the integration tests race on the database fixture."],
+            ["Dave", "Seven failures, all in setup."],
+            [
+              "Ben",
+              "Found it. The previous suite was still tearing down the database. I pushed a fix.",
+            ],
+
+            ["Alice", "Ten clean runs in a row. Can someone review the fix?"],
+          ],
+        },
+        notes: {
+          name: "Release notes",
+          tone: "#f8bd7f",
+          rows: [
+            ["Maya", "Who’s writing the release notes?"],
+            ["Ben", "I can take the bug fixes."],
+            ["Maya", "Great. I’ll cover the new thread layout."],
+            ["Dave", "Can we mention the keyboard shortcuts too?"],
+            ["Maya", "Yes. What happens when you press Escape inside a thread?"],
+          ],
+        },
+        icon: {
+          name: "App icon",
+          tone: "#cbabff",
+          rows: [
+            ["Dave", "Can we ship the new icon today?"],
+            ["Maya", "Both sizes are ready. I checked them on light and dark backgrounds."],
+            ["Alice", "The smaller one looks a little thin to me."],
+            ["Maya", "I’ll thicken the outline and send it over."],
+          ],
+        },
+        design: {
+          name: "design",
+          kind: "channel",
+          tone: "#f0a4cc",
+          rows: [
+            ["Maya", "I moved the thread list to the right."],
+            ["Dave", "Feels odd at first, but I like keeping the conversation on the left."],
+            ["Maya", "How does it feel on the laptop?"],
+            ["Dave", "I lose the channel when I open a second thread."],
+            ["Ben", "Could we keep it in place until I close it?"],
+          ],
+        },
+        alice: {
+          name: "alice",
+          kind: "dm",
+          tone: people.Alice,
+          rows: [
+            ["Alice", "Can you look at my deploy script?"],
+            ["You", "Sure. Which branch?"],
+            ["Alice", "deploy-fix. The first attempt times out, but the retry always works."],
+            ["You", "Is this the same issue as the nightly build?"],
+            ["Alice", "Possibly. I’m waiting for the next run."],
+          ],
+        },
+      };
+      const ids = Object.keys(chats);
+      const label = (id) => ({ channel: "~", dm: "@" }[chats[id].kind] || "") + chats[id].name;
+      const tone = (id) => 'style="--tone:' + chats[id].tone + '"';
+      const symbol = (id) => icon(chats[id].kind || "thread");
+      const button = (action, title, glyph, id = "") =>
+        '<button data-act="' +
+        action +
+        '" data-id="' +
+        id +
+        '" title="' +
+        title +
+        '" aria-label="' +
+        title +
+        '">' +
+        icon(glyph) +
+        "</button>";
+      const esc = (value) =>
+        value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      const options = new URLSearchParams(location.search);
+      let mode = Object.hasOwn(modes, options.get("variant")) ? options.get("variant") : "A";
+      let drawer = false,
+        hiddenRail = false;
+      const fresh = (key) => ({
+        items: key === "C" ? ["release", "notes", "build"] : ["release", "build"],
+        focus: "build",
+        back: [],
+        forward: [],
+        draft: {},
+        sent: {},
+        scroll: {},
+      });
+      const examples = Object.fromEntries(Object.keys(modes).map((k) => [k, fresh(k)]));
+      let state = examples[mode];
+      const floating = () => frame.clientWidth <= 930;
+      const preview = () => mode === "B" && state.items.length === 2;
+      const small = () => deck.clientWidth < 590;
+      function remember() {
+        for (const p of deck.querySelectorAll(".pane")) {
+          const h = p.querySelector(".history");
+          if (h.clientHeight)
+            state.scroll[p.dataset.id] = h.scrollHeight - h.clientHeight - h.scrollTop;
+        }
+      }
+      function snapshot() {
+        return { items: [...state.items], focus: state.focus };
+      }
+      function change(items, focus) {
+        if (state.focus === focus && items.join() === state.items.join()) return;
+        state.back.push(snapshot());
+        state.forward = [];
+        state.items = items;
+        state.focus = focus;
+      }
+      function visit(id) {
+        if (preview() && small() && id === state.items[0]) change([id], id);
+        else if (state.items.includes(id)) change(state.items, id);
+        else if (mode === "B") change([state.items[0], id], id);
+        else change([...state.items, id], id);
+      }
+      function closePane(id) {
+        const rest = state.items.filter((k) => k !== id);
+        if (!rest.length) return;
+        const next = rest[Math.max(0, state.items.indexOf(id) - 1)];
+        change(rest, state.focus === id ? next : state.focus);
+      }
+      function travel(dir) {
+        if (!state[dir].length) return;
+        state[dir === "back" ? "forward" : "back"].push(snapshot());
+        Object.assign(state, state[dir].pop());
+      }
+      function switchTo(key) {
+        mode = key;
+        state = examples[key];
+        const url = new URL(location.href);
+        url.searchParams.set("variant", key);
+        try {
+          history.replaceState(null, "", url);
+        } catch {} // Sandboxed inline viewers may have an opaque URL.
+      }
+      function draft(id) {
+        return state.draft[id]?.trim() ? '<span class="draft">Draft</span>' : "";
+      }
+      function navigation() {
+        const active = (id) => (id === state.focus ? " selected" : "");
+        rail.innerHTML =
+          '<div class="group">' +
+          icon("list") +
+          " Conversations" +
+          button("rail", "Hide conversations", "x") +
+          "</div>" +
+          "<h3>" +
+          icon("down") +
+          " Recent channels</h3>" +
+          ids
+            .filter((id) => chats[id].kind)
+            .map(
+              (id) =>
+                '<button class="row' +
+                active(id) +
+                '" data-act="open" data-id="' +
+                id +
+                '" ' +
+                tone(id) +
+                ">" +
+                symbol(id) +
+                '<span class="label">' +
+                chats[id].name +
+                "</span>" +
+                draft(id) +
+                (state.items.includes(id) ? '<i class="dot"></i>' : "") +
+                "</button>",
+            )
+            .join("") +
+          "<h3>" +
+          icon("down") +
+          " Threads <small>3</small></h3>" +
+          ids
+            .filter((id) => !chats[id].kind)
+            .map((id) => {
+              const lines = messages(id);
+              return (
+                '<button class="entry' +
+                active(id) +
+                '" data-act="open" data-id="' +
+                id +
+                '" ' +
+                tone(id) +
+                '><span class="meta">release <i class="space"></i>' +
+                draft(id) +
+                icon("thread") +
+                (lines.length - 1) +
+                (state.items.includes(id) ? '<i class="dot"></i>' : "") +
+                "</span><b>" +
+                label(id) +
+                "</b><span>" +
+                esc(lines.at(-1)[1]) +
+                "</span></button>"
+              );
+            })
+            .join("");
+        const tabs = $(".tabs");
+        tabs.hidden = mode !== "A" && !floating();
+        const visibleTabs = floating()
+          ? [...state.items, ...ids.filter((k) => !state.items.includes(k))]
+          : state.items;
+        tabs.innerHTML = visibleTabs
+          .map(
+            (id) =>
+              '<button data-act="open" data-id="' +
+              id +
+              '" class="tab' +
+              active(id) +
+              '" ' +
+              tone(id) +
+              ">" +
+              (state.items.includes(id) ? '<i class="dot"></i>' : "") +
+              label(id) +
+              draft(id) +
+              "</button>",
+          )
+          .join("");
+        const current = tabs.querySelector(".selected");
+        if (!tabs.hidden) {
+          const x = current.offsetLeft - tabs.offsetLeft;
+          if (x < tabs.scrollLeft) tabs.scrollLeft = x;
+          if (x + current.offsetWidth > tabs.scrollLeft + tabs.clientWidth)
+            tabs.scrollLeft = x + current.offsetWidth - tabs.clientWidth + 10;
+        }
+        $("#where").textContent =
+          label(state.focus) + (chats[state.focus].kind ? "" : "  ·  ~release");
+        for (const dir of ["back", "forward"])
+          $("[data-act=" + dir + "]").disabled = !state[dir].length;
+      }
+      const messages = (id) => chats[id].rows.concat(state.sent[id] || []);
+      function historyHTML(id) {
+        return messages(id)
+          .map(([name, body, thread], i) => {
+            const time = chats[id].kind
+              ? 1 + 4 * i
+              : { build: 17, notes: 21, icon: 25 }[id] + 4 * i;
+            const replies = thread
+              ? '<button data-act="open" data-id="' +
+                thread +
+                '" class="replies ' +
+                (state.items.includes(thread) ? "viewed" : "") +
+                '">' +
+                icon("thread") +
+                (messages(thread).length - 1) +
+                " replies " +
+                icon("forward") +
+                "</button>"
+              : "";
+            return (
+              '<div class="msg"><span class="avatar" style="color:' +
+              people[name] +
+              '">' +
+              name.slice(0, 2).toUpperCase() +
+              "</span><div><b>" +
+              name +
+              "</b><time>" +
+              (i >= chats[id].rows.length ? "now" : "10:" + String(time).padStart(2, "0")) +
+              "</time><p>" +
+              esc(body) +
+              "</p>" +
+              replies +
+              "</div></div>" +
+              (!chats[id].kind && i === 0
+                ? '<div class="sep">' + (messages(id).length - 1) + " replies</div>"
+                : "")
+            );
+          })
+          .join("");
+      }
+      function pane(id, enter) {
+        const el = document.createElement("section");
+        const title = label(id);
+        const primary = mode === "B" && id === state.items[0];
+        const pin = primary
+          ? '<span class="pin" title="Pinned" style="display:flex;align-items:center;gap:4px"><span>Pinned</span>' +
+            icon("pin") +
+            "</span>"
+          : mode === "B"
+            ? '<button class="pin" data-act="pin" data-id="' +
+              id +
+              '" title="Replace the pinned conversation">' +
+              icon("pin") +
+              "<span>Pin</span></button>"
+            : "";
+        const close =
+          state.items.length > 1 && !primary ? button("close", "Close " + title, "x", id) : "";
+        el.dataset.id = id;
+        el.style.setProperty("--tone", chats[id].tone);
+        el.className = "pane" + (enter ? " enter" : "") + (state.focus === id ? " active" : "");
+        el.setAttribute("aria-label", title);
+        el.innerHTML =
+          '<div class="head"><button class="title" data-act="open" data-id="' +
+          id +
+          '">' +
+          symbol(id) +
+          title +
+          "</button>" +
+          pin +
+          close +
+          "</div>" +
+          '<div class="history" tabindex="0"><article>' +
+          historyHTML(id) +
+          "</article></div>" +
+          '<form><div class="box"><textarea aria-label="Reply to ' +
+          title +
+          '" placeholder="Reply to ' +
+          title +
+          '…"></textarea><div class="tools">' +
+          symbol(id) +
+          '<span class="label">' +
+          title +
+          '</span><i class="space"></i><button type="submit" aria-label="Send locally to ' +
+          title +
+          '" title="Send locally" disabled>' +
+          icon("send") +
+          "</button></div></div></form>";
+        el.querySelector("textarea").value = state.draft[id] || "";
+        el.querySelector("form button").disabled = !state.draft[id]?.trim();
+        return el;
+      }
+
+      function spine(id) {
+        return (
+          '<button class="spine" data-act="open" data-id="' +
+          id +
+          '" ' +
+          tone(id) +
+          ">" +
+          symbol(id) +
+          label(id) +
+          draft(id) +
+          "</button>"
+        );
+      }
+      function render(smooth = false) {
+        rail.classList.toggle("off", floating() ? !drawer : hiddenRail);
+        $("#veil").hidden = !(drawer && floating());
+        const narrow = frame.classList.contains("narrow");
+        const width = $("[data-act=width]");
+        width.hidden = frame.parentElement.clientWidth <= 428;
+        width.innerHTML = icon(narrow ? "wide" : "width");
+        width.title = narrow ? "Return to full width" : "Try a narrow window";
+        width.setAttribute("aria-label", width.title);
+        navigation();
+        const old = [...deck.querySelectorAll(".pane")].map((p) => p.dataset.id);
+        const previous = deck.scrollLeft;
+        const from = state.items.indexOf(old[0]);
+        $("#parent").innerHTML =
+          small() && preview() && state.items[1] === state.focus
+            ? '<button class="return" data-act="close" data-id="' +
+              state.focus +
+              '">' +
+              icon("back") +
+              "Back to " +
+              label(state.items[0]) +
+              "</button>"
+            : "";
+        deck.dataset.mode = mode;
+        deck.replaceChildren();
+        const columns = Math.min(
+          state.items.length,
+          Math.max(1, Math.floor(deck.clientWidth / (deck.clientWidth < 960 ? 295 : 430))),
+        );
+        for (const id of state.items) {
+          if (mode === "C" && id !== state.focus) {
+            const room = Math.floor((deck.clientWidth - 235) / (deck.clientWidth <= 550 ? 31 : 44));
+            if (
+              state.items
+                .filter((k) => k !== state.focus)
+                .reverse()
+                .indexOf(id) < room
+            )
+              deck.insertAdjacentHTML("beforeend", spine(id));
+            continue;
+          }
+          if (mode !== "C" && small() && id !== state.focus) continue;
+          const el = pane(id, smooth && !old.includes(id));
+          if (
+            mode === "C" &&
+            smooth &&
+            from >= 0 &&
+            old[0] !== id &&
+            !matchMedia("(prefers-reduced-motion:reduce)").matches
+          ) {
+            const edge = from < state.items.indexOf(id) ? "left" : "right";
+            const clip = edge === "left" ? "inset(0 0 0 92%)" : "inset(0 92% 0 0)";
+            el.animate([{ clipPath: clip }, { clipPath: "inset(0 0 0 0)" }], {
+              duration: 210,
+              easing: "cubic-bezier(.2,.75,.3,1)",
+            });
+          }
+          if (mode === "A") el.style.width = 100 / columns + "%";
+          if (mode === "B")
+            el.style.width = !preview() || small() ? "100%" : id === state.items[0] ? "56%" : "44%";
+          deck.append(el);
+          const h = el.querySelector(".history");
+          h.scrollTop = h.scrollHeight - (state.scroll[id] || 0) - h.clientHeight;
+          const fade = () => h.classList.toggle("scrolled", h.scrollTop > 1);
+          fade();
+          h.onscroll = fade;
+        }
+        if (mode === "A" && !small()) {
+          const w = deck.clientWidth / columns;
+          const x = state.items.indexOf(state.focus) * w;
+          const target = Math.max(x + w - deck.clientWidth, Math.min(previous, x));
+          deck.scrollLeft = previous;
+          deck.scrollTo({
+            left: target,
+            behavior:
+              smooth && !matchMedia("(prefers-reduced-motion:reduce)").matches
+                ? "smooth"
+                : "instant",
+          });
+        }
+        $(".bar").innerHTML =
+          button("prev", "Previous variant", "back") +
+          Object.entries(modes)
+            .map(
+              ([k, [title]]) =>
+                '<button data-act="mode" data-id="' +
+                k +
+                '" aria-pressed="' +
+                (mode === k) +
+                '"><span>' +
+                k +
+                " · </span>" +
+                title +
+                "</button>",
+            )
+            .join("") +
+          button("next", "Next variant", "forward");
+        $("#tip").textContent = modes[mode][1];
+      }
+      function activate(id) {
+        if (state.focus === id) return;
+        change(state.items, id);
+        for (const p of deck.querySelectorAll(".pane"))
+          p.classList.toggle("active", p.dataset.id === id);
+        navigation();
+      }
+      function act(action, id) {
+        remember();
+        const previousFocus = state.focus;
+        const hadPreview = preview();
+        if (action === "rail") {
+          if (floating()) drawer = !drawer;
+          else hiddenRail = !hiddenRail;
+        } else drawer = false;
+        if (action === "width") frame.classList.toggle("narrow");
+        if (action === "reset") state = examples[mode] = fresh(mode);
+        if (action === "open") visit(id);
+        if (action === "close") closePane(id);
+        if (action === "pin") change([id], id);
+        if (action === "back" || action === "forward") travel(action);
+        if (action === "mode") switchTo(id);
+        if (action === "prev" || action === "next")
+          switchTo("ABC"[("ABC".indexOf(mode) + (action === "next" ? 1 : 2)) % 3]);
+        render(action === "open" || action === "close");
+        if (action === "close" && hadPreview) {
+          const target =
+            deck.querySelector('.replies[data-id="' + id + '"]') || deck.querySelector(".title");
+          target?.focus({ preventScroll: true });
+        } else if (action === "mode" || action === "prev" || action === "next") {
+          $(".bar [aria-pressed=true]").focus({ preventScroll: true });
+        } else if (action === "open" || action === "close" || previousFocus !== state.focus) {
+          deck.querySelector(".active .title")?.focus({ preventScroll: true });
+        }
+      }
+      document.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-act]");
+        if (btn) {
+          act(btn.dataset.act, btn.dataset.id);
+          return;
+        }
+        const parent = e.target.closest(".pane");
+        if (parent) activate(parent.dataset.id);
+      });
+      deck.addEventListener("focusin", (e) => {
+        if (e.target.matches("textarea,.history")) activate(e.target.closest(".pane").dataset.id);
+      });
+      deck.addEventListener("input", (e) => {
+        const id = e.target.closest(".pane").dataset.id;
+        state.draft[id] = e.target.value;
+        e.target.form.querySelector("button").disabled = !e.target.value.trim();
+        navigation();
+      });
+      deck.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const id = e.target.closest(".pane").dataset.id;
+        const msg = state.draft[id]?.trim();
+        if (!msg) return;
+        remember();
+        activate(id);
+        (state.sent[id] ??= []).push(["You", msg]);
+        state.scroll[id] = 0;
+        state.draft[id] = "";
+        render();
+        deck.querySelector(".active textarea").focus({ preventScroll: true });
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey) return;
+        if (e.key === "Escape") {
+          if (drawer) act("rail");
+          else if (preview()) act("close", state.items[1]);
+          else if (e.target.matches("textarea")) e.target.blur();
+          else if (state.back.length) act("back");
+          return;
+        }
+        if (e.target.matches("textarea,input,[contenteditable]")) {
+          if (e.target.matches("textarea") && e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            e.target.form.requestSubmit();
+          }
+          return;
+        }
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          if (e.altKey) {
+            const to = state.items.indexOf(state.focus) + (e.key === "ArrowLeft" ? -1 : 1);
+            if (state.items[to]) act("open", state.items[to]);
+          } else act(e.key === "ArrowLeft" ? "prev" : "next");
+        }
+      });
+      let lastWidth = frame.clientWidth;
+      new ResizeObserver(() => {
+        if (frame.clientWidth === lastWidth) return;
+        lastWidth = frame.clientWidth;
+        const editor = document.activeElement.matches("textarea") ? document.activeElement : null;
+        remember();
+        drawer = false;
+        render();
+        if (editor) {
+          const input = deck.querySelector(".active textarea");
+          input.focus({ preventScroll: true });
+          input.setSelectionRange(editor.selectionStart, editor.selectionEnd);
+        }
+      }).observe(frame);
+      render();
+    </script>
+  </body>
+</html>
