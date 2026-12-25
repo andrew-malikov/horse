@@ -1,25 +1,14 @@
 import type { Client4 } from "@mattermost/client";
 import type { CustomEmoji } from "@mattermost/types/emojis";
 import type { Post } from "@mattermost/types/posts";
-import type { CustomEmojiPreview } from "@domain/thread";
 import { emojiNames, standardEmoji } from "@shared/emoji";
 
 import { postAttachments, postText } from "./attachments";
 import { cached } from "./cached";
-import { fetchImage } from "./image";
-import { log } from "../log";
 
 /** Shares authenticated emoji images between posts and the reaction picker. */
-export function customEmojis(client: Client4) {
-  const image = cached((id) => fetchImage(client, client.getCustomEmojiImageUrl(id)));
-  const preview = async ({ name, id }: CustomEmoji): Promise<CustomEmojiPreview> => {
-    try {
-      return { name, src: await image(id) };
-    } catch (error) {
-      log.error("mattermost", "emoji", { error });
-      return { name };
-    }
-  };
+export function customEmojis(client: Client4, image: (src: string) => string | undefined) {
+  const preview = ({ id }: CustomEmoji) => image(client.getCustomEmojiImageUrl(id));
 
   // A name that isn't a custom emoji is remembered as such too.
   const named = cached((name) =>
@@ -49,13 +38,15 @@ export function customEmojis(client: Client4) {
   return {
     forName: async (name: string) => {
       const emoji = await findCustom(name);
-      return emoji && (await preview(emoji)).src;
+      return emoji && preview(emoji);
     },
     forPost: async (post: Post) => {
-      const resolved = await Promise.all((await used(post)).map(preview));
-      return Object.fromEntries(
-        resolved.flatMap(({ name, src }) => (src ? [[name, src] as const] : [])),
-      );
+      const sources: Record<string, string> = {};
+      for (const emoji of await used(post)) {
+        const src = preview(emoji);
+        if (src) sources[emoji.name] = src;
+      }
+      return sources;
     },
     forPicker: async (term: string) => {
       try {

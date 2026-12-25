@@ -4,10 +4,32 @@ import { type Client4, ClientError } from "@mattermost/client";
 import type { UserProfile, UserStatus } from "@mattermost/types/users";
 import type { MentionTarget, MentionUser, Profile } from "@domain/thread";
 import { log } from "../log";
+import { cached } from "./cached";
 
 /** Full name when the profile has one, the username otherwise. */
 export const fullName = ({ first_name, last_name, username }: UserProfile) =>
   [first_name, last_name].filter(Boolean).join(" ") || username;
+
+/** A channel list or message page requests many authors in the same turn. */
+export function userProfiles(client: Pick<Client4, "getProfilesByIds" | "getUser">) {
+  let pending: { ids: string[]; users: Promise<Map<string, UserProfile>> } | undefined;
+  return cached(async (id) => {
+    if (!pending) {
+      const ids: string[] = [];
+      const users = Promise.resolve().then(async () => {
+        if (pending?.ids === ids) pending = undefined;
+        const profiles = ids.length === 1 ? [] : await client.getProfilesByIds(ids).catch(() => []);
+        return new Map(profiles.map((user) => [user.id, user]));
+      });
+      pending = { ids, users };
+    }
+    const { ids, users } = pending;
+    ids.push(id);
+    if (ids.length === 100) pending = undefined;
+    // A bulk lookup may omit a user that can still be resolved individually.
+    return (await users).get(id) ?? client.getUser(id);
+  });
+}
 
 export async function userStatus(client: Client4, id: string): Promise<UserStatus> {
   try {

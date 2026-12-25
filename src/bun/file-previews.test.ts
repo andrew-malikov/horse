@@ -68,3 +68,23 @@ it("restricts native playback to videos issued by the active session", () => {
   }
   expect(() => previews.videoUrl("clip")).toThrow();
 });
+
+it("loads only issued raster images, and rejects a login page returned instead", async () => {
+  const previews = filePreviews(async () => new Response(null, { status: 404 }));
+  try {
+    const image = previews.image(
+      "avatar",
+      async () => new Response("photo", { headers: { "Content-Type": "image/jpeg" } }),
+    )!;
+    const login = previews.image(
+      "expired",
+      async () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } }),
+    )!;
+    expect(await (await fetch(image)).text()).toBe("photo");
+    expect((await fetch(login)).status).toBe(415);
+    expect((await fetch(new URL("/avatar", image))).status).toBe(404);
+  } finally {
+    previews.close();
+  }
+  expect(previews.image("avatar", async () => new Response())).toBeUndefined();
+});

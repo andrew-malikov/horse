@@ -249,6 +249,11 @@ const appSetup = setup({
       enqueue.stopChild(countsId);
       enqueue.spawnChild("counts", { id: countsId });
     }),
+    refreshDirtyChannels: enqueueActions(({ context, enqueue }) => {
+      if (!context.channelsDirty) return;
+      enqueue.assign({ channelsDirty: false });
+      enqueue.spawnChild("channels", { id: "channels" });
+    }),
     stopAccountRequests: enqueueActions(({ enqueue, self }) => {
       enqueue.stopChild("resolveDestination");
       enqueue.stopChild("reorderCategories");
@@ -778,16 +783,18 @@ export const appMachine = appSetup.createMachine({
     },
     channelsChanged: {
       actions: enqueueActions(({ context, enqueue, self }) => {
-        if (!context.me || (context.channels === undefined && !running(self, "channels"))) return;
-        enqueue.stopChild("channels");
-        enqueue.spawnChild("channels", { id: "channels" });
+        if (!context.me) return;
+        // A busy server can invalidate the list faster than it loads. Show the
+        // current result, then cover all changes during that request in one pass.
+        if (running(self, "channels")) enqueue.assign({ channelsDirty: true });
+        else if (context.channels) enqueue.spawnChild("channels", { id: "channels" });
       }),
     },
     "xstate.done.actor.channels": {
-      actions: assign({ channels: ({ event }) => event.output }),
+      actions: [assign({ channels: ({ event }) => event.output }), "refreshDirtyChannels"],
     },
     "xstate.error.actor.channels": {
-      actions: assign({ error: ({ event }) => String(event.error) }),
+      actions: [assign({ error: ({ event }) => String(event.error) }), "refreshDirtyChannels"],
     },
     reorderCategories: {
       actions: enqueueActions(({ event, enqueue, self }) => {

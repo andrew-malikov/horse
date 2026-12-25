@@ -32,7 +32,7 @@ it("loads custom status and bot button images and resolves built-in aliases loca
   };
   client.getCustomEmojiImageUrl = () => gif;
 
-  const { forName, forPost } = customEmojis(client);
+  const { forName, forPost } = customEmojis(client, (src) => src);
   expect(await forName("lion_face")).toBeUndefined();
   expect(await forName("pepe-dance")).toBe(gif);
   const post = {
@@ -63,7 +63,7 @@ it("keeps all custom search matches and puts the exact name first", async () => 
     downloads.push(id);
     return gif;
   };
-  const { forPicker, forName } = customEmojis(client);
+  const { forPicker, forName } = customEmojis(client, (src) => src);
   const matches = await forPicker("tha");
   expect(matches.map((item) => item.name)).toContain("many_thanks_59");
   expect(downloads).toEqual([]);

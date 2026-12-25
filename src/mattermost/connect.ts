@@ -49,7 +49,6 @@ import { categorize, mergeCategoryOrder, teamCategoryOrder } from "./categories"
 import { postText } from "./attachments";
 import { chatZoneSchedules, schedules } from "./scheduled";
 import { searchMattermost, suggestSearchValues } from "./search";
-import { fetchImage } from "./image";
 import { log } from "../log";
 import type { Filed, openStore, Stored } from "../bun/store";
 
@@ -57,7 +56,7 @@ import { isSystemPost, postReader, visiblePost } from "./posts";
 import { liveUpdates } from "./live-updates";
 import { createClient, plainFetch } from "./session";
 import { userPresence } from "./presence";
-import { directory, fullName, userStatus } from "./directory";
+import { directory, fullName, userProfiles, userStatus } from "./directory";
 
 const pageSize = 30;
 // Collapsed threads count top-level posts separately. Older servers only send totals.
@@ -124,17 +123,15 @@ export async function connectMattermost(
   if (typeof me?.id !== "string" || !me.id)
     throw new Error("Mattermost could not verify this session.");
   const teams = await client.getMyTeams();
-  const userById = cached((id) => client.getUser(id));
+  const userById = userProfiles(client);
   const username = cached(async (id) => fullName(await userById(id)));
-  const picture = cached((id) => fetchImage(client, client.getProfilePictureUrl(id, 0)));
-  // A missing picture leaves the initials in its place.
-  const avatar = async (userId: string) => {
-    if (!userId) return undefined;
-    return picture(userId).catch((error) => {
-      log.error("mattermost", "avatar", { error });
-      return undefined;
-    });
-  };
+  const download = (id: string, options: RequestInit = {}) =>
+    authenticatedRequest(client.getFileUrl(encodeURIComponent(id), 0), options);
+  const previews = filePreviews(download);
+  // Only mounted images cross the network. Keep the message RPC independent of their size.
+  const image = (src: string) =>
+    previews.image(src, (options) => authenticatedRequest(src, options));
+  const avatar = (id: string) => (id ? image(client.getProfilePictureUrl(id, 0)) : undefined);
   async function uploadFiles(channel_id: string, uploads: readonly Upload[]) {
     const form = new FormData();
     form.append("channel_id", channel_id);
@@ -148,14 +145,14 @@ export async function connectMattermost(
     id: user.id,
     name: fullName(user),
     username: user.username,
-    avatar: await avatar(user.id),
+    avatar: avatar(user.id),
   });
   // A direct message channel is named after both user ids; it shows as the other user.
   const otherUser = (name: string) => name.split("__").find((userId) => userId !== me.id) ?? me.id;
   const describe = async ({ type, name, display_name }: ServerChannel) => {
     if (type !== "D") return { channel: display_name?.trim() || name };
     const other = otherUser(name);
-    return { channel: await username(other), avatar: await avatar(other) };
+    return { channel: await username(other), avatar: avatar(other) };
   };
   const channel = cached((id) => client.getChannel(id));
   const owner = JSON.stringify([url, me.id]);
@@ -181,9 +178,6 @@ export async function connectMattermost(
     (row) => routingReporter(JSON.parse(row.data))({ status: "rule", space: row.space }),
   );
   const channelOf = cached(async (id) => describe(await channel(id)));
-  const download = (id: string, options: RequestInit = {}) =>
-    authenticatedRequest(client.getFileUrl(encodeURIComponent(id), 0), options);
-  const previews = filePreviews(download);
   const {
     quotes,
     toMessage,
@@ -201,6 +195,7 @@ export async function connectMattermost(
     avatar,
     channelOf,
     original: previews.preview,
+    image,
   });
   async function sentMessage(sent: Post, uploaded: Awaited<ReturnType<typeof uploadFiles>>) {
     try {
@@ -216,7 +211,7 @@ export async function connectMattermost(
         id: sent.id,
         authorId: me.id,
         user: fullName(me),
-        avatar: await avatar(me.id),
+        avatar: avatar(me.id),
         username: me.username,
         text: sent.message,
         at: sent.create_at,
@@ -229,10 +224,7 @@ export async function connectMattermost(
     { status, dnd_end_time }: UserStatus,
     includeAvatar = true,
   ): Promise<Profile> => {
-    const [avatarSrc, shown] = await Promise.all([
-      includeAvatar ? avatar(user.id) : undefined,
-      statusOf(user),
-    ]);
+    const shown = await statusOf(user);
     return {
       id: user.id,
       name: fullName(user),
@@ -240,7 +232,7 @@ export async function connectMattermost(
       position: user.position || undefined,
       email: user.is_bot ? undefined : user.email || undefined,
       timeZone: timeZone(user.timezone),
-      avatar: avatarSrc,
+      avatar: includeAvatar ? avatar(user.id) : undefined,
       status: status as Status,
       dndUntil: status === "dnd" && dnd_end_time ? dnd_end_time * 1000 : undefined,
       customStatus: shown,
@@ -745,7 +737,7 @@ export async function connectMattermost(
   ): Promise<MeetingResult> {
     if (action.userId && /^[a-z0-9]{26}$/.test(action.userId))
       return {
-        avatar: await avatar(action.userId),
+        avatar: avatar(action.userId),
         username: (await userById(action.userId).catch(() => undefined))?.username,
       };
     // Standalone conferences may expose only a display name. Never pick the first fuzzy match.
@@ -754,7 +746,7 @@ export async function connectMattermost(
     const { users, out_of_channel = [] } = await client.autocompleteUsers(name, "", "");
     const matches = [...users, ...out_of_channel].filter((user) => fullName(user) === name);
     return matches.length === 1
-      ? { avatar: await avatar(matches[0]!.id), username: matches[0]!.username }
+      ? { avatar: avatar(matches[0]!.id), username: matches[0]!.username }
       : {};
   }
 
@@ -1186,7 +1178,7 @@ export async function connectMattermost(
                 participants: await Promise.all(
                   ((post.participants ?? []) as { id: string }[]).map(async ({ id }) => ({
                     name: await username(id),
-                    avatar: await avatar(id),
+                    avatar: avatar(id),
                   })),
                 ),
               }),

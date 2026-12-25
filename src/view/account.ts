@@ -30,6 +30,7 @@ export type Account = MessageState &
     counts: SpaceCounts;
     /** Every channel the user is in; undefined until the list is first shown. */
     channels: Category[] | undefined;
+    channelsDirty: boolean;
     page: Page | null;
     pageHistory: PageHistory;
     replyErrors: Record<string, { message: string; scheduledAt?: number } | undefined>;
@@ -61,6 +62,7 @@ const emptyInbox = {
   connectionError: null,
   lists: {},
   channels: undefined,
+  channelsDirty: false,
   page: null,
   pageHistory: emptyPageHistory,
   messages: {},

@@ -14,6 +14,7 @@ import { installAdapter, installedAdapters, routingOptions } from "./acp";
 import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "./mcp";
 import { reviewRequest, type Reviews } from "@domain/reviews";
 import { setMRApproval, mergeRequestTitle, previewMR } from "./gitlab";
+import { isConfigured } from "@domain/settings";
 import { connections } from "./connection";
 import type { Question } from "@domain/thread";
 import { doublePress } from "@shared/double-press";
@@ -246,6 +247,10 @@ const main = new BrowserWindow({
   titleBarStyle: "hiddenInset",
   trafficLightOffset: { x: 4, y: 4 },
 });
+
+// Overlap the saved account's initial sync with webview startup. The view
+// shares this connection and handles failures through its usual retry path.
+if (isConfigured(settings)) void mattermost().catch(() => {});
 
 const setMeetingPip = configureWindows(main, (visible) => rpc.send.pipVisible(visible));
 

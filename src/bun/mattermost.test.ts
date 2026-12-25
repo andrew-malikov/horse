@@ -335,9 +335,8 @@ it("reports unavailable previews and resolves links on the connected server", as
       channelId: "chat",
       text: "Available now",
     });
-    expect((await client.meetingAction({ type: "avatar", name: "Ada Lee" })).avatar).toContain(
-      "data:image/png",
-    );
+    const { avatar } = await client.meetingAction({ type: "avatar", name: "Ada Lee" });
+    expect((await fetch(avatar!)).headers.get("content-type")).toBe("image/png");
     expect(
       (await client.meetingAction({ type: "avatar", name: "Sam Lee" })).avatar,
     ).toBeUndefined();
@@ -346,7 +345,7 @@ it("reports unavailable previews and resolves links on the connected server", as
     const chat = await client.meetingAction({ type: "chat", channel: "source" });
     expect(chat.messages?.find((m) => m.id === "quote")).toMatchObject({
       username: "me",
-      avatar: expect.stringContaining("data:image/png"),
+      avatar,
       quotes: expect.arrayContaining([expect.objectContaining({ text: "Available now" })]),
     });
     await expect(
@@ -1084,6 +1083,7 @@ const fixtureJson = (value: unknown, init?: ResponseInit) =>
   Response.json(value, { ...init, headers: { "Content-Type": "application/json" } });
 
 it("shows uploaded files even when the posted message omits file metadata", async () => {
+  let previews = 0;
   const files = [
     { id: "doc", name: "notes.pdf" },
     {
@@ -1108,6 +1108,7 @@ it("shows uploaded files even when the posted message omits file metadata", asyn
         case "/api/v4/files":
           return fixtureJson({ file_infos: files });
         case "/api/v4/files/pic/preview":
+          previews++;
           return new Response("preview", { headers: { "Content-Type": "image/png" } });
         case "/api/v4/posts": {
           const post = (await request.json()) as { message: string };
@@ -1142,12 +1143,16 @@ it("shows uploaded files even when the posted message omits file metadata", asyn
       files: files.map(({ name }) => ({ name, data: "data:text/plain,contents" })),
     };
     const result = await client.meetingAction(action);
+    expect(previews).toBe(0);
+    const preview = result.messages?.[0]?.files?.[1]?.src;
+    expect(await (await fetch(preview!)).text()).toBe("preview");
+    expect(previews).toBe(1);
     expect(result.messages?.[0]?.files).toMatchObject([
       { id: "doc", name: "notes.pdf" },
       {
         id: "pic",
         dimensions: { width: 40, height: 20 },
-        src: "data:image/png;base64,cHJldmlldw==",
+
         originalSrc: expect.any(String),
       },
       { id: "broken", name: "missing.png" },

@@ -3,7 +3,8 @@ import { originalPreview } from "@domain/file";
 // The webview cannot send gateway credentials. Give each file an opaque, session-local
 // URL so the media element can request byte ranges without copying video through RPC.
 export function filePreviews(download: (id: string, options: RequestInit) => Promise<Response>) {
-  const files = new Map<string, { id: string; type: string }>();
+  type Resource = { type?: string; load: (options: RequestInit) => Promise<Response> };
+  const files = new Map<string, Resource>();
   const urls = new Map<string, { src: string; kind: string }>();
   let server: ReturnType<typeof start> | undefined;
   let closed = false;
@@ -15,13 +16,25 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
         const file = files.get(new URL(request.url).pathname);
         if (!file || request.method !== "GET") return new Response(null, { status: 404 });
         const range = request.headers.get("range");
-        const response = await download(file.id, {
-          signal: request.signal,
-          headers: range ? { Range: range } : {},
-        }).catch(() => null);
+        const response = await file
+          .load({
+            signal: request.signal,
+            headers: range ? { Range: range } : {},
+          })
+          .catch(() => null);
         if (!response?.ok) return new Response(null, { status: response?.status ?? 502 });
+        // Never serve a gateway login page or active content as a preview.
+        const type =
+          file.type ??
+          response.headers
+            .get("content-type")
+            ?.match(/^image\/(png|jpeg|webp|avif|bmp|gif)(?=;|$)/i)?.[0];
+        if (!type) {
+          await response.body?.cancel();
+          return new Response(null, { status: 415 });
+        }
         const headers = new Headers({
-          "Content-Type": file.type,
+          "Content-Type": type,
           "X-Content-Type-Options": "nosniff",
           "Cache-Control": "no-store",
           "Access-Control-Allow-Origin": "*",
@@ -34,27 +47,33 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
       },
     });
   }
+  function issue(key: string, kind: string, resource: Resource) {
+    const existing = urls.get(key);
+    if (existing) return existing.src;
+    server ??= start();
+    const path = "/" + crypto.randomUUID();
+    files.set(path, resource);
+    const src = new URL(path, server.url).href;
+    urls.set(key, { src, kind });
+    return src;
+  }
   return {
+    image(key: string, load: Resource["load"]) {
+      if (!closed) return issue(key, "image", { load });
+    },
     preview({ id, name, mime_type }: { id: string; name: string; mime_type?: string }) {
       const image = mime_type?.match(/^image\/(png|jpeg|webp|avif|bmp)$/i)?.[0];
       const kind = originalPreview(name, mime_type);
       if ((!kind && !image) || closed) return;
-      let src = urls.get(id)?.src;
-      if (!src) {
-        server ??= start();
-        const path = "/" + crypto.randomUUID();
-        const type =
-          kind === "text"
-            ? "text/plain"
-            : kind === "gif"
-              ? "image/gif"
-              : (image ??
-                mime_type?.match(/^video\/[\w.+-]+/i)?.[0] ??
-                Bun.file(name.toLowerCase()).type);
-        files.set(path, { id, type });
-        src = new URL(path, server.url).href;
-        urls.set(id, { src, kind: kind ?? "image" });
-      }
+      const type =
+        kind === "text"
+          ? "text/plain"
+          : kind === "gif"
+            ? "image/gif"
+            : (image ??
+              mime_type?.match(/^video\/[\w.+-]+/i)?.[0] ??
+              Bun.file(name.toLowerCase()).type);
+      const src = issue(id, kind ?? "image", { type, load: (options) => download(id, options) });
       return { id, name, kind, src };
     },
     videoUrl(id: string) {

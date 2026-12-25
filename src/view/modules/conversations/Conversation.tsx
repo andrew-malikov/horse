@@ -5,6 +5,7 @@ import type { ChatDestination, Message } from "@domain/thread";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
   Fragment,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -26,7 +27,7 @@ import {
 import { cn } from "@view/lib/tw";
 
 import { Composer, EditComposer, type MessageEdit } from "../composer/Composer";
-import { formatTime, systemSummary } from "../messages/format";
+import { formatTime, systemSummary, type MessageRow as Row } from "../messages/format";
 import { MarkdownPreview } from "../messages/Markdown";
 import { MeetingSource, PendingMeetings } from "../meetings/Meeting";
 import { MessageItem, type MessageItemProps } from "../messages/MessageItem";
@@ -275,32 +276,30 @@ function rootPreview(root: RootPreview) {
   return text ? <MarkdownPreview text={text} emojis={root.emojis} /> : undefined;
 }
 
+type MessageRowProps = {
+  channel?: string;
+  root?: RootPreview;
+  expanded: Record<string, boolean>;
+  onExpand: (id: string, value: boolean) => void;
+  onEdit: (message: Message) => void;
+  replies?: (message: Message) => ReplyControls | undefined;
+};
+
 function MessageList({
   editing,
   openRoot,
   id,
   messages,
-  channel,
-  root,
   label,
   className,
-  expanded,
-  onExpand,
-  onEdit,
-  replies,
-}: {
+  ...rowProps
+}: MessageRowProps & {
   id: string;
   messages: readonly Message[] | undefined;
   editing?: string;
   openRoot?: string;
-  channel?: string;
-  root?: RootPreview;
   label?: string;
   className?: string;
-  expanded: Record<string, boolean>;
-  onExpand: (id: string, value: boolean) => void;
-  onEdit: (message: Message) => void;
-  replies?: (message: Message) => ReplyControls | undefined;
 }) {
   const { list, firstUnread, watchDivider, dividerVisible, jump } = useFirstUnread(id, messages);
   const { measure, visible, before } = useMessageWindow(
@@ -314,50 +313,8 @@ function MessageList({
   return (
     <ol ref={list} aria-label={label} className={cn("flex shrink-0 flex-col", className)}>
       {before > 0 && <li role="presentation" style={{ height: before }} />}
-      {visible.map(({ row: { posts, imageOnly, grouped }, index: rowIndex, gap }) => {
-        const inImageRow = imageOnly && posts.length > 1;
-        const spacing = grouped ? "mt-0.5" : "mt-3.5";
-        const renderItem = (m: Message, index: number) => {
-          const item = (
-            <ConversationItem
-              key={m.id}
-              message={m}
-              grouped={grouped || index > 0}
-              inImageRow={inImageRow}
-              className={imageOnly ? undefined : spacing}
-              expanded={expanded[m.id]}
-              onExpand={(value) => onExpand(m.id, value)}
-              onEdit={() => onEdit(m)}
-              replies={replies?.(m)}
-            />
-          );
-          return channel ? (
-            <MeetingSource key={m.id} channel={channel} preview={rootPreview(root ?? m)}>
-              {item}
-            </MeetingSource>
-          ) : (
-            item
-          );
-        };
-        const row = posts[0]!.systemType ? (
-          <SystemMessages posts={posts} className={spacing} />
-        ) : !imageOnly ? (
-          renderItem(posts[0]!, 0)
-        ) : (
-          <li key={posts[0]!.id} className={spacing}>
-            <ol
-              aria-label={inImageRow ? "Image previews" : undefined}
-              tabIndex={inImageRow ? 0 : undefined}
-              className={cn(
-                inImageRow &&
-                  "scroll-fade-x -mx-5 flex items-start gap-2 overflow-x-auto pe-5 pb-1",
-                inImageRow && (grouped ? "ps-15.5" : "ps-5"),
-              )}
-            >
-              {posts.map(renderItem)}
-            </ol>
-          </li>
-        );
+      {visible.map(({ row, index: rowIndex, gap }) => {
+        const { posts } = row;
         return (
           <Fragment key={posts[0]!.id}>
             <li role="presentation" data-index={rowIndex} ref={measure}>
@@ -372,7 +329,7 @@ function MessageList({
                     New messages
                   </li>
                 )}
-                {row}
+                <MessageRow {...rowProps} row={row} />
               </ul>
             </li>
             {gap > 0 && <li role="presentation" style={{ height: gap }} />}
@@ -399,6 +356,60 @@ function MessageList({
     </ol>
   );
 }
+
+// Scrolling changes the virtual window, but most rows stay in it.
+const MessageRow = memo(function MessageRow({
+  row: { posts, imageOnly, grouped },
+  channel,
+  root,
+  expanded,
+  onExpand,
+  onEdit,
+  replies,
+}: MessageRowProps & { row: Row }) {
+  const inImageRow = imageOnly && posts.length > 1;
+  const spacing = grouped ? "mt-0.5" : "mt-3.5";
+  const renderItem = (m: Message, index: number) => {
+    const item = (
+      <ConversationItem
+        key={m.id}
+        message={m}
+        grouped={grouped || index > 0}
+        inImageRow={inImageRow}
+        className={imageOnly ? undefined : spacing}
+        expanded={expanded[m.id]}
+        onExpand={(value) => onExpand(m.id, value)}
+        onEdit={() => onEdit(m)}
+        replies={replies?.(m)}
+      />
+    );
+    return channel ? (
+      <MeetingSource key={m.id} channel={channel} preview={rootPreview(root ?? m)}>
+        {item}
+      </MeetingSource>
+    ) : (
+      item
+    );
+  };
+  return posts[0]!.systemType ? (
+    <SystemMessages posts={posts} className={spacing} />
+  ) : !imageOnly ? (
+    renderItem(posts[0]!, 0)
+  ) : (
+    <li key={posts[0]!.id} className={spacing}>
+      <ol
+        aria-label={inImageRow ? "Image previews" : undefined}
+        tabIndex={inImageRow ? 0 : undefined}
+        className={cn(
+          inImageRow && "scroll-fade-x -mx-5 flex items-start gap-2 overflow-x-auto pe-5 pb-1",
+          inImageRow && (grouped ? "ps-15.5" : "ps-5"),
+        )}
+      >
+        {posts.map(renderItem)}
+      </ol>
+    </li>
+  );
+});
 
 function SystemMessages({ posts, className }: { posts: Message[]; className: string }) {
   const first = posts[0]!;

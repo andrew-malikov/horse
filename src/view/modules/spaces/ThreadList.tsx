@@ -315,8 +315,9 @@ function SpaceList({
   }) {
   const list = AppActor.useSelector((s) => s.context.lists[space]);
   const [open, toggle] = useSpaceToggle(space);
-  const page = AppActor.useSelector((s) => s.context.page);
-  const selectedId = page?.kind === "thread" ? page.id : null;
+  const selectedId = AppActor.useSelector(({ context: { page } }) =>
+    page?.kind === "thread" ? page.id : null,
+  );
   const { send } = AppActor.useActorRef();
   const threadMenu = useThreadActions();
   const menu = useRef<MenuAction[]>([]);

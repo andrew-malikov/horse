@@ -472,6 +472,28 @@ describe("appMachine reconnecting", () => {
     expect(loggedOut.context.asks).toEqual({});
   });
 
+  it("shows the first channel list during a burst of changes, then refreshes it once", async () => {
+    const initial = Promise.withResolvers<Category[]>();
+    const updated = Promise.withResolvers<Category[]>();
+    const channels = vi
+      .fn<() => Promise<Category[]>>()
+      .mockReturnValueOnce(initial.promise)
+      .mockReturnValue(updated.promise);
+    const actor = start(noReply, undefined, { channels });
+    await waitFor(actor, (s) => s.matches("ready"));
+    actor.send({ type: "channels" });
+    actor.send({ type: "channelsChanged" });
+    actor.send({ type: "channelsChanged" });
+    expect(channels).toHaveBeenCalledTimes(1);
+
+    initial.resolve([{ name: "First", channels: [] }]);
+    await waitFor(actor, (s) => s.context.channels?.[0]?.name === "First");
+    updated.resolve([{ name: "Updated", channels: [] }]);
+    await waitFor(actor, (s) => s.context.channels?.[0]?.name === "Updated");
+    expect(channels).toHaveBeenCalledTimes(2);
+    actor.stop();
+  });
+
   it("lists the new server's channels, not the old one's", async () => {
     // Arrange
     const servers = [["old"], ["new"]].map((names) =>

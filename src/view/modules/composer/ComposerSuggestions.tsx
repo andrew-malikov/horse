@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+// We render into the composer slot. Keep Lexical's empty caret anchor from
+// resizing inside its own ResizeObserver as the query grows.
+export const suggestionAnchorClass = "pointer-events-none max-w-0";
+
 export function ComposerSuggestions({
   anchor,
   children,

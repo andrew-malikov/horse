@@ -44,7 +44,7 @@ import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "../messages/Avatar";
-import { ComposerSuggestions } from "./ComposerSuggestions";
+import { ComposerSuggestions, suggestionAnchorClass } from "./ComposerSuggestions";
 import { ComposerTools, DeliveryOptions } from "./ComposerTools";
 import { MeetingSuggestions } from "../meetings/Meeting";
 import { usePostAction } from "../messages/MessageActions";
@@ -79,7 +79,8 @@ export function Composer({ id, ...props }: ComposerProps) {
   const draft = useDraft(id);
   if (!draft.reply)
     return (
-      <div className="bg-card mx-5 mb-4 rounded-2xl border px-4 py-3 text-sm">
+      // Reserve the empty editor and toolbar so cached messages stay put as the draft loads.
+      <div className="bg-card mx-5 mb-4 min-h-[calc(5.75rem+2px)] rounded-2xl border px-4 py-3 text-sm">
         {draft.loadFailed ? (
           <div role="alert">
             Couldn’t restore this draft.
@@ -713,6 +714,7 @@ function ChannelMentions({ box }: { box: HTMLElement | null }) {
 
   return (
     <LexicalTypeaheadMenuPlugin
+      anchorClassName={suggestionAnchorClass}
       options={options}
       triggerFn={trigger}
       onQueryChange={setQuery}
@@ -765,6 +767,7 @@ function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null })
 
   return (
     <LexicalTypeaheadMenuPlugin
+      anchorClassName={suggestionAnchorClass}
       options={options}
       triggerFn={trigger}
       onQueryChange={setQuery}

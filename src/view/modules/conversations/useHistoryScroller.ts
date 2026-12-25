@@ -20,9 +20,10 @@ function onResize(element: HTMLElement, update: () => void) {
 
 export function padComposer(element: HTMLElement | null) {
   if (!element) return;
-  return onResize(element, () =>
-    element.parentElement?.style.setProperty("--composer", `${element.offsetHeight}px`),
-  );
+  const measure = () =>
+    element.parentElement?.style.setProperty("--composer", `${element.offsetHeight}px`);
+  measure();
+  return onResize(element, measure);
 }
 
 /** Reversed lists measure scrollTop from zero at the newest message, going negative into history. */

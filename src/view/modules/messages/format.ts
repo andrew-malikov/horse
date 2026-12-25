@@ -51,9 +51,11 @@ export function systemSummary(first: Message, count: number) {
   return action ? `${count} people ${action}` : `${count} system updates`;
 }
 
+export type MessageRow = { posts: Message[]; imageOnly: boolean; grouped: boolean };
+
 /** Consecutive system events or single-image posts can share a row while keeping their own message controls. */
 export function messageRows(messages: readonly Message[], firstUnread?: string) {
-  const rows: { posts: Message[]; imageOnly: boolean; grouped: boolean }[] = [];
+  const rows: MessageRow[] = [];
   let previous: Message | undefined;
   for (const message of messages) {
     const grouped = message.id !== firstUnread && continues(previous, message);
@@ -98,7 +100,7 @@ function textHeight(text: string) {
   return lines * lineHeight;
 }
 
-export function estimateRowHeight({ posts, grouped }: ReturnType<typeof messageRows>[number]) {
+export function estimateRowHeight({ posts, grouped }: MessageRow) {
   const m = posts[0]!;
   if (m.systemType) return 34;
   const header = grouped ? 2 : 38;

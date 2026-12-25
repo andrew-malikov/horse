@@ -153,15 +153,30 @@ function isConversation(page: Page): page is Extract<Page, { kind: "thread" | "c
   return page.kind === "thread" || page.kind === "channel";
 }
 
+// A scroll anchor belongs to history. Only the scroller needs to follow it.
+function sameView(a: Page | null | undefined, b: Page | null | undefined) {
+  return (
+    a === b ||
+    (!!a &&
+      isConversation(a) &&
+      a.kind === b?.kind &&
+      a.id === b.id &&
+      a.name === b.name &&
+      a.link === b.link)
+  );
+}
+
 function useWorkspacePage(insertion: DraftInsertion | null) {
-  const page = AppActor.useSelector((s) => s.context.page);
+  const page = AppActor.useSelector((s) => s.context.page, sameView);
   const account = AppActor.useSelector((s) =>
     s.matches("ready") && s.context.me ? accountKey(s.context.settings.server, s.context.me) : null,
   );
-  const conversation = AppActor.useSelector(({ context }) =>
-    context.page && !isConversation(context.page)
-      ? context.pageHistory.back.findLast(isConversation)
-      : context.page,
+  const conversation = AppActor.useSelector(
+    ({ context }) =>
+      context.page && !isConversation(context.page)
+        ? context.pageHistory.back.findLast(isConversation)
+        : context.page,
+    sameView,
   );
   const conversationName = AppActor.useSelector(({ context }) =>
     pageName(context, conversation ?? null),

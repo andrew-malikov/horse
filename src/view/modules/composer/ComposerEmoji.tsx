@@ -15,7 +15,7 @@ import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
 import { PickerImage } from "../messages/PickerImage";
-import { ComposerSuggestions } from "./ComposerSuggestions";
+import { ComposerSuggestions, suggestionAnchorClass } from "./ComposerSuggestions";
 import { useEmojiSearch, type PickerEmoji } from "../messages/useEmojiSearch";
 
 const punctuation = PUNCTUATION.replace("\\-", "").replace("_", "");
@@ -141,6 +141,7 @@ export function ComposerEmoji({ box, disabled, onPick }: PickerProps) {
         />
       )}
       <LexicalTypeaheadMenuPlugin
+        anchorClassName={suggestionAnchorClass}
         options={options}
         triggerFn={trigger}
         onQueryChange={setQuery}

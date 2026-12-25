@@ -8,6 +8,8 @@ import type { Message } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import { estimateRowHeight, messageRows } from "../messages/format";
 
+const overscan = 6;
+
 // The scroller is reversed. Measure from the newest row so loading older pages
 // leaves the offsets of every existing row unchanged.
 export function useMessageWindow(
@@ -39,14 +41,18 @@ export function useMessageWindow(
       });
     return indexes;
   }, [rows, destination, firstUnread, editing, openRoot]);
+  // With every row mounted, browser anchoring already handles late resizes.
+  // Measuring and compensating for them again can move a restored message twice.
+  const windowed = rows.length > overscan + 1;
   // oxlint-disable-next-line react/incompatible-library -- read the mutable virtualizer only in this hook
   const virtual = useVirtualizer({
+    enabled: windowed,
     count: rows.length,
     getScrollElement: () => list.current?.closest<HTMLDivElement>("[data-history]") ?? null,
     getItemKey: useCallback((index: number) => rows[index]!.posts[0]!.id, [rows]),
     estimateSize: (index) => estimateRowHeight(rows[index]!),
     initialRect: { width: 0, height: 800 },
-    overscan: 16,
+    overscan,
     rangeExtractor: useCallback(
       (range: Parameters<typeof defaultRangeExtractor>[0]) => {
         const visible = defaultRangeExtractor(range);
@@ -69,6 +75,12 @@ export function useMessageWindow(
       element.scrollTo(0, -(offset + adjustments));
     },
   });
+  if (!windowed)
+    return {
+      measure: undefined,
+      before: 0,
+      visible: rows.map((row, index) => ({ row, index, gap: 0 })).reverse(),
+    };
   const items = virtual.getVirtualItems();
   return {
     measure: virtual.measureElement,

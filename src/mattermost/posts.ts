@@ -8,7 +8,6 @@ import { parseMeetingLink } from "@domain/meeting";
 import { log } from "../log";
 import { cached } from "./cached";
 import { fullName } from "./directory";
-import { fetchImage } from "./image";
 import { GatewaySessionError } from "./cookie";
 import { postAttachments, permalinks, postText } from "./attachments";
 import { customEmojis } from "./emoji";
@@ -29,35 +28,42 @@ export function postReader(
     avatar,
     channelOf,
     original,
+    image,
   }: {
     userById: (id: string) => Promise<UserProfile>;
     username: (id: string) => Promise<string>;
-    avatar: (id: string) => Promise<string | undefined>;
+    avatar: (id: string) => string | undefined;
+    image: (url: string) => string | undefined;
     original: (file: FileInfo) => MessageFile | undefined;
     channelOf: (id: string) => Promise<{ channel: string }>;
   },
 ) {
   const postLocations = new Map<string, string[]>();
-  const { forName: emojiImage, forPost: emojis, forPicker: reactionEmojis } = customEmojis(client);
-  // shortcut: every preview seen stays in memory for the session; bound the cache if that grows too big.
-  const preview = cached((id) => fetchImage(client, client.getFilePreviewUrl(id, 0)));
-  // A file without a preview, like a PDF, or whose preview fails to load, shows by name only.
+  const {
+    forName: emojiImage,
+    forPost: emojis,
+    forPicker: reactionEmojis,
+  } = customEmojis(client, image);
   const files = (post: Post) =>
-    Promise.all(
-      (post.metadata?.files ?? []).map(async (file) => {
-        const { id, name, has_preview_image, width, height } = file;
-        const dimensions = width > 0 && height > 0 ? { width, height } : undefined;
-        try {
-          const source = original(file);
-          if (source?.kind || !has_preview_image)
-            return { id, name, dimensions, kind: source?.kind, src: source?.src };
-          return { id, name, dimensions, src: await preview(id), originalSrc: source?.src };
-        } catch (error) {
-          log.error("mattermost", "preview", { error });
-          return { id, name };
-        }
-      }),
-    );
+    (post.metadata?.files ?? []).map((file) => {
+      const { id, name, has_preview_image, width, height } = file;
+      const dimensions = width > 0 && height > 0 ? { width, height } : undefined;
+      try {
+        const source = original(file);
+        if (source?.kind || !has_preview_image)
+          return { id, name, dimensions, kind: source?.kind, src: source?.src };
+        return {
+          id,
+          name,
+          dimensions,
+          src: image(client.getFilePreviewUrl(id, 0)),
+          originalSrc: source?.src,
+        };
+      } catch (error) {
+        log.error("mattermost", "preview", { error });
+        return { id, name };
+      }
+    });
   const reactions = async (post: Post) => {
     const list = post.metadata?.reactions ?? [];
     const names = await Promise.all(list.map(({ user_id }) => username(user_id)));
@@ -86,7 +92,7 @@ export function postReader(
       channelId: quoted.channel_id,
       user: fullName(author),
       username: author.username,
-      avatar: await avatar(quoted.user_id),
+      avatar: avatar(quoted.user_id),
       text: postText(quoted),
       emojis: await emojis(quoted),
       channel: (await channelOf(quoted.channel_id)).channel,
@@ -126,7 +132,12 @@ export function postReader(
         text: postText(post),
       };
     }
-    const author = await userById(post.user_id);
+    const [author, icons, reacted, linkedQuotes] = await Promise.all([
+      userById(post.user_id),
+      emojis(post),
+      reactions(post),
+      quotes(postText(post), post),
+    ]);
     const type = post.props?.type || post.type;
     const meeting =
       type === "meeting" || type === "custom_jitsi" || type === "custom_meetzone_call"
@@ -142,7 +153,7 @@ export function postReader(
       authorId: author.is_bot ? undefined : author.id,
       username: author.username,
       customStatus: await statusOf(author).catch(() => undefined),
-      avatar: await avatar(post.user_id),
+      avatar: avatar(post.user_id),
       at: post.create_at,
       text: post.message,
       priority: post.metadata?.priority?.priority || undefined,
@@ -150,13 +161,13 @@ export function postReader(
       edited: post.edit_at > 0,
       bot: post.props?.from_bot === "true" || post.props?.from_webhook === "true",
       attachments: meeting && type === "custom_meetzone_call" ? [] : postAttachments(post),
-      emojis: await emojis(post),
-      files: await files(post),
-      reactions: await reactions(post),
+      emojis: icons,
+      files: files(post),
+      reactions: reacted,
       myReactions: post.metadata?.reactions
         ?.filter(({ user_id }) => user_id === userId)
         .map(({ emoji_name }) => emoji_name),
-      quotes: await quotes(postText(post), post),
+      quotes: linkedQuotes,
     };
   };
 

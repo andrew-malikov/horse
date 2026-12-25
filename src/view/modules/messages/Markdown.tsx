@@ -12,6 +12,7 @@ import type { Parents, Root } from "mdast";
 import { findAndReplace } from "mdast-util-find-and-replace";
 import {
   createContext,
+  memo,
   type ComponentProps,
   type ElementType,
   type ReactNode,
@@ -83,7 +84,7 @@ const emojiShortcodes =
           title: `:${name}:`,
           data: {
             hProperties: {
-              className: ["inline", "h-[1.25em]", "align-text-bottom"],
+              className: ["inline", "size-[1.25em]", "object-contain", "align-text-bottom"],
               dataEmoji: true,
             },
           },
@@ -227,7 +228,7 @@ function Mention({ handle }: { handle: string }) {
   );
 }
 
-// Custom emoji arrive as data URIs, which the default transform blanks out.
+// Allow embedded emoji and Mattermost links alongside ordinary web URLs.
 const urlTransform: UrlTransform = (url, key) =>
   (key === "src" && url.startsWith("data:image/")) ||
   (key === "href" && /^mattermost:\/\//i.test(url))
@@ -568,7 +569,7 @@ const components: Components = {
 };
 
 /** A post or agent answer as Mattermost-flavoured Markdown; raw HTML in it stays inert. */
-export function Markdown({
+export const Markdown = memo(function Markdown({
   text,
   emojis,
   quotes,
@@ -599,7 +600,7 @@ export function Markdown({
       </QuoteLinks>
     </div>
   );
-}
+});
 
 // Single-line previews only keep inline formatting inside their enclosing control.
 const inline = ["strong", "em", "del", "code"];
@@ -746,7 +747,7 @@ const clipExcerpt = () => (tree: HtmlRoot) => {
 };
 
 /** A compact rendering of a post for a list row or standalone link card. */
-export function MarkdownPreview({
+export const MarkdownPreview = memo(function MarkdownPreview({
   text,
   emojis,
   links = false,
@@ -781,7 +782,7 @@ export function MarkdownPreview({
       {expandTableDividers(text)}
     </ReactMarkdown>
   );
-}
+});
 
 export function CustomStatusEmoji({ emoji, emojiSrc }: CustomStatus) {
   if (!emoji) return null;
