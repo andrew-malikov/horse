@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { expectPaneWidth, open } from "./chat";
+import { activePane, open } from "./chat";
 import {
   meetingFixture,
   meetingId,
@@ -129,7 +129,7 @@ Given("the conference stalls", async ({ page }) => {
 
 Then("I can see the meeting connection info", async ({ page }) => {
   const button = page.getByRole("button", { name: "Connection info" });
-  const status = page.locator("main > header").getByRole("status");
+  const status = page.getByRole("group", { name: "Meeting status" }).getByRole("status");
   await expect(button).toBeVisible();
   const buttonBounds = (await button.boundingBox())!;
   const statusBounds = (await status.boundingBox())!;
@@ -144,7 +144,7 @@ Then("I can see the meeting connection info", async ({ page }) => {
 });
 
 When("I copy the pasted meeting link", async ({ page }) => {
-  const message = page.locator('[data-message-id="pasted-meeting"]');
+  const message = activePane(page).locator('[data-message-id="pasted-meeting"]');
   await expect(message.getByRole("link", { name: "Pasted meeting" })).toHaveAttribute(
     "href",
     pastedMeetingUrl,
@@ -156,7 +156,7 @@ When("I copy the pasted meeting link", async ({ page }) => {
 });
 
 When("I prepare to join {string}", async ({ page }, title: string) => {
-  const link = page.getByRole("link", { name: title, exact: true });
+  const link = activePane(page).getByRole("link", { name: title, exact: true });
   const pages = page.context().pages();
   const frames = page.locator('[role="group"][aria-label="Meeting video"]');
   const frameCount = await frames.count();
@@ -180,7 +180,7 @@ Then("the meeting {string} shows {string} and {string}", async ({ page }, title,
 When("I open the meeting {string} in the browser", async ({ page }, title: string) => {
   const row = meetingRow(page, title);
   const header = row.getByRole("button", { name: /^Prepare to join/ });
-  const link = page.getByRole("link", { name: title, exact: true });
+  const link = activePane(page).getByRole("link", { name: title, exact: true });
   await expect(row.getByRole("region", { name: "Prepare to join" })).toBeHidden();
   const before = await link.boundingBox();
   await header.click();
@@ -201,42 +201,15 @@ When("I open the meeting {string} in the browser", async ({ page }, title: strin
   await expect(page.locator('[role="group"][aria-label="Meeting video"]')).toHaveCount(0);
 });
 
-Then("I can scroll horizontally between pending meetings", async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 900 });
-  const row = pendingMeetings(page);
-  const cards = row.getByRole("listitem");
+Then("both pending meetings are accessible below the conversation list", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 700 });
+  const list = page.getByRole("complementary", { name: "Conversation list" });
+  const cards = list.getByRole("list", { name: "Pending meetings" }).getByRole("listitem");
   await expect(
     cards.getByRole("button", { name: /^Prepare to join/, expanded: false }),
   ).toHaveCount(2);
-  await expectPaneWidth(row);
-  const [bounds, first, second] = await Promise.all([
-    row.boundingBox(),
-    cards.first().boundingBox(),
-    cards.last().boundingBox(),
-  ]);
-  if (!bounds || !first || !second) throw new Error("Expected a row with two pending meetings");
-  expect(first.x - bounds.x).toBeCloseTo(20);
-  expect(second.y).toBe(first.y);
-  expect(second.x).toBeGreaterThan(first.x);
-  const scrollLeft = () => row.evaluate((element) => element.scrollLeft);
-  // Let Chromium finish the keyboard scroll before moving to the far edge.
-  const scroll = await row.evaluateHandle((element) => ({
-    done: new Promise<void>((resolve) => {
-      element.addEventListener("scrollend", () => resolve(), { once: true });
-    }),
-  }));
-  await row.press("ArrowRight");
-  await scroll.evaluate(({ done }) => done);
-  await scroll.dispose();
-  await expect.poll(scrollLeft).toBeGreaterThan(0);
-  await row.evaluate((element) => {
-    element.scrollLeft = element.scrollWidth;
-  });
-  const last = await cards.last().boundingBox();
-  if (!last) throw new Error("Expected the last pending meeting");
-  expect(bounds.x + bounds.width - last.x - last.width).toBeCloseTo(20);
-  await page.getByRole("link", { name: "Release planning", exact: true }).click();
-  await expect.poll(scrollLeft).toBe(0);
+  await expect(cards.first()).toBeInViewport();
+  await expect(cards.last()).toBeInViewport();
 });
 
 Then("opening {string} keeps the meeting cards the same size", async ({ page }, title: string) => {
@@ -244,7 +217,7 @@ Then("opening {string} keeps the meeting cards the same size", async ({ page }, 
   const cards = pendingMeetings(page).getByRole("listitem");
   await expect(cards).toHaveCount(1);
   const before = await cards.first().boundingBox();
-  await page.getByRole("link", { name: title, exact: true }).click();
+  await activePane(page).getByRole("link", { name: title, exact: true }).click();
   await expect(cards).toHaveCount(2);
   const after = await cards.first().boundingBox();
   if (!before || !after) throw new Error("Expected pending meeting cards before and after opening");
@@ -365,7 +338,7 @@ Then("my meeting preferences are restored after reloading", async ({ page }) => 
   await expect(
     page.getByRole("button", { name: "Picture-in-picture", pressed: false }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Release planning", exact: true }).click();
+  await activePane(page).getByRole("link", { name: "Release planning", exact: true }).click();
   const row = await openSetup(page, "Release planning");
   await expect(row.getByLabel("Microphone device")).toHaveValue("mic");
   await expect(row.getByLabel("Speaker device")).toHaveValue("headphones");
@@ -390,7 +363,7 @@ When("I connect with my camera on to {string}", async ({ page }, title: string) 
   ).toBeVisible();
 });
 
-Then("the composer shows the collapsed meeting", async ({ page }) => {
+Then("the conversation list shows the collapsed meeting", async ({ page }) => {
   const suggestion = currentMeeting(page);
   await expect(suggestion.getByRole("status")).toHaveText("In meeting · 2 participants");
   await expect(suggestion.getByRole("list", { name: "Participants" })).toHaveCount(0);
@@ -657,7 +630,9 @@ Then("the meeting suggestion lists {string}", async ({ page }, participant: stri
 When("I open the full meeting", async ({ page }) => {
   await currentMeeting(page).getByRole("button", { name: "Open meeting" }).click();
   await expect(meetingPage(page)).toBeVisible();
-  await expect(page.locator("main > header").getByRole("status")).toHaveText("In meeting");
+  await expect(page.getByRole("group", { name: "Meeting status" }).getByRole("status")).toHaveText(
+    "In meeting",
+  );
 });
 
 When("I pin the meeting {string}", async ({ page }, title: string) => {
@@ -822,8 +797,10 @@ When("I open the full meeting {string}", async ({ page }, title: string) => {
     .getByRole("button", { name: "Open meeting" })
     .click();
   await expect(meetingPage(page)).toBeVisible();
-  await expect(page.locator("main > header")).toContainText(title);
-  await expect(page.locator("main > header").getByRole("status")).toHaveText("In meeting");
+  await expect(page.getByRole("group", { name: "Meeting status" })).toContainText(title);
+  await expect(page.getByRole("group", { name: "Meeting status" }).getByRole("status")).toHaveText(
+    "In meeting",
+  );
 });
 
 Then("I am in both {string} and {string}", async ({ page }, first: string, second: string) => {
@@ -885,7 +862,7 @@ Then("the meeting suggests retrying {string}", async ({ page }, message: string)
   await expect(page.locator('[role="group"][aria-label="Meeting video"]')).toHaveCount(0);
 });
 
-Then("the composer shows a meeting connection failure", async ({ page }) => {
+Then("the conversation list shows a meeting connection failure", async ({ page }) => {
   await expect(currentMeeting(page).getByRole("status")).toHaveText("Connection failed", {
     timeout: 3000,
   });

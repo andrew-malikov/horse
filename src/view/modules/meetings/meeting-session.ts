@@ -109,8 +109,12 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
     if (next !== call) store(id, next);
   };
 
-  const fail = (id: string, attempt: number, error: string) =>
+  const fail = (id: string, attempt: number, error: string) => {
+    const current = latest.current.get(id);
+    if (current?.attempt === attempt && current.phase === "joined")
+      send({ type: "closeMeeting", id });
     update(id, attempt, (call) => ({ ...call, phase: "failed", room: undefined, error }));
+  };
 
   const connect = (meeting: PendingMeeting, options: MeetingOptions) => {
     const { id } = meeting;
@@ -165,6 +169,7 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
       case "switching":
         update(id, attempt, (call) => ({
           ...call,
+          phase: "connecting",
           participants: new Map(),
           connectionStats: undefined,
         }));

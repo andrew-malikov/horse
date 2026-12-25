@@ -27,16 +27,12 @@ import { type SettingsSection, SettingsDialog } from "./modules/settings/Setting
 import { useSignIn } from "./modules/settings/useSignIn";
 import { CodeTheme, useCodeThemes } from "./modules/messages/CodeBlock";
 import { useTheme } from "./modules/settings/theme";
-import { ChannelHeader } from "./modules/channels/ChannelHeader";
-import { ThreadHeader } from "./modules/threads/ThreadHeader";
-import {
-  ConversationStrip,
-  useConversationColumns,
-} from "./modules/conversations/ConversationStrip";
+import { Notifications } from "./NotificationCenter";
+import { useConversationColumns } from "./modules/conversations/ConversationStrip";
 import { PreparedDraft, type DraftInsertion } from "./modules/composer/PreparedDraft";
 import { MeetingHeaderStatus, MeetingProvider, MeetingSurfaces } from "./modules/meetings/Meeting";
 import { SavedPostsProvider } from "./modules/saved/SavedPosts";
-import { Sidebar } from "./modules/Sidebar";
+import { ChatWorkspace, Modes, WorkspaceSidebar } from "./modules/Sidebar";
 import { LookUpMention } from "./modules/messages/QuickLook";
 
 export function App({ backend }: { backend: Backend }) {
@@ -162,6 +158,7 @@ function sameView(a: Page | null | undefined, b: Page | null | undefined) {
       a.kind === b?.kind &&
       a.id === b.id &&
       a.name === b.name &&
+      a.space === b.space &&
       a.link === b.link)
   );
 }
@@ -187,7 +184,14 @@ function useWorkspacePage(insertion: DraftInsertion | null) {
     if (!account || page?.kind === "meeting" || page?.kind === "mail") return;
     remember(
       "horse.page." + account,
-      page ? JSON.stringify({ kind: page.kind, id: page.id, name }) : null,
+      page
+        ? JSON.stringify({
+            kind: page.kind,
+            id: page.id,
+            name,
+            space: page.space,
+          })
+        : null,
     );
   }, [account, page, name]);
   const channelId = AppActor.useSelector(({ context }) =>
@@ -202,37 +206,11 @@ function useWorkspacePage(insertion: DraftInsertion | null) {
   return {
     page,
     account,
-    conversation: conversationName ? conversation : null,
+    conversation: conversation && isConversation(conversation) ? conversation : null,
     showConversation,
-    name,
     draft,
     botChannel: page?.kind === "channel" ? page.id : channelId,
   };
-}
-
-function WindowTitle({
-  page,
-  name,
-  columns,
-}: {
-  page: Page | null;
-  name?: string;
-  columns: number;
-}) {
-  if (columns !== 1 && page && isConversation(page)) return null;
-  if (page?.kind === "thread" && name) return <ThreadHeader chat={page} name={name} />;
-  if (page?.kind === "channel")
-    return (
-      <div className="flex min-w-0 max-w-[75%] items-center gap-2">
-        <span className="max-w-full shrink-0 truncate">{name ?? "Horse"}</span>
-        <ChannelHeader key={page.id} id={page.id} />
-      </div>
-    );
-  return (
-    <span className={page?.kind === "calendar" ? "truncate @max-[34rem]:sr-only" : "truncate"}>
-      {name ?? "Horse"}
-    </span>
-  );
 }
 
 function Layout({ backend }: { backend: Backend }) {
@@ -246,7 +224,6 @@ function Layout({ backend }: { backend: Backend }) {
     account,
     conversation,
     showConversation,
-    name,
     draft: preparedDraft,
     botChannel,
   } = useWorkspacePage(insertion);
@@ -316,93 +293,112 @@ function Layout({ backend }: { backend: Backend }) {
       {bot.modal}
       <SavedPostsProvider backend={backend} account={account}>
         <MeetingProvider key={String(showConnectPrompt)} meetingRoom={meetingRoom}>
-          <div className="relative flex min-h-0 flex-1 overflow-hidden">
-            <main ref={measureWorkspace} className="relative flex min-w-0 flex-1 flex-col">
-              {/* Titlebar: macOS draws the window buttons over the left padding. */}
-              <header className="@container relative flex h-10 shrink-0 items-center pl-20 text-sm font-semibold select-none">
-                <div className="electrobun-webkit-app-region-drag absolute top-0 left-0 h-10 w-20" />
-                {!showConnectPrompt && (
-                  <div className="electrobun-webkit-app-region-no-drag mr-2 flex shrink-0 items-center">
-                    <PageHistoryButtons />
-                  </div>
-                )}
-                <WindowTitle page={page} name={name} columns={columns} />
-                {calendarPage ? (
-                  <div ref={setCalendarHeader} className="min-w-0 flex-1" />
-                ) : (
-                  <WindowDragSpace start={backend.startWindowDrag} />
-                )}
-                <div className="electrobun-webkit-app-region-no-drag mr-2 ml-auto flex items-center gap-1">
-                  {account && (
-                    <TodayMeetings
-                      hidden={!showConversation && !mailPage}
-                      key={account}
-                      account={account}
-                      calendarEvents={backend.calendarEvents}
-                    />
-                  )}
-                  {meetingPage && <MeetingHeaderStatus id={page.id} />}
-                  <div className="group/profile flex items-center">
-                    <CustomStatusButton />
-                    <ProfileMenu signIn={signIn} />
-                  </div>
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            {/* Titlebar: macOS draws the window buttons over the left padding. */}
+            <header className="@container relative flex h-11 shrink-0 items-center pl-20 max-[550px]:pl-16 text-sm font-semibold select-none">
+              <div className="electrobun-webkit-app-region-drag absolute top-0 left-0 h-10 w-20 max-[550px]:w-16" />
+              {!showConnectPrompt && (
+                <div className="electrobun-webkit-app-region-no-drag mr-2 flex shrink-0 items-center max-[550px]:hidden">
+                  <PageHistoryButtons />
                 </div>
-              </header>
-              {showConnectPrompt ? (
-                <ConnectPrompt
-                  signIn={signIn}
-                  onSettings={() => setSettingsSection("mattermost")}
-                />
-              ) : (
-                <>
-                  {calendarPage && account && (
-                    <Calendar
-                      appointment={page.appointment}
-                      account={account}
-                      backend={backend}
-                      header={calendarHeader}
-                      sidebar={workspaceSidebar}
-                    />
-                  )}
-                  {account && hasMail && (
-                    <MailView
-                      target={mailPage ? page : null}
-                      columns={columns}
-                      key={account}
-                      sidebar={workspaceSidebar}
-                      backend={backend}
-                    />
-                  )}
-                  <div className={showConversation ? "contents" : "hidden"}>
-                    {conversation ? (
-                      <BotPrompt value={bot.prompt}>
-                        <PreparedDraft value={preparedDraft}>
-                          <ConversationStrip
-                            key={account}
-                            current={conversation}
-                            columns={columns}
-                          />
-                        </PreparedDraft>
-                      </BotPrompt>
-                    ) : (
-                      <p className="text-muted-foreground flex-1 p-8">No thread selected.</p>
+              )}
+              {!showConnectPrompt && <Modes />}
+              <WindowDragSpace start={backend.startWindowDrag} />
+              <div className="electrobun-webkit-app-region-no-drag mr-2 ml-auto flex items-center gap-1">
+                {account && (
+                  <TodayMeetings
+                    key={account}
+                    account={account}
+                    calendarEvents={backend.calendarEvents}
+                  />
+                )}
+                {!showConnectPrompt && <Notifications />}
+                <div className="group/profile flex items-center">
+                  <CustomStatusButton />
+                  <ProfileMenu signIn={signIn} />
+                </div>
+              </div>
+            </header>
+            {calendarPage && (
+              <div
+                ref={setCalendarHeader}
+                className="@container flex h-10 shrink-0 items-center border-y text-sm [&>div]:flex-1"
+              />
+            )}
+            {meetingPage && (
+              <div
+                role="group"
+                aria-label="Meeting status"
+                className="flex h-9 items-center border-y px-3 text-sm"
+              >
+                <span className="truncate">{page.name}</span>
+                <MeetingHeaderStatus id={page.id} />
+              </div>
+            )}
+            <div className="relative flex min-h-0 flex-1">
+              <div ref={measureWorkspace} className="relative flex min-w-0 flex-1 flex-col">
+                {showConnectPrompt ? (
+                  <ConnectPrompt
+                    signIn={signIn}
+                    onSettings={() => setSettingsSection("mattermost")}
+                  />
+                ) : (
+                  <>
+                    {calendarPage && account && (
+                      <Calendar
+                        appointment={page.appointment}
+                        account={account}
+                        backend={backend}
+                        header={calendarHeader}
+                        sidebar={workspaceSidebar}
+                      />
                     )}
-                  </div>
-                  <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
-                </>
+                    {account && hasMail && (
+                      <MailView
+                        target={mailPage ? page : null}
+                        columns={columns}
+                        key={account}
+                        sidebar={workspaceSidebar}
+                        backend={backend}
+                      />
+                    )}
+                    <BotPrompt value={bot.prompt}>
+                      <PreparedDraft value={preparedDraft}>
+                        <ChatWorkspace
+                          key={account}
+                          current={conversation}
+                          visible={showConversation}
+                          backend={backend}
+                        />
+                      </PreparedDraft>
+                    </BotPrompt>
+                    <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />
+                  </>
+                )}
+                {error && (
+                  <Alert
+                    variant="destructive"
+                    className="absolute top-10 right-2 left-2 z-50 w-auto"
+                  >
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
+              </div>
+              {!showConnectPrompt && !showConversation && (
+                <WorkspaceSidebar workspaceRef={setWorkspaceSidebar} meeting={meetingPage} />
               )}
-              {error && (
-                <Alert variant="destructive" className="absolute top-10 right-2 left-2 z-50 w-auto">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
-            </main>
-            {!showConnectPrompt && <Sidebar backend={backend} workspaceRef={setWorkspaceSidebar} />}
+            </div>
           </div>
           <BottomBar
-            sidebar={!showConnectPrompt}
+            sidebar={!showConnectPrompt && !showConversation}
             onSettings={() => setSettingsSection("appearance")}
-          />
+          >
+            {!showConnectPrompt && (
+              <div className="flex min-[550px]:hidden">
+                <PageHistoryButtons />
+              </div>
+            )}
+          </BottomBar>
         </MeetingProvider>
         <CommandPalette
           backend={backend}

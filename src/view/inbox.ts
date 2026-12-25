@@ -18,6 +18,7 @@ export type Page =
       id: string;
       name?: string;
       link?: ChatDestination;
+      space?: string;
       /** Undefined before positioning, null when pinned to the latest message. */
       anchor?: Anchor | null;
     }
@@ -26,6 +27,7 @@ export type Page =
       id: string;
       name: string;
       link?: never;
+      space?: never;
       mailId?: string;
       appointment?: { id: string; start: number };
     };
@@ -44,6 +46,7 @@ export const threadPage = (thread: Thread): Page => ({
   kind: "thread",
   id: thread.id,
   name: `~${thread.channel}`,
+  space: thread.space,
 });
 
 export function pageName(
@@ -68,7 +71,10 @@ const messageTarget = (page?: Page | null) =>
   page?.link?.kind === "thread" ? page.link.messageId : undefined;
 
 export const samePage = (a: Page | null | undefined, b: Page | null) =>
-  a?.kind === b?.kind && a?.id === b?.id && messageTarget(a) === messageTarget(b);
+  a?.kind === b?.kind &&
+  a?.id === b?.id &&
+  a?.space === b?.space &&
+  messageTarget(a) === messageTarget(b);
 
 export function visitPage(
   context: { page: Page | null; pageHistory: PageHistory },

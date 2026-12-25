@@ -1,6 +1,6 @@
 import { settleInterval } from "@domain/settings";
 import { AlarmClockOff, Archive, ArchiveRestore, Clock } from "lucide-react";
-import { copyItem, showContextMenu, type MenuEntry } from "@view/components/ui/context-menu";
+import { copyItem, type MenuEntry } from "@view/components/ui/context-menu";
 import { usePostLink } from "../messages/MessageActions";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
@@ -8,16 +8,7 @@ import { selectedThread, type Page } from "@view/inbox";
 import { ThreadBookmark, useSavedPosts } from "../saved/SavedPosts";
 import { ThreadSpace } from "../spaces/ThreadSpace";
 
-export function ThreadHeader({ chat, name }: { chat: Page; name: string }) {
-  const { controls, items } = useThreadHeader(chat, name, false);
-  return (
-    <div className="contents" onContextMenu={(event) => showContextMenu(event, items())}>
-      {controls}
-    </div>
-  );
-}
-
-export function useThreadHeader(chat: Page, name: string, compact: boolean) {
+export function useThreadHeader(chat: Page, name: string) {
   const { send } = AppActor.useActorRef();
   const { id } = chat;
   const selected = AppActor.useSelector(({ context }) =>
@@ -77,13 +68,7 @@ export function useThreadHeader(chat: Page, name: string, compact: boolean) {
   }
   const controls = (
     <>
-      <div
-        className={
-          compact
-            ? "order-last ml-auto flex shrink-0 items-center"
-            : "electrobun-webkit-app-region-no-drag mr-2 flex shrink-0 items-center"
-        }
-      >
+      <div className="flex shrink-0 items-center @max-[34rem]:[&>button:not(:first-child)]:hidden">
         {(details || place) && <ThreadSpace threadId={id} place={place} />}
         {keepOpen && (
           <Button
@@ -103,11 +88,7 @@ export function useThreadHeader(chat: Page, name: string, compact: boolean) {
         )}
         <ThreadBookmark id={id} />
       </div>
-      <div
-        className={
-          compact ? "text-muted-foreground flex max-w-48 shrink-0 items-center text-xs" : "contents"
-        }
-      >
+      <div className="text-muted-foreground flex max-w-32 shrink-0 items-center text-xs @max-[24rem]:hidden">
         {openChannel ? (
           <button
             type="button"
@@ -120,13 +101,7 @@ export function useThreadHeader(chat: Page, name: string, compact: boolean) {
           <span className="truncate">{name}</span>
         )}
         {replies !== undefined && (
-          <small
-            className={
-              compact
-                ? "ml-2 shrink-0 text-xs"
-                : "text-muted-foreground ml-2 shrink-0 font-normal @max-[30rem]:sr-only"
-            }
-          >
+          <small className="ml-2 shrink-0 text-xs @max-[34rem]:sr-only">
             {replies + 1} messages
           </small>
         )}

@@ -44,3 +44,5 @@ export const threadButton = (page: Page, text: string) =>
   page.getByRole("navigation", { name: "Threads" }).getByRole("button", { name: text });
 
 export const space = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+
+export const activePane = (page: Page) => page.locator("main [data-pane][data-active=true]");

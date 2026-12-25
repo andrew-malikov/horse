@@ -1,5 +1,3 @@
-import { useChannelActions } from "../channels/ChannelList";
-import { ChannelDetails } from "../channels/ChannelDetails";
 import { usePostLink } from "../messages/MessageActions";
 import {
   showContextMenu,
@@ -8,7 +6,7 @@ import {
   type MenuAction,
 } from "@view/components/ui/context-menu";
 import { useSavedPosts } from "../saved/SavedPosts";
-import type { Thread, Place, ListedChannel } from "@domain/thread";
+import type { Thread, Place } from "@domain/thread";
 import { Checkbox } from "@view/components/ui/checkbox";
 import { Pin, PinOff } from "lucide-react";
 import {
@@ -17,12 +15,12 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
-import { ChevronRight, Eye, Ellipsis, MessageSquare, Square, SquareCheck } from "lucide-react";
+import { Search, Eye, Ellipsis, MessageSquare, Square, SquareCheck } from "lucide-react";
 import { type DragEvent, useImperativeHandle, useEffect, useRef, useState } from "react";
 
 import { hasProvider } from "@domain/settings";
 import { guest, type Space } from "@domain/thread";
-import { recentChannels } from "@view/inbox";
+import { recent, type Deck } from "../conversations/deck";
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
 import { Badge } from "@view/components/ui/badge";
@@ -55,7 +53,6 @@ import {
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
-import { ChannelAvatar } from "../channels/ChannelAvatar";
 import { formatAge } from "../messages/format";
 import { MarkdownPreview } from "../messages/Markdown";
 
@@ -64,73 +61,22 @@ function startDrag(event: DragEvent, kind: "threads" | "space", id: string) {
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData(spaceDrag, `${kind}:${id}`);
 }
-// Opaque, so the sticky header can inherit it; hover is fainter than the open conversation's section.
-const sectionClass =
-  "group/space bg-sidebar rounded-xl px-1 pb-1 transition-colors hover:bg-[color-mix(in_oklch,var(--sidebar-accent)_20%,var(--sidebar))]";
-const activeClass = "bg-[color-mix(in_oklch,var(--sidebar-accent)_40%,var(--sidebar))]!";
-// Sticks while its items scroll by, so the section they're in stays named.
-const headerClass = "sticky top-0 z-10 flex items-center gap-1 bg-inherit pt-1";
-const toggleClass =
-  "text-sidebar-foreground flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2.5 text-sm font-semibold";
-
-const recent = { id: "recent-channels", name: "Recent channels" };
 type SelectionProps<T> = {
   selection: string[] | null;
   move: (space: string, items: string[]) => void;
   toggleItem: (id: string, range: T) => void;
 };
 
-export function ThreadList({
-  creating,
-  onCreated,
-  selection,
-  move,
-  toggleItem,
-}: SelectionProps<string[] | undefined> & { creating: boolean; onCreated: () => void }) {
-  const spaces = AppActor.useSelector((s) => s.context.spaces);
-  const settled = AppActor.useSelector((s) => s.context.settled);
-  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
+export function NewSpace({ onCreated }: { onCreated: () => void }) {
   const { send } = AppActor.useActorRef();
-  const lists = AppActor.useSelector((s) => s.context.lists);
-  const hideEmpty = AppActor.useSelector((s) => s.context.settings.hideEmpty);
-  const collapsed = AppActor.useSelector((s) => s.context.settings.collapsed);
-  const available = spaces.filter((s) => !hidden.includes(s.id));
-  const shown = available.filter((space) => {
-    const list = lists[space.id];
-    return !hideEmpty || list?.failed || list?.threads.length !== 0;
-  });
-
-  function visibleThreads() {
-    return shown.flatMap(({ id }) =>
-      collapsed.includes(id) ? [] : (lists[id]?.threads.map((thread) => thread.id) ?? []),
-    );
-  }
-
   return (
-    <nav aria-label="Threads" className="flex flex-col gap-3 p-2">
-      {creating && (
-        <SpaceName
-          label="New space"
-          onDone={(name) => {
-            if (name) send({ type: "spaces", change: { type: "add", name } });
-            onCreated();
-          }}
-        />
-      )}
-      {!settled && !hidden.includes(recent.id) && <RecentChannels />}
-      {shown.map((space, index) => (
-        <SpaceList
-          key={space.id}
-          space={space}
-          selection={selection}
-          move={move}
-          toggleItem={(id, shift) => toggleItem(id, shift ? visibleThreads() : undefined)}
-          settled={settled}
-          above={shown[index - 1]?.id}
-          below={shown[index + 1]?.id}
-        />
-      ))}
-    </nav>
+    <SpaceName
+      label="New space"
+      onDone={(name) => {
+        if (name) send({ type: "spaces", change: { type: "add", name } });
+        onCreated();
+      }}
+    />
   );
 }
 
@@ -162,82 +108,6 @@ function SpaceName({
 }
 
 type Neighbors = { above?: string; below?: string };
-
-function useSpaceToggle(space: string) {
-  const collapsed = AppActor.useSelector((s) => s.context.settings.collapsed);
-  const { send } = AppActor.useActorRef();
-  const open = !collapsed.includes(space);
-  const toggle = () =>
-    send({
-      type: "preferences",
-      preferences: {
-        collapsed: open ? [...collapsed, space] : collapsed.filter((c) => c !== space),
-      },
-    });
-  return [open, toggle] as const;
-}
-
-function RecentChannels() {
-  const categories = AppActor.useSelector((s) => s.context.channels);
-  const showPeople = AppActor.useSelector((s) => s.context.settings.showRecentPeople);
-  const channels = recentChannels(categories, showPeople);
-  const channelActions = useChannelActions();
-  const [details, setDetails] = useState<ListedChannel>();
-  const [pane, setPane] = useState<HTMLElement | null>(null);
-
-  const selected = AppActor.useSelector((s) =>
-    s.context.page?.kind === "channel" ? s.context.page.id : undefined,
-  );
-  const { send } = AppActor.useActorRef();
-  const [open, toggle] = useSpaceToggle(recent.id);
-  if (!channels.length) return null;
-  return (
-    <section
-      ref={setPane}
-      aria-label={recent.name}
-      className={cn(sectionClass, channels.some((c) => c.id === selected) && activeClass)}
-    >
-      <div className={headerClass}>
-        <button type="button" aria-expanded={open} onClick={toggle} className={toggleClass}>
-          <ChevronRight
-            className={cn(
-              "text-muted-foreground size-4 shrink-0 transition-transform",
-              open && "rotate-90",
-            )}
-          />
-          {recent.name}
-        </button>
-      </div>
-      {pane && details && (
-        <ChannelDetails channel={details} container={pane} onClose={() => setDetails(undefined)} />
-      )}
-      {open && (
-        <SidebarMenu>
-          {channels.map((channel) => (
-            <SidebarMenuItem
-              key={channel.id}
-              onContextMenu={(event) => {
-                showContextMenu(
-                  event,
-                  channelActions(channel, () => setDetails(channel)),
-                );
-              }}
-            >
-              <SidebarMenuButton
-                isActive={selected === channel.id}
-                aria-current={selected === channel.id}
-                onClick={() => send({ type: "selectChannel", channelId: channel.id })}
-              >
-                {channel.kind === "Direct message" && <ChannelAvatar channel={channel} />}
-                <span className="truncate">{channel.name}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      )}
-    </section>
-  );
-}
 
 function LatestReply({ id, lastAt }: { id: string; lastAt: number }) {
   const latest = AppActor.useSelector((s) => s.context.messages[id]?.at(-1));
@@ -300,30 +170,30 @@ function SpaceCount({ space, settled }: { space: string; settled: boolean }) {
   );
 }
 
-function SpaceList({
+export function SpaceTab({
   above,
   below,
   space: { id: space, name },
   settled,
   selection,
   move,
-  toggleItem,
-}: SelectionProps<boolean> &
+  active,
+  onSelect,
+  color,
+}: Pick<SelectionProps<boolean>, "selection" | "move"> &
   Neighbors & {
     space: Space;
     settled: boolean;
+    active: boolean;
+    onSelect: () => void;
+    color: string;
   }) {
-  const list = AppActor.useSelector((s) => s.context.lists[space]);
-  const [open, toggle] = useSpaceToggle(space);
-  const selectedId = AppActor.useSelector(({ context: { page } }) =>
-    page?.kind === "thread" ? page.id : null,
-  );
   const { send } = AppActor.useActorRef();
-  const threadMenu = useThreadActions();
+
   const menu = useRef<MenuAction[]>([]);
   const [renaming, setRenaming] = useState(false);
   const [over, setOver] = useState(false);
-  const active = list?.threads.some((thread) => thread.id === selectedId);
+
   const dragOver = (e: DragEvent) => {
     if (!e.dataTransfer.types.includes(spaceDrag)) return;
     e.preventDefault();
@@ -353,14 +223,13 @@ function SpaceList({
         }
       }}
       className={cn(
-        sectionClass,
-        space !== guest && "flex max-h-[40vh] flex-col",
-        active && activeClass,
+        "group/space flex shrink-0 items-center rounded-md",
+        active ? "bg-accent" : "text-muted-foreground hover:bg-accent/60",
         over && "ring-primary ring-2",
       )}
     >
       <div
-        className={headerClass}
+        className="flex items-center"
         onContextMenu={
           !selection && !renaming
             ? (event) => showContextMenu(event, menu.current ?? [])
@@ -380,18 +249,15 @@ function SpaceList({
         ) : (
           <button
             type="button"
-            aria-expanded={open}
-            onClick={toggle}
-            className={toggleClass}
+            role="radio"
+            aria-label={name}
+            aria-checked={active}
+            onClick={onSelect}
+            className="flex h-8 items-center gap-2 px-2 text-sm"
             draggable={!selection}
             onDragStart={(event) => startDrag(event, "space", space)}
           >
-            <ChevronRight
-              className={cn(
-                "text-muted-foreground size-4 shrink-0 transition-transform",
-                open && "rotate-90",
-              )}
-            />
+            <span className="size-1.5 rounded-full" style={{ background: color }} />
             <span className="truncate">{name}</span>
             <SpaceCount space={space} settled={settled} />
           </button>
@@ -407,11 +273,68 @@ function SpaceList({
           />
         )}
       </div>
+    </section>
+  );
+}
 
-      {open && list && (
-        <div className={space !== guest ? "scroll-fade overflow-y-auto" : undefined}>
+export function ThreadList({
+  deck,
+  selection,
+  move,
+  toggleItem,
+}: SelectionProps<string[] | undefined> & { deck: Deck }) {
+  const { space, layout } = deck;
+  const { send } = AppActor.useActorRef();
+  const list = AppActor.useSelector((s) => s.context.lists[space]);
+  const settled = AppActor.useSelector((s) => s.context.settled);
+  const selectedId = deck.panes[deck.index]?.id;
+  const threadMenu = useThreadActions();
+  const [query, setQuery] = useState(layout.query);
+  const term = query.trim().toLowerCase();
+  const threads =
+    list?.threads.filter(
+      (t) =>
+        !term ||
+        [t.text, t.channel, ...(t.tags ?? [])].some((value) => value.toLowerCase().includes(term)),
+    ) ?? [];
+  return (
+    <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col">
+      <div className="relative m-2">
+        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+        <Input
+          className="pl-8"
+          aria-label="Filter threads"
+          placeholder="Find thread"
+          value={query}
+          onChange={(event) => {
+            layout.filter(event.target.value);
+            setQuery(layout.query);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              layout.filter("");
+              setQuery("");
+            }
+          }}
+        />
+      </div>
+      {list && (
+        <div
+          className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+          ref={(node) => {
+            if (node) node.scrollTop = layout.top;
+          }}
+          onScroll={(event) => {
+            layout.scrollList(event.currentTarget.scrollTop);
+          }}
+        >
+          {!threads.length && !list.listing && !list.failed && (
+            <p className="text-muted-foreground px-2 py-4 text-sm">
+              {term ? "No matching threads" : "No threads"}
+            </p>
+          )}
           <SidebarMenu>
-            {list.threads.map((thread) => {
+            {threads.map((thread) => {
               const pinLabel = thread.pinned ? "Unpin thread" : "Pin thread";
               const replies = thread.replies;
               const checked = selection?.includes(thread.id);
@@ -436,13 +359,17 @@ function SpaceList({
                     aria-pressed={checked}
                     onDragStart={(event) => startDrag(event, "threads", thread.id)}
                     isActive={checked ?? thread.id === selectedId}
+                    title={thread.text}
                     aria-current={thread.id === selectedId}
                     onClick={(event) =>
                       selection || event.shiftKey
-                        ? toggleItem(thread.id, event.shiftKey)
-                        : send({ type: "select", threadId: thread.id })
+                        ? toggleItem(
+                            thread.id,
+                            event.shiftKey ? threads.map((t) => t.id) : undefined,
+                          )
+                        : deck.select(thread.id)
                     }
-                    className="h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
+                    className="data-[active=true]:shadow-[inset_2px_0_var(--tone)] h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
                   >
                     <div className="text-muted-foreground flex items-center gap-2 text-xs">
                       {selection && <Mark className="size-4 shrink-0" />}
@@ -452,7 +379,9 @@ function SpaceList({
                         {replies}
                         <span className="sr-only"> {replies === 1 ? "reply" : "replies"}</span>
                       </span>
-                      <span className="shrink-0">{formatAge(thread.lastAt)}</span>
+                      <span className="shrink-0 @max-[13rem]:hidden">
+                        {formatAge(thread.lastAt)}
+                      </span>
                       {thread.unread && (
                         <span
                           role="img"
@@ -518,7 +447,7 @@ function SpaceList({
           )}
         </div>
       )}
-    </section>
+    </nav>
   );
 }
 

@@ -110,8 +110,22 @@ const appSetup = setup({
       | { type: "routingSeen" }
       | { type: "notificationsSeen" }
       | { type: "resumePage" }
-      | { type: "select"; threadId: string; name?: string; link?: ChatDestination }
-      | { type: "selectChannel"; channelId: string; link?: ChatDestination }
+      | { type: "emptySpace"; space: string }
+      | {
+          type: "select";
+          threadId: string;
+          space?: string;
+          anchor?: Anchor | null;
+          name?: string;
+          link?: ChatDestination;
+        }
+      | {
+          type: "selectChannel";
+          channelId: string;
+          space?: string;
+          anchor?: Anchor | null;
+          link?: ChatDestination;
+        }
       | { type: "openCalendar"; appointment?: Pick<CalendarEvent, "id" | "start"> }
       | { type: "openMail"; mailId?: string }
       | { type: "mailReceived"; notices: MailNotice[] }
@@ -211,9 +225,15 @@ const appSetup = setup({
         event.type === "select"
           ? { kind: "thread", id: event.threadId, name: event.name, link }
           : { kind: "channel", id: event.channelId, link };
+      page.space =
+        event.space ??
+        (page.kind === "thread"
+          ? selectedThread({ lists: context.lists, page })?.space
+          : undefined);
+      page.anchor = event.anchor;
       page.name = pageName(context, page);
       if (samePage(context.page, page) && !link && !context.page?.link) return {};
-      return visitPage(context, page);
+      return { ...visitPage(context, page), emptySpace: page.space };
     }),
     /** Loads the open thread's messages, then marks only the history on screen read. */
     open: enqueueActions(({ context, enqueue }) => {
@@ -230,12 +250,12 @@ const appSetup = setup({
       else if (atLatest(page) && selectedThread(context)?.unread)
         enqueue.raise({ type: "readThread", threadId });
     }),
-    /** Lists every expanded space not listed yet. */
+    /** Lists every visible space not listed yet. */
     list: enqueueActions(({ context, enqueue }) => {
       const lists = { ...context.lists };
       for (const { id: space } of context.spaces) {
-        const { collapsed, hidden } = context.settings;
-        if (lists[space] || collapsed.includes(space) || hidden.includes(space)) continue;
+        const { hidden } = context.settings;
+        if (lists[space] || hidden.includes(space)) continue;
         const id = listPrefix + crypto.randomUUID();
         lists[space] = { threads: [], cursor: undefined, listing: id };
         enqueue.spawnChild("threads", {
@@ -418,6 +438,12 @@ export const appMachine = appSetup.createMachine({
   invoke: { src: "updates" },
   on: {
     resumePage: { actions: openPage },
+    emptySpace: {
+      actions: assign(({ context, event }) => ({
+        ...visitPage(context, null),
+        emptySpace: event.space,
+      })),
+    },
     select: { actions: [trackOpen, "selectPage", openPage] },
     selectChannel: { actions: ["selectPage", openPage] },
     openCalendar: {
@@ -442,11 +468,14 @@ export const appMachine = appSetup.createMachine({
       ],
     },
     leaveWorkspace: {
-      guard: ({ context }) => context.page?.kind === "calendar" || context.page?.kind === "mail",
+      guard: ({ context }) =>
+        context.page?.kind === "calendar" ||
+        context.page?.kind === "mail" ||
+        context.page?.kind === "meeting",
       actions: enqueueActions(({ context, enqueue }) => {
         const back = context.pageHistory.back;
         const index = back.findLastIndex(
-          (page) => page.kind !== "calendar" && page.kind !== "mail",
+          (page) => page.kind === "thread" || page.kind === "channel",
         );
         if (index < 0) enqueue.assign({ page: null });
         else {
@@ -564,8 +593,10 @@ export const appMachine = appSetup.createMachine({
               listing: null,
             },
           };
-          // With nothing open, open the newest thread of the first space listing any.
-          const first = context.spaces.map((s) => lists[s.id]?.threads[0]).find(Boolean);
+          // Once the user has picked a space, a late list must not take them elsewhere.
+          const first = context.emptySpace
+            ? lists[context.emptySpace]?.threads[0]
+            : context.spaces.map((s) => lists[s.id]?.threads[0]).find(Boolean);
           return {
             lists,
             ...(!context.page && first && visitPage(context, threadPage(first))),

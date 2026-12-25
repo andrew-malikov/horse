@@ -15,7 +15,20 @@ Then("the {string} tab reports {string}", async ({ page }, name: string, descrip
 });
 
 When("I show the {string} list", async ({ page }, name: string) => {
-  await page.getByRole("radio", { name }).click();
+  const modes = page.getByRole("navigation", { name: "Modes" });
+  const labels: Record<string, string> = {
+    Email: "Emails",
+    Calendar: "Calendar",
+    Spaces: "Chat",
+    Meeting: "Meeting",
+  };
+  const label = labels[name];
+  if (label) {
+    await modes.getByRole("button", { name: label, exact: true }).click();
+    return;
+  }
+  await modes.getByRole("button", { name: "Chat", exact: true }).click();
+  await page.getByRole("radio", { name, exact: true }).click();
 });
 
 When("I filter the collection by {string}", ({ page }, query: string) =>

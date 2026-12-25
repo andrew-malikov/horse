@@ -22,7 +22,8 @@ Feature: Read and reply in threads
 
   Scenario: Starting a thread on a channel message with no replies
     Given the app is open
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "Reply"
     Then the thread sheet shows the original message "Lunch today?"
@@ -35,7 +36,8 @@ Feature: Read and reply in threads
 
   Scenario: Starting a thread from a grouped message
     Given the app is open
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I reply "On my way"
     And I reply "Where should we meet?"
@@ -46,7 +48,8 @@ Feature: Read and reply in threads
 
   Scenario: Track a thread from a channel
     Given the app is open
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     And I click "Add to space"
@@ -90,7 +93,8 @@ Feature: Read and reply in threads
 
   Scenario: Escape dismisses one layer at a time in a thread
     Given a direct message has consecutive replies by the same author
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     And I open the agent panel from the message menu on "deploy-fix"

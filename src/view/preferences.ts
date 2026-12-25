@@ -26,7 +26,7 @@ export function lastPage(account: string): Page | null {
   const saved = preference("horse.page." + account);
   if (!saved) return null;
   try {
-    const { kind, id, name } = JSON.parse(saved);
+    const { kind, id, name, space } = JSON.parse(saved);
     if (kind === "calendar") return { kind, id: "calendar", name: "Calendar" };
     if (
       (kind === "thread" || kind === "channel") &&
@@ -35,7 +35,7 @@ export function lastPage(account: string): Page | null {
       typeof name === "string" &&
       name
     )
-      return { kind, id, name };
+      return { kind, id, name, space: typeof space === "string" ? space : undefined };
   } catch {
     // Ignore malformed entries and let the first thread open.
   }

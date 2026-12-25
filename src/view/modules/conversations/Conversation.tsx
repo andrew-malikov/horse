@@ -30,7 +30,7 @@ import { cn } from "@view/lib/tw";
 import { Composer, EditComposer, type MessageEdit } from "../composer/Composer";
 import { formatTime, systemSummary } from "../messages/format";
 import { MarkdownPreview } from "../messages/Markdown";
-import { MeetingSource, PendingMeetings } from "../meetings/Meeting";
+import { MeetingSource } from "../meetings/Meeting";
 import { MessageItem, type MessageItemProps } from "../messages/MessageItem";
 import { useMessageWindow } from "./useMessageWindow";
 import { useFirstUnread } from "./useFirstUnread";
@@ -53,6 +53,7 @@ export function Conversation({
   rootText,
   active,
   wide,
+  space,
 }: {
   id: string;
   name: string;
@@ -60,6 +61,7 @@ export function Conversation({
   rootText?: string | null;
   active: boolean;
   wide: boolean;
+  space: string;
 }) {
   const { send } = AppActor.useActorRef();
   // Undefined while they load.
@@ -90,8 +92,8 @@ export function Conversation({
   if (thread && (!openRoot || !active)) setThread(null);
   // Widening a window with an open sheet should keep the reader in that thread.
   useLayoutEffect(() => {
-    if (wide && active && openRoot) send({ type: "select", threadId: openRoot, name });
-  }, [wide, active, openRoot, send, name]);
+    if (wide && active && openRoot) send({ type: "select", threadId: openRoot, name, space });
+  }, [wide, active, openRoot, send, name, space]);
   useReadingPosition(id, link, messages, scroller, active);
   const replies = useCallback(
     (m: Message): ReplyControls | undefined =>
@@ -100,12 +102,12 @@ export function Conversation({
             pane,
             open: openRoot === m.id,
             onOpen: (open) => {
-              if (wide && open) send({ type: "select", threadId: m.id, name });
+              if (wide && open) send({ type: "select", threadId: m.id, name, space });
               else setThread(open ? { conversationId: id, rootId: m.id, link } : null);
             },
           }
         : undefined,
-    [pane, openRoot, wide, send, name, id, link],
+    [pane, openRoot, wide, send, name, id, link, space],
   );
 
   return (
@@ -125,6 +127,7 @@ export function Conversation({
           inert={!!openRoot}
         >
           <MessageList
+            active={active}
             id={id}
             messages={messages}
             editing={edit?.message.id}
@@ -226,7 +229,6 @@ function ReplyComposer({
   const findUsers = useCallback((term: string) => users(term, id), [users, id]);
   const ready = AppActor.useSelector((s) => s.matches({ ready: "idle" }));
   const canSchedule = AppActor.useSelector((s) => s.context.canSchedule);
-  const calendarOpen = AppActor.useSelector((s) => s.context.page?.kind === "calendar");
   const actor = AppActor.useActorRef();
   const label = inThread ? "Reply in thread" : "Reply";
   const reply = useRef<HTMLDivElement>(null);
@@ -242,7 +244,6 @@ function ReplyComposer({
   return (
     <>
       {activePrompt}
-      {active && !activePrompt && !calendarOpen && <PendingMeetings />}
       <div ref={reply} className={replyHidden ? "hidden" : "contents"}>
         <Composer
           id={id}
@@ -250,7 +251,6 @@ function ReplyComposer({
           destination={destination}
           placeholder={`${label}… @ to mention`}
           disabled={!ready}
-          showMeeting={active && !replyHidden}
           canSchedule={canSchedule}
           threadReply={threadReply}
           users={findUsers}
@@ -272,13 +272,7 @@ function ReplyComposer({
       </div>
       {edit && (
         <div className={activePrompt ? "hidden" : "contents"}>
-          <EditComposer
-            key={edit.message.id}
-            edit={edit}
-            disabled={!ready}
-            users={findUsers}
-            showMeeting={active && !activePrompt}
-          />
+          <EditComposer key={edit.message.id} edit={edit} disabled={!ready} users={findUsers} />
         </div>
       )}
     </>
@@ -303,6 +297,7 @@ type MessageRowProps = {
 };
 
 function MessageList({
+  active = true,
   editing,
   openRoot,
   id,
@@ -311,6 +306,7 @@ function MessageList({
   className,
   ...rowProps
 }: MessageRowProps & {
+  active?: boolean;
   id: string;
   messages: readonly Message[] | undefined;
   editing?: string;
@@ -318,7 +314,11 @@ function MessageList({
   label?: string;
   className?: string;
 }) {
-  const { list, firstUnread, watchDivider, dividerVisible, jump } = useFirstUnread(id, messages);
+  const { list, firstUnread, watchDivider, dividerVisible, jump } = useFirstUnread(
+    id,
+    messages,
+    active,
+  );
   const { measure, visible, before } = useMessageWindow(
     id,
     list,

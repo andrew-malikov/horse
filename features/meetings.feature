@@ -13,14 +13,15 @@ Feature: Join and manage meetings
     When I reply "Meeting notes"
     And I start editing the message "Meeting notes"
     And I add a mention of "Alice Liddell" to the edit
-    Then I can scroll horizontally between pending meetings
+    Then both pending meetings are accessible below the conversation list
     And I can preview and dismiss a meeting without connecting
     When I open the thread "Thread list on the right"
     Then the meeting "Pasted meeting" shows "~town-square" and "Anyone looked at why the nightly build is flaky?"
 
   Scenario: A meeting link in a reply names the original post in its pending card
     Given the conversation has a MeetZone post and a pasted meeting link
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     And I prepare to join "Release planning"
@@ -28,7 +29,7 @@ Feature: Join and manage meetings
     When I connect to "Release planning"
     And I open the full meeting
     And I minimize the meeting
-    Then the composer shows the collapsed meeting
+    Then the conversation list shows the collapsed meeting
     And the thread sheet shows the original message "Can you look at my deploy script?"
     When I open the full meeting
     And I hang up in the meeting
@@ -43,22 +44,22 @@ Feature: Join and manage meetings
     When I open the unread meeting chat
     Then the meeting chat opens with a browser link in the call controls
 
-  Scenario: Selecting Meetings opens the active call
+  Scenario: Selecting Meeting opens the active call
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"
     And I connect to "Release planning"
-    Then the composer shows the collapsed meeting
-    When I show the "Meetings" list
+    Then the conversation list shows the collapsed meeting
+    When I show the "Meeting" list
     Then I can use chat alongside the full meeting
     When I show the "Channels" list
-    And I show the "Meetings" list
+    And I show the "Meeting" list
     Then the full meeting still has its previous state
 
   Scenario: Moderate guest requests while the meeting is collapsed
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"
     And I connect to "Release planning"
-    Then the composer shows the collapsed meeting
+    Then the conversation list shows the collapsed meeting
     When guests request to join the meeting
     Then I can admit one guest and deny another
 
@@ -109,18 +110,18 @@ Feature: Join and manage meetings
     And I can share and stop sharing my screen
     And I can switch layouts and control recording and summaries
 
-  Scenario: A running meeting moves between the composer and page history
+  Scenario: A running meeting moves between the conversation list and page history
     Given the conversation has a MeetZone post and a pasted meeting link
     When I draft the reply "Notes to keep"
     And I prepare to join "Release planning"
     And I connect with my camera on to "Release planning"
-    Then the composer shows the collapsed meeting
+    Then the conversation list shows the collapsed meeting
     When I expand the meeting suggestion
     Then the meeting suggestion lists "Alice Liddell"
     When I open the full meeting
     Then I can see the meeting connection info
     When I mark the full meeting as open
-    And I click the thread header button "Go back"
+    And I click "Go back"
     Then the meeting suggestion lists "Alice Liddell"
     And the reply draft contains "Notes to keep"
     And forward restores the same full meeting
@@ -148,7 +149,7 @@ Feature: Join and manage meetings
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"
     And I connect to "Release planning"
-    Then the composer shows the collapsed meeting
+    Then the conversation list shows the collapsed meeting
     And the floating meeting shows a shared screen, chat and reactions before returning to the speaker
 
   Scenario: Closing Horse leaves all connected meetings
@@ -199,11 +200,11 @@ Feature: Join and manage meetings
     When I click "Retry connection"
     Then the meeting suggestion lists "Alice Liddell"
 
-  Scenario Outline: A meeting that closes before joining stays in the composer
+  Scenario Outline: A meeting that closes before joining stays in the conversation list
     Given <failure>
     When I prepare to join "Release planning"
     And I connect to "Release planning"
-    Then the composer shows a meeting connection failure
+    Then the conversation list shows a meeting connection failure
     When I expand the meeting suggestion
     Then the meeting suggests retrying "<message>"
 

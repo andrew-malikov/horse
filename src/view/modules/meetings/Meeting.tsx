@@ -123,35 +123,20 @@ export function MeetingProvider({
   return <MeetingSelection value={selection}>{children}</MeetingSelection>;
 }
 
-export function MeetSidebar({ children }: { children: ReactNode }) {
+export function MeetSidebar() {
   const selection = useContext(MeetingSelection);
-  const visibleId = AppActor.useSelector((s) =>
+  const id = AppActor.useSelector((s) =>
     s.context.page?.kind === "meeting" ? s.context.page.id : undefined,
   );
-  const id = visibleId ?? selection?.pinnedId;
-  const meeting = id ? selection?.sessions.get(id)?.meeting : undefined;
-  const { send } = AppActor.useActorRef();
-  useLayoutEffect(() => {
-    if (meeting && !visibleId)
-      send({ type: "openMeeting", id: meeting.id, name: meetingName(meeting) });
-  }, [meeting, visibleId, send]);
-
-  if (meeting)
-    return (
-      <>
-        <div
-          ref={selection?.setSidebar}
-          role="region"
-          aria-label="Meeting controls"
-          className="flex min-h-0 flex-1 flex-col overflow-hidden"
-        />
-        <CalendarMeetings exclude={meeting.id} />
-      </>
-    );
   return (
     <>
-      <CalendarMeetings />
-      {children}
+      <div
+        ref={selection?.setSidebar}
+        role="region"
+        aria-label="Meeting controls"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      />
+      <CalendarMeetings exclude={id} />
     </>
   );
 }
@@ -176,16 +161,15 @@ export function MeetingPipToggle() {
   );
 }
 
-export function MeetingSuggestions() {
+export function useJoinedMeeting() {
   const selection = useContext(MeetingSelection);
-  if (!selection?.sessions.size) return null;
-  return (
-    <div className="max-h-[25vh] overflow-y-auto rounded-t-[inherit]">
-      {Array.from(selection.sessions, ([id, session]) => (
-        <MeetingSuggestion key={id} session={session} />
-      ))}
-    </div>
-  );
+  if (!selection) return;
+  const pinned = selection.pinnedId && selection.sessions.get(selection.pinnedId);
+  const session =
+    pinned && pinned.phase === "joined"
+      ? pinned
+      : Array.from(selection.sessions.values()).find((s) => s.phase === "joined");
+  if (session) return { id: session.meeting.id, name: meetingName(session.meeting) };
 }
 
 function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
@@ -204,7 +188,7 @@ function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
   const mic = audioMuted ? "Unmute microphone" : "Mute microphone";
   const camera = videoMuted ? "Turn on camera" : "Turn off camera";
   return (
-    <div className="text-muted-foreground flex min-w-0 items-center gap-1 px-1">
+    <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1 px-1">
       <Button
         type="button"
         variant="ghost"
@@ -296,7 +280,7 @@ function MeetingSummary({
     <Button
       type="button"
       variant="ghost"
-      className="@container h-auto min-h-11 min-w-0 flex-1 justify-start gap-2.5 px-2 py-1.5 text-left hover:bg-transparent focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-transparent"
+      className="@container h-auto min-h-11 min-w-0 flex-1 @max-[14rem]:basis-full justify-start gap-2.5 px-2 py-1.5 text-left hover:bg-transparent focus-visible:ring-inset disabled:opacity-100 dark:hover:bg-transparent"
       disabled={expanded === undefined}
       aria-expanded={expanded}
       onClick={onToggle}
@@ -347,13 +331,7 @@ function visibleParticipants(
   return visible;
 }
 
-function MeetingSuggestion({
-  session,
-  compact = false,
-}: {
-  session: MeetingSession;
-  compact?: boolean;
-}) {
+function MeetingSuggestion({ session }: { session: MeetingSession }) {
   const { send } = AppActor.useActorRef();
   const selection = useContext(MeetingSelection);
   const { expanded } = session;
@@ -366,20 +344,8 @@ function MeetingSuggestion({
   const pinned = selection?.pinnedId === meeting.id;
   const hasDetails = phase === "joined" || phase === "failed";
   return (
-    <section
-      aria-label="Current meeting"
-      className={
-        compact
-          ? "bg-card overflow-hidden rounded-xl border"
-          : "bg-muted/40 @container border-b first:rounded-t-[inherit]"
-      }
-    >
-      <div
-        className={cn(
-          "hover:bg-muted has-focus-visible:bg-muted flex flex-wrap items-center rounded-t-[inherit]",
-          compact ? "px-1" : "gap-1 px-2",
-        )}
-      >
+    <section aria-label="Current meeting" className="bg-card overflow-hidden rounded-xl border">
+      <div className="hover:bg-muted has-focus-visible:bg-muted flex flex-wrap items-center rounded-t-[inherit] px-1">
         <MeetingSummary
           session={session}
           speaker={speaker}
@@ -388,12 +354,7 @@ function MeetingSuggestion({
         />
         {phase === "joined" && (
           <>
-            <div
-              className={cn(
-                "order-last w-full pb-1",
-                !compact && "@xl:order-none @xl:w-64 @xl:pb-0",
-              )}
-            >
+            <div className="order-last w-full pb-1">
               <MeetingControls activity={activity} />
             </div>
             <Button
@@ -402,7 +363,7 @@ function MeetingSuggestion({
               size="icon"
               className={cn(
                 "relative",
-                compact ? "size-8" : "size-11",
+                "size-8",
                 unread ? "text-primary bg-primary/10" : "text-muted-foreground",
               )}
               aria-label={chatLabel}
@@ -426,10 +387,7 @@ function MeetingSuggestion({
             type="button"
             variant="ghost"
             size="icon"
-            className={cn(
-              compact ? "size-8" : "size-11",
-              pinned ? "text-primary" : "text-muted-foreground",
-            )}
+            className={cn("size-8", pinned ? "text-primary" : "text-muted-foreground")}
             aria-label="Pin meeting"
             aria-pressed={pinned}
             title={pinned ? "Pinned in picture-in-picture" : "Pin meeting in picture-in-picture"}
@@ -443,7 +401,7 @@ function MeetingSuggestion({
           type="button"
           variant="ghost"
           size="icon"
-          className={cn("text-muted-foreground", compact ? "size-8" : "size-11")}
+          className="text-muted-foreground size-8"
           aria-label="Open meeting"
           title="Open meeting"
           onClick={() => {
@@ -452,7 +410,7 @@ function MeetingSuggestion({
         >
           <Maximize2 aria-hidden="true" />
         </Button>
-        <LeaveMeeting id={meeting.id} compact={compact} />
+        <LeaveMeeting id={meeting.id} compact />
       </div>
       {hasDetails && expanded && (
         <div className="max-h-36 space-y-2 overflow-y-auto px-4 pt-2 pb-3 text-xs">
@@ -776,9 +734,11 @@ const heightKey = "horse.calendar.meetingsHeight";
 export function CalendarMeetings({
   exclude,
   resizable = false,
+  chat = false,
 }: {
   exclude?: string;
   resizable?: boolean;
+  chat?: boolean;
 }) {
   const [height, setHeight] = useState(() => Number(preference(heightKey)) || undefined);
   const drag = useRef({ y: 0, height: 0 });
@@ -851,15 +811,21 @@ export function CalendarMeetings({
         className="scroll-fade flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto p-2 [&>*]:shrink-0"
       >
         {sessions.map(([id, session]) => (
-          <MeetingSuggestion key={id} session={session} compact />
+          <MeetingSuggestion key={id} session={session} />
         ))}
-        <PendingMeetings inSidebar />
+        <PendingMeetings inSidebar collapsible={chat} />
       </div>
     </>
   );
 }
 
-export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) {
+export function PendingMeetings({
+  inSidebar = false,
+  collapsible = !inSidebar,
+}: {
+  inSidebar?: boolean;
+  collapsible?: boolean;
+}) {
   const selection = useContext(MeetingSelection);
   const row = useRef<HTMLUListElement>(null);
   const firstMeeting = selection?.pending[0];
@@ -886,11 +852,12 @@ export function PendingMeetings({ inSidebar = false }: { inSidebar?: boolean }) 
           meeting={meeting}
           selection={selection}
           inSidebar={inSidebar}
+          collapsible={collapsible}
         />
       ))}
     </ul>
   );
-  // Reserve only the header so opening setup doesn't resize the reversed message scroller.
+  // Reserve only the header so opening setup doesn't resize the mail view.
   return inSidebar ? (
     cards
   ) : (
@@ -902,10 +869,12 @@ function PendingCard({
   meeting,
   selection,
   inSidebar,
+  collapsible,
 }: {
   meeting: PendingMeeting;
   selection: MeetingSelection;
   inSidebar: boolean;
+  collapsible: boolean;
 }) {
   const { id, href, title, source } = meeting;
   const [expanded, setExpanded] = useState(false);
@@ -917,7 +886,7 @@ function PendingCard({
       )}
     >
       <div className="flex min-w-0 items-center p-1">
-        {inSidebar ? (
+        {!collapsible ? (
           <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-sm">
             <Video aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
             <p className="truncate text-xs font-semibold" title={title}>
@@ -959,11 +928,11 @@ function PendingCard({
           <X aria-hidden="true" />
         </Button>
       </div>
-      {(inSidebar || expanded) && (
+      {(!collapsible || expanded) && (
         <MeetingSetup
-          inSidebar={inSidebar}
+          compact={!collapsible}
           previewActions={
-            <div className="bg-background/85 absolute bottom-2 left-2 flex rounded-lg backdrop-blur-sm">
+            <div className="bg-background/85 absolute bottom-2 left-2 flex @max-[13rem]:top-1 @max-[13rem]:bottom-auto rounded-lg backdrop-blur-sm">
               <OpenMeetingInBrowser href={href} className="size-8 text-foreground" />
               <CopyButton label="Copy meeting link" value={href} className="size-8" />
             </div>

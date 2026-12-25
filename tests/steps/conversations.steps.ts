@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { open, threadSheet } from "./chat";
+import { activePane, open, threadSheet } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
@@ -46,7 +46,7 @@ Given("a direct message has a mix of short and tall messages", ({ page }) => {
 });
 
 Then("visible messages follow my scroll through bursts and pauses", async ({ page }) => {
-  const main = page.getByRole("main");
+  const main = activePane(page);
   await expect(main.getByText("Short message 119", { exact: true })).toBeInViewport();
   const drift = await main.locator("[data-history]").evaluate(async (list) => {
     const frame = () => new Promise(requestAnimationFrame);
@@ -72,7 +72,7 @@ Then("visible messages follow my scroll through bursts and pauses", async ({ pag
 });
 
 When("I scroll to the oldest message", async ({ page }) => {
-  const main = page.getByRole("main");
+  const main = activePane(page);
   await main.locator("[data-history]").evaluate((list) => {
     list.scrollTop = -list.scrollHeight;
   });
@@ -97,9 +97,11 @@ When("Alice sends {string}", async ({ page }, body: string) => {
 });
 
 When("I scroll to the newest message", async ({ page }) => {
-  await page.locator("main [data-history]").evaluate((list) => {
-    list.scrollTop = 0;
-  });
+  await activePane(page)
+    .locator("[data-history]")
+    .evaluate((list) => {
+      list.scrollTop = 0;
+    });
 });
 
 Then("the message {string} is in view", async ({ page }, text: string) => {
@@ -107,7 +109,7 @@ Then("the message {string} is in view", async ({ page }, text: string) => {
 });
 
 Then("I can scroll through the entire history without mounting every message", async ({ page }) => {
-  const main = page.getByRole("main");
+  const main = activePane(page);
   const rows = main.locator("[data-message-id]");
   const latest = main.getByText("Earlier message 999", { exact: true });
   const first = main.getByText("Earlier message 0", { exact: true });
@@ -180,7 +182,7 @@ Then("the reply destination includes {string}", async ({ page }, destination: st
 });
 
 Then("the new messages start at {string}", async ({ page }, text: string) => {
-  const divider = page.getByRole("main").getByRole("separator", { name: "New messages" });
+  const divider = activePane(page).getByRole("separator", { name: "New messages" });
   await expect(divider.locator("xpath=following-sibling::*[1]")).toContainText(text);
 });
 
@@ -191,7 +193,7 @@ Given("the window is short", async ({ page }) => {
 Then(
   "scrolling halfway up loads {string} without moving {string}",
   async ({ page }, older: string, current: string) => {
-    const messages = page.getByRole("main").getByRole("listitem");
+    const messages = activePane(page).getByRole("listitem");
     const reply = messages.filter({ hasText: current });
     const top = await reply.evaluate((item) => {
       const scroller = item.closest("ol")!.parentElement!;
@@ -204,9 +206,7 @@ Then(
 );
 
 Then("I see the message {string}", async ({ page }, text: string) => {
-  await expect(
-    page.getByRole("main").getByRole("listitem").filter({ hasText: text }),
-  ).toBeVisible();
+  await expect(activePane(page).getByRole("listitem").filter({ hasText: text })).toBeVisible();
 });
 
 Then("following {string} and going back restores its position", async ({ page }, name: string) => {
@@ -221,7 +221,7 @@ Then("following {string} and going back restores its position", async ({ page },
   const top = await link.evaluate((element) => element.getBoundingClientRect().top);
   await link.click();
   await expect(
-    page.getByRole("main").getByRole("listitem").filter({ hasText: "Feels odd at first" }),
+    activePane(page).getByRole("listitem").filter({ hasText: "Feels odd at first" }),
   ).toBeFocused();
   await page.getByRole("button", { name: "Go back" }).click();
   await expect.poll(async () => (await link.boundingBox())?.y).toBeCloseTo(top, 0);
@@ -229,9 +229,7 @@ Then("following {string} and going back restores its position", async ({ page },
 });
 
 Then("the message {string} has focus", async ({ page }, text: string) => {
-  await expect(
-    page.getByRole("main").getByRole("listitem").filter({ hasText: text }),
-  ).toBeFocused();
+  await expect(activePane(page).getByRole("listitem").filter({ hasText: text })).toBeFocused();
 });
 
 Then("the {string} button is disabled", async ({ page }, name: string) => {
@@ -239,9 +237,7 @@ Then("the {string} button is disabled", async ({ page }, name: string) => {
 });
 
 Then("I do not see the message {string}", async ({ page }, text: string) => {
-  await expect(page.getByRole("main").getByRole("listitem").filter({ hasText: text })).toHaveCount(
-    0,
-  );
+  await expect(activePane(page).getByRole("listitem").filter({ hasText: text })).toHaveCount(0);
 });
 
 Then("the replies show the message {string}", async ({ page }, text: string) => {
@@ -298,7 +294,7 @@ When("Alice is typing in the build thread and Dave in the design thread", async 
 });
 
 Then("the composer in {string} shows {string}", async ({ page }, title: string, text: string) => {
-  const pane = page.locator("main section[aria-label]").filter({ hasText: title });
+  const pane = page.locator("main [data-pane]").filter({ hasText: title });
   await expect(
     pane.locator('[data-slot="reply-composer"]').getByRole("status").filter({ hasText: "typing" }),
   ).toHaveText(text);
@@ -323,12 +319,17 @@ Then("only the conversation containing {string} is open", async ({ page }, text:
 });
 
 When("I scroll left through the conversations", async ({ page }) => {
-  await page.mouse.move(350, 350);
-  await page.mouse.wheel(-900, 0);
+  const deck = page.getByRole("main");
+  await deck.hover();
+  await page.mouse.wheel(-(await deck.evaluate((node) => node.scrollWidth)), 0);
 });
 
 Then("the conversation containing {string} is in view", async ({ page }, text: string) => {
   await expect(page.locator("main section[aria-label]").filter({ hasText: text })).toBeInViewport({
     ratio: 0.95,
   });
+});
+
+When("I refocus the open conversation", async ({ page }) => {
+  await activePane(page).locator("header button").first().click();
 });

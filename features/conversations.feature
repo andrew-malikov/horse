@@ -15,8 +15,8 @@ Feature: Navigate conversations and read message history
     And I follow the message link "Design channel"
     Then I see the message "Thread list on the right"
     And the "Go forward" button is disabled
-    When I open the thread "Thread list on the right"
-    And I open the thread "Thread list on the right"
+    When I click "3 replies"
+    And I refocus the open conversation
     Then I see the message "Feels odd at first"
     When I click "Go back"
     Then I see the message "Thread list on the right"
@@ -67,6 +67,7 @@ Feature: Navigate conversations and read message history
     Given a direct message has 40 earlier messages
     When I show the "Channels" list
     And I open the channel "alice"
+    And I scroll to the oldest message
     Then following "Design reply" and going back restores its position
 
   Scenario: Jumping to the first unread reply finds the boundary across pages
@@ -87,14 +88,15 @@ Feature: Navigate conversations and read message history
     Then the channel draft "Channel draft" is beside the thread containing "deploy-fix"
     When I scroll left through the conversations
     Then the conversation containing "Anyone looked at why" is in view
-    When I set the window width to 1100
+    When I set the window width to 900
     Then only the conversation containing "deploy-fix" is open
     When I set the window width to 1700
     Then the channel draft "Channel draft" is beside the thread containing "deploy-fix"
 
   Scenario: Widening a window while reading replies keeps the thread open
     Given the app is open
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I draft the reply "Channel draft"
     And I click "2 replies"
@@ -104,7 +106,8 @@ Feature: Navigate conversations and read message history
 
   Scenario: Replies to a direct message open in a bottom sheet
     Given the app is open
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     Then the thread sheet shows the original message "Can you look at my deploy script?"
@@ -118,7 +121,8 @@ Feature: Navigate conversations and read message history
 
   Scenario: Sending from the sheet posts inside the thread and keeps the channel draft
     Given the first reply fails
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     Then the reply destination includes "@alice"
     When I draft the reply "A separate channel message"
@@ -136,7 +140,8 @@ Feature: Navigate conversations and read message history
 
   Scenario: Reconnecting keeps the thread sheet open and preserves its draft
     Given a direct message is edited and receives a reply while Horse is offline
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     And I draft the reply "I can review it"

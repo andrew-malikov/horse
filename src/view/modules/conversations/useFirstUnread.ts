@@ -2,7 +2,11 @@ import type { Message } from "@domain/thread";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppActor } from "@view/app-machine";
 
-export function useFirstUnread(id: string, messages: readonly Message[] | undefined) {
+export function useFirstUnread(
+  id: string,
+  messages: readonly Message[] | undefined,
+  active: boolean,
+) {
   const viewed = AppActor.useSelector(({ context }) => {
     for (const list of Object.values(context.lists)) {
       const thread = list.threads.find((item) => item.id === id);
@@ -16,8 +20,12 @@ export function useFirstUnread(id: string, messages: readonly Message[] | undefi
   });
   // Opening marks the conversation read. Keep the previous boundary for this visit.
   const [boundary, setBoundary] = useState<number | null>();
-  if (boundary === undefined && viewed !== undefined && messages?.length)
-    setBoundary(messages.at(-1)!.at > viewed ? viewed : null);
+  // A neighboring pane can stay mounted between visits. Follow read receipts
+  // there, but freeze the divider while the reader is in this conversation.
+  if ((!active || boundary === undefined) && viewed !== undefined && messages?.length) {
+    const next = messages.at(-1)!.at > viewed ? viewed : null;
+    if (boundary !== next) setBoundary(next);
+  }
   const firstUnread = boundary == null ? undefined : messages?.find((m) => m.at > boundary)?.id;
   const list = useRef<HTMLOListElement>(null);
   const older = AppActor.useSelector((s) => s.context.older[id]);

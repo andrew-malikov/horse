@@ -17,7 +17,8 @@ Feature: Email and calendar context menus
   Scenario: Copy a meeting link without opening the event
     Given the app is open
     And "Release planning" is on today's calendar
-    When I show the "Meetings" list
+    When I show the "Calendar" list
+    And I click "Today's timeline"
     And I use "Copy meeting link" on today's event "Release planning"
     Then the clipboard has "https://chatzone.o3t.ru/meet/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
     And the event "Release planning" is closed

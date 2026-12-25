@@ -131,7 +131,7 @@ When("I add a mention of {string} to the edit", async ({ page }, name: string) =
         !!menu &&
         !!preview &&
         preview.y + preview.height <= menu.y &&
-        (!meetings || meetings.y + meetings.height < preview.y)
+        (!meetings || meetings.x + meetings.width <= preview.x)
       );
     })
     .toBe(true);

@@ -32,6 +32,7 @@ export type Account = MessageState &
     channels: Category[] | undefined;
     channelsDirty: boolean;
     page: Page | null;
+    emptySpace?: string;
     pageHistory: PageHistory;
     replyErrors: Record<string, { message: string; scheduledAt?: number } | undefined>;
     canSchedule: boolean;
@@ -64,6 +65,7 @@ const emptyInbox = {
   channels: undefined,
   channelsDirty: false,
   page: null,
+  emptySpace: undefined,
   pageHistory: emptyPageHistory,
   messages: {},
   inactive: [],

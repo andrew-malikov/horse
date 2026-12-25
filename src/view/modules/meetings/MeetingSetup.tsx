@@ -16,11 +16,11 @@ import { useDeviceSelection, useMeetingDevices, usePreviewInput } from "./meetin
 import type { MeetingOptions } from "./meeting-session";
 
 export function MeetingSetup({
-  inSidebar,
+  compact,
   previewActions,
   onConnect,
 }: {
-  inSidebar: boolean;
+  compact: boolean;
   previewActions: ReactNode;
   onConnect: (options: MeetingOptions) => void;
 }) {
@@ -34,7 +34,7 @@ export function MeetingSetup({
         aria-label="Video preview"
         className={cn(
           "bg-muted relative flex items-center justify-center overflow-hidden",
-          inSidebar ? "h-28" : "aspect-video",
+          compact ? "h-28" : "aspect-video min-h-28",
         )}
       >
         {camera.stream ? (

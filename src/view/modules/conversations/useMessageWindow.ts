@@ -3,8 +3,9 @@ import {
   observeElementOffset,
   useVirtualizer,
 } from "@tanstack/react-virtual";
-import { useCallback, useMemo, type RefObject } from "react";
+import { useContext, useCallback, useMemo, type RefObject } from "react";
 import type { Message } from "@domain/thread";
+import { ReadingPositions } from "./useHistoryScroller";
 import { AppActor } from "@view/app-machine";
 import { estimateRowHeight, messageRows } from "../messages/format";
 
@@ -20,8 +21,10 @@ export function useMessageWindow(
   editing?: string,
   openRoot?: string,
 ) {
+  const positions = useContext(ReadingPositions);
   const destination = AppActor.useSelector(({ context: { page } }) => {
-    if (page?.id !== id || (page.kind !== "channel" && page.kind !== "thread")) return;
+    if (page?.id !== id || (page.kind !== "channel" && page.kind !== "thread"))
+      return positions?.get(id)?.messageId;
     return (
       page.anchor?.messageId ?? (page.link?.kind === "thread" ? page.link.messageId : undefined)
     );

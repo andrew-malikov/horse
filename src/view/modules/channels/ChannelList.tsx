@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { type DragEvent, useId, useMemo, useRef, useState } from "react";
 
+import { type Deck, recent } from "../conversations/deck";
 import type { Category, ListedChannel } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
@@ -48,6 +49,7 @@ const channelDrag = "application/x-horse-channel";
 const mentionLabel = (count: number) => `${count} unread ${count === 1 ? "mention" : "mentions"}`;
 
 type ChannelSelection = {
+  select: (id: string) => void;
   ids: string[] | null;
   busy: boolean;
   actions: MenuAction[];
@@ -56,23 +58,36 @@ type ChannelSelection = {
 
 export function ChannelList({
   setChannelMuted,
-  query,
-  setQuery,
+  deck,
 }: Pick<Backend, "setChannelMuted"> & {
-  query: string;
-  setQuery: (query: string) => void;
+  deck: Deck;
 }) {
+  const { layout } = deck;
+  const recentOnly = deck.space === recent.id;
+  const [query, update] = useState(layout.query);
+  const setQuery = (value: string) => {
+    layout.filter(value);
+    update(value);
+  };
   const activeId = AppActor.useSelector((s) =>
     s.context.page?.kind === "channel" ? s.context.page.id : undefined,
   );
   const { selection, select, toggleItem } = useSelection(activeId);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const unmuted = AppActor.useSelector((s) => s.context.settings.unmutedChannelsOnly);
+  const unmuted = AppActor.useSelector(
+    (s) => !recentOnly && s.context.settings.unmutedChannelsOnly,
+  );
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsedChannelCategories);
   const source = AppActor.useSelector((s) => s.context.channels);
   const order = AppActor.useSelector((s) => s.context.settings.channelOrder);
-  const categories = useMemo(() => source && arrangeChannels(source, order), [source, order]);
+  const categories = useMemo(
+    () =>
+      recentOnly
+        ? [{ name: recent.name, channels: deck.recentList }]
+        : source && arrangeChannels(source, order),
+    [recentOnly, deck.recentList, source, order],
+  );
   const [pane, setPane] = useState<HTMLElement | null>(null);
   const [detailsId, setDetailsId] = useState<string>();
   const details =
@@ -102,6 +117,7 @@ export function ChannelList({
   }
 
   const picking: ChannelSelection = {
+    select: deck.select,
     ids: selection,
     actions: selection
       ? [
@@ -136,19 +152,19 @@ export function ChannelList({
   return (
     <nav
       ref={setPane}
-      aria-label="Channels"
+      aria-label={recentOnly ? "Recent" : "Channels"}
       className="flex min-h-0 flex-1 flex-col [contain:paint]"
     >
-      <div className="mx-2 mt-1 mb-2 flex items-center gap-1">
+      <div className="mx-2 my-2 flex flex-wrap items-center gap-1 [&>div]:min-w-[min(100%,7rem)]">
         <div className="relative min-w-0 flex-1">
           <Search
             aria-hidden="true"
-            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 size-4"
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 @max-[12rem]:hidden -translate-y-1/2 size-4"
           />
           <Input
             ref={input}
             aria-label="Filter channels"
-            placeholder="Filter channels"
+            placeholder="Find channel"
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -157,7 +173,7 @@ export function ChannelList({
                 setQuery("");
               }
             }}
-            className="px-8"
+            className="px-8 @max-[12rem]:pl-2"
           />
           {query && (
             <Button
@@ -175,18 +191,20 @@ export function ChannelList({
             </Button>
           )}
         </div>
-        <Button
-          variant={unmuted ? "secondary" : "ghost"}
-          size="icon-sm"
-          aria-pressed={unmuted}
-          aria-label="Unmuted channels only"
-          title={unmuted ? "Show all channels" : "Show unmuted channels only"}
-          onClick={() =>
-            send({ type: "preferences", preferences: { unmutedChannelsOnly: !unmuted } })
-          }
-        >
-          <Bell />
-        </Button>
+        {!recentOnly && (
+          <Button
+            variant={unmuted ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-pressed={unmuted}
+            aria-label="Unmuted channels only"
+            title={unmuted ? "Show all channels" : "Show unmuted channels only"}
+            onClick={() =>
+              send({ type: "preferences", preferences: { unmutedChannelsOnly: !unmuted } })
+            }
+          >
+            <Bell />
+          </Button>
+        )}
         {!selection && (
           <Button
             variant="ghost"
@@ -203,7 +221,7 @@ export function ChannelList({
         )}
       </div>
       {selection && (
-        <div className="flex items-center gap-1 px-2 pb-2">
+        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <Button size="xs" variant="ghost" disabled={busy} onClick={() => select(null)}>
             Cancel
           </Button>
@@ -229,14 +247,22 @@ export function ChannelList({
           Couldn’t update the remaining channels. Try again.
         </p>
       )}
-      <div className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div
+        className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+        ref={(node) => {
+          if (node) node.scrollTop = layout.top;
+        }}
+        onScroll={(event) => {
+          layout.scrollList(event.currentTarget.scrollTop);
+        }}
+      >
         {shown?.map((category, index) => (
           <ChannelCategory
             key={category.name}
             category={category}
             picking={picking}
-            filtering={filtering}
-            searching={!!term}
+            filtering={filtering || recentOnly}
+            searching={!!term || recentOnly}
             onDetails={setDetailsId}
             moveCategory={(name, gap) => {
               const names = shown.map((c) => c.name);
@@ -430,7 +456,6 @@ function ChannelRow({
   const active = AppActor.useSelector(
     ({ context: { page } }) => page?.kind === "channel" && page.id === channel.id,
   );
-  const { send } = AppActor.useActorRef();
   const { name, mentions, muted } = channel;
   const checked = picking.ids?.includes(channel.id);
   const Mark = checked ? SquareCheck : Square;
@@ -451,22 +476,25 @@ function ChannelRow({
         isActive={checked ?? active}
         aria-pressed={checked}
         disabled={picking.busy}
+        title={name}
         aria-label={name}
         aria-describedby={hasStatus ? id : undefined}
         aria-current={active}
         onClick={(event) =>
           picking.ids || event.shiftKey
             ? picking.toggle(channel.id, event.shiftKey)
-            : send({ type: "selectChannel", channelId: channel.id })
+            : picking.select(channel.id)
         }
         className={cn(
-          "h-8 gap-2 rounded-lg pl-3",
+          "h-10 gap-2 rounded-lg pl-3 @max-[12rem]:pl-1 @max-[12rem]:gap-1 data-[active=true]:shadow-[inset_2px_0_var(--tone)]",
           muted && mentions === 0 && "text-muted-foreground",
           (mentions > 0 || unread) && "font-semibold data-[active=true]:font-semibold",
         )}
       >
         {picking.ids && <Mark aria-hidden="true" />}
-        <ChannelAvatar channel={channel} />
+        <span className="contents @max-[12rem]:hidden">
+          <ChannelAvatar channel={channel} />
+        </span>
         <span className="truncate">{name}</span>
         {channel.customStatus && (
           <AuthorStatus key={channel.customStatus.until} status={channel.customStatus} />

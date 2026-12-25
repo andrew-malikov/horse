@@ -85,13 +85,14 @@ Feature: Organize threads in spaces
     When I reply "Investigating"
     Then I see the message "Investigating"
     When I open the channel "alice"
-    And I show the "Spaces" list
-    Then the "Recent channels" space lists "ci-bot"
-    When I click "Select"
+    And I show the "Recent" list
+    Then the "Recent" space lists "ci-bot"
+    When I show the "Guest" list
+    And I click "Select"
     And I select "Thread list on the right" in Spaces
-    Then the "Recent channels" space lists "ci-bot"
-    When I click "Cancel"
-    And I open "ci-bot" from the "Recent channels" space
+    And I click "Cancel"
+    And I show the "Recent" list
+    And I open "ci-bot" from the "Recent" space
     Then I see the message "Nightly build failed"
 
   Scenario: Renaming a space
@@ -111,9 +112,9 @@ Feature: Organize threads in spaces
     Given the app is open without providers
     Then I can edit channel rules without AI controls
 
-  Scenario: A collapsed space hides its threads but keeps counting them
+  Scenario: An inactive space still reports its thread counts
     Given the app is open
-    When I collapse the "Guest" space
+    When I show the "Imbox" list
     Then I do not see the thread "Thread list on the right"
     And the "Guest" space shows "2+" items
     And the "Guest" space has 2 unread threads
@@ -127,7 +128,8 @@ Feature: Organize threads in spaces
 
   Scenario: Retrying a failed first page with empty spaces hidden
     Given the first Guest request fails with empty spaces hidden
-    When I click "Couldn’t load threads. Retry"
+    When I show the "Guest" list
+    And I click "Couldn’t load threads. Retry"
     Then the "Guest" space lists the thread "Thread list on the right"
 
   Scenario: Hidden destinations stay available in Move and rules
@@ -155,11 +157,11 @@ Feature: Organize threads in spaces
   Scenario: Rearranging spaces survives a reload
     Given the app is open
     When I drag the space "Guest" onto "Imbox"
-    Then the space "Guest" appears above "Imbox"
+    Then the space "Guest" appears before "Imbox"
     When I reload the app
-    Then the space "Guest" appears above "Imbox"
+    Then the space "Guest" appears before "Imbox"
     When I move the space "Guest" down
-    Then the space "Imbox" appears above "Guest"
+    Then the space "Imbox" appears before "Guest"
 
   Scenario: Pausing AI routing keeps the space and model choices
     Given the app is open

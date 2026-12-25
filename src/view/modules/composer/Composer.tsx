@@ -46,7 +46,6 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "../messages/Avatar";
 import { ComposerSuggestions, suggestionAnchorClass } from "./ComposerSuggestions";
 import { ComposerTools, DeliveryOptions } from "./ComposerTools";
-import { MeetingSuggestions } from "../meetings/Meeting";
 import { usePostAction } from "../messages/MessageActions";
 import { emptyDraft, useDraft, type ReplyDraft, type UpdateDraft } from "./useDraft";
 import { ThreadEditor, PreparedDraft, $appendDraft } from "./PreparedDraft";
@@ -62,7 +61,6 @@ type ComposerProps = {
   canSchedule?: boolean;
   threadReply?: boolean;
   users: FindUsers;
-  showMeeting?: boolean;
   allowFiles?: boolean;
   formattingAbove?: boolean;
   onSend: (
@@ -102,7 +100,6 @@ export function Composer({ id, ...props }: ComposerProps) {
       placeholder={props.placeholder}
       disabled={props.disabled}
       users={props.users}
-      showMeeting={props.showMeeting}
       allowFiles={props.allowFiles}
       formattingAbove={props.formattingAbove}
       reply={{
@@ -138,12 +135,10 @@ export function EditComposer({
   edit,
   disabled,
   users,
-  showMeeting,
 }: {
   edit: MessageEdit;
   disabled: boolean;
   users: FindUsers;
-  showMeeting?: boolean;
 }) {
   const { pending, error, run } = usePostAction();
   return (
@@ -152,7 +147,6 @@ export function EditComposer({
       placeholder="Edit message…"
       disabled={disabled || pending}
       users={users}
-      showMeeting={showMeeting}
       edit={{
         ...edit,
         pending,
@@ -306,7 +300,7 @@ function useSubmission({ reply, edit, disabled }: MessageInputProps) {
 
 type MessageInputProps = Pick<
   ComposerProps,
-  "label" | "placeholder" | "disabled" | "users" | "showMeeting" | "allowFiles" | "formattingAbove"
+  "label" | "placeholder" | "disabled" | "users" | "allowFiles" | "formattingAbove"
 > &
   ({ reply: ReplyInput; edit?: undefined } | { edit: EditInput; reply?: undefined });
 
@@ -316,7 +310,6 @@ function MessageInput(props: MessageInputProps) {
     placeholder,
     disabled,
     users,
-    showMeeting,
     allowFiles = true,
     formattingAbove,
     reply,
@@ -368,7 +361,6 @@ function MessageInput(props: MessageInputProps) {
         }
         className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs"
       >
-        {showMeeting && <MeetingSuggestions />}
         {edit && <EditBanner edit={edit} />}
         <div ref={setSuggestionSlot} />
         {reply && files.length > 0 && (

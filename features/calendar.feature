@@ -1,9 +1,10 @@
 Feature: Calendar
 
-  Scenario: Schedule a meeting from Meetings without an active call
+  Scenario: Schedule a meeting from today’s timeline without an active call
     Given the app is open
-    When I show the "Meetings" list
-    And I click "Schedule a meeting"
+    When I show the "Calendar" list
+    And I click "Today's timeline"
+    And I schedule from today's timeline
     Then the scheduling popover focuses the title
     When I schedule "Design review" with "Alice Liddell"
     Then the Meetings sidebar confirms the scheduled time
@@ -11,7 +12,8 @@ Feature: Calendar
   Scenario: Review a meeting and choose a free slot today
     Given the app is open
     And "Release planning" is on today's calendar
-    When I show the "Meetings" list
+    When I show the "Calendar" list
+    And I click "Today's timeline"
     And I open "Release planning" on today's timeline
     Then I can join "Release planning" from its details
     When I choose "11:15" on today's timeline with the keyboard

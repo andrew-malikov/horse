@@ -197,6 +197,7 @@ export function Calendar({
     return workWeek && weekend(today) ? monday(today) : today;
   });
   const [selected, setSelected] = useState<string>();
+  const [timeline, setTimeline] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const selectedItem = useRef<HTMLElement>(null);
   const first = monday(new Date(date.getFullYear(), date.getMonth(), 1));
@@ -374,67 +375,79 @@ export function Calendar({
       {sidebar &&
         createPortal(
           <>
-            <div className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <nav aria-label="Monthly calendar" className="shrink-0 px-4 pt-2 pb-4">
-                <div className="mb-2 flex items-center justify-between text-sm font-semibold">
-                  {month.format(date)}
-                  <Navigation unit="month" move={moveMonth} />
-                </div>
-                <div className="grid grid-cols-7 gap-y-1 text-center text-xs tabular-nums">
-                  {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((label) => (
-                    <span key={label} className="text-muted-foreground mb-1">
-                      {label}
-                    </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={timeline}
+              onClick={() => setTimeline(!timeline)}
+            >
+              {timeline ? "Monthly calendar" : "Today's timeline"}
+            </Button>
+            {timeline ? (
+              <TodayCalendar backend={backend} />
+            ) : (
+              <div className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto">
+                <nav aria-label="Monthly calendar" className="shrink-0 px-4 pt-2 pb-4">
+                  <div className="mb-2 flex items-center justify-between text-sm font-semibold">
+                    {month.format(date)}
+                    <Navigation unit="month" move={moveMonth} />
+                  </div>
+                  <div className="grid grid-cols-7 gap-y-1 text-center text-xs tabular-nums">
+                    {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((label) => (
+                      <span key={label} className="text-muted-foreground mb-1">
+                        {label}
+                      </span>
+                    ))}
+                    {Array.from({ length: 42 }, (_, index) => {
+                      const day = dayOf(first, index);
+                      const count = eventsOn(active, day).length;
+                      return (
+                        <button
+                          key={+day}
+                          aria-label={fullDay.format(day)}
+                          aria-pressed={+day === +date}
+                          aria-current={+day === +today ? "date" : undefined}
+                          className={cn(
+                            "hover:bg-sidebar-accent aria-pressed:bg-primary aria-pressed:text-primary-foreground relative mx-auto size-8 rounded-full",
+                            day.getMonth() !== date.getMonth() && "text-muted-foreground",
+                            +day === +today && "ring-ring ring-1 ring-inset",
+                          )}
+                          onClick={() => select(day)}
+                        >
+                          {day.getDate()}
+                          {count > 0 && (
+                            <span className="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </nav>
+                <section key={+date} aria-label="Daily agenda" className="shrink-0 p-3 text-sm">
+                  <h3 className="px-1 pt-1 pb-3 font-semibold">{fullDay.format(date)}</h3>
+                  {!result && (
+                    <p role="status" className="text-muted-foreground px-1">
+                      Loading meetings…
+                    </p>
+                  )}
+                  {result && !result.error && !agenda.length && (
+                    <p className="text-muted-foreground px-1">No meetings</p>
+                  )}
+                  {agenda.map((event) => (
+                    <article
+                      key={event.id}
+                      ref={selected === event.id ? selectedItem : undefined}
+                      className={cn(
+                        "mb-2 rounded-lg p-2",
+                        selected === event.id && "bg-sidebar-accent",
+                      )}
+                    >
+                      <AgendaItem event={event} details={backend.calendarDetails} />
+                    </article>
                   ))}
-                  {Array.from({ length: 42 }, (_, index) => {
-                    const day = dayOf(first, index);
-                    const count = eventsOn(active, day).length;
-                    return (
-                      <button
-                        key={+day}
-                        aria-label={fullDay.format(day)}
-                        aria-pressed={+day === +date}
-                        aria-current={+day === +today ? "date" : undefined}
-                        className={cn(
-                          "hover:bg-sidebar-accent aria-pressed:bg-primary aria-pressed:text-primary-foreground relative mx-auto size-8 rounded-full",
-                          day.getMonth() !== date.getMonth() && "text-muted-foreground",
-                          +day === +today && "ring-ring ring-1 ring-inset",
-                        )}
-                        onClick={() => select(day)}
-                      >
-                        {day.getDate()}
-                        {count > 0 && (
-                          <span className="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </nav>
-              <section key={+date} aria-label="Daily agenda" className="shrink-0 p-3 text-sm">
-                <h3 className="px-1 pt-1 pb-3 font-semibold">{fullDay.format(date)}</h3>
-                {!result && (
-                  <p role="status" className="text-muted-foreground px-1">
-                    Loading meetings…
-                  </p>
-                )}
-                {result && !result.error && !agenda.length && (
-                  <p className="text-muted-foreground px-1">No meetings</p>
-                )}
-                {agenda.map((event) => (
-                  <article
-                    key={event.id}
-                    ref={selected === event.id ? selectedItem : undefined}
-                    className={cn(
-                      "mb-2 rounded-lg p-2",
-                      selected === event.id && "bg-sidebar-accent",
-                    )}
-                  >
-                    <AgendaItem event={event} details={backend.calendarDetails} />
-                  </article>
-                ))}
-              </section>
-            </div>
+                </section>
+              </div>
+            )}
             <CalendarMeetings resizable />
           </>,
           sidebar,

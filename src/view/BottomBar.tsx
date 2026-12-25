@@ -5,7 +5,15 @@ import { Button } from "./components/ui/button";
 import { SidebarTrigger } from "./components/ui/sidebar";
 import { MeetingPipToggle } from "./modules/meetings/Meeting";
 
-export function BottomBar({ sidebar, onSettings }: { sidebar: boolean; onSettings: () => void }) {
+export function BottomBar({
+  sidebar,
+  children,
+  onSettings,
+}: {
+  sidebar: boolean;
+  children?: React.ReactNode;
+  onSettings: () => void;
+}) {
   return (
     <footer className="bg-background text-muted-foreground flex h-8 shrink-0 items-center gap-0.5 px-2 select-none">
       <Button
@@ -20,6 +28,7 @@ export function BottomBar({ sidebar, onSettings }: { sidebar: boolean; onSetting
       </Button>
       <ConnectionStatus />
       <div className="flex-1" />
+      {children}
       <MeetingPipToggle />
       {sidebar && (
         <>

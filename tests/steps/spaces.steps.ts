@@ -39,32 +39,31 @@ Then("the thread {string} previews {string}", async ({ page }, root: string, pre
 });
 
 When("I open {string} from the {string} space", async ({ page }, channel, name) => {
-  await space(page, name).getByRole("button", { name: channel, exact: true }).click();
+  await page
+    .getByRole("navigation", { name })
+    .getByRole("button", { name: channel, exact: true })
+    .click();
 });
 
 Then(
   "the {string} space lists the thread {string}",
   async ({ page }, name: string, text: string) => {
-    await expect(space(page, name).getByRole("button", { name: text })).toBeVisible();
+    await page.getByRole("radio", { name, exact: true }).click();
+    await expect(threadButton(page, text)).toBeVisible();
   },
 );
 
 Then(
   "the {string} space does not list the thread {string}",
   async ({ page }, name: string, text: string) => {
-    await expect(space(page, name).getByRole("button", { name: text })).toHaveCount(0);
+    await page.getByRole("radio", { name, exact: true }).click();
+    await expect(threadButton(page, text)).toHaveCount(0);
   },
 );
 
-When("I collapse the {string} space", async ({ page }, name: string) => {
-  await space(page, name).getByRole("button", { expanded: true }).click();
-});
-
 Then("the {string} space shows {string} items", async ({ page }, name: string, count: string) => {
   const label = count.endsWith("+") ? " or more items" : " total";
-  const header = space(page, name).getByRole("button", {
-    name: `${name} ${count.replace(/\+$/, "")}${label}`,
-  });
+  const header = page.getByRole("radio", { name, exact: true });
   await expect(header).toContainText(`${count}${label}`);
 });
 
@@ -122,7 +121,9 @@ When("I hide the {string} space", async ({ page }, name: string) => {
 });
 
 Then("the {string} space lists {string}", async ({ page }, name: string, text: string) => {
-  await expect(space(page, name).getByRole("button", { name: text, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name }).getByRole("button", { name: text, exact: true }),
+  ).toBeVisible();
 });
 
 Then("I see the space {string}", async ({ page }, name: string) => {
@@ -200,21 +201,20 @@ Then("rule 1 takes priority for {string}", async ({ page }, channel: string) => 
 });
 
 When("I drag the space {string} onto {string}", async ({ page }, from: string, to: string) => {
-  const header = (name: string) =>
-    space(page, name).getByRole("button", { name: new RegExp(name + " [0-9]") });
+  const header = (name: string) => page.getByRole("radio", { name, exact: true });
   await header(from).dragTo(header(to));
 });
 
 Then(
-  "the space {string} appears above {string}",
+  "the space {string} appears before {string}",
   async ({ page }, first: string, second: string) => {
     await expect(space(page, first)).toBeVisible();
     await expect(space(page, second)).toBeVisible();
     await expect
       .poll(
         async () =>
-          (await space(page, first).boundingBox())!.y <
-          (await space(page, second).boundingBox())!.y,
+          (await space(page, first).boundingBox())!.x <
+          (await space(page, second).boundingBox())!.x,
       )
       .toBe(true);
   },

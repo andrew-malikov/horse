@@ -157,7 +157,7 @@ Then("{string} appears in the weekly grid", async ({ page }, title: string) => {
 });
 
 When("the window regains focus", async ({ page }) => {
-  await page.getByRole("radio", { name: "Calendar" }).waitFor();
+  await page.getByRole("button", { name: "Calendar", exact: true }).waitFor();
   await page.evaluate(() => {
     window.dispatchEvent(new Event("focus"));
   });
@@ -304,11 +304,18 @@ Then("the calendar remembers the size of pending meetings", async ({ page }) => 
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 60);
   await page.mouse.up();
   await expect.poll(height).toBe(initial - 60);
-  await page.getByRole("radio", { name: "Channels" }).click();
-  await page.getByRole("radio", { name: "Calendar" }).click();
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
   await expect.poll(height).toBe(initial - 60);
   await divider.press("ArrowUp");
   await expect.poll(height).toBe(initial - 36);
   await divider.dblclick();
   await expect.poll(height).toBe(initial);
+});
+
+When("I schedule from today's timeline", async ({ page }) => {
+  await page
+    .getByRole("region", { name: "Today's calendar" })
+    .getByRole("button", { name: "Schedule a meeting" })
+    .click();
 });

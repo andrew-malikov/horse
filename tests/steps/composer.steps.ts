@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { editBox, message, messageRow, open, threadSheet } from "./chat";
+import { activePane, editBox, message, messageRow, open, threadSheet } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
@@ -14,11 +14,11 @@ const png = Buffer.from(
 const delayedReply = new WeakMap<Page, () => void>();
 
 When("I draft the reply {string}", async ({ page }, text: string) => {
-  await page.getByRole("textbox", { name: "Reply" }).fill(text);
+  await activePane(page).getByRole("textbox", { name: "Reply" }).fill(text);
 });
 
 When("I select the whole reply with Ctrl+A and type {string}", async ({ page }, text: string) => {
-  await page.getByRole("textbox", { name: "Reply" }).press("Control+a");
+  await activePane(page).getByRole("textbox", { name: "Reply" }).press("Control+a");
   await page.keyboard.insertText(text);
 });
 
@@ -39,7 +39,7 @@ Given("the first reply is delayed", ({ page }) => {
 When("the delayed reply fails", async ({ page }) => {
   await expect.poll(() => delayedReply.has(page)).toBe(true);
   delayedReply.get(page)!();
-  await expect(page.getByRole("textbox", { name: "Reply" })).toBeEditable();
+  await expect(activePane(page).getByRole("textbox", { name: "Reply" })).toBeEditable();
 });
 
 Then("the composer has no send error", async ({ page }) => {
@@ -90,14 +90,14 @@ Given("Mattermost supports scheduling", ({ page }) => {
 });
 
 When("I complete {string} in a reply", async ({ page }, handle: string) => {
-  const reply = page.getByRole("textbox", { name: "Reply" });
+  const reply = activePane(page).getByRole("textbox", { name: "Reply" });
   await reply.pressSequentially(handle);
   await page.getByRole("option", { name: "Release rotation" }).click();
   await reply.press("Enter");
 });
 
 When("I mention {string} in a reply", async ({ page }, name: string) => {
-  const reply = page.getByRole("textbox", { name: "Reply" });
+  const reply = activePane(page).getByRole("textbox", { name: "Reply" });
   await reply.pressSequentially("@" + name.slice(0, 2));
   await page.getByRole("option", { name }).click();
   await reply.press("Enter");
@@ -119,25 +119,27 @@ Then("Drafts is empty", async ({ page }) => {
 When("I paste the text {string} into the reply", async ({ page }, text: string) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate((value) => navigator.clipboard.writeText(value), text);
-  await page.getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+v");
+  await activePane(page).getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+v");
 });
 
 When(
   /^I (paste|drop) the file "([^"]+)" into the reply$/,
   async ({ page }, action: string, name: string) => {
-    await page.getByRole("textbox", { name: "Reply" }).evaluate(
-      (element, payload) => {
-        const data = new DataTransfer();
-        data.items.add(new File(["content"], payload.name, { type: "text/plain" }));
-        const init = { bubbles: true, cancelable: true };
-        element.dispatchEvent(
-          payload.action === "paste"
-            ? new ClipboardEvent("paste", { ...init, clipboardData: data })
-            : new DragEvent("drop", { ...init, dataTransfer: data }),
-        );
-      },
-      { action, name },
-    );
+    await activePane(page)
+      .getByRole("textbox", { name: "Reply" })
+      .evaluate(
+        (element, payload) => {
+          const data = new DataTransfer();
+          data.items.add(new File(["content"], payload.name, { type: "text/plain" }));
+          const init = { bubbles: true, cancelable: true };
+          element.dispatchEvent(
+            payload.action === "paste"
+              ? new ClipboardEvent("paste", { ...init, clipboardData: data })
+              : new DragEvent("drop", { ...init, dataTransfer: data }),
+          );
+        },
+        { action, name },
+      );
     await expect(page.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
   },
 );
@@ -150,7 +152,7 @@ When("I paste a screenshot into the reply", async ({ page }) => {
     },
     [...png],
   );
-  await page.getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+v");
+  await activePane(page).getByRole("textbox", { name: "Reply" }).press("ControlOrMeta+v");
 });
 
 When("I attach the image {string}", async ({ page }, name: string) => {
@@ -175,11 +177,11 @@ Then("the reply box shows the image {string}", async ({ page }, name: string) =>
 });
 
 When("I send the reply", async ({ page }) => {
-  await page.getByRole("textbox", { name: "Reply" }).press("Enter");
+  await activePane(page).getByRole("textbox", { name: "Reply" }).press("Enter");
 });
 
 When("I make {string} bold in the reply box", async ({ page }, text: string) => {
-  const draft = page.getByRole("textbox", { name: "Reply" });
+  const draft = activePane(page).getByRole("textbox", { name: "Reply" });
   await draft.fill(text);
   await draft.press("Home");
   await draft.press("Shift+End");
@@ -189,7 +191,7 @@ When("I make {string} bold in the reply box", async ({ page }, text: string) => 
 });
 
 When("I add the emoji {string} at the end of the reply", async ({ page }, emoji: string) => {
-  const draft = page.getByRole("textbox", { name: "Reply" });
+  const draft = activePane(page).getByRole("textbox", { name: "Reply" });
   await draft.press("End");
   await draft.press("Space");
   await page.getByRole("button", { name: "Pick emoji" }).click();
@@ -216,16 +218,16 @@ Then("I see the send error {string}", async ({ page }, error: string) => {
 });
 
 Then("the reply draft is empty", async ({ page }) => {
-  await expect(page.getByRole("textbox", { name: "Reply" })).toHaveText("");
+  await expect(activePane(page).getByRole("textbox", { name: "Reply" })).toHaveText("");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 });
 
 Then("the reply draft contains {string}", async ({ page }, text: string) => {
-  await expect(page.getByRole("textbox", { name: "Reply" })).toHaveText(text);
+  await expect(activePane(page).getByRole("textbox", { name: "Reply" })).toHaveText(text);
 });
 
 When("I schedule the reply {string}", async ({ page }, text: string) => {
-  await page.getByRole("textbox", { name: "Reply" }).fill(text);
+  await activePane(page).getByRole("textbox", { name: "Reply" }).fill(text);
   await page.getByRole("button", { name: "Send later" }).click();
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: text })).toHaveCount(0);
@@ -246,7 +248,7 @@ Then("the conversation does not show the image {string}", async ({ page }, name:
 When(
   "I type {string} in a reply and pick {string}",
   async ({ page }, typed: string, name: string) => {
-    const reply = page.getByRole("textbox", { name: "Reply" });
+    const reply = activePane(page).getByRole("textbox", { name: "Reply" });
     await reply.pressSequentially(typed);
     await expect(
       page
@@ -259,7 +261,7 @@ When(
 );
 
 When("I open the emoji picker and type {string} in the reply", async ({ page }, text: string) => {
-  const reply = page.getByRole("textbox", { name: "Reply" });
+  const reply = activePane(page).getByRole("textbox", { name: "Reply" });
   await page.getByRole("button", { name: "Pick emoji" }).click();
   const picker = page.getByRole("listbox", { name: "Emoji" });
   await expect(picker).toBeVisible();
@@ -325,7 +327,7 @@ Then("I can cancel the scheduled reply {string}", async ({ page }, text: string)
 });
 
 When("I complete the channel in {string} with Enter", async ({ page }, text: string) => {
-  const reply = page.getByRole("textbox", { name: "Reply" });
+  const reply = activePane(page).getByRole("textbox", { name: "Reply" });
   await reply.pressSequentially(text);
   await expect(page.getByRole("option", { name: /~design-team/ })).toBeVisible();
   await reply.press("Enter");

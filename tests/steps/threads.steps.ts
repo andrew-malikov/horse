@@ -1,7 +1,7 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { messageMenu, messageRow, open, space, threadButton, threadSheet } from "./chat";
+import { activePane, messageMenu, messageRow, open, threadButton, threadSheet } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
@@ -49,31 +49,39 @@ When("I open the thread {string}", async ({ page }, text: string) => {
 });
 
 When("I reply {string}", async ({ page }, text: string) => {
-  await page.getByRole("textbox", { name: "Reply" }).fill(text);
-  await page.getByRole("textbox", { name: "Reply" }).press("Enter");
+  const reply = activePane(page).getByRole("textbox", { name: "Reply" });
+  await reply.fill(text);
+  await reply.press("Enter");
 });
 
 Then("there is no new messages divider", async ({ page }) => {
-  await expect(page.getByRole("separator", { name: "New messages" })).toHaveCount(0);
+  await expect(activePane(page).getByRole("separator", { name: "New messages" })).toHaveCount(0);
 });
 
 Then(
   "the thread header shows {string} and {string}",
   async ({ page }, name: string, count: string) => {
-    const header = page.locator("main > header");
+    const header = activePane(page).locator(":scope > header");
     await expect(header.getByText(name, { exact: true })).toBeVisible();
     await expect(header.getByText(count, { exact: true })).toBeVisible();
   },
 );
 
+async function threadAction(page: Page, name: string) {
+  const header = activePane(page).locator(":scope > header");
+  const button = header.getByRole("button", { name, exact: true });
+  if (await button.isVisible()) return button;
+  await header.getByRole("button", { name: /^Manage / }).click();
+  return page.getByRole("menuitem", { name, exact: true });
+}
+
 When("I click the thread header button {string}", async ({ page }, name: string) => {
-  await page.locator("main > header").getByRole("button", { name, exact: true }).click();
+  await (await threadAction(page, name)).click();
 });
 
 Then("the thread header has an {string} button", async ({ page }, name: string) => {
-  await expect(
-    page.locator("main > header").getByRole("button", { name, exact: true }),
-  ).toBeVisible();
+  await expect(await threadAction(page, name)).toBeVisible();
+  if (await page.getByRole("menu").isVisible()) await page.keyboard.press("Escape");
 });
 
 When("I start a thread from the message menu on {string}", async ({ page }, text: string) => {
@@ -90,7 +98,8 @@ Then("I do not see the thread {string}", async ({ page }, text: string) => {
 });
 
 When("I show more threads in the {string} space", async ({ page }, name: string) => {
-  await space(page, name).getByRole("button", { name: "More threads" }).click();
+  await page.getByRole("radio", { name, exact: true }).click();
+  await page.getByRole("button", { name: "More threads" }).click();
 });
 
 When("I dismiss the emoji picker with Escape", async ({ page }) => {

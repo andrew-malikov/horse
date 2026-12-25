@@ -153,8 +153,8 @@ Then("I can scroll back to the agenda and compare both emails", async ({ page })
 });
 
 Then("the work email mode is unavailable", async ({ page }) => {
-  await expect(page.getByRole("radio", { name: "Calendar" })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Email" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Calendar", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Emails", exact: true })).toBeDisabled();
 });
 
 When("Exchange returns 502 on the next inbox load", async ({ page }) => {

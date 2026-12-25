@@ -15,9 +15,8 @@ import { useEvents } from "./useEvents";
 
 export function TodayMeetings({
   account,
-  hidden,
   calendarEvents,
-}: Pick<Backend, "calendarEvents"> & { account: string; hidden: boolean }) {
+}: Pick<Backend, "calendarEvents"> & { account: string }) {
   const { result, now } = useEvents(calendarEvents);
   const { send } = AppActor.useActorRef();
   const previous = useRef<typeof result>(undefined);
@@ -29,7 +28,7 @@ export function TodayMeetings({
     for (const event of newlyScheduled(last, result.events))
       send({ type: "meetingScheduled", event });
   }, [result, send]);
-  if (hidden || !result || (result.error && !result.events.length)) return null;
+  if (!result || (result.error && !result.events.length)) return null;
   const events = eventsOn(result.events, now).filter((event) => !event.cancelled);
   return (
     <MeetingBadge
@@ -81,7 +80,8 @@ function MeetingBadge({
           title="Today's meetings"
         >
           <CalendarDays />
-          {count} {count === 1 ? "meeting" : "meetings"}
+          {count}{" "}
+          <span className="@max-[40rem]:sr-only">{count === 1 ? "meeting" : "meetings"}</span>
           {unread && (
             <span className="bg-blue-500 ring-background absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2">
               <span className="sr-only">New meetings today</span>

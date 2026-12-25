@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { open } from "./chat";
+import { open, activePane } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
@@ -84,7 +84,8 @@ Then("the Mattermost server is {string}", async ({ page }, server: string) => {
 });
 
 When("I click {string}", async ({ page }, name: string) => {
-  await page.getByRole("button", { name }).click();
+  const scope = name === "Jump to first unread" ? activePane(page) : page;
+  await scope.getByRole("button", { name }).click();
 });
 
 When("I turn on debug logging", async ({ page }) => {

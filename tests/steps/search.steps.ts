@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { open } from "./chat";
+import { activePane, open } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
@@ -117,7 +117,9 @@ When(
 );
 
 Then("the conversation is titled {string}", async ({ page }, title: string) => {
-  await expect(page.locator("main > header").getByText(title, { exact: true })).toBeVisible();
+  await expect(
+    activePane(page).locator(":scope > header").getByText(title, { exact: true }),
+  ).toBeVisible();
 });
 
 When("I refine a search while its first request is still running", async ({ page }) => {

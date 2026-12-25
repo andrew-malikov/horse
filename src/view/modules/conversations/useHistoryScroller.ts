@@ -1,7 +1,17 @@
 import type { ChatDestination, Message } from "@domain/thread";
-import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import {
+  createContext,
+  useContext,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type RefObject,
+} from "react";
 
 import { AppActor } from "@view/app-machine";
+import type { Anchor } from "@view/inbox";
+
+export const ReadingPositions = createContext<Map<string, Anchor | null> | null>(null);
 
 // Resizing the composer changes the history viewport. Restoring a position can
 // also update React state. Keep both writes out of the resize delivery cycle.
@@ -91,13 +101,22 @@ export function useReadingPosition(
   active: boolean,
 ) {
   const actor = AppActor.useActorRef();
+  const positions = useContext(ReadingPositions);
   const ready =
     !!messages && (link?.kind !== "thread" || messages.some((m) => m.id === link.messageId));
   useLayoutEffect(() => {
     const list = scroller.current;
-    if (!active || !list || !ready) return;
+    if (!list || !ready) return;
     const page = actor.getSnapshot().context.page;
-    if (page?.kind !== "channel" && page?.kind !== "thread") return;
+    const visit =
+      active && page?.id === id && (page.kind === "channel" || page.kind === "thread")
+        ? page
+        : undefined;
+    let mounted = true;
+    const record = (anchor: Anchor | null) => {
+      positions?.set(id, anchor);
+      if (mounted && active) actor.send({ type: "position", id, anchor });
+    };
     const find = (messageId: string) =>
       list.querySelector<HTMLElement>(
         `[data-message-id="${CSS.escape(messageId)}"], [data-message-ids~="${CSS.escape(messageId)}"]`,
@@ -105,24 +124,22 @@ export function useReadingPosition(
     const remember = () => {
       if (!list.clientHeight) return;
       if (list.scrollTop >= -1) {
-        actor.send({ type: "position", id, anchor: null });
+        record(null);
         return;
       }
       const top = list.getBoundingClientRect().top;
       for (const item of list.querySelectorAll<HTMLElement>("[data-message-id]")) {
         const bounds = item.getBoundingClientRect();
         if (bounds.bottom <= top) continue;
-        actor.send({
-          type: "position",
-          id,
-          anchor: { messageId: item.dataset.messageId!, offset: bounds.top - top },
-        });
+        const messageId = item.dataset.messageId!;
+        const at = actor.getSnapshot().context.messages[id]?.find((m) => m.id === messageId)?.at;
+        record({ messageId, offset: bounds.top - top, at });
         break;
       }
     };
-    const anchor = page.anchor;
+    const anchor = visit?.anchor !== undefined || visit?.link ? visit.anchor : positions?.get(id);
     const saved = anchor && find(anchor.messageId);
-    const target = link?.kind === "thread" && find(link.messageId);
+    const target = active && link?.kind === "thread" && find(link.messageId);
     // Draft loading can temporarily shrink the bottom padding so the saved
     // offset is unreachable. Restore it as the editor settles, until the reader moves.
     let restoredTop: number;
@@ -174,10 +191,12 @@ export function useReadingPosition(
     list.addEventListener("scrollend", remember);
     list.addEventListener("click", remember, true);
     return () => {
+      mounted = false;
+      remember();
       stopRestoring?.();
       list.removeEventListener("scroll", onScroll);
       list.removeEventListener("scrollend", remember);
       list.removeEventListener("click", remember, true);
     };
-  }, [active, actor, id, link, ready, scroller]);
+  }, [active, actor, id, link, ready, scroller, positions]);
 }
