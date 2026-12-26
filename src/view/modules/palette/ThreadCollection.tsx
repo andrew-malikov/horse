@@ -119,7 +119,8 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
   const activeId = AppActor.useSelector(({ context: { page } }) =>
     page?.kind === "thread" || (drafts && page?.kind === "channel") ? page.id : undefined,
   );
-  const { selection, select, toggleItem } = useSelection(activeId);
+  // Handle Escape before the dialog returns to the command list.
+  const { selection, select, toggleItem } = useSelection(activeId, { captureEscape: true });
   const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState(false);
   const { messages, setMessages, loading, status, offset, term, loadMore } = useCollection(
@@ -157,13 +158,12 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
     Object.values(lists).flatMap((list) => list.threads.map((t) => [t.id, t] as const)),
   );
   const rows = messages
-    .map((message) => {
-      const { id, user, channel } = message;
+    .map(({ id, user, channel, at, text, emojis }) => {
       const thread = threads.get(id);
       const title = drafts
         ? (channelNames.get(id) ?? (thread ? [thread.channel, thread.text].join(" · ") : "Thread"))
         : [user, channel].filter(Boolean).join(" · ");
-      return { ...message, title };
+      return { id, title, at, text, emojis };
     })
     .filter((row) => [row.title, row.text].some((value) => value.toLowerCase().includes(term)));
 
@@ -191,30 +191,7 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
         <Button size="icon-xs" variant="ghost" aria-label="Back to commands" onClick={onBack}>
           <ArrowLeft />
         </Button>
-        <span className="mr-auto text-sm font-medium">{kind}</span>
-        {(messages.length > 0 || selection) && (
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={busy}
-            onClick={() => select(selection ? null : [])}
-          >
-            {!selection && <SquareCheck />}
-            {selection ? "Cancel" : "Select"}
-          </Button>
-        )}
-        {selection && (
-          <Button
-            size="xs"
-            disabled={
-              busy || !selection.length || (drafts && !!sending && selection.includes(sending))
-            }
-            onClick={() => void remove(selection)}
-          >
-            <Remove />
-            {action} ({selection.length})
-          </Button>
-        )}
+        <span className="text-sm font-medium">{kind}</span>
       </div>
       {error && (
         <p role="alert" className="p-2 text-sm">
@@ -251,7 +228,13 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
                     ? copyItem(drafts ? "Copy draft preview" : "Copy raw Markdown", text)
                     : undefined,
                   "separator",
-                  !selection && { label: removeLabel, disabled, run: () => void remove([id]) },
+                  checked && selection
+                    ? {
+                        label: `${action} (${selection.length})`,
+                        disabled: busy || (drafts && !!sending && selection.includes(sending)),
+                        run: () => void remove(selection),
+                      }
+                    : !selection && { label: removeLabel, disabled, run: () => void remove([id]) },
                 ]);
               }}
             >

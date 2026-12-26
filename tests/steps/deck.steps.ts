@@ -78,7 +78,10 @@ Then("the list stays in place while I reveal and rearrange distant channels", as
   await space(page, "Recent").click();
   await space(page, "Channels").click();
   await expect(find).toHaveValue("room49");
-  await expect(page.getByRole("button", { name: "Next pane" })).toBeDisabled();
+  await expect(
+    activePane(page).getByRole("button", { name: "~room498", exact: true }),
+  ).toBeVisible();
+  await expect.poll(rightEdge).toBe(0);
   await page.setViewportSize({ width: 470, height: 660 });
   await select("room49");
   await expect(activePane(page)).toBeInViewport({ ratio: 0.99 });

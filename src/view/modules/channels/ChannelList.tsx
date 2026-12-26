@@ -126,7 +126,10 @@ export function ChannelList({
         ]
       : [],
     busy,
-    toggle: (id, shift) => toggleItem(id, shift ? visibleChannels() : undefined),
+    toggle: (id, shift) => {
+      setFailed(false);
+      toggleItem(id, shift ? visibleChannels() : undefined);
+    },
   };
 
   async function applyMute(ids: string[], muted: boolean) {
@@ -168,7 +171,7 @@ export function ChannelList({
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && query) {
+              if (event.key === "Escape" && !selection && query) {
                 event.stopPropagation();
                 setQuery("");
               }
@@ -206,43 +209,7 @@ export function ChannelList({
             <Bell />
           </Button>
         )}
-        {!selection && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Select"
-            title="Select channels"
-            onClick={() => {
-              setFailed(false);
-              select([]);
-            }}
-          >
-            <SquareCheck />
-          </Button>
-        )}
       </div>
-      {selection && (
-        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
-          <Button size="xs" variant="ghost" disabled={busy} onClick={() => select(null)}>
-            Cancel
-          </Button>
-          <Button
-            size="xs"
-            disabled={busy || !selection.length}
-            onClick={() => void applyMute(selection, true)}
-          >
-            Mute ({selection.length})
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={busy || !selection.length}
-            onClick={() => void applyMute(selection, false)}
-          >
-            Unmute
-          </Button>
-        </div>
-      )}
       {selection && failed && (
         <p role="alert" className="px-3 pb-2 text-sm">
           Couldn’t update the remaining channels. Try again.

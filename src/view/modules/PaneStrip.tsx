@@ -173,7 +173,9 @@ export function Pane({
   title,
   preview,
   icon: Icon,
+  highlightHeader,
   controls,
+  description,
   actions,
   children,
   ref,
@@ -183,7 +185,9 @@ export function Pane({
   title: string;
   preview?: ReactNode;
   icon: LucideIcon;
+  highlightHeader?: boolean;
   controls?: ReactNode;
+  description?: ReactNode;
   actions: () => MenuEntry[];
   children: ReactNode;
   ref?: Ref<HTMLDivElement>;
@@ -260,45 +264,52 @@ export function Pane({
           if (event.button === 2) event.preventDefault();
         }}
         onContextMenu={menu}
-        className={cn(
-          "@container flex h-11 shrink-0 items-center gap-1 border-b border-t-2 px-2 text-sm select-none",
-          active
-            ? "border-t-accent-foreground bg-linear-to-b from-accent to-transparent"
-            : "border-t-transparent text-muted-foreground",
-        )}
+        className="shrink-0"
       >
-        <button
-          type="button"
-          draggable
-          onDragStart={(event) => {
-            event.dataTransfer.effectAllowed = "move";
-            event.dataTransfer.setData(paneDrag, id);
-          }}
-          title={title}
-          onClick={focus}
-          className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 text-left font-semibold active:cursor-grabbing"
+        <div
+          className={cn(
+            "@container flex h-11 items-center gap-1 border-b px-2 text-sm select-none",
+            !active && "text-muted-foreground",
+            highlightHeader && "border-t-2 border-t-transparent",
+            highlightHeader &&
+              active &&
+              "border-t-accent-foreground bg-linear-to-b from-accent to-transparent",
+          )}
         >
-          <GripVertical className="text-muted-foreground/60 size-3.5 shrink-0 @max-[19rem]:hidden" />
-          <Icon className="size-4 shrink-0 text-accent-foreground" />
-          <span className="truncate">{preview ?? title}</span>
-        </button>
-        {controls}
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger
-            data-pane-action
-            aria-label={"Manage " + title}
-            className="hover:bg-accent shrink-0 rounded-md p-1"
+          <button
+            type="button"
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData(paneDrag, id);
+            }}
+            title={title}
+            onClick={focus}
+            className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 text-left font-semibold active:cursor-grabbing"
           >
-            <Ellipsis className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownActions
-              items={items().filter(
-                (item): item is MenuAction => !!item && item !== "separator" && "run" in item,
-              )}
-            />
-          </DropdownMenuContent>
-        </DropdownMenu>
+            <GripVertical className="text-muted-foreground/60 size-3.5 shrink-0 @max-[19rem]:hidden" />
+            <Icon className="size-4 shrink-0 text-accent-foreground" />
+            <span className="truncate">{preview ?? title}</span>
+          </button>
+          {controls}
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger
+              data-pane-action
+              aria-label={"Manage " + title}
+              className="hover:bg-accent shrink-0 rounded-md p-1"
+            >
+              <Ellipsis className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownActions
+                items={items().filter(
+                  (item): item is MenuAction => !!item && item !== "separator" && "run" in item,
+                )}
+              />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        {description}
       </header>
       {children}
     </div>

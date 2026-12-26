@@ -125,7 +125,7 @@ When(
 
 When("I choose {string} in the spaces menu", async ({ page }, name: string) => {
   await page.getByRole("button", { name: "Spaces" }).click();
-  await page.getByRole("menuitemcheckbox", { name }).click();
+  await page.getByRole("menuitemcheckbox", { name, exact: true }).click();
   await page.keyboard.press("Escape");
 });
 
@@ -147,12 +147,6 @@ Then("I do not see the space {string}", async ({ page }, name: string) => {
   await expect(space(page, name)).toHaveCount(0);
 });
 
-When("I select {string} in Spaces", async ({ page }, name) => {
-  const row = page.getByRole("navigation", { name: "Threads" }).getByRole("button", { name });
-  await row.click();
-  await expect(row).toHaveAttribute("aria-pressed", "true");
-});
-
 When("I choose the destination space {string}", async ({ page }, name) => {
   await page.getByRole("menuitem", { name, exact: true }).click();
 });
@@ -171,6 +165,7 @@ When(
       await page.getByRole("option", { name, exact: true }).click();
     }
     await page.keyboard.press("Escape");
+    await expect(page.getByPlaceholder("Search channels…")).toBeHidden();
     await page
       .getByRole("combobox", { name: "Move to" })
       .last()

@@ -1,4 +1,5 @@
 import type { RoutingEvent } from "@domain/routing";
+import type { MenuCommand } from "@shared/rpc";
 import type { ScheduledList, ScheduleChange } from "@domain/scheduled";
 import type { MRApproval, MRPreview } from "@domain/gitlab";
 import type { GitLabSettings, Reviews } from "@domain/reviews";
@@ -141,6 +142,7 @@ export type Backend = {
 };
 
 export type Update =
+  | { type: "menu"; command: MenuCommand }
   | { type: "resume" }
   | { type: "botDialog"; request: BotDialog }
   | { type: "thread"; thread: Thread }

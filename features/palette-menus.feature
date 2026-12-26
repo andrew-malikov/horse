@@ -15,7 +15,7 @@ Feature: Command palette context menus
     And I choose "Select" from the palette menu for "Anyone looked at why"
     And I load more saved messages
     And I choose "Select" from the palette menu for "Feels odd at first"
-    And I click "Unsave (2)"
+    And I choose "Unsave (2)" from the palette menu for "Anyone looked at why"
     Then Saved is empty
 
   Scenario: Discard a draft from the palette

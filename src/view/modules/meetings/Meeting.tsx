@@ -1,6 +1,5 @@
 import {
   ArrowUpRight,
-  Ellipsis,
   ChevronRight,
   Maximize2,
   MessageSquare,
@@ -345,8 +344,8 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
   const pinned = selection?.pinnedId === meeting.id;
   const hasDetails = phase === "joined" || phase === "failed";
   return (
-    <section aria-label="Current meeting" className="bg-card overflow-hidden rounded-xl border">
-      <div className="hover:bg-muted has-focus-visible:bg-muted flex flex-wrap items-center rounded-t-[inherit] px-1">
+    <section aria-label="Current meeting">
+      <div className="hover:bg-muted has-focus-visible:bg-muted flex flex-wrap items-center px-1">
         <MeetingSummary
           session={session}
           speaker={speaker}
@@ -783,7 +782,7 @@ export function CalendarMeetings({
           title="Drag to resize · Double-click to reset"
           aria-orientation="horizontal"
           tabIndex={0}
-          className="text-muted-foreground hover:text-foreground focus-visible:text-foreground flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center gap-2 px-3 select-none before:h-px before:flex-1 before:bg-gradient-to-r before:from-transparent before:to-sidebar-border after:h-px after:flex-1 after:bg-gradient-to-l after:from-transparent after:to-sidebar-border"
+          className="relative z-10 -my-1 flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center select-none before:h-px before:w-full before:bg-sidebar-border after:absolute after:h-1 after:w-8 after:rounded-full after:bg-muted-foreground/60 after:transition-colors hover:after:bg-foreground focus-visible:after:bg-foreground active:after:bg-foreground"
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -809,9 +808,7 @@ export function CalendarMeetings({
             setHeight(undefined);
             remember(heightKey, null);
           }}
-        >
-          <Ellipsis aria-hidden="true" className="size-5" />
-        </div>
+        />
       )}
       <div
         ref={container}
@@ -822,7 +819,10 @@ export function CalendarMeetings({
             ? { maxHeight: height ? `min(75%, max(112px, ${height}px))` : "min(75%, 50dvh)" }
             : undefined
         }
-        className="scroll-fade flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto p-2 [&>*]:shrink-0"
+        className={cn(
+          "scroll-fade max-h-[50dvh] shrink-0 divide-y overflow-y-auto",
+          !resizable && "border-t",
+        )}
       >
         {sessions.map(([id, session]) => (
           <MeetingSuggestion key={id} session={session} />
@@ -854,10 +854,10 @@ export function PendingMeetings({
       aria-label="Pending meetings"
       tabIndex={!inSidebar && selection.pending.length > 1 ? 0 : undefined}
       className={cn(
-        "flex gap-2",
+        "flex",
         inSidebar
-          ? "flex-col"
-          : "scroll-fade-x pointer-events-none absolute inset-x-0 bottom-0 max-h-[50dvh] items-end-safe overflow-auto px-5",
+          ? "flex-col gap-px bg-border"
+          : "scroll-fade-x pointer-events-none absolute inset-x-0 bottom-0 max-h-[50dvh] items-end-safe gap-2 overflow-auto px-5",
       )}
     >
       {selection.pending.map((meeting) => (
@@ -895,8 +895,10 @@ function PendingCard({
   return (
     <li
       className={cn(
-        "bg-card flex min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border shadow-xs",
-        !inSidebar && "pointer-events-auto basis-[min(100%,16rem)]",
+        "flex min-w-0 shrink-0 flex-col overflow-hidden",
+        inSidebar
+          ? "bg-sidebar"
+          : "bg-card pointer-events-auto basis-[min(100%,16rem)] rounded-xl border shadow-xs",
       )}
     >
       <div className="flex min-w-0 items-center p-1">

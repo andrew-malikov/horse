@@ -23,15 +23,22 @@ Feature: Saved messages
     When I open the thread "Anyone looked at why"
     And I press Shift twice
     And I run the command "Saved"
-    And I click "Select"
-    And I select "Anyone looked at why" in Saved
     And I load more saved messages
     And I Shift-click "Feels odd at first" in Saved
-    And I click "Unsave (2)"
+    And I choose "Unsave (2)" from the palette menu for "Feels odd at first"
     Then Saved is empty
     When I press Escape
     And I press Escape
     Then the thread header has an "Save thread" button
+
+  Scenario: Escape leaves Saved open after cancelling a selection
+    Given the app is open
+    When I press Shift twice
+    And I run the command "Saved"
+    And I Shift-click "Anyone looked at why" in Saved
+    And I press Escape
+    And I open the saved message "Anyone looked at why"
+    Then the conversation is titled "~town-square"
 
   Scenario: An older saved reply opens at the original message
     Given the app is open

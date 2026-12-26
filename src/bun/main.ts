@@ -3,7 +3,6 @@ import { homedir } from "node:os";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import * as ApplicationMenu from "electrobun/main/app-menu";
 import { BrowserView } from "electrobun/main/browser-view";
 import { BrowserWindow } from "electrobun/main/browser-window";
 import { Updater } from "electrobun/main/updater";
@@ -17,7 +16,7 @@ import { setMRApproval, mergeRequestTitle, previewMR } from "./gitlab";
 import { isConfigured } from "@domain/settings";
 import { connections } from "./connection";
 import type { Question } from "@domain/thread";
-import { doublePress } from "@shared/double-press";
+import { installApplicationMenu } from "./menu";
 import type { HorseRPC } from "@shared/rpc";
 import { saveDownload } from "./download";
 import { log, openLog, setDebug } from "../log";
@@ -284,32 +283,12 @@ function beforeQuit(event: ElectrobunEvent<unknown, { allow: boolean }>) {
 electrobunEventEmitter.on("before-quit", beforeQuit);
 main.on("will-close", (event) => beforeQuit(event as ElectrobunEvent<unknown, { allow: boolean }>));
 
-const quitPressed = doublePress(1000);
 ContextMenu.on("context-menu-clicked", (event) => {
   const { action } = (event as { data: { action: string } }).data;
   rpc.send.contextMenuSelected(action);
 });
 
-ApplicationMenu.setApplicationMenu([
-  { submenu: [{ label: "Quit Horse", action: "quit", accelerator: "q" }] },
-  {
-    label: "Edit",
-    submenu: [
-      { role: "cut" },
-      { role: "copy" },
-      { role: "paste" },
-      { role: "selectAll" },
-      ...(process.platform === "darwin"
-        ? [
-            { label: "Cut with Control", role: "cut", accelerator: "Control+X" },
-            { label: "Copy with Control", role: "copy", accelerator: "Control+C" },
-            { label: "Paste with Control", role: "paste", accelerator: "Control+V" },
-          ]
-        : []),
-    ],
-  },
-]);
-ApplicationMenu.on("application-menu-clicked", (event) => {
-  const { action } = (event as { data: { action: string } }).data;
-  if (action === "quit" && quitPressed()) quit();
+installApplicationMenu((command) => {
+  main.activate();
+  rpc.send.menuCommand(command);
 });

@@ -277,6 +277,7 @@ export function MailView({
                 position={position}
                 title={message.subject}
                 icon={Mail}
+                highlightHeader
                 controls={
                   close && (
                     <Button

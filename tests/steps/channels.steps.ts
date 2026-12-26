@@ -73,8 +73,10 @@ Then("I see the channel {string}", async ({ page }, name: string) => {
   await expect(channelRow(page, name)).toBeVisible();
 });
 
-When("I unmute the selected channels", async ({ page }) => {
-  await page.getByRole("button", { name: "Unmute", exact: true }).click();
+When("I deselect the channel {string}", async ({ page }, name: string) => {
+  const row = channelRow(page, name);
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "false");
 });
 
 When("I select the channel {string}", async ({ page }, name: string) => {

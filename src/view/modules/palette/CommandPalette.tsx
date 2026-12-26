@@ -10,7 +10,7 @@ import {
   Search,
   Settings,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { isChatZone } from "@domain/settings";
 import { parseMR } from "@domain/reviews";
@@ -132,6 +132,17 @@ export function CommandPalette({
     action?.();
   };
   const openSettings = run(onSettings);
+  const showSettings = useEffectEvent(openSettings);
+  useEffect(
+    () =>
+      backend.subscribe((event) => {
+        if (event.type !== "menu") return;
+        if (event.command === "settings") showSettings();
+        else setPage("commands");
+      }),
+    [backend],
+  );
+
   const settleLabel = thread?.settled ? "Unsettle" : "Settle";
   const settle =
     thread &&

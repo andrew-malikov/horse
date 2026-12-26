@@ -27,11 +27,10 @@ Feature: Draft and send messages
     Then the reply draft contains "First note"
     When I press Shift twice
     And I run the command "Drafts"
-    And I click "Select"
-    And I run the command "First note"
+    And I choose "Select" from the palette menu for "First note"
     And I filter the collection by "Second"
     And I run the command "Second note"
-    And I click "Discard (2)"
+    And I choose "Discard (2)" from the palette menu for "Second note"
     And I filter the collection by ""
     Then Drafts is empty
     When I press Escape

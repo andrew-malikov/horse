@@ -108,7 +108,7 @@ function BotForm({
       <form
         data-slot="bot-prompt"
         aria-label={dialog.title}
-        className="bg-card focus-within:border-ring/50 mx-5 mb-4 overflow-hidden rounded-2xl border text-sm shadow-xs"
+        className="composer-surface overflow-hidden text-sm"
         onKeyDown={(event) => {
           if (event.key === "Escape" && !event.nativeEvent.isComposing) {
             event.preventDefault();

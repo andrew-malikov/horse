@@ -22,6 +22,7 @@ const rpc = Electroview.defineRPC<HorseRPC>({
     requests: { leaveMeetings },
     messages: {
       contextMenuSelected: selectContextMenu,
+      menuCommand: (command) => notify({ type: "menu", command }),
       pipVisible: (visible) => pipVisible?.(visible),
       thread: (thread) => notify({ type: "thread", thread }),
       botDialog: (request) => notify({ type: "botDialog", request }),

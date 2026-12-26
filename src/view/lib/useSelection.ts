@@ -1,8 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-export function useSelection(activeId?: string) {
+export function useSelection(activeId?: string, { captureEscape = false } = {}) {
   const [selection, setSelection] = useState<string[] | null>(null);
   const [anchor, setAnchor] = useState<string>();
+
+  useEffect(() => {
+    if (!selection) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSelection(null);
+    }
+    window.addEventListener("keydown", onKeyDown, captureEscape);
+    return () => window.removeEventListener("keydown", onKeyDown, captureEscape);
+  }, [selection, captureEscape]);
 
   function select(ids: string[] | null) {
     setAnchor(ids?.length === 1 ? ids[0] : undefined);
@@ -21,12 +33,11 @@ export function useSelection(activeId?: string) {
         return;
       }
     }
+    const next = selection?.includes(id)
+      ? selection.filter((item) => item !== id)
+      : [...(selection ?? []), id];
     setAnchor(id);
-    setSelection(
-      selection?.includes(id)
-        ? selection.filter((item) => item !== id)
-        : [...(selection ?? []), id],
-    );
+    setSelection(next.length ? next : null);
   }
 
   return { selection, select, toggleItem };

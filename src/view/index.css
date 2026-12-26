@@ -52,8 +52,8 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 17%);
-  --input: oklch(1 0 0 / 20%);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
   --ring: oklch(0.556 0 0);
   --sidebar: var(--background);
   --sidebar-foreground: oklch(0.985 0 0);
@@ -120,6 +120,16 @@
 
 @utility workspace-active {
   @apply bg-accent/60 text-foreground inset-ring inset-ring-border;
+}
+
+@utility composer-surface {
+  @apply bg-card mx-5 mb-4 rounded-2xl border shadow-xs transition-shadow focus-within:border-ring/50;
+
+  [data-pane][data-active="true"] & {
+    box-shadow:
+      0 0 10px --alpha(var(--foreground) / 12%),
+      0 -2px 28px --alpha(var(--foreground) / 10%);
+  }
 }
 
 /* Radix waits for a distinct exit animation before unmounting. */

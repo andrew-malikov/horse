@@ -10,13 +10,7 @@ import {
 } from "@view/components/ui/dropdown-menu";
 import type { Place } from "@domain/thread";
 
-export function SpaceChoices({
-  current,
-  onChoose,
-}: {
-  current?: string;
-  onChoose: (id: string) => void;
-}) {
+function SpaceChoices({ current, onChoose }: { current?: string; onChoose: (id: string) => void }) {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   return spaces.map(({ id, name }) => (

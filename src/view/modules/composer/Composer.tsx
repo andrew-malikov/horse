@@ -359,7 +359,7 @@ function MessageInput(props: MessageInputProps) {
             }
           })
         }
-        className="focus-within:border-ring/50 bg-card relative mx-5 mb-4 rounded-2xl border shadow-xs"
+        className="composer-surface relative"
       >
         {edit && <EditBanner edit={edit} />}
         <div ref={setSuggestionSlot} />

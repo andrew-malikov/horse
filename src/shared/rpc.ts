@@ -186,10 +186,13 @@ export type HorseRPC = {
       spacesChanged: undefined;
       channelsChanged: undefined;
       contextMenuSelected: string;
+      menuCommand: MenuCommand;
       pipVisible: boolean;
     };
   };
 };
+
+export type MenuCommand = "settings" | "commands";
 
 export type NativeMenuItem =
   | { type: "divider" }

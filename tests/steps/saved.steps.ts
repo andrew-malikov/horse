@@ -35,10 +35,6 @@ When("I unsave {string} from Saved", async ({ page }, text) => {
   await expect(row).toHaveCount(0);
 });
 
-When("I select {string} in Saved", async ({ page }, text) => {
-  await savedList(page).getByRole("option", { name: text }).click();
-});
-
 When("I Shift-click {string} in Saved", async ({ page }, text) => {
   await savedList(page)
     .getByRole("option", { name: text })

@@ -68,7 +68,7 @@ export function NewSpace() {
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="New space">
+        <Button variant="ghost" size="icon-sm" aria-label="New space" className="mr-auto">
           <Plus />
         </Button>
       </SheetTrigger>
@@ -271,6 +271,7 @@ function SpaceCount({ space, settled }: { space: string; settled: boolean }) {
 
 export function SpaceTab({
   space: details,
+  hide,
   settled,
   selection,
   move,
@@ -278,6 +279,7 @@ export function SpaceTab({
   onSelect,
 }: Pick<SelectionProps<boolean>, "selection" | "move"> & {
   space: Space;
+  hide: MenuAction;
   settled: boolean;
   active: boolean;
   onSelect: () => void;
@@ -285,7 +287,6 @@ export function SpaceTab({
   const { send } = AppActor.useActorRef();
 
   const { id: space, name } = details;
-  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
   const [action, setAction] = useState<"rename" | "edit" | "delete" | null>(null);
   const [over, setOver] = useState(false);
@@ -320,12 +321,9 @@ export function SpaceTab({
         aria-checked={active}
         onClick={onSelect}
         onContextMenu={(event) => {
-          if (selection || space === guest) return;
+          if (space === guest) return;
           showContextMenu(event, [
-            {
-              label: "Hide",
-              run: () => send({ type: "preferences", preferences: { hidden: [...hidden, space] } }),
-            },
+            hide,
             {
               label: available ? "Description & AI…" : "Description…",
               run: () => setAction("edit"),
@@ -428,7 +426,7 @@ export function ThreadList({
             setQuery(layout.query);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Escape") {
+            if (event.key === "Escape" && !selection) {
               layout.filter("");
               setQuery("");
             }

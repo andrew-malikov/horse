@@ -60,6 +60,7 @@ function ChatPane({ deck, position }: { deck: Deck; position: PanePosition }) {
       ? context.channels?.flatMap((c) => c.channels).find((c) => c.id === chat.id)
       : undefined,
   );
+  const description = channel?.header?.trim();
   const [detailsId, setDetailsId] = useState<string>();
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
   return (
@@ -70,7 +71,8 @@ function ChatPane({ deck, position }: { deck: Deck; position: PanePosition }) {
       title={title}
       preview={preview}
       icon={chat.kind === "thread" ? MessageSquare : channel?.direct ? AtSign : Waves}
-      controls={chat.kind === "thread" ? thread.controls : <ChannelHeader id={chat.id} />}
+      controls={chat.kind === "thread" && thread.controls}
+      description={description && <ChannelHeader text={description} />}
       actions={() =>
         chat.kind === "thread"
           ? thread.items()

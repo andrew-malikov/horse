@@ -107,29 +107,40 @@ Feature: Browse and organize channels
   Scenario: Right-clicking a selected channel controls the whole selection
     Given the app is open
     When I show the "Channels" list
-    And I click "Select"
-    And I select the channel "design"
+    And I open the channel "agents"
+    And I Shift-click the channel "design"
+    And I deselect the channel "agents"
     And I select the channel "alice"
     And I right-click the channel "alice" and choose "Mute (2)"
     Then "design" has the channel status "Muted. 2 unread mentions"
     And "alice" has the channel status "Muted."
     And "agents" has the channel status ""
 
+  Scenario: Escape returns to opening channels without changing the filter
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "agents"
+    And I Shift-click the channel "town-square"
+    And I filter channels for "design"
+    And I press Escape
+    Then I do not see the channel "agents"
+    When I open the channel "design"
+    Then the conversation is titled "~design"
+
   Scenario: Muting a range of channels in reverse order
     Given the app is open
     When I show the "Channels" list
     And I open the channel "agents"
     And I Shift-click the channel "town-square"
-    And I click "Mute (3)"
+    And I right-click the channel "town-square" and choose "Mute (3)"
     Then "town-square" has the channel status "Muted."
     And "design" has the channel status "Muted. 2 unread mentions"
     And "agents" has the channel status "Muted."
     And "alice" has the channel status ""
-    When I click "Select"
+    When I open the channel "alice"
     And I filter channels for "d"
-    And I select the channel "design"
-    And I Shift-click the channel "alice"
-    And I unmute the selected channels
+    And I Shift-click the channel "design"
+    And I right-click the channel "design" and choose "Unmute (2)"
     And I clear the channel filter
     Then "design" has the channel status "2 unread mentions"
     And "agents" has the channel status "Muted."

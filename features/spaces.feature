@@ -31,17 +31,15 @@ Feature: Organize threads in spaces
     Then the "Imbox" space lists the thread "Thread list on the right"
     And the "Imbox" space lists the thread "Anyone looked at why"
 
-  Scenario: Moving multiple threads together
+  Scenario: Escape clears the previous selection before moving threads
     Given the app is open
-    When I click "Select"
-    And I show more threads in the "Guest" space
-    And I select "release notes" in Spaces
-    And I click "Cancel"
-    And I click "Select"
-    And I select "Thread list on the right" in Spaces
-    And I select "Anyone looked at why" in Spaces
-    And I click "Move (2)"
-    And I choose the destination space "Imbox"
+    When I show more threads in the "Guest" space
+    And I Shift-click "release notes" in Spaces
+    And I press Escape
+    And I open the thread "Thread list on the right"
+    Then the conversation is titled "~design"
+    When I Shift-click "Anyone looked at why" in Spaces
+    And I right-click the thread "Anyone looked at why" and move it to "Imbox"
     Then the "Guest" space lists the thread "release notes"
     And the "Imbox" space lists the thread "Thread list on the right"
     And the "Imbox" space lists the thread "Anyone looked at why"
@@ -76,12 +74,18 @@ Feature: Organize threads in spaces
     When I choose "Hide empty spaces" in the spaces menu
     Then I see the space "Imbox"
 
-  Scenario: A hidden space shows again from the spaces menu
+  Scenario Outline: A hidden space shows again from the spaces menu
     Given the app is open
-    When I hide the "Imbox" space
-    Then I do not see the space "Imbox"
-    When I choose "Imbox" in the spaces menu
-    Then I see the space "Imbox"
+    When I show the "<space>" list
+    And I hide the "<space>" space
+    Then I do not see the space "<space>"
+    When I choose "<space>" in the spaces menu
+    Then I see the space "<space>"
+
+    Examples:
+      | space  |
+      | Imbox  |
+      | Recent |
 
   Scenario: Returning to a channel I messaged from Spaces
     Given the app is open
@@ -94,16 +98,18 @@ Feature: Organize threads in spaces
     And I show the "Recent" list
     Then the "Recent" space lists "ci-bot"
     When I show the "Guest" list
-    And I click "Select"
-    And I select "Thread list on the right" in Spaces
-    And I click "Cancel"
+    And I Shift-click "Thread list on the right" in Spaces
+    And I press Escape
     And I show the "Recent" list
     And I open "ci-bot" from the "Recent" space
     Then I see the message "Nightly build failed"
 
-  Scenario: Renaming a space
+  Scenario: Renaming the current space with a thread selected
     Given the app is open
-    When I rename the "Imbox" space to "Chores"
+    When I drag the thread "Thread list on the right" to the "Imbox" space
+    And I show the "Imbox" list
+    And I Shift-click "Thread list on the right" in Spaces
+    And I rename the "Imbox" space to "Chores"
     Then I see the space "Chores"
     And I do not see the space "Imbox"
 
@@ -151,7 +157,8 @@ Feature: Organize threads in spaces
 
   Scenario: Prioritizing overlapping space rules
     Given the app is open
-    When I open space rules
+    When I show the "Channels" list
+    And I open space rules
     And I route mentions in "alice" to "Guest"
     And I route mentions in "alice, ci-bot" to "Imbox"
     Then rule 1 takes priority for "alice"
@@ -191,6 +198,7 @@ Feature: Organize threads in spaces
   Scenario: Open a thread from routing activity
     Given the app is open
     And a channel rule routed the design thread to Imbox
-    When I click "Routing activity"
+    When I show the "Recent" list
+    And I click "Routing activity"
     And I open the design thread from its routing entry
     Then I see the message "Feels odd at first"
