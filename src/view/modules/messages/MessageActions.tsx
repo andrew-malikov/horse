@@ -207,6 +207,7 @@ export function MessageActions({
           type="button"
           variant="ghost"
           size="icon-xs"
+          className={actionButton}
           title={replyWithLink.label}
           aria-label={replyWithLink.label}
           onClick={replyWithLink.run}

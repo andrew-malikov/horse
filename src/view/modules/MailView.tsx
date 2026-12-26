@@ -209,7 +209,7 @@ export function MailView({
                       key={row.id}
                       isActive={row.id === active?.id}
                       aria-current={row.id === active?.id}
-                      className="h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
+                      className="h-auto flex-col items-stretch gap-0.5 px-2 py-1.5"
                       onClick={openEmail}
                       onContextMenu={(event) =>
                         showContextMenu(event, [
@@ -277,7 +277,6 @@ export function MailView({
                 position={position}
                 title={message.subject}
                 icon={Mail}
-                highlightHeader
                 controls={
                   close && (
                     <Button

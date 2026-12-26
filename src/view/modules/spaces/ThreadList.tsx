@@ -484,9 +484,14 @@ export function ThreadList({
                           )
                         : deck.select(thread.id)
                     }
-                    className="data-[active=true]:shadow-[inset_2px_0_var(--accent-foreground)] h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
+                    className="h-auto flex-col items-stretch gap-0.5 px-2 py-1.5"
                   >
-                    <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                    <div
+                      className={cn(
+                        "text-muted-foreground flex items-center gap-2 text-xs",
+                        !selection && "pr-6",
+                      )}
+                    >
                       {selection && <Mark className="size-4 shrink-0" />}
                       <span className="text-sidebar-foreground/80 truncate">{thread.channel}</span>
                       <span className="ml-auto flex shrink-0 items-center gap-1 tabular-nums">
@@ -494,7 +499,7 @@ export function ThreadList({
                         {replies}
                         <span className="sr-only"> {replies === 1 ? "reply" : "replies"}</span>
                       </span>
-                      <span className="shrink-0 @max-[13rem]:hidden">
+                      <span className="shrink-0 tabular-nums @max-[13rem]:hidden">
                         {formatAge(thread.lastAt)}
                       </span>
                       {thread.unread && (
@@ -505,7 +510,9 @@ export function ThreadList({
                         />
                       )}
                     </div>
-                    <div className="truncate font-medium">
+                    <div
+                      className={cn("truncate", thread.unread ? "font-semibold" : "font-medium")}
+                    >
                       <MarkdownPreview text={thread.text} emojis={thread.emojis} />
                     </div>
                     {replies > 0 && (
@@ -527,6 +534,7 @@ export function ThreadList({
                   </SidebarMenuButton>
                   {!selection && (
                     <SidebarMenuAction
+                      className="peer-data-[size=default]/menu-button:top-1"
                       showOnHover={!thread.pinned}
                       title={pinLabel}
                       aria-label={pinLabel}

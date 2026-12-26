@@ -556,7 +556,7 @@ const components: Components = {
   code,
   pre: CodeBlock,
   ul: styled("ul", "list-disc pl-5"),
-  ol: styled("ol", "list-decimal pl-5"),
+  ol: styled("ol", "list-decimal ps-8"),
   blockquote: styled("blockquote", quoteStyle),
   table: ({ node: _node, ...props }) => (
     <div className="markdown-table scroll-fade-x overflow-x-auto">

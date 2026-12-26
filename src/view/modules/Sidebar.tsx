@@ -64,10 +64,7 @@ export function Modes() {
       : []),
   ];
   return (
-    <nav
-      aria-label="Modes"
-      className="electrobun-webkit-app-region-no-drag bg-muted flex shrink-0 rounded-lg p-0.5"
-    >
+    <nav aria-label="Modes" className="electrobun-webkit-app-region-no-drag flex shrink-0 gap-1">
       {modes.map(({ label, icon: Icon, active, open, enabled }) => (
         <button
           key={label}
@@ -79,7 +76,7 @@ export function Modes() {
           onClick={() => {
             if (!active) open();
           }}
-          className="text-muted-foreground enabled:hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground focus-visible:ring-ring grid h-7 w-9 place-items-center rounded-md outline-none focus-visible:ring-2 disabled:opacity-50 aria-pressed:shadow-sm"
+          className="text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-accent/60 aria-pressed:workspace-active focus-visible:ring-ring grid size-8 place-items-center rounded-md outline-none focus-visible:ring-2 disabled:opacity-50"
         >
           <Icon className="size-4" />
         </button>

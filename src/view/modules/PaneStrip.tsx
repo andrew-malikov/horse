@@ -173,7 +173,6 @@ export function Pane({
   title,
   preview,
   icon: Icon,
-  highlightHeader,
   controls,
   description,
   actions,
@@ -185,7 +184,6 @@ export function Pane({
   title: string;
   preview?: ReactNode;
   icon: LucideIcon;
-  highlightHeader?: boolean;
   controls?: ReactNode;
   description?: ReactNode;
   actions: () => MenuEntry[];
@@ -236,7 +234,11 @@ export function Pane({
           focus();
       }}
       onContextMenu={(event) => {
-        if (event.target instanceof Element && event.target.matches("[data-history]")) menu(event);
+        if (
+          event.target === event.currentTarget ||
+          (event.target instanceof Element && event.target.matches("[data-history]"))
+        )
+          menu(event);
       }}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes(paneDrag)) {
@@ -270,10 +272,7 @@ export function Pane({
           className={cn(
             "@container flex h-11 items-center gap-1 border-b px-2 text-sm select-none",
             !active && "text-muted-foreground",
-            highlightHeader && "border-t-2 border-t-transparent",
-            highlightHeader &&
-              active &&
-              "border-t-accent-foreground bg-linear-to-b from-accent to-transparent",
+            wide && active && "bg-accent/60",
           )}
         >
           <button
@@ -288,7 +287,7 @@ export function Pane({
             className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 text-left font-semibold active:cursor-grabbing"
           >
             <GripVertical className="text-muted-foreground/60 size-3.5 shrink-0 @max-[19rem]:hidden" />
-            <Icon className="size-4 shrink-0 text-accent-foreground" />
+            <Icon className="size-4 shrink-0" />
             <span className="truncate">{preview ?? title}</span>
           </button>
           {controls}

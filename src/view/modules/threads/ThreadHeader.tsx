@@ -88,21 +88,24 @@ export function useThreadHeader(chat: Page, name: string) {
         )}
         <ThreadBookmark id={id} />
       </div>
-      <div className="text-muted-foreground flex max-w-32 shrink-0 items-center text-xs @max-[24rem]:hidden">
+      <div className="text-muted-foreground flex max-w-[35%] shrink-0 items-center text-xs @max-[24rem]:hidden">
         {openChannel ? (
           <button
             type="button"
+            title={name}
             className="electrobun-webkit-app-region-no-drag truncate hover:underline"
             onClick={openChannel}
           >
             {name}
           </button>
         ) : (
-          <span className="truncate">{name}</span>
+          <span className="truncate" title={name}>
+            {name}
+          </span>
         )}
         {replies !== undefined && (
-          <small className="ml-2 shrink-0 text-xs @max-[34rem]:sr-only">
-            {replies + 1} messages
+          <small className="ml-2 shrink-0 text-xs tabular-nums @max-[34rem]:sr-only">
+            {replies === 0 ? "1 message" : `${replies + 1} messages`}
           </small>
         )}
       </div>

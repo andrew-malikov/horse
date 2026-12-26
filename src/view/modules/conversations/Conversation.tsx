@@ -115,7 +115,9 @@ export function Conversation({
       <section
         ref={setPane}
         aria-label={name}
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        // A short thread reads from the top, with its reply box just after the last post.
+        // Once it fills the pane it shrinks into the same reversed scroller as a channel.
+        className={cn("relative flex min-h-0 min-w-0 flex-col", !root && "flex-1")}
       >
         {/* Reversed scroller starts at, and stays pinned to, the newest message; it pads by the
           composer's height so messages slide under the composer yet the last one stays reachable. */}
@@ -123,7 +125,7 @@ export function Conversation({
           key={id}
           data-history
           ref={historyRef}
-          className="flex min-h-0 flex-1 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
+          className="flex min-h-0 flex-auto flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
           inert={!!openRoot}
         >
           <MessageList
@@ -134,7 +136,7 @@ export function Conversation({
             openRoot={openRoot}
             channel={name}
             root={root}
-            className="overflow-x-clip px-5 py-4"
+            className="overflow-x-clip px-5 pt-1 pb-4"
             expanded={expanded}
             onExpand={onExpand}
             onEdit={onEdit}
@@ -341,7 +343,7 @@ function MessageList({
                     ref={watchDivider}
                     role="separator"
                     aria-label="New messages"
-                    className="text-primary mt-3 flex items-center gap-3 text-xs font-medium first:mt-0 before:h-px before:flex-1 before:bg-current after:h-px after:flex-1 after:bg-current"
+                    className="text-foreground mt-3.5 flex items-center gap-3 text-xs font-medium before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
                   >
                     New messages
                   </li>
@@ -367,11 +369,13 @@ function MessageList({
             type="button"
             size="sm"
             variant="secondary"
-            className="rounded-full shadow"
+            aria-label="Jump to first unread"
+            title="Jump to first unread"
+            className="rounded-full border shadow-sm"
             onClick={jump}
           >
             <ChevronUp />
-            Jump to first unread
+            Unread
           </Button>
         </li>
       )}

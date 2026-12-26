@@ -78,7 +78,7 @@ export function Composer({ id, ...props }: ComposerProps) {
   if (!draft.reply)
     return (
       // Reserve the empty editor and toolbar so cached messages stay put as the draft loads.
-      <div className="bg-card mx-5 mb-4 min-h-[calc(5.75rem+2px)] rounded-2xl border px-4 py-3 text-sm">
+      <div className="composer-surface min-h-[calc(5.75rem+2px)] px-4 py-3 text-sm">
         {draft.loadFailed ? (
           <div role="alert">
             Couldn’t restore this draft.

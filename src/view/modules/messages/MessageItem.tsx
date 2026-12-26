@@ -129,19 +129,17 @@ export function MessageItem({
         )}
         <div>
           {!grouped ? (
-            <div className="text-muted-foreground flex min-h-6 items-center gap-1.5 text-xs">
+            <div className="text-muted-foreground flex min-h-6 items-center text-xs">
               <MessageAuthor message={m} availability={availability} />
               {onEdit && (
-                <>
-                  <MessageActions
-                    agent={agent}
-                    contextMenu={contextMenu}
-                    onReply={onReply}
-                    message={m}
-                    action={action}
-                    onEdit={onEdit}
-                  />
-                </>
+                <MessageActions
+                  agent={agent}
+                  contextMenu={contextMenu}
+                  onReply={onReply}
+                  message={m}
+                  action={action}
+                  onEdit={onEdit}
+                />
               )}
               {available && (
                 <AgentToggle
@@ -183,8 +181,7 @@ function MessageAuthor({ message: m, availability }: { message: Message; availab
     me?.username === m.username ? me.customStatus : m.customStatus,
   );
   return (
-    <>
-      {" "}
+    <div className="mr-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5">
       {!m.username ? (
         <span
           title={m.user}
@@ -212,11 +209,11 @@ function MessageAuthor({ message: m, availability }: { message: Message; availab
         </Badge>
       )}
       <span>
-        <span className="whitespace-nowrap">{formatTime(m.at)}</span>
+        <time dateTime={new Date(m.at).toISOString()}>{formatTime(m.at)}</time>
         {m.edited && " (edited)"}
         {m.ephemeral && " · Only visible to you"}
       </span>
-    </>
+    </div>
   );
 }
 

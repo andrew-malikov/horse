@@ -453,9 +453,10 @@ function ChannelRow({
             : picking.select(channel.id)
         }
         className={cn(
-          "h-10 gap-2 rounded-lg pl-3 @max-[12rem]:pl-1 @max-[12rem]:gap-1 data-[active=true]:shadow-[inset_2px_0_var(--accent-foreground)]",
+          "h-10 gap-2 @max-[12rem]:pl-1 @max-[12rem]:gap-1",
+          !picking.ids && "pr-8",
           muted && mentions === 0 && "text-muted-foreground",
-          (mentions > 0 || unread) && "font-semibold data-[active=true]:font-semibold",
+          (mentions > 0 || unread) && "font-semibold",
         )}
       >
         {picking.ids && <Mark aria-hidden="true" />}
@@ -480,7 +481,7 @@ function ChannelRow({
       {!picking.ids && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuAction showOnHover aria-label={`${name} actions`}>
+            <SidebarMenuAction showOnHover className="size-7" aria-label={`${name} actions`}>
               <Ellipsis />
             </SidebarMenuAction>
           </DropdownMenuTrigger>
