@@ -288,7 +288,7 @@ export function MeetingChat({
           })}
         </ol>
       </div>
-      <div className="p-2 [&_[data-slot=reply-composer]]:m-0 [&_[data-slot=reply-composer]]:bg-muted [&_[contenteditable]]:max-h-32">
+      <div className="p-2 [&_[data-slot=reply-composer]]:m-0 [&_[data-slot=reply-composer]]:bg-card [&_[contenteditable]]:max-h-32">
         <Composer
           id={"meeting:" + id + ":" + destination}
           typingId={destination}

@@ -4,18 +4,10 @@ import {
   DropdownActions,
   type MenuAction,
 } from "@view/components/ui/context-menu";
-import {
-  Bell,
-  BellOff,
-  ChevronRight,
-  Ellipsis,
-  Search,
-  Square,
-  SquareCheck,
-  X,
-} from "lucide-react";
-import { type DragEvent, useId, useMemo, useRef, useState } from "react";
+import { Bell, BellOff, ChevronRight, Ellipsis, Square, SquareCheck, Users } from "lucide-react";
+import { type DragEvent, useId, useMemo, useState } from "react";
 
+import { ListFilter, useListFilter } from "../conversations/ListFilter";
 import { type Deck, recent } from "../conversations/deck";
 import type { Category, ListedChannel } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
@@ -26,7 +18,6 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
-import { Input } from "@view/components/ui/input";
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -64,11 +55,8 @@ export function ChannelList({
 }) {
   const { layout } = deck;
   const recentOnly = deck.space === recent.id;
-  const [query, update] = useState(layout.query);
-  const setQuery = (value: string) => {
-    layout.filter(value);
-    update(value);
-  };
+  const filter = useListFilter(layout);
+  const showRecentPeople = AppActor.useSelector((s) => s.context.settings.showRecentPeople);
   const activeId = AppActor.useSelector((s) =>
     s.context.page?.kind === "channel" ? s.context.page.id : undefined,
   );
@@ -93,9 +81,8 @@ export function ChannelList({
   const details =
     detailsId && categories?.flatMap((c) => c.channels).find((ch) => ch.id === detailsId);
   const { send } = AppActor.useActorRef();
-  const input = useRef<HTMLInputElement>(null);
 
-  const term = query.trim().toLowerCase();
+  const term = filter.query.trim().toLowerCase();
   const filtering = !!term || unmuted;
   const shown = filtering
     ? categories?.flatMap(({ name, channels }) => {
@@ -158,47 +145,24 @@ export function ChannelList({
       aria-label={recentOnly ? "Recent" : "Channels"}
       className="flex min-h-0 flex-1 flex-col [contain:paint]"
     >
-      <div className="mb-1 flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1 [&>div]:min-w-[min(100%,7rem)]">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            aria-hidden="true"
-            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 @max-[12rem]:hidden -translate-y-1/2 size-4"
-          />
-          <Input
-            ref={input}
-            aria-label="Filter channels"
-            placeholder="Find channel"
-            value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && !selection && query) {
-                event.stopPropagation();
-                setQuery("");
-              }
-            }}
-            className="h-8 px-8 @max-[12rem]:pl-2"
-          />
-          {query && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Clear filter"
-              className="absolute top-1/2 right-1.5 -translate-y-1/2"
-              onClick={() => {
-                setQuery("");
-                input.current?.focus();
-              }}
-            >
-              <X />
-            </Button>
-          )}
-        </div>
-        {!recentOnly && (
+      <ListFilter kind="channel" {...filter} selecting={!!selection}>
+        {recentOnly ? (
           <Button
-            variant="ghost"
+            variant="workspace"
             size="icon-sm"
-            className="aria-pressed:workspace-active"
+            aria-pressed={showRecentPeople}
+            aria-label="People in recents"
+            title={showRecentPeople ? "Hide people" : "Show people"}
+            onClick={() =>
+              send({ type: "preferences", preferences: { showRecentPeople: !showRecentPeople } })
+            }
+          >
+            <Users />
+          </Button>
+        ) : (
+          <Button
+            variant="workspace"
+            size="icon-sm"
             aria-pressed={unmuted}
             aria-label="Unmuted channels only"
             title={unmuted ? "Show all channels" : "Show unmuted channels only"}
@@ -209,7 +173,7 @@ export function ChannelList({
             <Bell />
           </Button>
         )}
-      </div>
+      </ListFilter>
       {selection && failed && (
         <p role="alert" className="px-3 pb-2 text-sm">
           Couldn’t update the remaining channels. Try again.

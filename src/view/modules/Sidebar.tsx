@@ -66,7 +66,9 @@ export function Modes() {
   return (
     <nav aria-label="Modes" className="electrobun-webkit-app-region-no-drag flex shrink-0 gap-1">
       {modes.map(({ label, icon: Icon, active, open, enabled }) => (
-        <button
+        <Button
+          variant="workspace"
+          size="icon-sm"
           key={label}
           type="button"
           aria-label={label}
@@ -76,26 +78,12 @@ export function Modes() {
           onClick={() => {
             if (!active) open();
           }}
-          className="text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-accent/60 aria-pressed:workspace-active focus-visible:ring-ring grid size-8 place-items-center rounded-md outline-none focus-visible:ring-2 disabled:opacity-50"
+          className="disabled:pointer-events-auto"
         >
-          <Icon className="size-4" />
-        </button>
+          <Icon />
+        </Button>
       ))}
     </nav>
-  );
-}
-
-export function WorkspaceSidebar({
-  workspaceRef,
-}: {
-  workspaceRef: (node: HTMLDivElement | null) => void;
-}) {
-  return (
-    <SidebarRoot side="left" className="absolute h-full">
-      <SidebarContent>
-        <div ref={workspaceRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
-      </SidebarContent>
-    </SidebarRoot>
   );
 }
 
@@ -179,7 +167,7 @@ export function ChatWorkspace({
   const connected = AppActor.useSelector((s) => s.matches("ready"));
   return (
     <div className={visible ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-      <div className="flex h-11 shrink-0 items-center gap-1 border-y px-2 select-none">
+      <div className="flex h-11 shrink-0 items-center gap-1 px-2 select-none">
         <div
           ref={row}
           role="radiogroup"
@@ -217,7 +205,7 @@ export function ChatWorkspace({
                   onContextMenu={
                     tab.id === recent.id ? (event) => showContextMenu(event, [hide]) : undefined
                   }
-                  className="text-muted-foreground aria-checked:workspace-active hover:bg-accent/60 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm"
+                  className="workspace-tab"
                 >
                   {tab.name}
                   {mentions > 0 && (
@@ -254,13 +242,21 @@ export function ChatWorkspace({
       <div className="flex min-h-0 flex-1">
         <aside
           aria-label="Conversation list"
-          className="bg-sidebar flex w-[clamp(8.5rem,28vw,18rem)] shrink-0 flex-col overflow-hidden border-r @container"
+          className="bg-sidebar flex w-[clamp(8.5rem,28vw,18rem)] shrink-0 flex-col overflow-hidden @container"
         >
-          {!isChannelSpace(space) && (
-            <div className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b px-2 [scrollbar-width:none]">
+          {isChannelSpace(space) ? (
+            <ChannelList key={space} deck={deck} setChannelMuted={backend.setChannelMuted} />
+          ) : (
+            <ThreadList
+              key={space}
+              deck={deck}
+              selection={selection}
+              move={move}
+              toggleItem={toggleItem}
+            >
               {available && (
                 <Button
-                  variant="ghost"
+                  variant="workspace"
                   size="icon-sm"
                   aria-label="AI routing"
                   aria-pressed={aiRouting}
@@ -272,7 +268,6 @@ export function ChatWorkspace({
                         : "Disable AI routing"
                       : "Enable AI routing · Configure in Settings → Providers"
                   }
-                  className="aria-pressed:workspace-active"
                   onClick={() =>
                     send({ type: "preferences", preferences: { aiRouting: !aiRouting } })
                   }
@@ -282,12 +277,11 @@ export function ChatWorkspace({
               )}
 
               <Button
-                variant="ghost"
+                variant="workspace"
                 size="icon-sm"
                 aria-label={`Auto-settle after ${interval}`}
                 title={`Auto-settle after ${interval} · Configure in Settings → Threads`}
                 aria-pressed={autoSettle}
-                className="aria-pressed:workspace-active"
                 onClick={() =>
                   send({ type: "preferences", preferences: { autoSettle: !autoSettle } })
                 }
@@ -295,11 +289,10 @@ export function ChatWorkspace({
                 <Timer />
               </Button>
               <Button
-                variant="ghost"
+                variant="workspace"
                 size="icon-sm"
                 aria-label="Settled"
                 aria-pressed={settled}
-                className="aria-pressed:workspace-active"
                 onClick={() => {
                   select(null);
                   send({ type: "settled" });
@@ -307,18 +300,7 @@ export function ChatWorkspace({
               >
                 <Archive />
               </Button>
-            </div>
-          )}
-          {isChannelSpace(space) ? (
-            <ChannelList key={space} deck={deck} setChannelMuted={backend.setChannelMuted} />
-          ) : (
-            <ThreadList
-              key={space}
-              deck={deck}
-              selection={selection}
-              move={move}
-              toggleItem={toggleItem}
-            />
+            </ThreadList>
           )}
           {visible && <CalendarMeetings chat />}
         </aside>

@@ -18,21 +18,23 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.495 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.87 0 0);
   --input: var(--border);
   --ring: oklch(0.708 0 0);
-  --sidebar: var(--background);
+  --sidebar: oklch(0.954 0.002 270);
+  --workspace-selected: var(--card);
+  --workspace-focus: oklch(0.55 0.18 255);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: var(--border);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-ring: var(--workspace-focus);
 }
 
 .dark {
@@ -55,6 +57,8 @@
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 16%);
   --ring: oklch(0.556 0 0);
+  --workspace-selected: oklch(0.282 0.003 270);
+  --workspace-focus: oklch(0.79 0.12 255);
   --sidebar: var(--background);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -62,7 +66,6 @@
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: var(--border);
-  --sidebar-ring: oklch(0.556 0 0);
 }
 
 @theme {
@@ -107,6 +110,7 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-workspace-focus: var(--workspace-focus);
 }
 
 @layer base {
@@ -119,11 +123,26 @@
 }
 
 @utility workspace-active {
-  @apply bg-accent text-foreground inset-ring inset-ring-foreground/20;
+  @apply bg-(--workspace-selected) text-foreground;
+}
+
+@utility workspace-tab {
+  @apply text-muted-foreground flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm
+    hover:bg-foreground/5 focus-visible:ring-workspace-focus outline-none focus-visible:ring-2 focus-visible:ring-inset;
+
+  &:is([aria-checked="true"], [data-state="on"]) {
+    @apply text-foreground font-semibold;
+  }
+}
+
+@utility workspace-pane {
+  @apply bg-card overflow-clip rounded-xl;
 }
 
 @utility composer-surface {
-  @apply bg-card mx-5 mb-4 rounded-xl border transition-colors focus-within:border-ring;
+  /* Messages scroll behind the composer, so its fill must stay opaque. */
+  background: color-mix(in srgb, var(--foreground) 6%, var(--card));
+  @apply mx-5 mb-4 rounded-xl transition-shadow focus-within:ring-2 focus-within:ring-workspace-focus;
 }
 
 /* Radix waits for a distinct exit animation before unmounting. */

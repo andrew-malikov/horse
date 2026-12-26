@@ -5,16 +5,18 @@ import type { Thread, Place } from "@domain/thread";
 import { Checkbox } from "@view/components/ui/checkbox";
 import { Pin, PinOff, Plus } from "lucide-react";
 import {
+  SidebarInput,
   SidebarMenuAction,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
-import { Search, Eye, MessageSquare, Square, SquareCheck } from "lucide-react";
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { Eye, MessageSquare, Square, SquareCheck } from "lucide-react";
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { hasProvider } from "@domain/settings";
 import { guest, type Space } from "@domain/thread";
+import { ListFilter, useListFilter } from "../conversations/ListFilter";
 import { recent, type Deck } from "../conversations/deck";
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
@@ -192,12 +194,12 @@ function SpaceName({
   onDone: (name: string | null) => void;
 }) {
   return (
-    <Input
+    <SidebarInput
       autoFocus
       aria-label={label}
       placeholder="Space name"
       defaultValue={name}
-      className="h-8 w-auto shrink-0 font-semibold"
+      className="w-auto shrink-0 font-semibold"
       onFocus={(e) => e.currentTarget.select()}
       onKeyDown={(e) => {
         if (e.key === "Enter") onDone(e.currentTarget.value.trim() || null);
@@ -254,7 +256,7 @@ function SpaceCount({ space, settled }: { space: string; settled: boolean }) {
   const partial = !settled && (guestPage ? guestPage.cursor !== undefined : count?.openPartial);
   return (
     <>
-      <span className="text-muted-foreground shrink-0 text-xs font-normal tabular-nums">
+      <span className="shrink-0 text-xs font-normal tabular-nums">
         {total}
         {partial && <span aria-hidden="true">+</span>}
         <span className="sr-only">{partial ? " or more items" : " total"}</span>
@@ -354,10 +356,7 @@ export function SpaceTab({
             move(space, [id]);
           }
         }}
-        className={cn(
-          "text-muted-foreground aria-checked:workspace-active hover:bg-accent/60 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm",
-          over && "ring-primary ring-2",
-        )}
+        className={cn("workspace-tab", over && "ring-primary ring-2")}
       >
         <span className="truncate">{name}</span>
         <SpaceCount space={space} settled={settled} />
@@ -397,15 +396,16 @@ export function ThreadList({
   selection,
   move,
   toggleItem,
-}: SelectionProps<string[] | undefined> & { deck: Deck }) {
+  children,
+}: SelectionProps<string[] | undefined> & { deck: Deck; children: ReactNode }) {
   const { space, layout } = deck;
   const { send } = AppActor.useActorRef();
   const list = AppActor.useSelector((s) => s.context.lists[space]);
   const settled = AppActor.useSelector((s) => s.context.settled);
   const selectedId = deck.panes[deck.index]?.id;
   const threadMenu = useThreadActions();
-  const [query, setQuery] = useState(layout.query);
-  const term = query.trim().toLowerCase();
+  const filter = useListFilter(layout);
+  const term = filter.query.trim().toLowerCase();
   const threads =
     list?.threads.filter(
       (t) =>
@@ -414,25 +414,9 @@ export function ThreadList({
     ) ?? [];
   return (
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col">
-      <div className="relative m-2">
-        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-        <Input
-          className="h-8 pl-8"
-          aria-label="Filter threads"
-          placeholder="Find thread"
-          value={query}
-          onChange={(event) => {
-            layout.filter(event.target.value);
-            setQuery(layout.query);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !selection) {
-              layout.filter("");
-              setQuery("");
-            }
-          }}
-        />
-      </div>
+      <ListFilter kind="thread" {...filter} selecting={!!selection}>
+        {children}
+      </ListFilter>
       {list && (
         <div
           className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2"
@@ -484,7 +468,7 @@ export function ThreadList({
                           )
                         : deck.select(thread.id)
                     }
-                    className="h-auto flex-col items-stretch gap-0.5 px-2 py-1.5"
+                    className="h-auto flex-col items-stretch gap-1 px-2 py-1.5"
                   >
                     <div
                       className={cn(
@@ -576,7 +560,7 @@ export function ThreadList({
 
 export function SpacesMenu() {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
-  const { hidden, hideEmpty, showRecentPeople } = AppActor.useSelector((s) => s.context.settings);
+  const { hidden, hideEmpty } = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
   // Stays open, so several can be switched in a row.
   const keepOpen = (e: Event) => e.preventDefault();
@@ -608,16 +592,6 @@ export function SpacesMenu() {
           ))}
         </DropdownMenuGroup>
         <DropdownMenuGroup className="mt-1 border-t pt-1">
-          <DropdownMenuCheckboxItem
-            checked={showRecentPeople}
-            disabled={hidden.includes(recent.id)}
-            onSelect={keepOpen}
-            onCheckedChange={(checked) =>
-              send({ type: "preferences", preferences: { showRecentPeople: checked } })
-            }
-          >
-            People in recents
-          </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem
             checked={hideEmpty}
             onSelect={keepOpen}

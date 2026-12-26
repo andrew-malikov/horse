@@ -31,7 +31,7 @@ import { Notifications } from "./NotificationCenter";
 import { PreparedDraft, type DraftInsertion } from "./modules/composer/PreparedDraft";
 import { MeetingHeaderStatus, MeetingProvider, MeetingSurfaces } from "./modules/meetings/Meeting";
 import { SavedPostsProvider } from "./modules/saved/SavedPosts";
-import { ChatWorkspace, MeetingSidebar, Modes, WorkspaceSidebar } from "./modules/Sidebar";
+import { ChatWorkspace, MeetingSidebar, Modes } from "./modules/Sidebar";
 import { LookUpMention } from "./modules/messages/QuickLook";
 
 export function App({ backend }: { backend: Backend }) {
@@ -216,8 +216,6 @@ function useWorkspacePage(insertion: DraftInsertion | null) {
 
 function Layout({ backend }: { backend: Backend }) {
   const { meetingRoom } = backend;
-  const [calendarHeader, setCalendarHeader] = useState<HTMLDivElement | null>(null);
-  const [workspaceSidebar, setWorkspaceSidebar] = useState<HTMLDivElement | null>(null);
   const actor = AppActor.useActorRef();
   const [insertion, setInsertion] = useState<DraftInsertion | null>(null);
   const {
@@ -239,8 +237,8 @@ function Layout({ backend }: { backend: Backend }) {
       !s.context.me &&
       (s.matches("ready") || s.matches({ opening: "offline" }) || !!s.context.error),
   );
+  const showMeetingSidebar = meetingPage && !showConnectPrompt;
   const appError = AppActor.useSelector((s) => s.context.error);
-  const sidebar = showConnectPrompt || showConversation ? null : meetingPage ? "right" : "left";
   const error = signIn.error || (connectionError(appError) ? null : appError);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
 
@@ -249,7 +247,7 @@ function Layout({ backend }: { backend: Backend }) {
   return (
     <SidebarProvider
       onContextMenuCapture={(event) => pageMenu(event, actor.getSnapshot().context.settings.server)}
-      className="relative h-screen flex-col"
+      className="bg-sidebar relative h-screen flex-col"
       style={{ "--sidebar-width": "320px" } as CSSProperties}
       onKeyDown={(event) => {
         // macOS maps Ctrl+A to the start of the line.
@@ -320,24 +318,17 @@ function Layout({ backend }: { backend: Backend }) {
                 </div>
               </div>
             </header>
-            {calendarPage && (
-              <div
-                ref={setCalendarHeader}
-                className="@container flex h-11 shrink-0 items-center border-y text-sm [&>div]:flex-1"
-              />
-            )}
             {meetingPage && (
               <div
                 role="group"
                 aria-label="Meeting status"
-                className="flex h-9 items-center border-y px-3 text-sm"
+                className="flex h-11 items-center px-4 text-sm font-semibold"
               >
                 <span className="truncate">{page.name}</span>
                 <MeetingHeaderStatus id={page.id} />
               </div>
             )}
-            <div className={`relative flex min-h-0 flex-1${mailPage ? " border-t" : ""}`}>
-              {sidebar === "left" && <WorkspaceSidebar workspaceRef={setWorkspaceSidebar} />}
+            <div className="relative flex min-h-0 flex-1">
               <div className="relative flex min-w-0 flex-1 flex-col">
                 {showConnectPrompt ? (
                   <ConnectPrompt
@@ -351,17 +342,10 @@ function Layout({ backend }: { backend: Backend }) {
                         appointment={page.appointment}
                         account={account}
                         backend={backend}
-                        header={calendarHeader}
-                        sidebar={workspaceSidebar}
                       />
                     )}
                     {account && hasMail && (
-                      <MailView
-                        target={mailPage ? page : null}
-                        key={account}
-                        sidebar={workspaceSidebar}
-                        backend={backend}
-                      />
+                      <MailView target={mailPage ? page : null} key={account} backend={backend} />
                     )}
                     <BotPrompt value={bot.prompt}>
                       <PreparedDraft value={preparedDraft}>
@@ -385,10 +369,13 @@ function Layout({ backend }: { backend: Backend }) {
                   </Alert>
                 )}
               </div>
-              {sidebar === "right" && <MeetingSidebar />}
+              {showMeetingSidebar && <MeetingSidebar />}
             </div>
           </div>
-          <BottomBar sidebar={sidebar} onSettings={() => setSettingsSection("appearance")}>
+          <BottomBar
+            showMeetingSidebar={showMeetingSidebar}
+            onSettings={() => setSettingsSection("appearance")}
+          >
             {!showConnectPrompt && (
               <div className="flex min-[550px]:hidden">
                 <PageHistoryButtons />

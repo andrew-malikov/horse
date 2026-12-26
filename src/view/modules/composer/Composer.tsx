@@ -78,7 +78,7 @@ export function Composer({ id, ...props }: ComposerProps) {
   if (!draft.reply)
     return (
       // Reserve the empty editor and toolbar so cached messages stay put as the draft loads.
-      <div className="composer-surface min-h-[calc(5.75rem+2px)] px-4 py-3 text-sm">
+      <div className="composer-surface min-h-[5.75rem] px-4 py-3 text-sm">
         {draft.loadFailed ? (
           <div role="alert">
             Couldn’t restore this draft.
@@ -171,7 +171,7 @@ type EditInput = MessageEdit & {
 function EditBanner({ edit }: { edit: EditInput }) {
   const description = edit.message.text || edit.message.files?.[0]?.name;
   return (
-    <div className="bg-muted/40 hover:bg-muted focus-within:bg-muted flex items-center gap-1 rounded-t-[inherit] border-b px-2">
+    <div className="bg-foreground/5 flex items-center gap-1 rounded-t-[inherit] px-2">
       <Button
         variant="ghost"
         className="h-auto min-h-14 min-w-0 flex-1 justify-start gap-2.5 px-2 py-2.5 text-left hover:bg-transparent focus-visible:ring-inset dark:hover:bg-transparent"

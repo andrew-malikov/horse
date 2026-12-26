@@ -87,6 +87,18 @@ Feature: Organize threads in spaces
       | Imbox  |
       | Recent |
 
+  Scenario: Remember whether to show people in Recent
+    Given the app is open
+    When I show the "Recent" list
+    Then the "Recent" space lists "alice"
+    When I click "People in recents"
+    And I reload the app
+    And I show the "Recent" list
+    Then the "Recent" space lists "design"
+    And the "Recent" space does not list "alice"
+    When I click "People in recents"
+    Then the "Recent" space lists "alice"
+
   Scenario: Returning to a channel I messaged from Spaces
     Given the app is open
     When I show the "Channels" list

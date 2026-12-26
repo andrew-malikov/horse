@@ -256,7 +256,6 @@ When("I rearrange the last two emails and scroll down the last message", async (
   await page.getByRole("region", { name: "Inbox" }).getByText("Update 50").click();
   const title = (name: string) => strip.getByRole("button", { name, exact: true });
   await title("Update 50").dragTo(title("Update 49"));
-  await expect(page.getByRole("button", { name: "Next pane" })).toBeEnabled();
   const email = strip.getByRole("article", { name: "Update 50" });
   await expect(email).toContainText("Report 49");
   await email.evaluate((node) => (node.scrollTop = 900));
@@ -270,8 +269,9 @@ Then("my email order and reading position are restored", async ({ page }) => {
   const email = strip.getByRole("article", { name: "Update 50" });
   await expect(email).toBeInViewport({ ratio: 0.99 });
   await expect.poll(() => email.evaluate((node) => node.scrollTop)).toBe(900);
-  await page.getByRole("button", { name: "Next pane" }).click();
-  await expect(
-    page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: /Update 49/ }),
-  ).toHaveAttribute("aria-current", "true");
+  await strip.evaluate((row) => (row.scrollLeft = row.scrollWidth));
+  await expect(strip.getByRole("button", { name: /^Update \d+$/ })).toHaveText([
+    "Update 50",
+    "Update 49",
+  ]);
 });

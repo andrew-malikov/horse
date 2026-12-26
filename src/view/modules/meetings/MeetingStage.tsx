@@ -130,10 +130,10 @@ function Control({
   return (
     <Button
       size="icon-sm"
-      variant="ghost"
+      variant={panel ? "workspace" : "ghost"}
       className={
         panel
-          ? "h-5 w-auto min-w-9 rounded px-2.5 text-muted-foreground aria-pressed:bg-sidebar aria-pressed:text-sidebar-foreground"
+          ? "w-auto min-w-9 px-2"
           : "relative aria-pressed:bg-blue-500/15 aria-pressed:text-blue-600 dark:aria-pressed:text-blue-400"
       }
       title={label}
@@ -888,11 +888,7 @@ export function MeetingStage({
         createPortal(
           <>
             <div className="flex shrink-0 items-center justify-between gap-3 px-2 pt-1 pb-3">
-              <div
-                role="group"
-                aria-label="Meeting panels"
-                className="bg-sidebar-accent flex items-center rounded-md p-0.5"
-              >
+              <div role="group" aria-label="Meeting panels" className="flex items-center gap-1">
                 <Control panel label="Focus mode" active={focus} click={() => selectPanel("focus")}>
                   <Focus />
                 </Control>

@@ -343,7 +343,7 @@ function MessageList({
                     ref={watchDivider}
                     role="separator"
                     aria-label="New messages"
-                    className="text-foreground mt-3.5 flex items-center gap-3 text-xs font-medium before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
+                    className="text-muted-foreground mt-4 ps-10.5 text-xs font-semibold"
                   >
                     New messages
                   </li>
@@ -371,7 +371,7 @@ function MessageList({
             variant="secondary"
             aria-label="Jump to first unread"
             title="Jump to first unread"
-            className="rounded-full border shadow-sm"
+            className="rounded-full shadow-sm"
             onClick={jump}
           >
             <ChevronUp />

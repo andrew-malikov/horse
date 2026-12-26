@@ -344,7 +344,7 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
   const pinned = selection?.pinnedId === meeting.id;
   const hasDetails = phase === "joined" || phase === "failed";
   return (
-    <section aria-label="Current meeting">
+    <section aria-label="Current meeting" className="workspace-pane">
       <div className="hover:bg-muted has-focus-visible:bg-muted flex flex-wrap items-center px-1">
         <MeetingSummary
           session={session}
@@ -548,7 +548,7 @@ function MeetingSurface({
       aria-label="Meeting"
       inert={!visible}
       className={cn(
-        "bg-background @container relative flex min-h-0 flex-1 flex-col",
+        "workspace-pane @container relative mx-2 flex min-h-0 flex-1 flex-col",
         !visible && "pointer-events-none invisible absolute inset-0",
       )}
     >
@@ -782,7 +782,7 @@ export function CalendarMeetings({
           title="Drag to resize · Double-click to reset"
           aria-orientation="horizontal"
           tabIndex={0}
-          className="relative z-10 -my-1 flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center select-none before:h-px before:w-full before:bg-sidebar-border after:absolute after:h-1 after:w-8 after:rounded-full after:bg-muted-foreground/60 after:transition-colors hover:after:bg-foreground focus-visible:after:bg-foreground active:after:bg-foreground"
+          className="relative z-10 -my-1 flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center select-none after:absolute after:h-1 after:w-8 after:rounded-full after:bg-muted-foreground/60 after:transition-colors hover:after:bg-foreground focus-visible:after:bg-foreground active:after:bg-foreground"
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -819,10 +819,7 @@ export function CalendarMeetings({
             ? { maxHeight: height ? `min(75%, max(112px, ${height}px))` : "min(75%, 50dvh)" }
             : undefined
         }
-        className={cn(
-          "scroll-fade max-h-[50dvh] shrink-0 divide-y overflow-y-auto",
-          !resizable && "border-t",
-        )}
+        className="scroll-fade max-h-[50dvh] shrink-0 space-y-1 overflow-y-auto px-2"
       >
         {sessions.map(([id, session]) => (
           <MeetingSuggestion key={id} session={session} />
@@ -856,7 +853,7 @@ export function PendingMeetings({
       className={cn(
         "flex",
         inSidebar
-          ? "flex-col gap-px bg-border"
+          ? "flex-col gap-1"
           : "scroll-fade-x pointer-events-none absolute inset-x-0 bottom-0 max-h-[50dvh] items-end-safe gap-2 overflow-auto px-5",
       )}
     >
@@ -897,7 +894,7 @@ function PendingCard({
       className={cn(
         "flex min-w-0 shrink-0 flex-col overflow-hidden",
         inSidebar
-          ? "bg-sidebar"
+          ? "bg-card rounded-xl"
           : "bg-card pointer-events-auto basis-[min(100%,16rem)] rounded-xl border shadow-xs",
       )}
     >

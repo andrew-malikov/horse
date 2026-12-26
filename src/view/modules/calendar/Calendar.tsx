@@ -1,7 +1,6 @@
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, CalendarPlus } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
 import { type RefObject, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 
 import {
   dayLayout,
@@ -14,7 +13,6 @@ import {
 import { WindowDragSpace } from "@view/WindowDragSpace";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
-import { useSidebar } from "@view/components/ui/sidebar";
 import { preference, remember } from "@view/preferences";
 import { cn } from "@view/lib/tw";
 import { CalendarMeetings } from "@view/modules/meetings/Meeting";
@@ -25,6 +23,7 @@ import { ScheduleMeeting } from "./ScheduleMeeting";
 
 const shortDay = new Intl.DateTimeFormat("en", { weekday: "short" });
 const fullDay = new Intl.DateTimeFormat("en", { weekday: "long", month: "long", day: "numeric" });
+const shortMonth = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
 const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
 const week = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const weekend = (date: Date) => date.getDay() === 0 || date.getDay() === 6;
@@ -87,9 +86,11 @@ function TimeSlots({
           aria-label={`Schedule ${fullDay.format(day)} at ${label}`}
           aria-keyshortcuts="ArrowUp ArrowDown Enter"
           className={cn(
-            "min-h-0 touch-none outline-none select-none focus-visible:ring-1 focus-visible:ring-inset",
+            "min-h-0 touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-workspace-focus focus-visible:ring-inset",
             !visible && "hover:bg-accent focus-visible:bg-accent",
-            (minutes + slotMinutes) % 60 === 0 && minutes + slotMinutes < 1440 && "border-b",
+            (minutes + slotMinutes) % 60 === 0 &&
+              minutes + slotMinutes < 1440 &&
+              "border-b border-foreground/8",
           )}
           onFocus={() => setFocusedMinute(minutes)}
           onKeyDown={(event) => {
@@ -170,21 +171,19 @@ function Navigation({ unit, move }: { unit: string; move: (step: number) => void
   );
 }
 
+function revealDay(node: HTMLButtonElement | null) {
+  node?.scrollIntoView({ inline: "nearest", block: "nearest" });
+}
+
 export function Calendar({
   appointment,
   account,
   backend,
-  header,
-  sidebar,
 }: {
   appointment?: { id: string; start: number };
   account: string;
   backend: Backend;
-  header: HTMLDivElement | null;
-  sidebar: HTMLDivElement | null;
 }) {
-  const { isMobile, open, openMobile } = useSidebar();
-  const monthVisible = isMobile ? openMobile : open;
   const weekKey = "horse.week." + account;
   const [workWeek, setWorkWeek] = useState(() => preference(weekKey) === "work");
   const [date, setDate] = useState(() => {
@@ -230,213 +229,201 @@ export function Calendar({
   };
   const { dialog, gridProps } = useScheduling(backend, onScheduled);
 
-  const todayButton = (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="electrobun-webkit-app-region-no-drag px-2 text-xs"
-      onClick={() => select(today)}
-    >
-      Today
-    </Button>
-  );
-
   return (
-    <section
-      aria-label="Calendar"
-      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-    >
-      {header &&
-        createPortal(
-          <div
-            aria-label="Calendar controls"
-            role="group"
-            className="mx-2 flex min-w-0 items-center gap-1.5 @min-[45rem]:gap-2"
+    <section aria-label="Calendar" className="@container flex min-h-0 flex-1 flex-col">
+      <div
+        aria-label="Calendar controls"
+        role="group"
+        className="mx-2 flex h-11 shrink-0 items-center gap-1.5 @min-[45rem]:gap-2"
+      >
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Schedule a meeting"
+          title="Schedule a meeting"
+          className="electrobun-webkit-app-region-no-drag"
+          onClick={({ currentTarget }) => {
+            const initial = dayOf(date);
+            initial.setHours(+date === +today ? now.getHours() + 1 : 9);
+            gridProps.setSchedule({
+              start: +initial,
+              end: +initial + 30 * 60_000,
+              trigger: currentTarget,
+            });
+          }}
+        >
+          <CalendarPlus />
+        </Button>
+        <h2 title={weekRange} className="min-w-0 truncate text-xs @min-[45rem]:text-sm">
+          {weekRange}
+        </h2>
+        <WindowDragSpace start={backend.startWindowDrag} />
+        <div className="electrobun-webkit-app-region-no-drag ml-auto shrink-0">
+          <ToggleGroup.Root
+            type="single"
+            aria-label="Week view"
+            value={workWeek ? "work" : "whole"}
+            onValueChange={(value) => {
+              if (!value) return;
+              if (value === "work" && weekend(date)) select(start);
+              setWorkWeek(value === "work");
+              remember(weekKey, value);
+            }}
+            className="flex gap-1"
           >
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Schedule a meeting"
-              title="Schedule a meeting"
-              className="electrobun-webkit-app-region-no-drag"
-              onClick={({ currentTarget }) => {
-                const initial = dayOf(date);
-                initial.setHours(+date === +today ? now.getHours() + 1 : 9);
-                gridProps.setSchedule({
-                  start: +initial,
-                  end: +initial + 30 * 60_000,
-                  trigger: currentTarget,
-                });
-              }}
+            <ToggleGroup.Item value="work" aria-label="Work week" className="workspace-tab">
+              Work<span className="hidden @min-[38rem]:inline"> week</span>
+            </ToggleGroup.Item>
+            <ToggleGroup.Item value="whole" aria-label="Whole week" className="workspace-tab">
+              Whole<span className="hidden @min-[38rem]:inline"> week</span>
+            </ToggleGroup.Item>
+          </ToggleGroup.Root>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <aside className="flex w-[clamp(14rem,32vw,20rem)] shrink-0 flex-col overflow-hidden">
+          <div className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <nav
+              aria-label="Monthly calendar"
+              className="shrink-0 px-2 pt-2 pb-4 @min-[56rem]:px-4"
             >
-              <CalendarPlus />
-            </Button>
-            <h2 title={weekRange} className="min-w-0 truncate text-xs @min-[45rem]:text-sm">
-              {weekRange}
-            </h2>
-            {!monthVisible && todayButton}
-            <WindowDragSpace start={backend.startWindowDrag} />
-            <div className="electrobun-webkit-app-region-no-drag bg-muted ml-auto flex shrink-0 items-center rounded-md p-0.5">
-              <ToggleGroup.Root
-                type="single"
-                aria-label="Week view"
-                value={workWeek ? "work" : "whole"}
-                onValueChange={(value) => {
-                  if (!value) return;
-                  if (value === "work" && weekend(date)) select(start);
-                  setWorkWeek(value === "work");
-                  remember(weekKey, value);
-                }}
-                className="flex text-xs font-medium"
-              >
-                <ToggleGroup.Item
-                  value="work"
-                  aria-label="Work week"
-                  className="data-[state=on]:bg-background text-muted-foreground data-[state=on]:text-foreground rounded-md px-1.5 py-1"
+              <div className="mb-2 flex items-center gap-1 @min-[56rem]:gap-2">
+                <h2 className="truncate text-sm font-semibold">
+                  <span className="@min-[56rem]:hidden">{shortMonth.format(date)}</span>
+                  <span className="hidden @min-[56rem]:inline">{month.format(date)}</span>
+                </h2>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="electrobun-webkit-app-region-no-drag px-2 text-xs"
+                  onClick={() => select(today)}
                 >
-                  Work<span className="hidden @min-[38rem]:inline"> week</span>
-                </ToggleGroup.Item>
-                <ToggleGroup.Item
-                  value="whole"
-                  aria-label="Whole week"
-                  className="data-[state=on]:bg-background text-muted-foreground data-[state=on]:text-foreground rounded-md px-1.5 py-1"
-                >
-                  Whole<span className="hidden @min-[38rem]:inline"> week</span>
-                </ToggleGroup.Item>
-              </ToggleGroup.Root>
+                  Today
+                </Button>
+                <Navigation unit="month" move={moveMonth} />
+              </div>
+              <div className="grid grid-cols-7 gap-y-1 text-center text-xs tabular-nums">
+                {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((label) => (
+                  <span key={label} className="text-muted-foreground mb-1">
+                    {label}
+                  </span>
+                ))}
+                {Array.from({ length: 42 }, (_, index) => {
+                  const day = dayOf(first, index);
+                  const count = eventsOn(active, day).length;
+                  return (
+                    <button
+                      key={+day}
+                      aria-label={fullDay.format(day)}
+                      aria-pressed={+day === +date}
+                      aria-current={+day === +today ? "date" : undefined}
+                      className={cn(
+                        "hover:bg-foreground/5 aria-pressed:bg-primary aria-pressed:text-primary-foreground relative mx-auto size-7 rounded-full @min-[56rem]:size-8 outline-none focus-visible:ring-2 focus-visible:ring-workspace-focus",
+                        day.getMonth() !== date.getMonth() && "text-muted-foreground",
+                        +day === +today && "bg-foreground/10 font-bold",
+                      )}
+                      onClick={() => select(day)}
+                    >
+                      {day.getDate()}
+                      {count > 0 && (
+                        <span className="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+            <DayTimeline
+              backend={backend}
+              date={date}
+              now={now}
+              loading={!result}
+              events={eventsOn(active, date)}
+              selected={selected}
+              scheduled={scheduled}
+              onScheduled={onScheduled}
+            />
+          </div>
+          <CalendarMeetings resizable />
+        </aside>
+        <div className="workspace-pane relative mr-2 flex min-w-0 flex-1 flex-col">
+          {result?.error && (
+            <div
+              role="alert"
+              className="text-destructive flex items-center gap-2 px-5 pb-2 text-sm"
+            >
+              {result.error}
+              <Button size="xs" variant="outline" onClick={refresh}>
+                Retry
+              </Button>
             </div>
-          </div>,
-          header,
-        )}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {result?.error && (
-          <div role="alert" className="text-destructive flex items-center gap-2 px-5 pb-2 text-sm">
-            {result.error}
-            <Button size="xs" variant="outline" onClick={refresh}>
-              Retry
+          )}
+          <div className="pointer-events-none absolute top-1/2 right-2 left-16 z-20 flex -translate-y-1/2 justify-between">
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              className="pointer-events-auto rounded-full shadow-sm"
+              aria-label="Previous week"
+              title="Previous week"
+              onClick={() => select(dayOf(date, -7))}
+            >
+              <ArrowLeft />
+            </Button>
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              className="pointer-events-auto rounded-full shadow-sm"
+              aria-label="Next week"
+              title="Next week"
+              onClick={() => select(dayOf(date, 7))}
+            >
+              <ArrowRight />
             </Button>
           </div>
-        )}
-        <div className="pointer-events-none absolute top-1/2 right-2 left-16 z-20 flex -translate-y-1/2 justify-between">
-          <Button
-            variant="outline"
-            size="icon-sm"
-            className="pointer-events-auto rounded-full shadow-md"
-            aria-label="Previous week"
-            title="Previous week"
-            onClick={() => select(dayOf(date, -7))}
+          <div
+            ref={scroller}
+            aria-label="Weekly calendar"
+            aria-busy={!result}
+            className="scroll-fade min-h-0 flex-1 scroll-pl-14 overflow-auto [--fade-top:0px]!"
           >
-            <ArrowLeft />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            className="pointer-events-auto rounded-full shadow-md"
-            aria-label="Next week"
-            title="Next week"
-            onClick={() => select(dayOf(date, 7))}
-          >
-            <ArrowRight />
-          </Button>
-        </div>
-        <div
-          ref={scroller}
-          aria-label="Weekly calendar"
-          aria-busy={!result}
-          className="scroll-fade min-h-0 flex-1 scroll-pt-12 overflow-auto [--fade-top:0px]!"
-        >
-          <div className="min-w-[35rem]">
-            <div className="bg-background sticky top-0 z-10 grid border-b" style={grid}>
-              <span />
-              {days.map((day) => (
-                <button
-                  key={+day}
-                  aria-label={fullDay.format(day)}
-                  aria-pressed={+day === +date}
-                  className="hover:bg-muted aria-pressed:bg-muted flex flex-wrap items-center justify-center gap-1 border-l py-2 text-xs"
-                  onClick={() => select(day)}
-                >
-                  <span className="text-muted-foreground">{shortDay.format(day)}</span>
-                  <span
-                    className={cn(
-                      "grid size-7 place-items-center rounded-full text-sm font-semibold",
-                      +day === +today && "bg-primary text-primary-foreground",
-                    )}
+            <div className="min-w-[35rem]">
+              <div className="bg-card sticky top-0 z-10 grid" style={grid}>
+                <span className="bg-card sticky left-0 z-10 after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-card after:to-transparent after:pointer-events-none" />
+                {days.map((day) => (
+                  <button
+                    key={+day}
+                    ref={+day === +date ? revealDay : undefined}
+                    aria-label={fullDay.format(day)}
+                    aria-pressed={+day === +date}
+                    className="hover:bg-foreground/5 aria-pressed:bg-foreground/3 flex flex-wrap items-center justify-center gap-1 rounded-t-lg py-2 text-xs focus-visible:ring-2 focus-visible:ring-workspace-focus focus-visible:ring-inset outline-none"
+                    onClick={() => select(day)}
                   >
-                    {day.getDate()}
-                  </span>
-                </button>
-              ))}
+                    <span className="text-muted-foreground">{shortDay.format(day)}</span>
+                    <span
+                      className={cn(
+                        "grid size-7 place-items-center rounded-full text-sm font-semibold",
+                        +day === +today && "bg-primary text-primary-foreground",
+                      )}
+                    >
+                      {day.getDate()}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <TimeGrid
+                backend={backend}
+                days={days}
+                now={now}
+                date={date}
+                events={events}
+                selected={selected}
+                select={select}
+                {...gridProps}
+              />
             </div>
-            <TimeGrid
-              backend={backend}
-              days={days}
-              now={now}
-              date={date}
-              events={events}
-              selected={selected}
-              select={select}
-              {...gridProps}
-            />
           </div>
         </div>
       </div>
-      {sidebar &&
-        createPortal(
-          <>
-            <div className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <nav aria-label="Monthly calendar" className="shrink-0 px-4 pt-2 pb-4">
-                <div className="mb-2 flex items-center gap-2">
-                  <h2 className="truncate text-sm font-semibold">{month.format(date)}</h2>
-                  {monthVisible && todayButton}
-                  <Navigation unit="month" move={moveMonth} />
-                </div>
-                <div className="grid grid-cols-7 gap-y-1 text-center text-xs tabular-nums">
-                  {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((label) => (
-                    <span key={label} className="text-muted-foreground mb-1">
-                      {label}
-                    </span>
-                  ))}
-                  {Array.from({ length: 42 }, (_, index) => {
-                    const day = dayOf(first, index);
-                    const count = eventsOn(active, day).length;
-                    return (
-                      <button
-                        key={+day}
-                        aria-label={fullDay.format(day)}
-                        aria-pressed={+day === +date}
-                        aria-current={+day === +today ? "date" : undefined}
-                        className={cn(
-                          "hover:bg-sidebar-accent aria-pressed:bg-primary aria-pressed:text-primary-foreground relative mx-auto size-8 rounded-full",
-                          day.getMonth() !== date.getMonth() && "text-muted-foreground",
-                          +day === +today && "ring-ring ring-1 ring-inset",
-                        )}
-                        onClick={() => select(day)}
-                      >
-                        {day.getDate()}
-                        {count > 0 && (
-                          <span className="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </nav>
-              <DayTimeline
-                backend={backend}
-                date={date}
-                now={now}
-                loading={!result}
-                events={eventsOn(active, date)}
-                selected={selected}
-                scheduled={scheduled}
-                onScheduled={onScheduled}
-              />
-            </div>
-            <CalendarMeetings resizable />
-          </>,
-          sidebar,
-        )}
       {dialog}
     </section>
   );
@@ -487,9 +474,19 @@ function TimeGrid({
   events: CalendarEvent[];
 } & ReturnType<typeof useScheduling>["gridProps"]) {
   const today = dayOf(now);
+  const currentTime = dayPercent(now.getHours() * 60 + now.getMinutes());
   return (
-    <div className="grid" style={{ gridTemplateColumns: columnsFor(days) }}>
-      <div aria-hidden="true" className="text-muted-foreground text-right text-[11px] tabular-nums">
+    <div
+      className={cn("relative grid", date && "[&_button]:scroll-mt-12")}
+      style={{ gridTemplateColumns: columnsFor(days) }}
+    >
+      <div
+        aria-hidden="true"
+        className={cn(
+          "text-muted-foreground text-right text-[11px] tabular-nums",
+          date && "bg-card sticky left-0 z-3",
+        )}
+      >
         {hours.map((hour) => (
           <div key={hour} className="h-16 -translate-y-2 pr-2">
             {hour > 0 && String(hour).padStart(2, "0") + ":00"}
@@ -500,8 +497,8 @@ function TimeGrid({
         <div
           key={+day}
           className={cn(
-            "relative grid auto-rows-fr overflow-hidden border-l",
-            date && +day === +date && "bg-muted/35",
+            "relative grid auto-rows-fr overflow-hidden border-l border-foreground/8",
+            date && +day === +date && "bg-foreground/3",
           )}
         >
           <TimeSlots
@@ -571,11 +568,16 @@ function TimeGrid({
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 border-t border-red-500 before:absolute before:-top-1 before:size-2 before:rounded-full before:bg-red-500"
-              style={{ top: dayPercent(now.getHours() * 60 + now.getMinutes()) }}
+              style={{ top: currentTime }}
             />
           )}
         </div>
       ))}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 col-start-2 -col-end-1 border-t border-red-500/60"
+        style={{ top: currentTime }}
+      />
     </div>
   );
 }
@@ -618,7 +620,7 @@ function DayTimeline({
     <section
       aria-label="Daily timeline"
       aria-description={fullDay.format(date)}
-      className="flex min-h-48 flex-1 flex-col border-t"
+      className="mr-2 flex min-h-48 flex-1 flex-col"
     >
       {scheduled && (
         <p role="status" className="px-3 py-2 text-xs">

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Ellipsis, GripVertical, type LucideIcon } from "lucide-react";
+import { Ellipsis, GripVertical, type LucideIcon } from "lucide-react";
 import {
   Fragment,
   useCallback,
@@ -8,7 +8,6 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Button } from "@view/components/ui/button";
 import {
   DropdownActions,
   showContextMenu,
@@ -23,43 +22,14 @@ import {
 import { cn } from "@view/lib/tw";
 import type { PaneDeck } from "./panes";
 
-export function PaneNavigation({ deck, className }: { deck: PaneDeck; className?: string }) {
-  const { index, panes } = deck;
-  return (
-    <div
-      className={cn(
-        "text-muted-foreground flex shrink-0 items-center text-xs tabular-nums",
-        className,
-      )}
-    >
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Previous pane"
-        disabled={index <= 0}
-        onClick={() => deck.select(panes[index - 1]!.id)}
-      >
-        <ChevronLeft />
-      </Button>
-      {index + 1} / {panes.length}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Next pane"
-        disabled={index >= panes.length - 1}
-        onClick={() => deck.select(panes[index + 1]!.id)}
-      >
-        <ChevronRight />
-      </Button>
-    </div>
-  );
-}
-
 function reveal(first: number, index: number, columns: number) {
   return Math.max(0, index + 1 - columns, Math.min(first, index));
 }
 
 export type PanePosition = { index: number; size: number; wide: boolean };
+
+// The scroll step includes one gap. The last gap sits outside the viewport.
+const paneGap = 8;
 
 export function PaneStrip({
   deck,
@@ -94,7 +64,7 @@ export function PaneStrip({
   useLayoutEffect(() => {
     const node = strip.current!;
     const measure = () => {
-      if (node.clientWidth) setWidth(node.clientWidth);
+      if (node.clientWidth) setWidth(node.clientWidth + paneGap);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -134,6 +104,7 @@ export function PaneStrip({
     <Container
       ref={strip}
       aria-label={label}
+      style={{ marginRight: paneGap }}
       className="relative flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain"
       onScrollEnd={() => {
         if (!selectOnScroll) return;
@@ -150,7 +121,7 @@ export function PaneStrip({
     >
       {!panes.length && empty}
       {size > 0 && panes.length > 0 && (
-        <div className="relative h-full shrink-0" style={{ width: size * panes.length }}>
+        <div className="relative h-full shrink-0" style={{ width: size * panes.length - paneGap }}>
           {range &&
             panes
               .slice(first, range.last + columns)
@@ -169,7 +140,7 @@ const paneDrag = "application/x-horse-pane";
 
 export function Pane({
   deck,
-  position: { index, size, wide },
+  position: { index, size },
   title,
   preview,
   icon: Icon,
@@ -210,11 +181,10 @@ export function Pane({
       data-pane={id}
       data-active={active}
       className={cn(
-        "absolute inset-y-0 flex min-w-0 flex-col",
-        wide && "border-r",
+        "workspace-pane absolute inset-y-0 flex min-w-0 flex-col",
         over && "ring-primary ring-2 ring-inset",
       )}
-      style={{ width: size, left: index * size }}
+      style={{ width: size - paneGap, left: index * size }}
       onPointerDownCapture={(event) => {
         if (
           !active &&
@@ -270,9 +240,8 @@ export function Pane({
       >
         <div
           className={cn(
-            "@container flex h-11 items-center gap-1 border-b px-2 text-sm select-none",
-            !active && "text-muted-foreground",
-            wide && active && "bg-accent/60",
+            "@container flex h-11 items-center gap-1 px-3 text-sm select-none",
+            active ? "font-semibold" : "text-muted-foreground font-medium",
           )}
         >
           <button
@@ -284,7 +253,7 @@ export function Pane({
             }}
             title={title}
             onClick={focus}
-            className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 text-left font-semibold active:cursor-grabbing"
+            className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-workspace-focus active:cursor-grabbing"
           >
             <GripVertical className="text-muted-foreground/60 size-3.5 shrink-0 @max-[19rem]:hidden" />
             <Icon className="size-4 shrink-0" />

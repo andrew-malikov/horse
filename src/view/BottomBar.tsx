@@ -6,17 +6,16 @@ import { SidebarTrigger } from "./components/ui/sidebar";
 import { MeetingPipToggle } from "./modules/meetings/Meeting";
 
 export function BottomBar({
-  sidebar,
+  showMeetingSidebar,
   children,
   onSettings,
 }: {
-  sidebar: "left" | "right" | null;
+  showMeetingSidebar: boolean;
   children?: React.ReactNode;
   onSettings: () => void;
 }) {
   return (
-    <footer className="bg-background text-muted-foreground flex h-8 shrink-0 items-center gap-0.5 border-t px-2 select-none">
-      {sidebar === "left" && <SidebarTrigger side="left" title="Toggle sidebar" />}
+    <footer className="text-muted-foreground flex h-8 shrink-0 items-center gap-0.5 px-2 select-none">
       <Button
         variant="ghost"
         size="icon-sm"
@@ -31,12 +30,7 @@ export function BottomBar({
       <div className="flex-1" />
       {children}
       <MeetingPipToggle />
-      {sidebar === "right" && (
-        <>
-          <span className="bg-border mx-1 h-4 w-px" />
-          <SidebarTrigger side="right" title="Toggle sidebar" />
-        </>
-      )}
+      {showMeetingSidebar && <SidebarTrigger side="right" title="Toggle sidebar" />}
     </footer>
   );
 }
@@ -57,7 +51,7 @@ function ConnectionStatus() {
           <span
             role="status"
             title={server || "Mattermost"}
-            className="ml-1 flex items-center gap-1.5 border-l pl-3 text-xs"
+            className="ml-1 flex items-center gap-1.5 pl-2 text-xs"
           >
             <span
               className={`size-1.5 rounded-full ${error ? "bg-amber-500" : status === "Connected" ? "bg-emerald-500" : status === "Disconnected" ? "bg-current" : "bg-amber-500"}`}

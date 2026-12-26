@@ -139,6 +139,12 @@ Then("the {string} space lists {string}", async ({ page }, name: string, text: s
   ).toBeVisible();
 });
 
+Then("the {string} space does not list {string}", async ({ page }, name: string, text: string) => {
+  await expect(
+    page.getByRole("navigation", { name }).getByRole("button", { name: text, exact: true }),
+  ).toHaveCount(0);
+});
+
 Then("I see the space {string}", async ({ page }, name: string) => {
   await expect(space(page, name)).toBeVisible();
 });

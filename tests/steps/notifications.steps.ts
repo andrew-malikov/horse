@@ -36,12 +36,11 @@ Then("the daily timeline is in view", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Daily timeline" })).toBeInViewport();
 });
 
-Then("picture-in-picture is disabled and the sidebar is out of view", async ({ page }) => {
+Then("picture-in-picture is disabled", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Picture-in-picture" })).toHaveAttribute(
     "aria-pressed",
     "false",
   );
-  await expect(page.getByRole("region", { name: "Daily timeline" })).not.toBeInViewport();
 });
 
 Then("the notification bell has no new activity", async ({ page }) => {
