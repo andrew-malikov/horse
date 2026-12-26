@@ -2,7 +2,8 @@ Feature: Ask the agent about a message
 
   Scenario: Opening and closing the agent panel on a joined code block
     Given a direct message has consecutive replies by the same author
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     Then the code in the message "deploy-fix" is labelled "text"

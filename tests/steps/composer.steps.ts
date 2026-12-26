@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { activePane, editBox, message, messageRow, open, threadSheet } from "./chat";
+import { activePane, chooseFiles, editBox, message, messageRow, open, threadSheet } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
@@ -43,7 +43,7 @@ When("the delayed reply fails", async ({ page }) => {
 });
 
 Then("the composer has no send error", async ({ page }) => {
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activePane(page).getByRole("alert")).toHaveCount(0);
 });
 
 Given("clearing the sent draft fails once", ({ page }) => {
@@ -140,7 +140,7 @@ When(
         },
         { action, name },
       );
-    await expect(page.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+    await expect(activePane(page).getByRole("button", { name: `Remove ${name}` })).toBeVisible();
   },
 );
 
@@ -156,24 +156,24 @@ When("I paste a screenshot into the reply", async ({ page }) => {
 });
 
 When("I attach the image {string}", async ({ page }, name: string) => {
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach files" }).click();
-  await (await chooser).setFiles({ name, mimeType: "image/png", buffer: png });
+  const chooser = await chooseFiles(page);
+  await chooser.setFiles({ name, mimeType: "image/png", buffer: png });
 });
 
 When("I attach the file {string}", async ({ page }, name: string) => {
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach files" }).click();
-  await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from("notes") });
+  const chooser = await chooseFiles(page);
+  await chooser.setFiles({ name, mimeType: "text/plain", buffer: Buffer.from("notes") });
 });
 
 When("I remove the attachment {string}", async ({ page }, name: string) => {
-  await page.getByRole("button", { name: `Remove ${name}` }).click();
+  await activePane(page)
+    .getByRole("button", { name: `Remove ${name}` })
+    .click();
 });
 
 Then("the reply box shows the image {string}", async ({ page }, name: string) => {
-  await expect(page.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
-  await expect(page.locator("main").getByRole("img", { name })).toBeVisible();
+  await expect(activePane(page).getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  await expect(activePane(page).getByRole("img", { name })).toBeVisible();
 });
 
 When("I send the reply", async ({ page }) => {
@@ -185,8 +185,8 @@ When("I make {string} bold in the reply box", async ({ page }, text: string) => 
   await draft.fill(text);
   await draft.press("Home");
   await draft.press("Shift+End");
-  await page.getByRole("button", { name: "Toggle formatting" }).click();
-  await page.getByRole("button", { name: "Bold", exact: true }).click();
+  await activePane(page).getByRole("button", { name: "Toggle formatting" }).click();
+  await activePane(page).getByRole("button", { name: "Bold", exact: true }).click();
   await expect(draft).toHaveText(`**${text}**`);
 });
 
@@ -194,7 +194,7 @@ When("I add the emoji {string} at the end of the reply", async ({ page }, emoji:
   const draft = activePane(page).getByRole("textbox", { name: "Reply" });
   await draft.press("End");
   await draft.press("Space");
-  await page.getByRole("button", { name: "Pick emoji" }).click();
+  await activePane(page).getByRole("button", { name: "Pick emoji" }).click();
   await page
     .getByRole("listbox", { name: "Emoji" })
     .getByRole("group", { name: "Emoji results" })
@@ -210,16 +210,16 @@ Then(
 );
 
 Then("the reply has no send later control", async ({ page }) => {
-  await expect(page.getByRole("button", { name: "Send later" })).toHaveCount(0);
+  await expect(activePane(page).getByRole("button", { name: "Send later" })).toHaveCount(0);
 });
 
 Then("I see the send error {string}", async ({ page }, error: string) => {
-  await expect(page.getByRole("alert")).toContainText(error);
+  await expect(activePane(page).getByRole("alert")).toContainText(error);
 });
 
 Then("the reply draft is empty", async ({ page }) => {
   await expect(activePane(page).getByRole("textbox", { name: "Reply" })).toHaveText("");
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await expect(activePane(page).getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 });
 
 Then("the reply draft contains {string}", async ({ page }, text: string) => {
@@ -228,7 +228,7 @@ Then("the reply draft contains {string}", async ({ page }, text: string) => {
 
 When("I schedule the reply {string}", async ({ page }, text: string) => {
   await activePane(page).getByRole("textbox", { name: "Reply" }).fill(text);
-  await page.getByRole("button", { name: "Send later" }).click();
+  await activePane(page).getByRole("button", { name: "Send later" }).click();
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: text })).toHaveCount(0);
 });
@@ -242,7 +242,7 @@ Then("the conversation shows the file {string}", async ({ page }, name: string) 
 });
 
 Then("the conversation does not show the image {string}", async ({ page }, name: string) => {
-  await expect(page.locator("main").getByRole("img", { name })).toHaveCount(0);
+  await expect(activePane(page).getByRole("img", { name })).toHaveCount(0);
 });
 
 When(
@@ -262,7 +262,7 @@ When(
 
 When("I open the emoji picker and type {string} in the reply", async ({ page }, text: string) => {
   const reply = activePane(page).getByRole("textbox", { name: "Reply" });
-  await page.getByRole("button", { name: "Pick emoji" }).click();
+  await activePane(page).getByRole("button", { name: "Pick emoji" }).click();
   const picker = page.getByRole("listbox", { name: "Emoji" });
   await expect(picker).toBeVisible();
   await expect(reply).toHaveText("");

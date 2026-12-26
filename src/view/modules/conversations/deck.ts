@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useState } from "react";
 import { guest } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import { recentChannels, selectedThread, type Anchor, type Page } from "@view/inbox";
+import { PaneLayout, reconcile, usePanes } from "../panes";
 import { arrangeChannels } from "../channels/channel-order";
 
 export type Chat = Extract<Page, { kind: "thread" | "channel" }>;
@@ -10,43 +11,12 @@ export const channels = { id: "channels", name: "Channels" };
 export const isChannelSpace = (space: string) => space === recent.id || space === channels.id;
 
 // Session-local view state. Drafts are owned by the conversation, never the layout.
-class Layout {
-  panes: Chat[] = [];
-  focus?: string;
-  left = 0;
-  top = 0;
+class Layout extends PaneLayout<Chat> {
   query = "";
   readonly anchors = new Map<string, Anchor | null>();
-  save(panes: Chat[], focus?: string) {
-    this.panes = panes;
-    this.focus = focus;
-  }
-  scrollDeck(left: number) {
-    this.left = left;
-  }
-  scrollList(top: number) {
-    this.top = top;
-  }
   filter(query: string) {
     this.query = query;
   }
-}
-
-// Activity may reorder the directory. Only a deliberate move changes the order of existing panes.
-function reconcile(panes: Chat[], members: Chat[], current?: Chat) {
-  const byId = new Map(members.map((chat) => [chat.id, chat]));
-  if (current) byId.set(current.id, current);
-  const next: Chat[] = [];
-  for (const pane of panes) {
-    const chat = byId.get(pane.id);
-    if (chat) next.push(chat);
-    byId.delete(pane.id);
-  }
-  return [...next, ...byId.values()];
-}
-
-export function reveal(left: number, index: number, width: number, columns: number) {
-  return Math.max(0, (index + 1 - columns) * width, Math.min(left, index * width));
 }
 
 export function useDeck(current: Chat | null) {
@@ -58,7 +28,6 @@ export function useDeck(current: Chat | null) {
   const settled = AppActor.useSelector((s) => s.context.settled);
   const emptySpace = AppActor.useSelector((s) => s.context.emptySpace);
   const [layouts] = useState(() => new Map<string, Layout>());
-  const [request, requestFocus] = useState<{ id: string }>();
   const visible = spaces.filter(
     ({ id }) =>
       !settings.hidden.includes(id) &&
@@ -116,10 +85,8 @@ export function useDeck(current: Chat | null) {
   }
   const layout = layoutFor(space);
   const panes = contents(space, layout, current ?? undefined);
-  const index = panes.findIndex((p) => p.id === current?.id);
   useLayoutEffect(() => {
     layouts.set(key(space), layout);
-    layout.save(panes, current?.id);
   });
   function choose(id: string, chat?: Chat) {
     const target = layoutFor(id);
@@ -137,30 +104,11 @@ export function useDeck(current: Chat | null) {
     const items = contents(id, target);
     choose(id, items.find((p) => p.id === target.focus) ?? items[0]);
   }
-  function select(id: string, focusTitle = true) {
-    const chat = panes.find((p) => p.id === id);
-    if (!chat) return;
-    if (current?.id !== id) choose(space, chat);
-    if (focusTitle) requestFocus({ id });
-  }
-  function move(from: number, to: number) {
-    if (from === to || !panes[from] || !panes[to]) return;
-    const next = panes.toSpliced(from, 1);
-    next.splice(to, 0, panes[from]);
-    layout.save(next, panes[from].id);
-    select(panes[from].id);
-  }
   return {
     space,
     tabs,
-    visible,
-    layout,
-    panes,
-    index,
-    select,
+    ...usePanes(layout, panes, current?.id, (chat) => choose(space, chat)),
     switchSpace,
-    move,
-    request,
     recentList,
   };
 }

@@ -82,7 +82,7 @@ export function ScheduleMeeting({
       <PopoverContent
         aria-label="Schedule a meeting"
         side={fromGrid ? "right" : "bottom"}
-        align={fromGrid ? "center" : "end"}
+        align={fromGrid ? "center" : "start"}
         collisionPadding={12}
         sideOffset={8}
         onOpenAutoFocus={(event) => {

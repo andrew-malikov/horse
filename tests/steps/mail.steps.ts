@@ -218,3 +218,60 @@ Then("the inbox has no unread emails", async ({ page }) => {
   const inbox = page.getByRole("region", { name: "Inbox" });
   await expect(inbox.getByRole("img", { name: "Unread" })).toHaveCount(0);
 });
+
+Given("my inbox has 50 long emails", async ({ page }) => {
+  await page.setViewportSize({ width: 1150, height: 700 });
+  await page.evaluate(() => {
+    const inbox = window.horseInbox;
+    window.horseInbox = async (params) => {
+      const result = await inbox(params);
+      if (result)
+        result.messages = Array.from({ length: 50 }, (_, i) => ({
+          ...result.messages[0]!,
+          id: String(i),
+          subject: "Update " + (i + 1),
+        }));
+      return result;
+    };
+    window.horseMailPreview = async (id) => ({
+      html: false,
+      content: ("Report " + id + "\n").repeat(150),
+    });
+  });
+});
+
+Then("I can compare the first two emails without reading the second", async ({ page }) => {
+  const strip = page.getByRole("region", { name: "Open emails" });
+  await expect(strip.getByRole("article", { name: "Update 1", exact: true })).toContainText(
+    "Report 0",
+  );
+  await expect(strip.getByRole("article", { name: "Update 2", exact: true })).toContainText(
+    "Report 1",
+  );
+  await expect(page.getByRole("img", { name: "Unread" })).toHaveCount(49);
+});
+
+When("I rearrange the last two emails and scroll down the last message", async ({ page }) => {
+  const strip = page.getByRole("region", { name: "Open emails" });
+  await page.getByRole("region", { name: "Inbox" }).getByText("Update 50").click();
+  const title = (name: string) => strip.getByRole("button", { name, exact: true });
+  await title("Update 50").dragTo(title("Update 49"));
+  await expect(page.getByRole("button", { name: "Next pane" })).toBeEnabled();
+  const email = strip.getByRole("article", { name: "Update 50" });
+  await expect(email).toContainText("Report 49");
+  await email.evaluate((node) => (node.scrollTop = 900));
+  await page.getByRole("region", { name: "Inbox" }).getByText("Update 5", { exact: true }).click();
+  await expect(email).not.toBeInViewport();
+  await page.getByRole("region", { name: "Inbox" }).getByText("Update 50").click();
+});
+
+Then("my email order and reading position are restored", async ({ page }) => {
+  const strip = page.getByRole("region", { name: "Open emails" });
+  const email = strip.getByRole("article", { name: "Update 50" });
+  await expect(email).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(() => email.evaluate((node) => node.scrollTop)).toBe(900);
+  await page.getByRole("button", { name: "Next pane" }).click();
+  await expect(
+    page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: /Update 49/ }),
+  ).toHaveAttribute("aria-current", "true");
+});

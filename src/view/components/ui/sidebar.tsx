@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@view/lib/tw";
-import { PanelRightIcon } from "lucide-react";
+import { PanelLeftIcon, PanelRightIcon } from "lucide-react";
 import { Slot } from "radix-ui";
 
 import { useIsMobile } from "@view/hooks/use-mobile";
@@ -252,7 +252,12 @@ function Sidebar({
   );
 }
 
-function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
+function SidebarTrigger({
+  side,
+  className,
+  onClick,
+  ...props
+}: React.ComponentProps<typeof Button> & { side: "left" | "right" }) {
   const { toggleSidebar } = useSidebar();
 
   return (
@@ -268,7 +273,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       }}
       {...props}
     >
-      <PanelRightIcon />
+      {side === "left" ? <PanelLeftIcon /> : <PanelRightIcon />}
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   );

@@ -57,6 +57,7 @@ declare global {
     horsePreviewMR: Host["previewMR"];
     horseReviews: Host["reviews"];
     horseSpaceRules: Host["spaceRules"];
+    horseRoutingHistory: Host["routingHistory"];
     horseSpaces: Host["spaces"];
     horseCounts: Host["counts"];
     horseChannels: Host["channels"];
@@ -126,6 +127,7 @@ const app = (
       previewMR: (href) => window.horsePreviewMR(href),
       reviews: (request) => window.horseReviews(request),
       spaceRules: (rules) => window.horseSpaceRules(rules),
+      routingHistory: () => window.horseRoutingHistory(),
       spaces: (change) => window.horseSpaces(change),
       counts: () => window.horseCounts(),
       channels: () => window.horseChannels(),

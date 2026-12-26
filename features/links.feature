@@ -2,6 +2,7 @@ Feature: Preview and follow message links
 
   Scenario: A message previews a bare link inline and a labeled link on hover or focus
     Given the app is open
+    When I set the window width to 1700
     Then the message "Same race as before" previews "@erin" on one line saying "The db fixture teardown races"
     And "the fix" in "Same race as before" previews "Fixed by awaiting teardown" on hover or focus
     When I copy the message link for "@erin" in "Same race as before"
@@ -55,7 +56,8 @@ Feature: Preview and follow message links
 
   Scenario: Retrying an unavailable thread link can restore its preview
     Given an unavailable thread becomes available on the second retry
-    When I click "thread unavailable"
+    When I set the window width to 1700
+    And I click "thread unavailable"
     Then the unavailable thread's copy button briefly shows a crying face
     When I click "thread unavailable"
     Then the message "Same race as before" previews "@mira" on one line saying "Available again"

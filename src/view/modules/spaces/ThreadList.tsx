@@ -1,22 +1,17 @@
 import { usePostLink } from "../messages/MessageActions";
-import {
-  showContextMenu,
-  copyItem,
-  DropdownActions,
-  type MenuAction,
-} from "@view/components/ui/context-menu";
+import { showContextMenu, copyItem, type MenuAction } from "@view/components/ui/context-menu";
 import { useSavedPosts } from "../saved/SavedPosts";
 import type { Thread, Place } from "@domain/thread";
 import { Checkbox } from "@view/components/ui/checkbox";
-import { Pin, PinOff } from "lucide-react";
+import { Pin, PinOff, Plus } from "lucide-react";
 import {
   SidebarMenuAction,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
-import { Search, Eye, Ellipsis, MessageSquare, Square, SquareCheck } from "lucide-react";
-import { type DragEvent, useImperativeHandle, useEffect, useRef, useState } from "react";
+import { Search, Eye, MessageSquare, Square, SquareCheck } from "lucide-react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 
 import { hasProvider } from "@domain/settings";
 import { guest, type Space } from "@domain/thread";
@@ -49,6 +44,7 @@ import {
   SheetTitle,
   SheetFooter,
   SheetClose,
+  SheetTrigger,
 } from "@view/components/ui/sheet";
 import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
@@ -67,16 +63,121 @@ type SelectionProps<T> = {
   toggleItem: (id: string, range: T) => void;
 };
 
-export function NewSpace({ onCreated }: { onCreated: () => void }) {
-  const { send } = AppActor.useActorRef();
+export function NewSpace() {
+  const [open, setOpen] = useState(false);
   return (
-    <SpaceName
-      label="New space"
-      onDone={(name) => {
-        if (name) send({ type: "spaces", change: { type: "add", name } });
-        onCreated();
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label="New space">
+          <Plus />
+        </Button>
+      </SheetTrigger>
+      <SpaceSheet onDone={() => setOpen(false)} />
+    </Sheet>
+  );
+}
+
+function SpaceSheet({ space, onDone }: { space?: Space; onDone: () => void }) {
+  return (
+    <SheetContent
+      side="bottom"
+      className="mx-auto max-h-[85vh] max-w-xl gap-0 rounded-t-xl border-x"
+    >
+      <SheetHeader className="border-b pr-12">
+        <SheetTitle>{space?.name ?? "New space"}</SheetTitle>
+        <SheetDescription>
+          {space
+            ? "Describe which threads belong here."
+            : "Give your space a name. Everything else is optional."}
+        </SheetDescription>
+      </SheetHeader>
+      <SpaceForm space={space} onDone={onDone} />
+    </SheetContent>
+  );
+}
+
+function SpaceForm({ space, onDone }: { space?: Space; onDone: () => void }) {
+  const { send } = AppActor.useActorRef();
+  const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
+  const [name, setName] = useState("");
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col text-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!space && !name.trim()) return;
+        const data = new FormData(event.currentTarget);
+        const tags = String(data.get("tags"))
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter(Boolean);
+        const fields = {
+          description: String(data.get("description")).trim(),
+          tags: [...new Set(tags)],
+          aiEnabled: available ? data.has("ai") : !!space?.aiEnabled,
+        };
+        send({
+          type: "spaces",
+          change: space
+            ? { type: "describe", id: space.id, ...fields }
+            : { type: "add", name: name.trim(), ...fields },
+        });
+        onDone();
       }}
-    />
+    >
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
+        {!space && (
+          <label className="grid gap-1.5">
+            Space name
+            <Input
+              required
+              placeholder="e.g. On-call"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+        )}
+        <label className="grid gap-1.5">
+          Description
+          <textarea
+            className="min-h-24 rounded-md border bg-transparent p-2"
+            aria-label="Space description"
+            name="description"
+            placeholder="e.g. On-call handoffs and supply incidents"
+            defaultValue={space?.description}
+          />
+        </label>
+        <label className="grid gap-1.5">
+          Tags
+          <Input
+            name="tags"
+            placeholder="Comma-separated tags"
+            defaultValue={space?.tags?.join(", ")}
+          />
+        </label>
+        {available && (
+          <div className="grid gap-1.5">
+            <label className="flex items-center gap-2">
+              <Checkbox name="ai" defaultChecked={space?.aiEnabled} />
+              Include in AI routing
+            </label>
+            <p className="text-muted-foreground text-xs">
+              AI routing skips spaces without a description.
+            </p>
+          </div>
+        )}
+      </div>
+      <SheetFooter className="flex-row justify-end border-t">
+        <SheetClose asChild>
+          <Button type="button" variant="ghost">
+            Cancel
+          </Button>
+        </SheetClose>
+        <Button type="submit" disabled={!space && !name.trim()}>
+          {space ? "Save" : "Create space"}
+        </Button>
+      </SheetFooter>
+    </form>
   );
 }
 
@@ -96,7 +197,7 @@ function SpaceName({
       aria-label={label}
       placeholder="Space name"
       defaultValue={name}
-      className="h-9 font-semibold"
+      className="h-8 w-auto shrink-0 font-semibold"
       onFocus={(e) => e.currentTarget.select()}
       onKeyDown={(e) => {
         if (e.key === "Enter") onDone(e.currentTarget.value.trim() || null);
@@ -106,8 +207,6 @@ function SpaceName({
     />
   );
 }
-
-type Neighbors = { above?: string; below?: string };
 
 function LatestReply({ id, lastAt }: { id: string; lastAt: number }) {
   const latest = AppActor.useSelector((s) => s.context.messages[id]?.at(-1));
@@ -171,109 +270,127 @@ function SpaceCount({ space, settled }: { space: string; settled: boolean }) {
 }
 
 export function SpaceTab({
-  above,
-  below,
-  space: { id: space, name },
+  space: details,
   settled,
   selection,
   move,
   active,
   onSelect,
-  color,
-}: Pick<SelectionProps<boolean>, "selection" | "move"> &
-  Neighbors & {
-    space: Space;
-    settled: boolean;
-    active: boolean;
-    onSelect: () => void;
-    color: string;
-  }) {
+}: Pick<SelectionProps<boolean>, "selection" | "move"> & {
+  space: Space;
+  settled: boolean;
+  active: boolean;
+  onSelect: () => void;
+}) {
   const { send } = AppActor.useActorRef();
 
-  const menu = useRef<MenuAction[]>([]);
-  const [renaming, setRenaming] = useState(false);
+  const { id: space, name } = details;
+  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
+  const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
+  const [action, setAction] = useState<"rename" | "edit" | "delete" | null>(null);
   const [over, setOver] = useState(false);
+  const close = () => setAction(null);
 
   const dragOver = (e: DragEvent) => {
     if (!e.dataTransfer.types.includes(spaceDrag)) return;
     e.preventDefault();
     setOver(true);
   };
+
+  if (action === "rename") {
+    return (
+      <SpaceName
+        label="Space name"
+        name={name}
+        onDone={(renamed) => {
+          if (renamed && renamed !== name)
+            send({ type: "spaces", change: { type: "rename", id: space, name: renamed } });
+          close();
+        }}
+      />
+    );
+  }
+
   return (
-    <section
-      aria-label={name}
-      onDragEnter={dragOver}
-      onDragOver={dragOver}
-      // Leaving for one of its own children is still over it.
-      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
-      onDrop={(e) => {
-        setOver(false);
-        const [kind, id] = e.dataTransfer.getData(spaceDrag).split(":");
-        if (kind === "space" && id) {
+    <>
+      <button
+        type="button"
+        role="radio"
+        aria-label={name}
+        aria-checked={active}
+        onClick={onSelect}
+        onContextMenu={(event) => {
+          if (selection || space === guest) return;
+          showContextMenu(event, [
+            {
+              label: "Hide",
+              run: () => send({ type: "preferences", preferences: { hidden: [...hidden, space] } }),
+            },
+            {
+              label: available ? "Description & AI…" : "Description…",
+              run: () => setAction("edit"),
+            },
+            { label: "Rename", run: () => setAction("rename") },
+            { label: "Delete", run: () => setAction("delete") },
+          ]);
+        }}
+        draggable={!selection}
+        onDragStart={(event) => startDrag(event, "space", space)}
+        onDragEnter={dragOver}
+        onDragOver={dragOver}
+        // Leaving for one of its own children is still over it.
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
+        onDrop={(e) => {
+          setOver(false);
+          const [kind, id] = e.dataTransfer.getData(spaceDrag).split(":");
+          if (kind === "space" && id) {
+            e.preventDefault();
+            if (id !== space) send({ type: "spaces", change: { type: "move", id, target: space } });
+            return;
+          }
+          if (!id || kind !== "threads") return;
           e.preventDefault();
-          if (id !== space) send({ type: "spaces", change: { type: "move", id, target: space } });
-          return;
-        }
-        if (!id || kind !== "threads") return;
-        e.preventDefault();
-        if (selection) {
-          if (selection.includes(id)) move(space, selection);
-        } else {
-          move(space, [id]);
-        }
-      }}
-      className={cn(
-        "group/space flex shrink-0 items-center rounded-md",
-        active ? "bg-accent" : "text-muted-foreground hover:bg-accent/60",
-        over && "ring-primary ring-2",
-      )}
-    >
-      <div
-        className="flex items-center"
-        onContextMenu={
-          !selection && !renaming
-            ? (event) => showContextMenu(event, menu.current ?? [])
-            : undefined
-        }
+          if (selection) {
+            if (selection.includes(id)) move(space, selection);
+          } else {
+            move(space, [id]);
+          }
+        }}
+        className={cn(
+          "text-muted-foreground aria-checked:workspace-active hover:bg-accent/60 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm",
+          over && "ring-primary ring-2",
+        )}
       >
-        {renaming ? (
-          <SpaceName
-            label="Space name"
-            name={name}
-            onDone={(renamed) => {
-              if (renamed && renamed !== name)
-                send({ type: "spaces", change: { type: "rename", id: space, name: renamed } });
-              setRenaming(false);
-            }}
-          />
-        ) : (
-          <button
-            type="button"
-            role="radio"
-            aria-label={name}
-            aria-checked={active}
-            onClick={onSelect}
-            className="flex h-8 items-center gap-2 px-2 text-sm"
-            draggable={!selection}
-            onDragStart={(event) => startDrag(event, "space", space)}
-          >
-            <span className="size-1.5 rounded-full" style={{ background: color }} />
-            <span className="truncate">{name}</span>
-            <SpaceCount space={space} settled={settled} />
-          </button>
-        )}
-        {!selection && !renaming && (space !== guest || above || below) && (
-          <SpaceMenu
-            menu={menu}
-            above={above}
-            below={below}
-            id={space}
-            name={name}
-            onRename={() => setRenaming(true)}
-          />
-        )}
-      </div>
-    </section>
+        <span className="truncate">{name}</span>
+        <SpaceCount space={space} settled={settled} />
+      </button>
+      <Sheet open={action === "edit"} onOpenChange={close}>
+        <SpaceSheet space={details} onDone={close} />
+      </Sheet>
+      <Dialog open={action === "delete"} onOpenChange={close}>
+        <DialogContent showCloseButton={false} className="sm:max-w-sm">
+          <DialogTitle>Delete {name}?</DialogTitle>
+          <DialogDescription>
+            Its threads move to Guest. Rules that move threads to this space are removed.
+          </DialogDescription>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="ghost">Cancel</Button>
+            </DialogClose>
+            <Button
+              variant="destructive"
+              autoFocus
+              onClick={() => {
+                send({ type: "spaces", change: { type: "delete", id: space } });
+                close();
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -302,7 +419,7 @@ export function ThreadList({
       <div className="relative m-2">
         <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
         <Input
-          className="pl-8"
+          className="h-8 pl-8"
           aria-label="Filter threads"
           placeholder="Find thread"
           value={query}
@@ -369,7 +486,7 @@ export function ThreadList({
                           )
                         : deck.select(thread.id)
                     }
-                    className="data-[active=true]:shadow-[inset_2px_0_var(--tone)] h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
+                    className="data-[active=true]:shadow-[inset_2px_0_var(--accent-foreground)] h-auto flex-col items-stretch gap-0.5 rounded-lg px-2 py-1.5"
                   >
                     <div className="text-muted-foreground flex items-center gap-2 text-xs">
                       {selection && <Mark className="size-4 shrink-0" />}
@@ -448,156 +565,6 @@ export function ThreadList({
         </div>
       )}
     </nav>
-  );
-}
-
-function SpaceMenu({
-  menu,
-  above,
-  below,
-  id,
-  name,
-  onRename,
-}: Neighbors & {
-  menu: React.RefObject<MenuAction[]>;
-  id: string;
-  name: string;
-  onRename: () => void;
-}) {
-  const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
-  const { send } = AppActor.useActorRef();
-  const move = (target: string) => send({ type: "spaces", change: { type: "move", id, target } });
-  const details = AppActor.useSelector((s) => s.context.spaces.find((space) => space.id === id));
-  const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
-  const items: MenuAction[] = [];
-  if (above) items.push({ label: "Move up", run: () => move(above) });
-  if (below) items.push({ label: "Move down", run: () => move(below) });
-  if (id !== guest)
-    items.push(
-      {
-        label: "Hide",
-        run: () => send({ type: "preferences", preferences: { hidden: [...hidden, id] } }),
-      },
-      { label: available ? "Description & AI…" : "Description…", run: () => setEditing(true) },
-      { label: "Rename", run: onRename },
-      { label: "Delete", run: () => setDeleting(true) },
-    );
-  useImperativeHandle(menu, () => items);
-  return (
-    <>
-      {/* Not modal, so the dialog it opens isn't left behind the menu's pointer lock. */}
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`${name} actions`}
-            // Shows on hover, like the agent button on messages.
-            className="opacity-0 group-hover/space:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-          >
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        {/* Focus stays in the rename field rather than going back to this button. */}
-        <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <DropdownActions items={items} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Sheet open={editing} onOpenChange={setEditing}>
-        <SheetContent side="left" className="gap-0 sm:max-w-md">
-          <SheetHeader className="border-b pr-12">
-            <SheetTitle>{name}</SheetTitle>
-            <SheetDescription>
-              Describe which threads belong here.
-              {available && " AI routing skips spaces without a description."}
-            </SheetDescription>
-          </SheetHeader>
-          <form
-            className="flex min-h-0 flex-1 flex-col text-sm"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const data = new FormData(event.currentTarget);
-              send({
-                type: "spaces",
-                change: {
-                  type: "describe",
-                  id,
-                  description: String(data.get("description")).trim(),
-                  tags: [
-                    ...new Set(
-                      String(data.get("tags"))
-                        .split(",")
-                        .map((tag) => tag.trim())
-                        .filter(Boolean),
-                    ),
-                  ],
-                  aiEnabled: available ? data.has("ai") : !!details?.aiEnabled,
-                },
-              });
-              setEditing(false);
-            }}
-          >
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
-              <textarea
-                className="min-h-24 rounded-md border bg-transparent p-2"
-                aria-label="Space description"
-                name="description"
-                placeholder="e.g. On-call handoffs and supply incidents"
-                defaultValue={details?.description}
-              />
-              <label className="grid gap-1">
-                Tags
-                <input
-                  className="rounded-md border bg-transparent p-2"
-                  name="tags"
-                  placeholder="Comma-separated tags"
-                  defaultValue={details?.tags?.join(", ")}
-                />
-              </label>
-              {available && (
-                <label className="flex items-center gap-2">
-                  <Checkbox name="ai" defaultChecked={details?.aiEnabled} />
-                  Include in AI routing
-                </label>
-              )}
-            </div>
-            <SheetFooter className="flex-row justify-end border-t">
-              <SheetClose asChild>
-                <Button type="button" variant="ghost">
-                  Cancel
-                </Button>
-              </SheetClose>
-              <Button type="submit">Save</Button>
-            </SheetFooter>
-          </form>
-        </SheetContent>
-      </Sheet>
-      <Dialog open={deleting} onOpenChange={setDeleting}>
-        <DialogContent showCloseButton={false} className="sm:max-w-sm">
-          <DialogTitle>Delete {name}?</DialogTitle>
-          <DialogDescription>
-            Its threads move to Guest. Rules that move threads to this space are removed.
-          </DialogDescription>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="ghost">Cancel</Button>
-            </DialogClose>
-            <Button
-              variant="destructive"
-              autoFocus
-              onClick={() => {
-                send({ type: "spaces", change: { type: "delete", id } });
-                setDeleting(false);
-              }}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
   );
 }
 

@@ -40,7 +40,8 @@ Feature: Draft and send messages
 
   Scenario: Link a specific thread reply while drafting
     Given the app is open
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     And I draft the reply "Checking now"
@@ -50,7 +51,8 @@ Feature: Draft and send messages
 
   Scenario: Cancelling an edit keeps the thread sheet open and restores its draft
     Given the app is open
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
     And I reply "I can review it"
@@ -113,7 +115,7 @@ Feature: Draft and send messages
     Given the app is open
     When I type "Go :ship_i" in a reply and pick "ship_it"
     Then the reply draft contains "Go :ship_it:"
-    When I click "Pick emoji"
+    When I click "Pick emoji" in the active conversation
     And I search the emoji picker for "ship_i" and pick "ship_it"
     Then the reply draft contains "Go :ship_it: :ship_it:"
 
@@ -182,7 +184,7 @@ Feature: Draft and send messages
   Scenario: Marking a thread reply urgent
     Given the app is open
     When I open the thread "Anyone looked at why"
-    And I click "Message importance"
+    And I click "Message importance" in the active conversation
     And I click "Urgent"
     And I press Escape
     And I reply "Please investigate"

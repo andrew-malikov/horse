@@ -1,22 +1,23 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { expectPaneWidth, open } from "./chat";
+import { activePane, chooseFiles, expectPaneWidth, open } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
 const longFilename = `report_${"abcdef0123456789".repeat(11)}.txt`;
 
 const attachWideImages = async (page: Page, names: string[]) => {
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach files" }).click();
+  const chooser = await chooseFiles(page);
   const files = names.map((name) => ({
     name,
     mimeType: "image/svg+xml",
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="720" height="250"/>'),
   }));
-  await (await chooser).setFiles(files);
-  await expect(page.getByRole("button", { name: `Remove ${names.at(-1)}` })).toBeVisible();
+  await chooser.setFiles(files);
+  await expect(
+    activePane(page).getByRole("button", { name: `Remove ${names.at(-1)}` }),
+  ).toBeVisible();
 };
 
 When("I download {string}", async ({ page }, name) => {
@@ -86,30 +87,26 @@ When("I toggle the image {string}", async ({ page }, name: string) => {
 });
 
 Then("I do not see the image {string}", async ({ page }, name: string) => {
-  await expect(page.locator("main").getByRole("img", { name })).toHaveCount(0);
+  await expect(activePane(page).getByRole("img", { name })).toHaveCount(0);
 });
 
 When("I attach a GIF, a video and a long log", async ({ page }) => {
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach files" }).click();
-  await (await chooser).setFiles(["tests/fixtures/animation.gif", "tests/fixtures/clip.webm"]);
-  await expect(page.getByRole("button", { name: "Remove clip.webm" })).toBeVisible();
-  const log = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach files" }).click();
-  await (
-    await log
-  ).setFiles({
+  const chooser = await chooseFiles(page);
+  await chooser.setFiles(["tests/fixtures/animation.gif", "tests/fixtures/clip.webm"]);
+  await expect(activePane(page).getByRole("button", { name: "Remove clip.webm" })).toBeVisible();
+  const log = await chooseFiles(page);
+  await log.setFiles({
     name: "trace.log",
     mimeType: "text/plain",
     buffer: Buffer.from("Started\n" + "x".repeat(2000) + "\n<end>"),
   });
-  await expect(page.getByRole("button", { name: "Remove trace.log" })).toBeVisible();
+  await expect(activePane(page).getByRole("button", { name: "Remove trace.log" })).toBeVisible();
 });
 
 Then(
   "I can expand the animation, play the recording and read the end of the log",
   async ({ page }) => {
-    const row = page.getByRole("group", { name: "File previews" });
+    const row = activePane(page).getByRole("group", { name: "File previews" });
     await expectPaneWidth(row);
     const dialog = page.getByRole("dialog");
     await row.getByRole("button", { name: "View animation.gif" }).click();
@@ -137,7 +134,7 @@ Then(
 
 When("I send the wide image {string} as a reply", async ({ page }, name: string) => {
   await attachWideImages(page, [name]);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await activePane(page).getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("button", { name: `View ${name}` })).toBeVisible();
 });
 
@@ -148,7 +145,7 @@ When("I attach the wide images {string} and {string}", async ({ page }, first, s
 Then(
   "I can scroll from {string} to {string} in one row",
   async ({ page }, first: string, second: string) => {
-    const row = page.getByLabel("Image previews");
+    const row = activePane(page).getByLabel("Image previews");
     const firstImage = row.getByRole("img", { name: first });
     const secondImage = row.getByRole("img", { name: second });
     await expect(firstImage).toBeVisible();

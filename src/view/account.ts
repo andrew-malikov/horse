@@ -1,4 +1,4 @@
-import type { RoutingEvent } from "@domain/routing";
+import { restoreRoutingHistory, type RoutingEvent } from "@domain/routing";
 import { emptyHistory, type NotificationHistory } from "@domain/notifications";
 import type { Connection, Settings } from "@domain/settings";
 import type { Ask, Category, Profile, Space, SpaceCounts, Status } from "@domain/thread";
@@ -6,6 +6,7 @@ import { emptyPageHistory, type Lists, type Page, type PageHistory } from "./inb
 import type { MessageState } from "./messages";
 
 export type Loaded = NotificationHistory & {
+  routing: RoutingEvent[];
   page?: Page | null;
   asks: Record<string, Ask[]>;
   counts: SpaceCounts;
@@ -92,10 +93,11 @@ export const emptyAccount = {
   asks: {},
 };
 
-export function loadedAccount(loaded: Loaded) {
+export function loadedAccount(loaded: Loaded, liveRoutes: RoutingEvent[]) {
   return {
     ...emptyInbox,
     notices: loaded.notices,
+    routing: restoreRoutingHistory(loaded.routing, liveRoutes),
     notificationsUnread: loaded.notificationsUnread,
     counts: loaded.counts,
     spaces: loaded.spaces,

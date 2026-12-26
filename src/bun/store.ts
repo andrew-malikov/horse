@@ -1,4 +1,5 @@
 import { gitlabServer, type GitLabSettings, type ReviewPreset } from "@domain/reviews";
+import { routingHistoryLimit, type RoutingEvent } from "@domain/routing";
 import {
   emptyHistory,
   recentHistory,
@@ -417,8 +418,15 @@ function accountStore(
       throw new Error("Guest stays as it is");
     if (change?.type === "add")
       db.run(
-        "insert into spaces (owner, id, name, position) values (?, ?, ?, (select coalesce(min(position), 0) - 1 from spaces where owner = ?1))",
-        [owner, crypto.randomUUID(), named(change.name)],
+        "insert into spaces (owner, id, name, description, aiEnabled, tags, position) values (?, ?, ?, ?, ?, ?, (select coalesce(min(position), 0) - 1 from spaces where owner = ?1))",
+        [
+          owner,
+          crypto.randomUUID(),
+          named(change.name),
+          change.description?.trim() ?? "",
+          Number(!!change.aiEnabled),
+          change.tags ? JSON.stringify(change.tags) : null,
+        ],
       );
     if (change?.type === "describe" && change.id !== guest)
       db.run(
@@ -471,6 +479,25 @@ function accountStore(
 
   return {
     spaceRules,
+    recordRouting: db.transaction((event: RoutingEvent) => {
+      db.run("insert into routing_history (owner, event) values (?, ?)", [
+        owner,
+        JSON.stringify(event),
+      ]);
+      db.run(
+        `delete from routing_history where owner = ?1 and id <= (
+          select id from routing_history where owner = ?1 order by id desc limit 1 offset ?2
+        )`,
+        [owner, routingHistoryLimit],
+      );
+    }),
+    routingHistory: (): RoutingEvent[] =>
+      db
+        .query<{ event: string }, [string]>(
+          "select event from routing_history where owner = ? order by id desc",
+        )
+        .all(owner)
+        .map(({ event }) => JSON.parse(event)),
     pendingMutes: () =>
       db
         .query<{ id: string; settled: number; state: string; channelId: string }, [string]>(

@@ -2,12 +2,13 @@ Feature: Right-click actions
   Scenario: Filing a thread without opening it
     Given the app is open
     When I right-click the thread "Thread list on the right" and move it to "Imbox"
-    Then the "Imbox" space lists the thread "Thread list on the right"
-    And I see the message "I checked the last 10 runs"
+    Then I see the message "I checked the last 10 runs"
+    And the "Imbox" space lists the thread "Thread list on the right"
 
   Scenario: Replying from a channel message
     Given the app is open
-    When I show the "Channels" list
+    When I set the window width to 900
+    And I show the "Channels" list
     And I open the channel "alice"
     And I right-click "Lunch today?" and choose "Reply"
     Then the thread sheet shows the original message "Lunch today?"

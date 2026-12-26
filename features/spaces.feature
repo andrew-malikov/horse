@@ -52,6 +52,12 @@ Feature: Organize threads in spaces
     Then the "Guest" space does not list the thread "Thread list on the right"
     And the "Imbox" space lists the thread "Thread list on the right"
 
+  Scenario: A new space can start with routing details
+    Given the app is open
+    When I create the space "Release" with routing for "Deployment updates" and tags "build, deploy, build"
+    Then "Release" still accepts AI routing for "Deployment updates"
+    And the "Release" space has tags "build, deploy"
+
   Scenario: A new space takes threads
     Given the app is open
     When I add the space "Later"
@@ -160,7 +166,7 @@ Feature: Organize threads in spaces
     Then the space "Guest" appears before "Imbox"
     When I reload the app
     Then the space "Guest" appears before "Imbox"
-    When I move the space "Guest" down
+    When I drag the space "Guest" onto "Imbox"
     Then the space "Imbox" appears before "Guest"
 
   Scenario: Pausing AI routing keeps the space and model choices

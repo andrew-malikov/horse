@@ -74,7 +74,7 @@ Feature: Navigate conversations and read message history
     Given the app is open
     And the window is short
     When I open the thread "Thread list on the right"
-    And I click "Jump to first unread"
+    And I click "Jump to first unread" in the active conversation
     Then the message "Feels odd at first" has focus
     And the new messages start at "Feels odd at first"
 

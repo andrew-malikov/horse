@@ -88,3 +88,14 @@ Feature: Work email
     And I show the "Email" list
     Then I see the email preview "Review the new designs."
     And the inbox has no unread emails
+
+  Scenario: Compare messages across a long inbox
+    Given I am connected to ChatZone
+    And my inbox has 50 long emails
+    When I show the "Email" list
+    And I connect my work inbox
+    Then I can compare the first two emails without reading the second
+    When I rearrange the last two emails and scroll down the last message
+    And I show the "Spaces" list
+    And I show the "Email" list
+    Then my email order and reading position are restored

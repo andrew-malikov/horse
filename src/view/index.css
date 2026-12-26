@@ -22,8 +22,8 @@
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
+  --border: oklch(0.87 0 0);
+  --input: var(--border);
   --ring: oklch(0.708 0 0);
   --sidebar: var(--background);
   --sidebar-foreground: oklch(0.145 0 0);
@@ -31,7 +31,7 @@
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-border: var(--border);
   --sidebar-ring: oklch(0.708 0 0);
 }
 
@@ -52,8 +52,8 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
+  --border: oklch(1 0 0 / 17%);
+  --input: oklch(1 0 0 / 20%);
   --ring: oklch(0.556 0 0);
   --sidebar: var(--background);
   --sidebar-foreground: oklch(0.985 0 0);
@@ -61,7 +61,7 @@
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-border: var(--border);
   --sidebar-ring: oklch(0.556 0 0);
 }
 
@@ -116,6 +116,10 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+@utility workspace-active {
+  @apply bg-accent/60 text-foreground inset-ring inset-ring-border;
 }
 
 /* Radix waits for a distinct exit animation before unmounting. */
@@ -177,15 +181,6 @@
   from {
     --fade-end: 16px;
   }
-}
-
-.faded-divider::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 1px;
-  pointer-events: none;
-  background: linear-gradient(transparent, var(--sidebar-border), transparent);
 }
 
 /* Reach the pane edges while keeping content aligned with the message at rest.

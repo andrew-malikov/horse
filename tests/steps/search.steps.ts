@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { activePane, open } from "./chat";
+import { activePane, open, openCommandPalette } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
@@ -134,10 +134,8 @@ When("I refine a search while its first request is still running", async ({ page
       return backend.search(query);
     },
   });
-  await expect(page.getByRole("button", { name: "Go back" })).toBeVisible();
+  await openCommandPalette(page);
   await page.clock.install();
-  await page.keyboard.press("Shift");
-  await page.keyboard.press("Shift");
   await commandInput(page).fill("agents");
   await commandInput(page).press("Tab");
   await expect.poll(() => requests).toEqual(["agents"]);

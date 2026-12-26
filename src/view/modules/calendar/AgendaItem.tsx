@@ -1,12 +1,15 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
+import { Popover, PopoverTrigger, PopoverContent } from "@view/components/ui/popover";
 import type { Backend } from "@view/backend";
-import { ChevronDown, Video } from "lucide-react";
+import { CalendarDays, ChevronDown, MapPin, Video } from "lucide-react";
 import type { CalendarDetails, CalendarEvent, CalendarRange } from "@domain/calendar";
 import { copyItem, showContextMenu } from "@view/components/ui/context-menu";
-import { MeetingLink } from "@view/modules/meetings/Meeting";
+import { Button } from "@view/components/ui/button";
+import { CopyButton } from "@view/modules/messages/CopyButton";
+import { MeetingAnchor } from "@view/modules/meetings/Meeting";
 
 const invitationComponents: Components = {
   img: ({ alt }) => alt,
@@ -16,6 +19,12 @@ const invitationComponents: Components = {
     </a>
   ),
 };
+
+const eventDate = new Intl.DateTimeFormat("en", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
 
 export const time = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
@@ -55,13 +64,35 @@ function revealDetails(node: HTMLDivElement | null) {
   node?.scrollIntoView({ block: "nearest" });
 }
 
-export function AgendaItem({
-  event,
-  details,
-}: {
+type EventDetails = {
   event: CalendarEvent;
   details: Backend["calendarDetails"];
-}) {
+};
+
+export function EventPopover({
+  children,
+  event,
+  details,
+}: EventDetails & { children: ReactElement }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent
+        side="right"
+        aria-label={event.title}
+        collisionPadding={12}
+        sideOffset={8}
+        hideWhenDetached
+        className="@container flex max-h-[min(70dvh,var(--radix-popover-content-available-height))] w-84 max-w-(--radix-popover-content-available-width) flex-col gap-3 rounded-xl p-0 text-sm shadow-xl"
+      >
+        <AgendaItem event={event} details={details} onPrepare={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function AgendaItem({ event, details, onPrepare }: EventDetails & { onPrepare: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [status, setStatus] = useState<
     "loading" | "failed" | { organizer?: string; notes: string }
@@ -81,64 +112,83 @@ export function AgendaItem({
 
   return (
     <>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={toggle}
-        onContextMenu={(e) =>
-          showContextMenu(e, [
-            { label: expanded ? "Hide details" : "Show details", run: toggle },
-            "separator",
-            ...eventCopyItems(event),
-          ])
-        }
-        className="group flex w-full cursor-pointer items-start gap-2 text-left"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="text-muted-foreground flex items-center gap-1 text-xs tabular-nums">
-            {event.meeting && <Video className="size-3.5" />}
-            {timeRange(event)}
-          </span>
-          <span className="my-1 block font-medium wrap-anywhere">{event.title}</span>
-        </span>
-        <ChevronDown
-          aria-hidden="true"
-          className="text-muted-foreground group-hover:text-foreground size-4 shrink-0 transition-transform group-aria-expanded:rotate-180"
-        />
-      </button>
-      {event.location && event.location !== event.meeting?.href && (
-        <p className="text-muted-foreground mb-1 text-xs wrap-anywhere">{event.location}</p>
-      )}
-      {event.meeting && (
-        <MeetingLink meeting={{ ...event.meeting, title: event.title }} label="Join meeting" />
-      )}
-      {expanded && (
-        <div
-          ref={revealDetails}
-          className="mt-2 scroll-mt-28 scroll-mb-20 space-y-1 text-xs leading-relaxed wrap-anywhere"
-          aria-live="polite"
+      <div className="scroll-fade overflow-y-auto overscroll-contain px-4 pt-4 last:pb-4">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={toggle}
+          onContextMenu={(e) =>
+            showContextMenu(e, [
+              { label: expanded ? "Hide details" : "Show details", run: toggle },
+              "separator",
+              ...eventCopyItems(event),
+            ])
+          }
+          className="group grid w-full cursor-pointer grid-cols-[1fr_auto] items-start gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          {info?.organizer && (
-            <p className="text-muted-foreground">Organized by {info.organizer}</p>
-          )}
-          {info?.notes ? (
-            <div className="select-text space-y-1 [&_a]:underline [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm, remarkBreaks]}
-                components={invitationComponents}
-              >
-                {info.notes}
-              </ReactMarkdown>
-            </div>
-          ) : (
-            <p>
-              {status === "failed"
-                ? "Couldn’t load details. Collapse and reopen to retry."
-                : info
-                  ? "No description"
-                  : "Loading details…"}
-            </p>
-          )}
+          <span className="min-w-0 text-base leading-snug font-semibold text-pretty wrap-anywhere">
+            {event.title}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className="text-muted-foreground group-hover:bg-accent group-hover:text-foreground size-6 shrink-0 rounded-md p-0.5 transition-transform group-aria-expanded:rotate-180"
+          />
+          <span className="text-muted-foreground col-span-2 flex items-start gap-2 text-[13px] tabular-nums">
+            <CalendarDays aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span>
+              {eventDate.formatRange(event.start, event.end)}
+              <span className="@max-[14rem]:hidden"> · </span>
+              <span className="@max-[14rem]:block">{timeRange(event)}</span>
+            </span>
+          </span>
+        </button>
+        {event.location && event.location !== event.meeting?.href && (
+          <p className="text-muted-foreground mt-1.5 flex items-start gap-2 text-[13px] wrap-anywhere">
+            <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {event.location}
+          </p>
+        )}
+        {expanded && (
+          <div
+            ref={revealDetails}
+            className="mt-3 space-y-2 border-t pt-3 text-[13px] leading-relaxed wrap-anywhere"
+            aria-live="polite"
+          >
+            {info?.organizer && (
+              <p className="text-muted-foreground">Organized by {info.organizer}</p>
+            )}
+            {info?.notes ? (
+              <div className="select-text space-y-2 [&_a]:underline [&_a]:underline-offset-2 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm, remarkBreaks]}
+                  components={invitationComponents}
+                >
+                  {info.notes}
+                </ReactMarkdown>
+              </div>
+            ) : (
+              <p>
+                {status === "failed"
+                  ? "Couldn’t load details. Collapse and reopen to retry."
+                  : info
+                    ? "No description"
+                    : "Loading details…"}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      {event.meeting && (
+        <div className="flex shrink-0 gap-2 px-4 pb-4">
+          <Button asChild className="flex-1">
+            <MeetingAnchor meeting={{ ...event.meeting, title: event.title }} onPrepare={onPrepare}>
+              <Video aria-hidden="true" className="@max-[10rem]:hidden" />
+              <span>
+                Join<span className="@max-[14rem]:sr-only"> meeting</span>
+              </span>
+            </MeetingAnchor>
+          </Button>
+          <CopyButton label="Copy meeting link" value={event.meeting.href} className="border" />
         </div>
       )}
     </>

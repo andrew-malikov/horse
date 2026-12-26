@@ -45,7 +45,10 @@ export function SpaceRules({
           <ListFilter />
         </Button>
       </SheetTrigger>
-      <SheetContent side="left" className="gap-0 sm:max-w-md">
+      <SheetContent
+        side="bottom"
+        className="mx-auto max-h-[85vh] max-w-xl gap-0 rounded-t-xl border-x"
+      >
         <SheetHeader className="border-b pr-12">
           <SheetTitle>Space rules</SheetTitle>
           <SheetDescription>
@@ -132,197 +135,196 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
   };
   return (
     <>
-      <fieldset
-        disabled={saving}
-        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm"
-      >
-        {available && (
-          <div className="space-y-3 rounded-xl border bg-card p-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-medium">AI routing</h3>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                {settings.aiRouting ? "On" : "Off"}
-              </span>
-            </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              For unmatched mentions, Horse sends the channel, root post, mention and opted-in space
-              descriptions to {provider === "codex" ? "Codex" : "Claude"}. Choose a provider in
-              Settings → Providers.
-            </p>
-            {routingOptions && (
-              <>
-                <RoutingSelect
-                  label="Model"
-                  choices={options?.models}
-                  value={model}
-                  onChange={(value) => {
-                    setOptions(undefined);
-                    setModel(value);
-                    setEffort("");
-                  }}
-                />
-                <RoutingSelect
-                  label="Effort"
-                  choices={options?.efforts}
-                  value={effort}
-                  onChange={setEffort}
-                />
-                {options === undefined && (
-                  <p role="status" className="text-xs text-muted-foreground">
-                    Loading provider options…
-                  </p>
-                )}
-                {options === null && (
-                  <p role="alert" className="text-xs text-destructive">
-                    Couldn’t load options. Check the adapter and sign-in in Settings → Providers.
-                  </p>
-                )}
-              </>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Toggle routing with the sparkles button in Spaces. Opt in under Description & AI for
-              each space.
-            </p>
-          </div>
-        )}
-        <h3 className="font-medium">Channel rules</h3>
-        {!rules.length && <p className="text-muted-foreground">No channel rules yet.</p>}
-        {rules.map((rule, index) => {
-          const { channelIds, spaceId } = rule;
-          const overlaps = channelIds.flatMap((id) => {
-            const first = rules.findIndex((other) => other.channelIds.includes(id));
-            return first < index
-              ? [
-                  <p key={id}>
-                    Rule {first + 1} already handles {channels.get(id)?.name ?? "this channel"}.
-                  </p>,
-                ]
-              : [];
-          });
-          const update = (patch: Partial<SpaceRule>) =>
-            setRules(rules.with(index, { ...rule, ...patch }));
-          const toggle = (id: string) =>
-            update({
-              channelIds: channelIds.includes(id)
-                ? channelIds.filter((other) => other !== id)
-                : [...channelIds, id],
-            });
-          return (
-            <section key={rule.key} className="space-y-3 rounded-xl border bg-card p-3">
-              <div className="flex items-center gap-1">
-                <span className="mr-auto font-medium">{index + 1}. Message in</span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Move rule ${index + 1} up`}
-                  disabled={!index}
-                  onClick={() => move(index, index - 1)}
-                >
-                  <ArrowUp />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Move rule ${index + 1} down`}
-                  disabled={index === rules.length - 1}
-                  onClick={() => move(index, index + 1)}
-                >
-                  <ArrowDown />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Delete rule ${index + 1}`}
-                  onClick={() => setRules(rules.toSpliced(index, 1))}
-                >
-                  <Trash2 />
-                </Button>
+      <div className="overflow-y-auto">
+        <fieldset disabled={saving} className="min-w-0 space-y-3 p-4 text-sm">
+          {available && (
+            <div className="space-y-3 rounded-xl border bg-card p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-medium">AI routing</h3>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                  {settings.aiRouting ? "On" : "Off"}
+                </span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {channelIds.map((id) => {
-                  const name =
-                    channels.get(id)?.name ?? (categories ? "Unavailable channel" : "Loading…");
-                  return (
-                    <Button
-                      key={id}
-                      size="xs"
-                      variant="secondary"
-                      className="max-w-full"
-                      aria-label={`Remove ${name}`}
-                      onClick={() => toggle(id)}
-                    >
-                      <span className="truncate">{name}</span>
-                      <X />
-                    </Button>
-                  );
-                })}
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="outline" size="xs">
-                      <Plus />
-                      Add channels
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" className="p-0">
-                    <Command>
-                      <CommandInput placeholder="Search channels…" />
-                      <CommandList>
-                        <CommandEmpty>
-                          {categories ? "No matching channels." : "Loading channels…"}
-                        </CommandEmpty>
-                        {Array.from(channels.values(), (channel) => (
-                          <CommandItem
-                            key={channel.id}
-                            value={`${channel.name} ${channel.slug ?? ""} ${channel.team ?? ""} ${channel.id}`}
-                            onSelect={() => toggle(channel.id)}
-                          >
-                            <span className="truncate">{channel.name}</span>
-                            <span className="ml-auto truncate text-xs text-muted-foreground">
-                              {channel.team}
-                            </span>
-                            {channelIds.includes(channel.id) && <Check />}
-                          </CommandItem>
-                        ))}
-                      </CommandList>
-                    </Command>
-                  </PopoverContent>
-                </Popover>
-              </div>
-              {overlaps.length > 0 && (
-                <div className="text-xs text-muted-foreground">{overlaps}</div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                For unmatched mentions, Horse sends the channel, root post, mention and opted-in
+                space descriptions to {provider === "codex" ? "Codex" : "Claude"}. Choose a provider
+                in Settings → Providers.
+              </p>
+              {routingOptions && (
+                <>
+                  <RoutingSelect
+                    label="Model"
+                    choices={options?.models}
+                    value={model}
+                    onChange={(value) => {
+                      setOptions(undefined);
+                      setModel(value);
+                      setEffort("");
+                    }}
+                  />
+                  <RoutingSelect
+                    label="Effort"
+                    choices={options?.efforts}
+                    value={effort}
+                    onChange={setEffort}
+                  />
+                  {options === undefined && (
+                    <p role="status" className="text-xs text-muted-foreground">
+                      Loading provider options…
+                    </p>
+                  )}
+                  {options === null && (
+                    <p role="alert" className="text-xs text-destructive">
+                      Couldn’t load options. Check the adapter and sign-in in Settings → Providers.
+                    </p>
+                  )}
+                </>
               )}
-              <label className="flex items-center gap-3">
-                Move to
-                <RuleSelect
-                  value={spaceId}
-                  onChange={(event) => update({ spaceId: event.target.value })}
-                >
-                  {spaces.map((space) => (
-                    <option key={space.id} value={space.id}>
-                      {space.name}
-                      {hidden.includes(space.id) && " (hidden)"}
-                    </option>
-                  ))}
-                </RuleSelect>
-              </label>
-            </section>
-          );
-        })}
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full"
-          onClick={() =>
-            setRules([
-              ...rules,
-              { key: crypto.randomUUID(), channelIds: [], spaceId: spaces[0]!.id },
-            ])
-          }
-        >
-          <Plus />
-          Add rule
-        </Button>
-      </fieldset>
+              <p className="text-xs text-muted-foreground">
+                Toggle routing with the sparkles button in Spaces. Opt in under Description & AI for
+                each space.
+              </p>
+            </div>
+          )}
+          <h3 className="font-medium">Channel rules</h3>
+          {!rules.length && <p className="text-muted-foreground">No channel rules yet.</p>}
+          {rules.map((rule, index) => {
+            const { channelIds, spaceId } = rule;
+            const overlaps = channelIds.flatMap((id) => {
+              const first = rules.findIndex((other) => other.channelIds.includes(id));
+              return first < index
+                ? [
+                    <p key={id}>
+                      Rule {first + 1} already handles {channels.get(id)?.name ?? "this channel"}.
+                    </p>,
+                  ]
+                : [];
+            });
+            const update = (patch: Partial<SpaceRule>) =>
+              setRules(rules.with(index, { ...rule, ...patch }));
+            const toggle = (id: string) =>
+              update({
+                channelIds: channelIds.includes(id)
+                  ? channelIds.filter((other) => other !== id)
+                  : [...channelIds, id],
+              });
+            return (
+              <section key={rule.key} className="space-y-3 rounded-xl border bg-card p-3">
+                <div className="flex items-center gap-1">
+                  <span className="mr-auto font-medium">{index + 1}. Message in</span>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Move rule ${index + 1} up`}
+                    disabled={!index}
+                    onClick={() => move(index, index - 1)}
+                  >
+                    <ArrowUp />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Move rule ${index + 1} down`}
+                    disabled={index === rules.length - 1}
+                    onClick={() => move(index, index + 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Delete rule ${index + 1}`}
+                    onClick={() => setRules(rules.toSpliced(index, 1))}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {channelIds.map((id) => {
+                    const name =
+                      channels.get(id)?.name ?? (categories ? "Unavailable channel" : "Loading…");
+                    return (
+                      <Button
+                        key={id}
+                        size="xs"
+                        variant="secondary"
+                        className="max-w-full"
+                        aria-label={`Remove ${name}`}
+                        onClick={() => toggle(id)}
+                      >
+                        <span className="truncate">{name}</span>
+                        <X />
+                      </Button>
+                    );
+                  })}
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button variant="outline" size="xs">
+                        <Plus />
+                        Add channels
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="p-0">
+                      <Command>
+                        <CommandInput placeholder="Search channels…" />
+                        <CommandList>
+                          <CommandEmpty>
+                            {categories ? "No matching channels." : "Loading channels…"}
+                          </CommandEmpty>
+                          {Array.from(channels.values(), (channel) => (
+                            <CommandItem
+                              key={channel.id}
+                              value={`${channel.name} ${channel.slug ?? ""} ${channel.team ?? ""} ${channel.id}`}
+                              onSelect={() => toggle(channel.id)}
+                            >
+                              <span className="truncate">{channel.name}</span>
+                              <span className="ml-auto truncate text-xs text-muted-foreground">
+                                {channel.team}
+                              </span>
+                              {channelIds.includes(channel.id) && <Check />}
+                            </CommandItem>
+                          ))}
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+                {overlaps.length > 0 && (
+                  <div className="text-xs text-muted-foreground">{overlaps}</div>
+                )}
+                <label className="flex items-center gap-3">
+                  Move to
+                  <RuleSelect
+                    value={spaceId}
+                    onChange={(event) => update({ spaceId: event.target.value })}
+                  >
+                    {spaces.map((space) => (
+                      <option key={space.id} value={space.id}>
+                        {space.name}
+                        {hidden.includes(space.id) && " (hidden)"}
+                      </option>
+                    ))}
+                  </RuleSelect>
+                </label>
+              </section>
+            );
+          })}
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={() =>
+              setRules([
+                ...rules,
+                { key: crypto.randomUUID(), channelIds: [], spaceId: spaces[0]!.id },
+              ])
+            }
+          >
+            <Plus />
+            Add rule
+          </Button>
+        </fieldset>
+      </div>
       <SheetFooter className="border-t">
         {error && (
           <p role="alert" className="text-sm text-destructive">

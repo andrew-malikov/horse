@@ -5,12 +5,13 @@ import { open, space, threadButton } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
+async function chooseSpaceAction(page: Page, name: string, action: string) {
+  await space(page, name).click({ button: "right" });
+  await page.evaluate((label) => window.horseSelectMenu([label]), action);
+}
+
 async function openSpaceDescription(page: Page, name: string) {
-  await space(page, name).hover();
-  await space(page, name)
-    .getByRole("button", { name: name + " actions" })
-    .click();
-  await page.getByRole("menuitem", { name: "Description & AI…" }).click();
+  await chooseSpaceAction(page, name, "Description & AI…");
   return page.getByRole("dialog", { name });
 }
 
@@ -48,7 +49,7 @@ When("I open {string} from the {string} space", async ({ page }, channel, name) 
 Then(
   "the {string} space lists the thread {string}",
   async ({ page }, name: string, text: string) => {
-    await page.getByRole("radio", { name, exact: true }).click();
+    await space(page, name).click();
     await expect(threadButton(page, text)).toBeVisible();
   },
 );
@@ -56,14 +57,14 @@ Then(
 Then(
   "the {string} space does not list the thread {string}",
   async ({ page }, name: string, text: string) => {
-    await page.getByRole("radio", { name, exact: true }).click();
+    await space(page, name).click();
     await expect(threadButton(page, text)).toHaveCount(0);
   },
 );
 
 Then("the {string} space shows {string} items", async ({ page }, name: string, count: string) => {
   const label = count.endsWith("+") ? " or more items" : " total";
-  const header = page.getByRole("radio", { name, exact: true });
+  const header = space(page, name);
   await expect(header).toContainText(`${count}${label}`);
 });
 
@@ -74,28 +75,44 @@ Then(
   },
 );
 
+When(
+  "I create the space {string} with routing for {string} and tags {string}",
+  async ({ page }, name: string, description: string, tags: string) => {
+    await page.getByRole("button", { name: "New space" }).click();
+    const sheet = page.getByRole("dialog", { name: "New space" });
+    const create = sheet.getByRole("button", { name: "Create space" });
+    const input = sheet.getByLabel("Space name");
+    await expect(input).toBeFocused();
+    await input.fill("   ");
+    await expect(create).toBeDisabled();
+    await input.fill(name);
+    await sheet.getByLabel("Space description").fill(description);
+    await sheet.getByLabel("Tags").fill(tags);
+    await sheet.getByLabel("Include in AI routing").check();
+    await create.click();
+  },
+);
+
+Then("the {string} space has tags {string}", async ({ page }, name: string, tags: string) => {
+  const sheet = await openSpaceDescription(page, name);
+  await expect(sheet.getByLabel("Tags")).toHaveValue(tags);
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+});
+
 When("I add the space {string}", async ({ page }, name: string) => {
   await page.getByRole("button", { name: "New space" }).click();
-  await page.getByRole("textbox", { name: "New space" }).fill(name);
-  await page.getByRole("textbox", { name: "New space" }).press("Enter");
+  await page.getByRole("textbox", { name: "Space name" }).fill(name);
+  await page.getByRole("textbox", { name: "Space name" }).press("Enter");
 });
 
 When("I rename the {string} space to {string}", async ({ page }, name: string, renamed: string) => {
-  await space(page, name).hover();
-  await space(page, name)
-    .getByRole("button", { name: `${name} actions` })
-    .click();
-  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await chooseSpaceAction(page, name, "Rename");
   await page.getByRole("textbox", { name: "Space name" }).fill(renamed);
   await page.getByRole("textbox", { name: "Space name" }).press("Enter");
 });
 
 When("I delete the {string} space", async ({ page }, name: string) => {
-  await space(page, name).hover();
-  await space(page, name)
-    .getByRole("button", { name: `${name} actions` })
-    .click();
-  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await chooseSpaceAction(page, name, "Delete");
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
 });
 
@@ -113,11 +130,7 @@ When("I choose {string} in the spaces menu", async ({ page }, name: string) => {
 });
 
 When("I hide the {string} space", async ({ page }, name: string) => {
-  await space(page, name).hover();
-  await space(page, name)
-    .getByRole("button", { name: `${name} actions` })
-    .click();
-  await page.getByRole("menuitem", { name: "Hide" }).click();
+  await chooseSpaceAction(page, name, "Hide");
 });
 
 Then("the {string} space lists {string}", async ({ page }, name: string, text: string) => {
@@ -201,8 +214,7 @@ Then("rule 1 takes priority for {string}", async ({ page }, channel: string) => 
 });
 
 When("I drag the space {string} onto {string}", async ({ page }, from: string, to: string) => {
-  const header = (name: string) => page.getByRole("radio", { name, exact: true });
-  await header(from).dragTo(header(to));
+  await space(page, from).dragTo(space(page, to));
 });
 
 Then(
@@ -219,14 +231,6 @@ Then(
       .toBe(true);
   },
 );
-
-When("I move the space {string} down", async ({ page }, name: string) => {
-  await space(page, name).hover();
-  await space(page, name)
-    .getByRole("button", { name: name + " actions" })
-    .click();
-  await page.getByRole("menuitem", { name: "Move down" }).click();
-});
 
 When(
   "I include {string} in AI routing for {string}",
@@ -307,7 +311,7 @@ When("I Shift-click {string} in Spaces", async ({ page }, text) => {
 Given("a channel rule routed the design thread to Imbox", async ({ page }) => {
   await page.evaluate(() => {
     const event = {
-      id: 1,
+      id: "rule",
       at: Date.now(),
       threadId: "e".repeat(26),
       title: "Design discussion",

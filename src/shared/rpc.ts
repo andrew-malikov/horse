@@ -94,6 +94,7 @@ export type HorseRPC = {
       previewMR: { params: string; response: MRPreview };
       reviews: { params: ReviewRequest; response: ReviewResult };
       spaceRules: { params: SpaceRule[] | undefined; response: SpaceRule[] };
+      routingHistory: { params: void; response: RoutingEvent[] };
       spaces: { params: SpaceChange | undefined; response: Space[] };
       /** Unread threads per space, across every thread stored. */
       counts: { params: void; response: SpaceCounts };

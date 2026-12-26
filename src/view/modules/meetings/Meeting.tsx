@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 
@@ -660,6 +661,29 @@ function OpenMeetingInBrowser({ href, className }: Pick<Meeting, "href"> & { cla
   );
 }
 
+export function MeetingAnchor({
+  meeting,
+  onPrepare,
+  ...props
+}: ComponentProps<"a"> & { meeting: Meeting; onPrepare?: () => void }) {
+  const selection = useContext(MeetingSelection);
+  const source = useContext(MeetingOrigin);
+  return (
+    <a
+      {...props}
+      href={meeting.href}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(event) => {
+        if (!selection || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        selection.prepare(meeting, source);
+        onPrepare?.();
+      }}
+    />
+  );
+}
+
 export function MeetingLink({
   meeting,
   label,
@@ -671,8 +695,6 @@ export function MeetingLink({
   compact?: boolean;
   inline?: boolean;
 }) {
-  const selection = useContext(MeetingSelection);
-  const source = useContext(MeetingOrigin);
   const { href, title } = meeting;
   return (
     <span
@@ -694,18 +716,10 @@ export function MeetingLink({
           inline && "h-full",
         )}
       >
-        <a
+        <MeetingAnchor
+          meeting={meeting}
           aria-label={compact ? "Join meeting" : undefined}
           title={compact ? "Join meeting" : undefined}
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          onClick={(event) => {
-            if (!selection || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
-              return;
-            event.preventDefault();
-            selection.prepare(meeting, source);
-          }}
         >
           <Video aria-hidden="true" className="text-primary" />
           {!compact && (
@@ -714,7 +728,7 @@ export function MeetingLink({
               <ChevronRight aria-hidden="true" className="text-muted-foreground size-3.5" />
             </>
           )}
-        </a>
+        </MeetingAnchor>
       </Button>
       <CopyButton
         label="Copy meeting link"

@@ -52,6 +52,7 @@ function MeetingBadge({
   storageKey: string;
   events: CalendarEvent[];
 }) {
+  const onCalendar = AppActor.useSelector((s) => s.context.page?.kind === "calendar");
   const [seen, setSeen] = useState<string[]>(() => {
     try {
       const saved = JSON.parse(preference(storageKey) ?? "null");
@@ -67,7 +68,7 @@ function MeetingBadge({
 
   const upcoming = events.filter((event) => event.end > now);
   const count = upcoming.length;
-  if (!count) return null;
+  if (onCalendar || !count) return null;
   const past = events.filter((event) => event.end <= now);
   const unread = events.some((event) => !seen.includes(event.id));
   return (

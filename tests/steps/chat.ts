@@ -20,16 +20,23 @@ export const open = async (page: Page, backend: Omit<Backend, "subscribe">) => {
   await page.goto("/");
 };
 
-export const threadSheet = (page: Page) =>
-  page.getByRole("dialog", { name: "Thread", exact: true });
+export const activePane = (page: Page) => page.locator("main [data-pane][data-active=true]");
 
-export const messageRow = (page: Page, text: string) =>
-  page
-    .getByRole("main")
-    .or(threadSheet(page))
-    .getByRole("listitem")
-    .filter({ hasText: text })
-    .last();
+export const threadSheet = (page: Page) =>
+  activePane(page).getByRole("dialog", { name: "Thread", exact: true });
+
+export const message = (page: Page, text: string) =>
+  activePane(page).getByRole("listitem").filter({ hasText: text });
+
+export const messageRow = (page: Page, text: string) => message(page, text).last();
+
+export async function chooseFiles(page: Page) {
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    activePane(page).getByRole("button", { name: "Attach files" }).click(),
+  ]);
+  return chooser;
+}
 
 export const messageMenu = (page: Page, text: string) =>
   messageRow(page, text).getByRole("button", { name: "Message actions" });
@@ -37,12 +44,17 @@ export const messageMenu = (page: Page, text: string) =>
 export const editBox = (page: Page) =>
   page.getByRole("textbox", { name: "Edit message", exact: true });
 
-export const message = (page: Page, text: string) =>
-  page.getByRole("main").or(threadSheet(page)).getByRole("listitem").filter({ hasText: text });
-
 export const threadButton = (page: Page, text: string) =>
   page.getByRole("navigation", { name: "Threads" }).getByRole("button", { name: text });
 
-export const space = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+export const space = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
 
-export const activePane = (page: Page) => page.locator("main [data-pane][data-active=true]");
+export async function openCommandPalette(page: Page) {
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+  // Browser round trips can outlast the 400 ms shortcut under load.
+  await page.clock.setFixedTime(Date.now());
+  await page.keyboard.press("Shift");
+  await page.keyboard.press("Shift");
+  await page.clock.setSystemTime(Date.now());
+  await expect(page.getByPlaceholder("Type a command…")).toBeVisible();
+}

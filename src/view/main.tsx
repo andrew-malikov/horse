@@ -106,6 +106,7 @@ const app = (
       previewMR: (href) => rpc.request.previewMR(href),
       reviews: (params) => rpc.request.reviews(params),
       spaceRules: (rules) => rpc.request.spaceRules(rules),
+      routingHistory: () => rpc.request.routingHistory(),
       spaces: (change) => rpc.request.spaces(change),
       counts: () => rpc.request.counts(),
       channels: () => rpc.request.channels(),

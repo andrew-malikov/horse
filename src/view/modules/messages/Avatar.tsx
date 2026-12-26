@@ -5,22 +5,32 @@ import { cn } from "@view/lib/tw";
 
 import { hue } from "./format";
 
-/** A picture, or the name's initials on a color of its own when there is none or it fails to load. */
+function initialsStyle(name: string) {
+  const h = hue(name);
+  return { color: `oklch(0.7 0.17 ${h})`, background: `oklch(0.7 0.17 ${h} / 15%)` };
+}
+
+/** A picture with initials as a fallback. */
 export function Avatar({
   name,
   src,
+  accent,
   onLoad,
   className,
 }: {
   name: string;
   src?: string;
+  accent?: boolean;
   onLoad?: (image: HTMLImageElement) => void;
   className?: string;
 }) {
-  const h = hue(name);
-  const words = name.trim().split(/\s+/);
+  const words = name.match(/[\p{L}\p{N}]\S*/gu) ?? [];
   const initials =
-    words.length > 1 ? words[0]!.charAt(0) + words.at(-1)!.charAt(0) : name.slice(0, 2);
+    words.length > 1
+      ? [Array.from(words[0]!)[0], Array.from(words.at(-1)!)[0]].join("")
+      : Array.from(words[0] ?? name)
+          .slice(0, 2)
+          .join("");
   // Decorative: the name is always shown next to it.
   return (
     <AvatarRoot aria-hidden className={cn("rounded", className)}>
@@ -31,8 +41,8 @@ export function Avatar({
         className="object-cover"
       />
       <AvatarFallback
-        className="rounded-none text-[length:inherit] font-bold"
-        style={{ color: `oklch(0.7 0.17 ${h})`, background: `oklch(0.7 0.17 ${h} / 15%)` }}
+        className="rounded-none bg-accent text-[length:inherit] font-bold text-accent-foreground"
+        style={accent ? undefined : initialsStyle(name)}
       >
         {initials.toUpperCase()}
       </AvatarFallback>

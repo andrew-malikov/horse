@@ -101,7 +101,7 @@ Feature: Read and reply in threads
     Then the agent input in "deploy-fix" has focus
     When I press Escape
     Then focus returns to the message menu on "deploy-fix"
-    When I click "Pick emoji"
+    When I click "Pick emoji" in the active conversation
     And I dismiss the emoji picker with Escape
     Then the thread reply box has focus
     When I dismiss mention suggestions with Escape

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
-import { messageMenu, messageRow, threadSheet } from "./chat";
+import { activePane, messageMenu, messageRow, threadSheet } from "./chat";
 
 const { When, Then } = createBdd();
 
@@ -50,7 +50,7 @@ Then("the agent answers below that message", async ({ page }) => {
 });
 
 Then("the thread still has {int} messages", async ({ page }, count: number) => {
-  await expect(page.locator("main").getByRole("listitem")).toHaveCount(count);
+  await expect(activePane(page).locator("[data-message-id]")).toHaveCount(count);
 });
 
 When("I follow up with {string}", async ({ page }, question: string) => {

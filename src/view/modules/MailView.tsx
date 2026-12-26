@@ -16,6 +16,7 @@ import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { copyItem, showContextMenu } from "@view/components/ui/context-menu";
 import { Input } from "@view/components/ui/input";
+import { Pane, PaneNavigation, PaneStrip } from "./PaneStrip";
 import { useMailbox } from "./useMailbox";
 import { MailContent } from "./MailContent";
 import { PendingMeetings } from "./meetings/Meeting";
@@ -38,65 +39,48 @@ function Preview({
   message,
   load,
   markRead,
-  close,
+  positions,
 }: {
   markRead?: (id: string) => void;
-  close?: () => void;
+  positions: Map<string, number>;
   message: MailSummary;
   load: MailBackend["mailPreview"];
 }) {
+  const article = useRef<HTMLElement>(null);
   const [body, setBody] = useState<MailBody>();
   const [failed, setFailed] = useState(false);
   const fetchBody = useCallback(() => {
     void load(message.id).then(setBody, () => setFailed(true));
   }, [message.id, load]);
   useEffect(fetchBody, [fetchBody]);
+  useLayoutEffect(() => {
+    if (body && article.current) article.current.scrollTop = positions.get(message.id) ?? 0;
+  }, [body, positions, message.id]);
   useEffect(() => {
     if (body && message.unread) markRead?.(message.id);
   }, [body, message.unread, message.id, markRead]);
   return (
     <article
+      ref={article}
+      onScroll={(event) => positions.set(message.id, event.currentTarget.scrollTop)}
       aria-label={message.subject}
       className="scroll-fade min-h-0 flex-1 overflow-y-auto px-5 py-4 select-text"
     >
       <div className="mx-auto max-w-2xl wrap-anywhere">
-        <header
-          onContextMenu={(event) =>
-            showContextMenu(event, [
-              ...mailCopyItems(message),
-              "separator",
-              close && { label: "Close email", run: close },
-            ])
-          }
-        >
-          <div className="flex items-start gap-2">
-            <h1 className="flex-1 text-lg font-semibold tracking-tight">{message.subject}</h1>
-            {close && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={"Close " + message.subject}
-                onClick={close}
-              >
-                <X />
-              </Button>
+        <header className="mb-5 flex items-start gap-2.5 text-sm">
+          <Avatar name={message.sender} className="mt-0.5 rounded-lg" />
+          <div className="min-w-0 flex-1">
+            <strong>{message.sender}</strong>
+            {message.address !== message.sender && (
+              <p className="text-muted-foreground text-xs">{message.address}</p>
             )}
           </div>
-          <div className="mt-4 mb-5 flex items-start gap-2.5 text-sm">
-            <Avatar name={message.sender} className="mt-0.5 rounded-lg" />
-            <div className="min-w-0 flex-1">
-              <strong>{message.sender}</strong>
-              {message.address !== message.sender && (
-                <p className="text-muted-foreground text-xs">{message.address}</p>
-              )}
-            </div>
-            <time
-              dateTime={message.received}
-              className="text-muted-foreground text-xs leading-5 tabular-nums"
-            >
-              {formatTime(Date.parse(message.received))}
-            </time>
-          </div>
+          <time
+            dateTime={message.received}
+            className="text-muted-foreground text-xs leading-5 tabular-nums"
+          >
+            {formatTime(Date.parse(message.received))}
+          </time>
         </header>
         {failed ? (
           <div role="alert">
@@ -153,7 +137,6 @@ function RefreshInbox({ busy, onRefresh }: { busy: boolean; onRefresh: () => voi
 }
 
 type MailProps = {
-  columns: number;
   backend: MailBackend;
   sidebar: HTMLDivElement | null;
 };
@@ -161,32 +144,14 @@ type MailProps = {
 export function MailView({
   target,
   backend,
-  columns,
   sidebar,
 }: MailProps & { target: { mailId?: string } | null }) {
   const { isMobile, setOpenMobile } = useSidebar();
-  const strip = useRef<HTMLDivElement>(null);
-  const { markRead, inbox, recent, setRecent, selected, select, busy, error, load, signIn } =
-    useMailbox(backend, !!target);
-  const open = useCallback(
-    (id: string) => {
-      setRecent((previous) => (previous.includes(id) ? previous : [...previous.slice(-5), id]));
-      select(id);
-    },
-    [setRecent, select],
-  );
-  useEffect(() => {
-    if (target?.mailId) open(target.mailId);
-  }, [target, open]);
-  const panes = recent.flatMap((id) => inbox?.messages.find((row) => row.id === id) ?? []);
-  const active = panes.find((row) => row.id === selected) ?? panes.at(-1);
-  const visible = Math.min(columns, panes.length);
+  const { markRead, inbox, deck, busy, error, load, signIn } = useMailbox(backend, !!target);
+  const { active, layout, panes, reopen } = deck;
   useLayoutEffect(() => {
-    const element = strip.current;
-    if (!element || recent.length <= visible) return;
-    const index = recent.indexOf(active?.id ?? "");
-    element.children[index]?.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }, [active?.id, recent, visible, strip]);
+    if (target?.mailId) reopen(target.mailId);
+  }, [target, reopen]);
 
   if (!target) return null;
   return (
@@ -194,7 +159,7 @@ export function MailView({
       {sidebar &&
         createPortal(
           <>
-            <div className="flex items-center gap-1 px-2 py-1">
+            <div className="flex min-h-11 shrink-0 items-center gap-1 border-b px-2 py-1">
               <InboxIcon className="text-muted-foreground mx-1 size-4 shrink-0" />
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-semibold">Inbox</h2>
@@ -222,6 +187,10 @@ export function MailView({
             {inbox && (
               <section
                 aria-label="Inbox"
+                ref={(node) => {
+                  if (node) node.scrollTop = layout.top;
+                }}
+                onScroll={(event) => layout.scrollList(event.currentTarget.scrollTop)}
                 className="scroll-fade min-h-0 flex-1 space-y-1 overflow-y-auto p-2"
               >
                 {error && (
@@ -232,7 +201,7 @@ export function MailView({
                 {inbox.messages.map((row) => {
                   const date = new Date(row.received);
                   const openEmail = () => {
-                    open(row.id);
+                    deck.open(row.id);
                     if (isMobile) setOpenMobile(false);
                   };
                   return (
@@ -291,41 +260,52 @@ export function MailView({
                 )}
               </section>
             )}
+            {inbox && active && (
+              <PaneNavigation deck={deck} className="justify-center border-t py-1" />
+            )}
           </>,
           sidebar,
         )}
-      {active ? (
-        <div
-          ref={strip}
-          role="region"
-          aria-label="Open emails"
-          className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
-          onScrollEnd={(event) => {
-            const row = event.currentTarget;
-            const first = Math.round(row.scrollLeft / (row.clientWidth / visible));
-            const index = recent.indexOf(active.id);
-            if (index < first || index >= first + visible) select(recent[first]);
-          }}
-        >
-          {panes.map((message) => (
-            <div
-              key={message.id}
-              className="faded-divider first:before:hidden relative flex min-w-0 shrink-0 snap-end flex-col"
-              style={{ width: 100 / visible + "%" }}
-            >
-              <Preview
-                message={message}
-                load={backend.mailPreview}
-                markRead={message.id === active?.id ? markRead : undefined}
-                close={
-                  panes.length > 1
-                    ? () => setRecent((previous) => previous.filter((id) => id !== message.id))
-                    : undefined
+      {inbox && active ? (
+        <PaneStrip as="section" deck={deck} label="Open emails" selectOnScroll>
+          {(position) => {
+            const message = panes[position.index]!;
+            const close = panes.length > 1 ? () => deck.close(position.index) : undefined;
+            return (
+              <Pane
+                deck={deck}
+                position={position}
+                title={message.subject}
+                icon={Mail}
+                controls={
+                  close && (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      data-pane-action
+                      aria-label={"Close " + message.subject}
+                      onClick={close}
+                    >
+                      <X />
+                    </Button>
+                  )
                 }
-              />
-            </div>
-          ))}
-        </div>
+                actions={() => [
+                  ...mailCopyItems(message),
+                  "separator",
+                  close && { label: "Close email", run: close },
+                ]}
+              >
+                <Preview
+                  message={message}
+                  load={backend.mailPreview}
+                  positions={layout.positions}
+                  markRead={message.id === active.id ? markRead : undefined}
+                />
+              </Pane>
+            );
+          }}
+        </PaneStrip>
       ) : inbox === undefined && error ? (
         <div className="m-auto grid justify-items-center gap-3 text-sm">
           <p role="alert">{error}</p>

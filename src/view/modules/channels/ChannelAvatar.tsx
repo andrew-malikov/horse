@@ -13,7 +13,15 @@ export function ChannelAvatar({
     (s) => channel.contactId && s.context.presence[channel.contactId],
   );
   const className = large ? "size-9 shrink-0" : "size-[18px] text-[10px]";
-  if (!status) return <Avatar name={channel.name} src={channel.avatar} className={className} />;
+  if (!status)
+    return (
+      <Avatar
+        name={channel.name}
+        src={channel.avatar}
+        accent={!channel.contactId}
+        className={className}
+      />
+    );
   return (
     <StatusAvatar
       user={{ name: channel.name, avatar: channel.avatar, status }}

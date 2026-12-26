@@ -155,7 +155,7 @@ export function ChannelList({
       aria-label={recentOnly ? "Recent" : "Channels"}
       className="flex min-h-0 flex-1 flex-col [contain:paint]"
     >
-      <div className="mx-2 my-2 flex flex-wrap items-center gap-1 [&>div]:min-w-[min(100%,7rem)]">
+      <div className="mb-1 flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1 [&>div]:min-w-[min(100%,7rem)]">
         <div className="relative min-w-0 flex-1">
           <Search
             aria-hidden="true"
@@ -173,7 +173,7 @@ export function ChannelList({
                 setQuery("");
               }
             }}
-            className="px-8 @max-[12rem]:pl-2"
+            className="h-8 px-8 @max-[12rem]:pl-2"
           />
           {query && (
             <Button
@@ -193,8 +193,9 @@ export function ChannelList({
         </div>
         {!recentOnly && (
           <Button
-            variant={unmuted ? "secondary" : "ghost"}
+            variant="ghost"
             size="icon-sm"
+            className="aria-pressed:workspace-active"
             aria-pressed={unmuted}
             aria-label="Unmuted channels only"
             title={unmuted ? "Show all channels" : "Show unmuted channels only"}
@@ -476,7 +477,6 @@ function ChannelRow({
         isActive={checked ?? active}
         aria-pressed={checked}
         disabled={picking.busy}
-        title={name}
         aria-label={name}
         aria-describedby={hasStatus ? id : undefined}
         aria-current={active}
@@ -486,7 +486,7 @@ function ChannelRow({
             : picking.select(channel.id)
         }
         className={cn(
-          "h-10 gap-2 rounded-lg pl-3 @max-[12rem]:pl-1 @max-[12rem]:gap-1 data-[active=true]:shadow-[inset_2px_0_var(--tone)]",
+          "h-10 gap-2 rounded-lg pl-3 @max-[12rem]:pl-1 @max-[12rem]:gap-1 data-[active=true]:shadow-[inset_2px_0_var(--accent-foreground)]",
           muted && mentions === 0 && "text-muted-foreground",
           (mentions > 0 || unread) && "font-semibold data-[active=true]:font-semibold",
         )}
@@ -495,7 +495,9 @@ function ChannelRow({
         <span className="contents @max-[12rem]:hidden">
           <ChannelAvatar channel={channel} />
         </span>
-        <span className="truncate">{name}</span>
+        <span className="truncate" title={name}>
+          {name}
+        </span>
         {channel.customStatus && (
           <AuthorStatus key={channel.customStatus.until} status={channel.customStatus} />
         )}

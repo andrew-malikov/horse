@@ -42,5 +42,11 @@ export function useEvents(calendarEvents: Backend["calendarEvents"], monthStart?
     };
   }, [calendarEvents, start, days, now, refresh]);
 
-  return { result: result?.start === start ? result : undefined, refresh, now };
+  // Keep overlapping days mounted while a week straddling two months reloads.
+  return {
+    result: result?.start === start ? result : undefined,
+    events: result?.events ?? [],
+    refresh,
+    now,
+  };
 }

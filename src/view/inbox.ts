@@ -139,6 +139,7 @@ export function fileThread(
         [id]: {
           replies,
           lastViewedAt: thread.lastViewedAt,
+          rootAuthorId: thread.rootAuthorId,
           rootText: text,
           place: { space, settled, keepOpen: thread.keepOpen, pinned: thread.pinned },
         },

@@ -164,7 +164,7 @@ export type SpaceChange =
       tags?: readonly string[];
     }
   | { readonly type: "move"; readonly id: string; readonly target: string }
-  | { readonly type: "add"; readonly name: string }
+  | ({ readonly type: "add" } & Omit<Space, "id">)
   | { readonly type: "rename"; readonly id: string; readonly name: string }
   | { readonly type: "delete"; readonly id: string };
 
@@ -195,6 +195,7 @@ export type ThreadPlacement = Place & { threadId: string; follow?: boolean };
 
 /** A Mattermost thread as the list shows it; its messages load when it is opened. */
 export type Thread = Place & {
+  readonly rootAuthorId?: string;
   readonly tags?: readonly string[];
   readonly lastViewedAt?: number;
   readonly id: string;
@@ -275,6 +276,7 @@ export type SavedMessagePage = {
 };
 
 export type ThreadDetails = {
+  readonly rootAuthorId?: string;
   readonly lastViewedAt?: number;
   readonly replies: number;
   /** The root can arrive alongside the page before it is part of the visible message list. */

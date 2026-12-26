@@ -95,14 +95,14 @@ Feature: Browse and organize channels
   Scenario: The sidebar totals follow reads across lists
     Given the app is open
     When I open the thread "Anyone looked at why"
-    Then the "Spaces" tab reports "1 mention, 2 unread threads"
+    Then the spaces bar reports "1 mention, 2 unread threads"
     And the "Channels" tab reports "2 mentions, 1 unread channel"
     When I show the "Channels" list
     And I open the channel "design"
     Then the "Channels" tab reports "1 mention, 1 unread channel"
     When I click "3 replies"
     Then the "Channels" tab reports ""
-    And the "Spaces" tab reports "1 unread thread"
+    And the spaces bar reports "1 unread thread"
 
   Scenario: Right-clicking a selected channel controls the whole selection
     Given the app is open
@@ -143,7 +143,7 @@ Feature: Browse and organize channels
     When I open the channel "design"
     Then "design" has the channel status "Muted. 1 unread mention"
     When I click "3 replies"
-    And I click "Close thread"
+    And I click "Go back"
     Then "design" has the channel status "Muted."
     When I run the channel action "Unmute channel" for "design"
     Then "design" has the channel status ""

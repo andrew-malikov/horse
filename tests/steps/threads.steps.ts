@@ -71,6 +71,8 @@ async function threadAction(page: Page, name: string) {
   const header = activePane(page).locator(":scope > header");
   const button = header.getByRole("button", { name, exact: true });
   if (await button.isVisible()) return button;
+  // Let the previous dropdown finish closing before reopening it.
+  await expect(page.getByRole("menu", { includeHidden: true })).toHaveCount(0);
   await header.getByRole("button", { name: /^Manage / }).click();
   return page.getByRole("menuitem", { name, exact: true });
 }

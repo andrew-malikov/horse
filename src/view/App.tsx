@@ -28,11 +28,10 @@ import { useSignIn } from "./modules/settings/useSignIn";
 import { CodeTheme, useCodeThemes } from "./modules/messages/CodeBlock";
 import { useTheme } from "./modules/settings/theme";
 import { Notifications } from "./NotificationCenter";
-import { useConversationColumns } from "./modules/conversations/ConversationStrip";
 import { PreparedDraft, type DraftInsertion } from "./modules/composer/PreparedDraft";
 import { MeetingHeaderStatus, MeetingProvider, MeetingSurfaces } from "./modules/meetings/Meeting";
 import { SavedPostsProvider } from "./modules/saved/SavedPosts";
-import { ChatWorkspace, Modes, WorkspaceSidebar } from "./modules/Sidebar";
+import { ChatWorkspace, MeetingSidebar, Modes, WorkspaceSidebar } from "./modules/Sidebar";
 import { LookUpMention } from "./modules/messages/QuickLook";
 
 export function App({ backend }: { backend: Backend }) {
@@ -63,16 +62,18 @@ export function App({ backend }: { backend: Backend }) {
             return input;
           }),
           load: fromPromise(async ({ input: server }) => {
-            const [asks, counts, me, spaces, canSchedule] = await Promise.all([
+            const [asks, counts, me, spaces, canSchedule, routing] = await Promise.all([
               backend.asks(),
               backend.counts(),
               backend.me(),
               backend.spaces(),
               backend.canSchedule().catch(() => false),
+              backend.routingHistory(),
             ]);
             const owner = accountKey(server, me);
             return {
               ...(await backend.notificationHistory({ owner })),
+              routing,
               asks,
               counts,
               me,
@@ -231,7 +232,6 @@ function Layout({ backend }: { backend: Backend }) {
   const mailPage = page?.kind === "mail";
   const meetingPage = page?.kind === "meeting";
   const hasMail = AppActor.useSelector((s) => isChatZone(s.context.settings.server));
-  const [columns, measureWorkspace] = useConversationColumns();
   const bot = useBotForm(backend, account, botChannel);
   const signIn = useSignIn(backend.signIn);
   const showConnectPrompt = AppActor.useSelector(
@@ -240,6 +240,7 @@ function Layout({ backend }: { backend: Backend }) {
       (s.matches("ready") || s.matches({ opening: "offline" }) || !!s.context.error),
   );
   const appError = AppActor.useSelector((s) => s.context.error);
+  const sidebar = showConnectPrompt || showConversation ? null : meetingPage ? "right" : "left";
   const error = signIn.error || (connectionError(appError) ? null : appError);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
 
@@ -322,7 +323,7 @@ function Layout({ backend }: { backend: Backend }) {
             {calendarPage && (
               <div
                 ref={setCalendarHeader}
-                className="@container flex h-10 shrink-0 items-center border-y text-sm [&>div]:flex-1"
+                className="@container flex h-11 shrink-0 items-center border-y text-sm [&>div]:flex-1"
               />
             )}
             {meetingPage && (
@@ -335,8 +336,9 @@ function Layout({ backend }: { backend: Backend }) {
                 <MeetingHeaderStatus id={page.id} />
               </div>
             )}
-            <div className="relative flex min-h-0 flex-1">
-              <div ref={measureWorkspace} className="relative flex min-w-0 flex-1 flex-col">
+            <div className={`relative flex min-h-0 flex-1${mailPage ? " border-t" : ""}`}>
+              {sidebar === "left" && <WorkspaceSidebar workspaceRef={setWorkspaceSidebar} />}
+              <div className="relative flex min-w-0 flex-1 flex-col">
                 {showConnectPrompt ? (
                   <ConnectPrompt
                     signIn={signIn}
@@ -356,7 +358,6 @@ function Layout({ backend }: { backend: Backend }) {
                     {account && hasMail && (
                       <MailView
                         target={mailPage ? page : null}
-                        columns={columns}
                         key={account}
                         sidebar={workspaceSidebar}
                         backend={backend}
@@ -384,15 +385,10 @@ function Layout({ backend }: { backend: Backend }) {
                   </Alert>
                 )}
               </div>
-              {!showConnectPrompt && !showConversation && (
-                <WorkspaceSidebar workspaceRef={setWorkspaceSidebar} meeting={meetingPage} />
-              )}
+              {sidebar === "right" && <MeetingSidebar />}
             </div>
           </div>
-          <BottomBar
-            sidebar={!showConnectPrompt && !showConversation}
-            onSettings={() => setSettingsSection("appearance")}
-          >
+          <BottomBar sidebar={sidebar} onSettings={() => setSettingsSection("appearance")}>
             {!showConnectPrompt && (
               <div className="flex min-[550px]:hidden">
                 <PageHistoryButtons />

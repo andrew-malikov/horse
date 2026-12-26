@@ -1,11 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { activePane, open } from "./chat";
+import { activePane, open, space } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
-const space = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
 const list = (page: Page) => page.getByRole("complementary", { name: "Conversation list" });
 const mode = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Modes" }).getByRole("button", { name, exact: true });
@@ -49,6 +48,17 @@ Then("the list stays in place while I reveal and rearrange distant channels", as
   await find.fill("room49");
   const select = async (name: string) =>
     list(page).getByRole("button", { name, exact: true }).click();
+  await select("room49");
+  const pane = activePane(page);
+  const rightEdge = () =>
+    pane.evaluate((el) =>
+      Math.round(
+        el.closest("main")!.getBoundingClientRect().right - el.getBoundingClientRect().right,
+      ),
+    );
+  await expect.poll(rightEdge).toBe(0);
+  await page.setViewportSize({ width: 1270, height: 720 });
+  await expect.poll(rightEdge).toBe(0);
   await select("room499");
   const deck = page.getByRole("main");
   const left = () => deck.evaluate((el) => el.scrollLeft);

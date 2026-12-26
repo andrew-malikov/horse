@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { open } from "./chat";
+import { activePane, open } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
@@ -15,12 +15,13 @@ Given("a merge request with a write-only approval token", async ({ page }) => {
     ...backend,
     messages: async (params) => {
       const result = await backend.messages(params);
-      const first = result.messages[0]!;
+      if (params.threadId !== "t1" || params.cursor) return result;
+      const last = result.messages.at(-1)!;
       return {
         ...result,
         messages: [
           ...result.messages,
-          { ...first, id: "review", text: `[Review Horse](${reviewUrl})` },
+          { ...last, id: "review", at: last.at + 1, text: `[Review Horse](${reviewUrl})` },
         ],
       };
     },
@@ -41,7 +42,9 @@ Given("a merge request with a write-only approval token", async ({ page }) => {
 });
 
 When("I approve the linked merge request", async ({ page }) => {
-  await page.getByRole("button", { name: /Review Horse/ }).click();
+  await activePane(page)
+    .getByRole("button", { name: /Review Horse/ })
+    .click();
   await expect(page.getByLabel("GitLab merge request")).toContainText("Pipeline success");
   await page.getByRole("button", { name: "Blindprove" }).click();
 });
@@ -80,7 +83,8 @@ When("I select the preset with the configured merge request link", async ({ page
 });
 
 Then("the design composer contains the prepared review", async ({ page }) => {
-  await expect(page.getByRole("textbox")).toContainText(
+  const design = activePane(page).getByRole("region", { name: "~design", exact: true });
+  await expect(design.getByRole("textbox", { name: "Reply" })).toContainText(
     "Review horse change Example merge request",
   );
 });

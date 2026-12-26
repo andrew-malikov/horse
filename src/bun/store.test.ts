@@ -279,6 +279,18 @@ it("counts unread reply mentions per channel, including filed threads", () => {
   expect(store.threadMentions()).toEqual({ design: 1 });
 });
 
+it("stores routing details when creating a space", () => {
+  const store = tempStore();
+  const details = {
+    name: "Release",
+    description: "Deployment updates",
+    tags: ["build", "deploy"],
+    aiEnabled: true,
+  };
+  store.spaces({ type: "add", ...details });
+  expect(store.spaces()[0]).toMatchObject(details);
+});
+
 it("deletes a space, sending its threads to the guest space", async () => {
   // Arrange
   const store = tempStore();
@@ -503,6 +515,23 @@ it("moves a space across its neighbors and remembers the order per account", () 
       .spaces()
       .map((s) => s.name),
   ).toEqual(["Imbox", "Guest"]);
+});
+
+it("restores the last 1000 routing decisions per account in completion order", () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const database = openStore(path);
+  const account = database.account("me");
+  const route = { threadId: "t", title: "Shift", at: 1, status: "none" } as const;
+  const other = { ...route, id: "other", status: "rule", space: "imbox" } as const;
+  database.account("other").recordRouting(other);
+  for (let id = 1; id <= 1002; id++) account.recordRouting({ ...route, id: String(id) });
+
+  const reopened = openStore(path);
+  const history = reopened.account("me").routingHistory();
+  expect(history).toHaveLength(1000);
+  expect(history[0]?.id).toBe("1002");
+  expect(history.at(-1)?.id).toBe("3");
+  expect(reopened.account("other").routingHistory()).toEqual([other]);
 });
 
 it("keeps routing preferences, descriptions and mention tags without rerouting on restart", () => {

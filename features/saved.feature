@@ -52,7 +52,7 @@ Feature: Saved messages
 
   Scenario: Saving a thread from a neighboring pane
     Given the app is open
-    When I set the window width to 1900
+    When I set the window width to 2200
     And I open the thread "Thread list on the right"
     And I show more threads in the "Guest" space
     And I open the thread "Who's writing the release notes"

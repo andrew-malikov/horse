@@ -8,6 +8,12 @@ const channelList = (page: Page) => page.getByRole("navigation", { name: "Channe
 const channelRow = (page: Page, name: string) =>
   channelList(page).getByRole("button", { name, exact: true });
 
+Then("the spaces bar reports {string}", async ({ page }, description: string) => {
+  await expect(page.getByRole("radiogroup", { name: "Spaces" })).toHaveAccessibleDescription(
+    description,
+  );
+});
+
 Then("the {string} tab reports {string}", async ({ page }, name: string, description: string) => {
   await expect(page.getByRole("radio", { name, exact: true })).toHaveAccessibleDescription(
     description,

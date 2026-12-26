@@ -3,8 +3,7 @@ Feature: Calendar
   Scenario: Schedule a meeting from today’s timeline without an active call
     Given the app is open
     When I show the "Calendar" list
-    And I click "Today's timeline"
-    And I schedule from today's timeline
+    And I choose "11:15" on today's timeline with the keyboard
     Then the scheduling popover focuses the title
     When I schedule "Design review" with "Alice Liddell"
     Then the Meetings sidebar confirms the scheduled time
@@ -13,7 +12,8 @@ Feature: Calendar
     Given the app is open
     And "Release planning" is on today's calendar
     When I show the "Calendar" list
-    And I click "Today's timeline"
+    And I click "Next week"
+    And I click "Today"
     And I open "Release planning" on today's timeline
     Then I can join "Release planning" from its details
     When I choose "11:15" on today's timeline with the keyboard
@@ -33,19 +33,19 @@ Feature: Calendar
     And I reload the app
     Then the calendar shows "Whole week"
 
-  Scenario: Cancelled meetings stay on the grid and out of the agenda
+  Scenario: Cancelled meetings stay on the grid and off the daily timeline
     Given the app is open
     And "Release planning" is on today's calendar
     And today's meetings are cancelled
     When I show the "Calendar" list
     Then "Release planning" appears in the weekly grid
-    And the daily agenda has no meetings
+    And "Release planning" is absent from the daily timeline
 
   Scenario: Schedule a meeting in the selected week
     Given the app is open
     When I show the "Calendar" list
     And I click "Next week"
-    And I click "Schedule a meeting"
+    And I schedule from the calendar toolbar
     Then the scheduling popover focuses the title
     When I close the scheduling popover
     And I click Monday at "10:30" on the weekly grid
@@ -53,26 +53,33 @@ Feature: Calendar
     When I drag Monday from "10:30" to "11:15"
     Then the scheduling popover starts at "10:30" and ends at "11:15"
     When I schedule "Design review" with "Alice Liddell"
-    Then "Design review" appears in the week and daily agenda
+    Then "Design review" appears in the week and daily timeline
     When I click "Previous week"
-    Then the daily agenda has no meetings
+    Then "Design review" is absent from the daily timeline
     When I click "Next week"
-    Then "Design review" appears in the week and daily agenda
+    Then "Design review" appears in the week and daily timeline
 
-  Scenario: Read the invitation without preparing to join
+  Scenario: Read an invitation across a month boundary without preparing to join
+    Given today is Friday, January 1
+    And the app is open
+    And "Release planning" is on today's calendar
+    When I show the "Calendar" list
+    And I select "Thursday, December 31" in the monthly calendar
+    Then "Release planning" is absent from the daily timeline
+    When I open "Release planning" on the weekly grid
+    Then "Release planning" appears in the week and daily timeline
+    And I can expand and collapse the invitation for "Release planning"
+
+  Scenario: A pending meeting sits below the timeline
     Given the app is open
     And "Release planning" is on today's calendar
     When I show the "Calendar" list
-    Then I can expand and collapse the invitation for "Release planning"
-
-  Scenario: A pending meeting sits below the calendar agenda
-    Given the app is open
-    And "Release planning" is on today's calendar
-    When I show the "Calendar" list
-    And I prepare to join the meeting from the daily agenda
-    Then the pending meeting appears below the daily agenda in the sidebar
+    And I open "Release planning" on today's timeline
+    And I prepare to join "Release planning" from its details
+    Then the event "Release planning" is closed
+    And the pending meeting appears below the daily timeline in the sidebar
     When I dismiss the pending meeting "Release planning"
-    Then "Release planning" appears in the week and daily agenda
+    Then "Release planning" appears in the week and daily timeline
 
   Scenario: Drag up to schedule a quarter hour
     Given the app is open
@@ -85,11 +92,11 @@ Feature: Calendar
     When I prepare to join "Release planning"
     And I prepare to join "Pasted meeting"
     And I show the "Calendar" list
-    Then I can scroll down to the earlier meeting without moving the agenda
+    Then I can scroll down to the earlier meeting without moving the timeline
     And the calendar remembers the size of pending meetings
     When I dismiss the pending meeting "Release planning"
     And I dismiss the pending meeting "Pasted meeting"
-    Then the daily agenda has no meetings
+    Then "Pasted meeting" is absent from the daily timeline
 
   Scenario: Manage a joined meeting alongside a pending meeting on the calendar
     Given the conversation has a MeetZone post and a pasted meeting link

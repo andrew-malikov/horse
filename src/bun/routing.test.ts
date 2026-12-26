@@ -144,6 +144,7 @@ it("tags a group reply, honors direct mentions and channel rules, and routes onl
     ]);
     const history = events.reduce<RoutingEvent[]>(routingHistory, []);
     expect(history).toHaveLength(2);
+    expect(connection.routingHistory()).toEqual(history);
     expect(history).toContainEqual(
       expect.objectContaining({ threadId: "ruled", status: "rule", space: other!.id }),
     );
@@ -179,14 +180,14 @@ it("has no AI destinations without a described, opted-in space outside Guest", (
 });
 
 it("keeps in-flight routing visible while older decisions roll off", () => {
-  const job = { threadId: "root", title: "Shift", id: 0, at: 0, status: "running" } as const;
+  const job = { threadId: "root", title: "Shift", id: "job", at: 0, status: "running" } as const;
   let history: RoutingEvent[] = [job];
-  for (let id = 1; id <= 60; id++)
-    history = routingHistory(history, { ...job, id, status: "none" });
-  expect(history).toHaveLength(51);
+  for (let id = 1; id <= 1010; id++)
+    history = routingHistory(history, { ...job, id: String(id), status: "none" });
+  expect(history).toHaveLength(1001);
   expect(history[0]).toEqual(job);
-  expect(history.at(-1)?.id).toBe(11);
+  expect(history.at(-1)?.id).toBe("11");
   history = routingHistory(history, { ...job, status: "failed" });
-  expect(history).toHaveLength(50);
+  expect(history).toHaveLength(1000);
   expect(history[0]?.status).toBe("failed");
 });

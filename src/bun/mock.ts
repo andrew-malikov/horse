@@ -124,6 +124,7 @@ function summary({ id, channel, messages, unread = false }: Mocked, place: Place
     ...place,
     unread,
     lastViewedAt: (unread ? root : last)?.at,
+    rootAuthorId: root?.username,
     text: root?.text ?? "",
     replies: messages.length - 1,
     lastAt: last?.at ?? 0,
@@ -564,6 +565,7 @@ export function mockBackend(
       models: [{ value: "sonnet", name: "Sonnet" }],
       efforts: [],
     }),
+    routingHistory: async () => [],
     spaceRules: async (next?: SpaceRule[]) => {
       if (next) rules = next;
       return rules;
@@ -575,7 +577,16 @@ export function mockBackend(
           moveSpace(spaces, change.id, change.target);
           break;
         case "add":
-          spaces = [{ id: crypto.randomUUID(), name: change.name }, ...spaces];
+          spaces = [
+            {
+              id: crypto.randomUUID(),
+              name: change.name,
+              description: change.description,
+              tags: change.tags,
+              aiEnabled: change.aiEnabled,
+            },
+            ...spaces,
+          ];
           break;
         case "describe":
         case "rename":
@@ -656,14 +667,21 @@ export function mockBackend(
       if (replies[threadId])
         return {
           messages: replies[threadId],
-          thread: { replies: replies[threadId].length - 1, place: places[threadId] },
+          thread: {
+            rootAuthorId: replies[threadId][0]?.username,
+            replies: replies[threadId].length - 1,
+            place: places[threadId],
+          },
         };
       const thread = threads.find((t) => t.id === threadId);
       if (!thread) {
         const post = people.flatMap(({ posts }) => posts).find(({ id }) => id === threadId);
         if (post) {
           replies[threadId] = [post];
-          return { messages: replies[threadId], thread: { replies: 0 } };
+          return {
+            messages: replies[threadId],
+            thread: { rootAuthorId: post.username, replies: 0 },
+          };
         }
         throw new Error(`No thread ${threadId}`);
       }
@@ -674,7 +692,11 @@ export function mockBackend(
           .slice(start, end)
           .map((post) => Object.assign({ channelId: thread.channel }, post)),
         cursor: start > 0 ? String(start) : undefined,
-        thread: { replies: thread.messages.length - 1, place: places[threadId] },
+        thread: {
+          rootAuthorId: thread.messages[0]?.username,
+          replies: thread.messages.length - 1,
+          place: places[threadId],
+        },
       };
     },
     channels: async (): Promise<Category[]> =>

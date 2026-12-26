@@ -209,7 +209,14 @@ it("reports unavailable previews and resolves links on the connected server", as
             last_reply_at: 11,
             last_viewed_at: 11,
             unread_mentions: 0,
-            post: { ...reply, id: "root", root_id: "", create_at: 1, message: "The original post" },
+            post: {
+              ...reply,
+              user_id: colleague.id,
+              id: "root",
+              root_id: "",
+              create_at: 1,
+              message: "The original post",
+            },
           });
         case "/api/v4/posts/schedule":
           return request.json().then((body) => {
@@ -256,6 +263,7 @@ it("reports unavailable previews and resolves links on the connected server", as
                 root_id: "",
                 create_at: 1,
                 reply_count: 8,
+                user_id: colleague.id,
                 message: "The original post",
               },
               [longer]: reply,
@@ -367,6 +375,7 @@ it("reports unavailable previews and resolves links on the connected server", as
     expect(page.messages.map(({ id }) => id)).toEqual([longer, "added"]);
     expect(page.messages[1]).toMatchObject({ user: "System", text: addition.message });
     expect(page.thread?.replies).toBe(8);
+    expect(page.thread?.rootAuthorId).toBe(colleague.id);
     expect(page.thread?.rootText).toBe("The original post");
     expect(page.thread?.place).toBeUndefined();
     expect(followed).toBe(false);
@@ -374,7 +383,7 @@ it("reports unavailable previews and resolves links on the connected server", as
     await client.place({ threadId: "root", follow: true, ...destination });
     expect((await client.messages("root")).thread?.place).toMatchObject(destination);
     expect((await client.threads(destination)).threads).toMatchObject([
-      { id: "root", text: "The original post", replies: 8 },
+      { id: "root", rootAuthorId: colleague.id, text: "The original post", replies: 8 },
     ]);
     await expect(
       client.resolveLink(href.replace(origin, "https://other.example.com")),

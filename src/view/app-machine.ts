@@ -412,7 +412,7 @@ const loadAccount = (failure: "offline" | "offline.paused") =>
       onDone: {
         target: "#app.ready",
         actions: [
-          assign(({ event }) => loadedAccount(event.output)),
+          assign(({ context, event }) => loadedAccount(event.output, context.routing)),
           "list",
           raise({ type: "resumePage" }),
         ],

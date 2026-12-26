@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
+import { activePane } from "./chat";
 
 const { When, Then } = createBdd();
 When(
@@ -53,5 +54,5 @@ When("I dismiss the bot prompt", async ({ page }) => {
   const input = page.getByRole("textbox", { name: "Имя группы" });
   await expect(input).toBeFocused();
   await input.press("Escape");
-  await expect(page.getByRole("textbox", { name: "Reply" })).toBeFocused();
+  await expect(activePane(page).getByRole("textbox", { name: "Reply" })).toBeFocused();
 });

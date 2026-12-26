@@ -4,6 +4,9 @@ import type { RoutingEvent } from "@domain/routing";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
+import { formatAge, formatTime } from "../messages/format";
+
+const pageSize = 50;
 
 const labels = {
   queued: "Waiting to route",
@@ -29,9 +32,11 @@ export function RoutingActivity({
   const send = AppActor.useActorRef().send;
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const [open, setOpen] = useState(false);
+  const [limit, setLimit] = useState(pageSize);
   const unread = AppActor.useSelector((s) => s.context.routingErrorUnread);
   function change(next: boolean) {
     setOpen(next);
+    if (!next) setLimit(pageSize);
     if (unread) send({ type: "routingSeen" });
   }
   return (
@@ -51,15 +56,19 @@ export function RoutingActivity({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label="Routing activity" className="w-80 p-1">
+      <PopoverContent align="end" aria-label="Routing activity" className="w-80 p-1">
         <h3 className="px-2 py-1.5 text-sm font-medium">Routing activity</h3>
         {!routes.length && (
-          <p className="px-2 pb-2 text-xs text-muted-foreground">
-            No routing activity this session.
-          </p>
+          <p className="px-2 pb-2 text-xs text-muted-foreground">No routing activity yet.</p>
         )}
-        <div className="max-h-80 overflow-y-auto">
-          {routes.map((route) => {
+        <div
+          className="max-h-80 overflow-y-auto"
+          onScroll={({ currentTarget: list }) => {
+            if (limit < routes.length && list.scrollHeight - list.scrollTop < 2 * list.clientHeight)
+              setLimit(limit + pageSize);
+          }}
+        >
+          {routes.slice(0, open ? limit : 0).map((route) => {
             const Icon = failed(route)
               ? TriangleAlert
               : route.status === "rule"
@@ -89,14 +98,8 @@ export function RoutingActivity({
                       : labels[route.status]}
                   </span>
                 </span>
-                <time
-                  className="text-xs text-muted-foreground"
-                  title={new Date(route.at).toLocaleString()}
-                >
-                  {new Date(route.at).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                <time className="text-xs text-muted-foreground" title={formatTime(route.at)}>
+                  {formatAge(route.at)}
                 </time>
               </button>
             );

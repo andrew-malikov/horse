@@ -79,6 +79,7 @@ export type Backend = {
   readonly previewMR: (href: string) => Promise<MRPreview>;
   readonly reviews: Reviews;
   readonly spaceRules: (rules?: SpaceRule[]) => Promise<SpaceRule[]>;
+  readonly routingHistory: () => Promise<RoutingEvent[]>;
   readonly spaces: (change?: SpaceChange) => Promise<Space[]>;
   readonly counts: () => Promise<SpaceCounts>;
   readonly channels: () => Promise<Category[]>;

@@ -1,23 +1,11 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
-import { open, activePane } from "./chat";
+import { open, openCommandPalette } from "./chat";
 
 const { Given, When, Then } = createBdd();
 
-When("I press Shift twice", async ({ page }) => {
-  await expect(page.getByRole("contentinfo")).toBeVisible();
-  // Let startup rendering finish before the 400 ms double-press window starts.
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
-  );
-  await page.keyboard.press("Shift");
-  await page.keyboard.press("Shift");
-  await expect(page.getByPlaceholder("Type a command…")).toBeVisible();
-});
+When("I press Shift twice", ({ page }) => openCommandPalette(page));
 
 When("I run the command {string}", async ({ page }, name: string) => {
   await page.getByRole("option", { name }).click();
@@ -84,8 +72,7 @@ Then("the Mattermost server is {string}", async ({ page }, server: string) => {
 });
 
 When("I click {string}", async ({ page }, name: string) => {
-  const scope = name === "Jump to first unread" ? activePane(page) : page;
-  await scope.getByRole("button", { name }).click();
+  await page.getByRole("button", { name }).click();
 });
 
 When("I turn on debug logging", async ({ page }) => {

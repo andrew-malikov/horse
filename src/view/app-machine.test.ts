@@ -1,4 +1,5 @@
 import { emptyHistory } from "@domain/notifications";
+import type { RoutingEvent } from "@domain/routing";
 import { describe, expect, it, vi } from "vitest";
 import { createActor, fromPromise, waitFor } from "xstate";
 
@@ -49,6 +50,7 @@ const start = (
     viewChannel = async () => {},
     counts = async () => ({}),
     beforeLoad = () => {},
+    routing = [],
     connect = async () => {},
     me = async () => ({ name: "Me", username: "me", status: "online" }) as Profile,
     setStatus = me,
@@ -59,6 +61,7 @@ const start = (
     read?: (input: { threadId: string; through: number }) => Promise<Thread>;
     counts?: () => Promise<SpaceCounts>;
     beforeLoad?: () => void;
+    routing?: RoutingEvent[];
     connect?: (connection: Connection) => Promise<void>;
     me?: () => Promise<Profile>;
     chime?: (senderId: string) => void;
@@ -97,6 +100,7 @@ const start = (
           beforeLoad();
           return {
             ...emptyHistory,
+            routing,
             asks: {},
             counts: {},
             canSchedule: false as boolean,
@@ -128,6 +132,19 @@ const start = (
 const noReply = async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" });
 
 describe("appMachine", () => {
+  it("merges live routing with saved decisions without flagging old errors as unread", async () => {
+    const old = { id: "old", threadId: "t", title: "Shift", at: 1, status: "failed" } as const;
+    const recent = { ...old, id: "recent", at: 2, status: "none" } as const;
+    const active = { ...old, id: "active", at: 3, status: "running" } as const;
+    const actor = start(noReply, undefined, { routing: [recent, old] });
+    actor.send({ type: "routing", event: recent });
+    actor.send({ type: "routing", event: active });
+    await waitFor(actor, (s) => s.matches("ready"));
+    expect(actor.getSnapshot().context.routing).toEqual([active, recent, old]);
+    expect(actor.getSnapshot().context.routingErrorUnread).toBe(false);
+    actor.stop();
+  });
+
   it("moves a thread to the top of its space on a reply without switching the open thread", async () => {
     const inSpace = (id: string, lastAt: number) => thread(id, { space: "imbox", lastAt });
     const actor = start(noReply, undefined, {

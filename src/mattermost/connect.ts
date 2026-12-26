@@ -1,5 +1,5 @@
 import { threadMutes } from "./thread-mutes";
-import type { RoutingEvent, RoutingResult } from "@domain/routing";
+import { inProgress, type RoutingEvent, type RoutingResult } from "@domain/routing";
 import { filePreviews } from "../bun/file-previews";
 import { typingUsers } from "./typing";
 import { ClientError } from "@mattermost/client";
@@ -157,12 +157,14 @@ export async function connectMattermost(
   const channel = cached((id) => client.getChannel(id));
   const owner = JSON.stringify([url, me.id]);
   const addressedPosts = new Map<string, Post>();
-  let nextRoute = 0;
   function routingReporter(raw: UserThreadWithPost) {
-    const id = ++nextRoute;
+    const id = crypto.randomUUID();
     const title = raw.post.message?.trim().slice(0, 120) || "Thread";
     return (result: RoutingResult) => {
-      if (!closed) onRouting?.({ id, threadId: raw.id, title, at: Date.now(), ...result });
+      if (closed) return;
+      const event = { id, threadId: raw.id, title, at: Date.now(), ...result };
+      if (!inProgress(event)) store.recordRouting(event);
+      onRouting?.(event);
     };
   }
   let routing = Promise.resolve();
@@ -294,6 +296,7 @@ export async function connectMattermost(
           return { channel: "Unavailable channel" };
         throw error;
       })),
+      rootAuthorId: post.user_id,
       text: postText(post),
       emojis: await emojis(post),
       replies: reply_count,
@@ -806,6 +809,7 @@ export async function connectMattermost(
     online: () => updates.online,
     resume: updates.resume,
     asks: store.asks,
+    routingHistory: store.routingHistory,
     ask: store.ask,
     ...calendar((path, options) => authenticatedRequest(url + path, options), me.email, escapeHTML),
     meetingRoom: async (href: string) => {
@@ -1249,6 +1253,7 @@ export async function connectMattermost(
             ? (JSON.parse(filed.data) as UserThreadWithPost).last_viewed_at
             : undefined,
           replies: root.reply_count,
+          rootAuthorId: root.user_id,
           rootText: postText(root),
           place: filed && {
             space: filed.space,

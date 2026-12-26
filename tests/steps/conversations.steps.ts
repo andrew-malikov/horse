@@ -330,6 +330,10 @@ Then("the conversation containing {string} is in view", async ({ page }, text: s
   });
 });
 
+When("I click {string} in the active conversation", async ({ page }, name: string) => {
+  await activePane(page).getByRole("button", { name, exact: true }).click();
+});
+
 When("I refocus the open conversation", async ({ page }) => {
   await activePane(page).locator("header button").first().click();
 });

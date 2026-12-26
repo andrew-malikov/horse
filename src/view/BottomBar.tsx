@@ -10,12 +10,13 @@ export function BottomBar({
   children,
   onSettings,
 }: {
-  sidebar: boolean;
+  sidebar: "left" | "right" | null;
   children?: React.ReactNode;
   onSettings: () => void;
 }) {
   return (
-    <footer className="bg-background text-muted-foreground flex h-8 shrink-0 items-center gap-0.5 px-2 select-none">
+    <footer className="bg-background text-muted-foreground flex h-8 shrink-0 items-center gap-0.5 border-t px-2 select-none">
+      {sidebar === "left" && <SidebarTrigger side="left" title="Toggle sidebar" />}
       <Button
         variant="ghost"
         size="icon-sm"
@@ -30,10 +31,10 @@ export function BottomBar({
       <div className="flex-1" />
       {children}
       <MeetingPipToggle />
-      {sidebar && (
+      {sidebar === "right" && (
         <>
           <span className="bg-border mx-1 h-4 w-px" />
-          <SidebarTrigger title="Toggle sidebar" />
+          <SidebarTrigger side="right" title="Toggle sidebar" />
         </>
       )}
     </footer>

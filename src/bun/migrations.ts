@@ -131,6 +131,12 @@ const migrations = [
     db.run(`create index unread_threads on threads(owner, space, settled, json_extract(data, '$.unread_mentions'))
       where ${isUnread}`);
   },
+  function routingHistory(db: Database) {
+    db.run(
+      "create table routing_history (id integer primary key, owner text not null, event text not null)",
+    );
+    db.run("create index account_routing_history on routing_history (owner, id)");
+  },
 ];
 
 export function migrate(db: Database) {

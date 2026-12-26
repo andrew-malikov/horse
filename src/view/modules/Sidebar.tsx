@@ -4,28 +4,18 @@ import { Sidebar as SidebarRoot, useSidebar, SidebarContent } from "@view/compon
 import {
   Archive,
   CalendarDays,
-  ChevronLeft,
-  ChevronRight,
   MessageSquare,
   Mail,
   Video,
   Timer,
   Sparkles,
-  Plus,
   SquareCheck,
 } from "lucide-react";
-import {
-  type CSSProperties,
-  useLayoutEffect,
-  useRef,
-  useEffect,
-  useEffectEvent,
-  useState,
-} from "react";
+import { useLayoutEffect, useRef, useEffect, useEffectEvent } from "react";
 
 import { hasProvider, isChatZone, settleInterval } from "@domain/settings";
 
-import { channelActivity } from "@view/inbox";
+import { channelActivity, spaceActivity } from "@view/inbox";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
@@ -43,6 +33,7 @@ import { ChannelList } from "./channels/ChannelList";
 import { RoutingActivity } from "./spaces/RoutingActivity";
 import { SpaceRules } from "./spaces/SpaceRules";
 import { useDeck, isChannelSpace, channels, type Chat } from "./conversations/deck";
+import { PaneNavigation } from "./PaneStrip";
 import { ConversationStrip } from "./conversations/ConversationStrip";
 import { SpacesMenu, ThreadList, SpaceTab, NewSpace } from "./spaces/ThreadList";
 
@@ -105,7 +96,7 @@ export function Modes() {
           onClick={() => {
             if (!active) open();
           }}
-          className="text-muted-foreground hover:bg-accent/60 aria-pressed:bg-accent aria-pressed:text-foreground flex h-8 items-center gap-2 rounded-md px-2 font-medium disabled:opacity-50 @max-[50rem]:px-1.5"
+          className="text-muted-foreground hover:bg-accent/60 aria-pressed:workspace-active flex h-8 items-center gap-2 rounded-md px-2 font-medium disabled:opacity-50 @max-[50rem]:px-1.5"
         >
           <Icon className="size-4" />
           <span className="@max-[50rem]:sr-only">{label}</span>
@@ -117,36 +108,47 @@ export function Modes() {
 
 export function WorkspaceSidebar({
   workspaceRef,
-  meeting,
 }: {
   workspaceRef: (node: HTMLDivElement | null) => void;
-  meeting: boolean;
 }) {
+  return (
+    <SidebarRoot side="left" className="absolute h-full">
+      <SidebarContent>
+        <div ref={workspaceRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
+      </SidebarContent>
+    </SidebarRoot>
+  );
+}
+
+export function MeetingSidebar() {
   const { open, openMobile, isMobile, setOpen, setOpenMobile } = useSidebar();
   const reveal = useEffectEvent(() => {
     if (isMobile) setOpenMobile(true);
     else setOpen(true);
   });
   useEffect(() => {
-    if (meeting) reveal();
-  }, [meeting]);
+    reveal();
+  }, []);
   return (
-    <SidebarRoot
-      side="right"
-      className="absolute h-full group-data-[side=right]:border-l-0 faded-divider"
-    >
-      <SidebarContent>
-        {meeting ? (
-          (isMobile ? openMobile : open) && <MeetSidebar />
-        ) : (
-          <div ref={workspaceRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
-        )}
-      </SidebarContent>
+    <SidebarRoot side="right" className="absolute h-full">
+      <SidebarContent>{(isMobile ? openMobile : open) && <MeetSidebar />}</SidebarContent>
     </SidebarRoot>
   );
 }
 
-const tones = ["#9298aa", "#4dbda8", "#76a7ef", "#bc8bf2", "#efaa65", "#ed869d"];
+function activityDescription(
+  { mentions, unread }: ReturnType<typeof channelActivity>,
+  item: "thread" | "channel",
+) {
+  return (
+    [
+      mentions && `${mentions} mention${mentions === 1 ? "" : "s"}`,
+      unread && `${unread} unread ${item}${unread === 1 ? "" : "s"}`,
+    ]
+      .filter(Boolean)
+      .join(", ") || undefined
+  );
+}
 
 export function ChatWorkspace({
   backend,
@@ -158,7 +160,7 @@ export function ChatWorkspace({
   visible: boolean;
 }) {
   const deck = useDeck(current);
-  const { space, tabs, index, panes } = deck;
+  const { space, tabs } = deck;
   const { send } = AppActor.useActorRef();
   const needsChannels = AppActor.useSelector((s) => !!s.context.me && !s.context.channels);
   useEffect(() => {
@@ -166,6 +168,9 @@ export function ChatWorkspace({
   }, [needsChannels, send]);
   const categories = AppActor.useSelector((s) => s.context.channels);
   const activity = channelActivity(categories);
+  const threads = AppActor.useSelector((s) =>
+    activityDescription(spaceActivity(s.context.counts), "thread"),
+  );
 
   const row = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -192,25 +197,18 @@ export function ChatWorkspace({
     select(null);
   };
   const connected = AppActor.useSelector((s) => s.matches("ready"));
-  // The new space's name field shows on top of the list while true.
-  const [creating, setCreating] = useState(false);
   return (
-    <div
-      className={visible ? "flex min-h-0 flex-1 flex-col" : "hidden"}
-      style={
-        { "--tone": tones[tabs.findIndex((t) => t.id === space) % tones.length] } as CSSProperties
-      }
-    >
+    <div className={visible ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
       <div className="flex h-11 shrink-0 items-center gap-1 border-y px-2 select-none">
         <div
           ref={row}
           role="radiogroup"
           aria-label="Spaces"
+          aria-description={threads}
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
         >
-          {tabs.map((tab, i) => {
+          {tabs.map((tab) => {
             const active = space === tab.id;
-            const color = tones[i % tones.length]!;
             const onSelect = () => {
               if (active) return;
               select(null);
@@ -226,20 +224,11 @@ export function ChatWorkspace({
                   aria-label={tab.name}
                   aria-checked={active}
                   aria-description={
-                    tab.id === channels.id
-                      ? [
-                          mentions && `${mentions} mention${mentions === 1 ? "" : "s"}`,
-                          activity.unread &&
-                            `${activity.unread} unread channel${activity.unread === 1 ? "" : "s"}`,
-                        ]
-                          .filter(Boolean)
-                          .join(", ") || undefined
-                      : undefined
+                    tab.id === channels.id ? activityDescription(activity, "channel") : undefined
                   }
                   onClick={onSelect}
-                  className="text-muted-foreground aria-checked:bg-accent aria-checked:text-foreground hover:bg-accent/60 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm"
+                  className="text-muted-foreground aria-checked:workspace-active hover:bg-accent/60 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm"
                 >
-                  <span className="size-1.5 rounded-full" style={{ background: color }} />
                   {tab.name}
                   {mentions > 0 && (
                     <span className="rounded-full bg-rose-600 px-1 text-xs text-white">
@@ -249,63 +238,41 @@ export function ChatWorkspace({
                 </button>
               );
             }
-            const position = deck.visible.indexOf(tab);
             return (
               <SpaceTab
                 key={tab.id}
                 space={tab}
                 active={active}
-                color={color}
                 onSelect={onSelect}
                 selection={selection}
                 settled={settled}
                 move={move}
-                above={deck.visible[position - 1]?.id}
-                below={deck.visible[position + 1]?.id}
               />
             );
           })}
         </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="New space"
-          onClick={() => setCreating(true)}
-        >
-          <Plus />
-        </Button>
+        {!isChannelSpace(space) && !selection && (
+          <>
+            <SpaceRules
+              routingOptions={backend.routingOptions}
+              spaceRules={backend.spaceRules}
+              disabled={!connected}
+            />
+            <RoutingActivity routes={routes} disabled={!connected} />
+          </>
+        )}
+        <NewSpace />
         <SpacesMenu />
-        <div className="text-muted-foreground flex shrink-0 items-center text-xs tabular-nums">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Previous pane"
-            disabled={index <= 0}
-            onClick={() => deck.select(panes[index - 1]!.id)}
-          >
-            <ChevronLeft />
-          </Button>
-          {index + 1} / {panes.length}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Next pane"
-            disabled={index >= panes.length - 1}
-            onClick={() => deck.select(panes[index + 1]!.id)}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
+        <PaneNavigation deck={deck} className="ml-1 border-l pl-1" />
       </div>
       <div className="flex min-h-0 flex-1">
         <aside
           aria-label="Conversation list"
           className="bg-sidebar flex w-[clamp(8.5rem,28vw,18rem)] shrink-0 flex-col overflow-hidden border-r @container"
         >
-          {creating && <NewSpace onCreated={() => setCreating(false)} />}
           {!isChannelSpace(space) &&
             (selection ? (
-              <div className="flex flex-wrap items-center gap-1 px-2 py-1">
+              <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1">
                 <Button variant="ghost" size="xs" onClick={() => select(null)}>
                   Cancel
                 </Button>
@@ -322,7 +289,7 @@ export function ChatWorkspace({
                 </DropdownMenu>
               </div>
             ) : (
-              <div className="mt-1 flex shrink-0 gap-1 overflow-x-auto px-2 [scrollbar-width:none]">
+              <div className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b px-2 [scrollbar-width:none]">
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -332,12 +299,6 @@ export function ChatWorkspace({
                 >
                   <SquareCheck />
                 </Button>
-                <SpaceRules
-                  routingOptions={backend.routingOptions}
-                  spaceRules={backend.spaceRules}
-                  disabled={!connected}
-                />
-                <RoutingActivity routes={routes} disabled={!connected} />
                 {available && (
                   <Button
                     variant="ghost"
@@ -352,7 +313,7 @@ export function ChatWorkspace({
                           : "Disable AI routing"
                         : "Enable AI routing · Configure in Settings → Providers"
                     }
-                    className="aria-pressed:bg-sidebar-accent aria-pressed:text-primary"
+                    className="aria-pressed:workspace-active"
                     onClick={() =>
                       send({ type: "preferences", preferences: { aiRouting: !aiRouting } })
                     }
@@ -367,7 +328,7 @@ export function ChatWorkspace({
                   aria-label={`Auto-settle after ${interval}`}
                   title={`Auto-settle after ${interval} · Configure in Settings → Threads`}
                   aria-pressed={autoSettle}
-                  className="aria-pressed:bg-sidebar-accent aria-pressed:text-primary"
+                  className="aria-pressed:workspace-active"
                   onClick={() =>
                     send({ type: "preferences", preferences: { autoSettle: !autoSettle } })
                   }
@@ -409,7 +370,7 @@ function SettledToggle() {
       size="icon-sm"
       aria-label="Settled"
       aria-pressed={settled}
-      className="aria-pressed:bg-sidebar-accent"
+      className="aria-pressed:workspace-active"
       onClick={() => send({ type: "settled" })}
     >
       <Archive />

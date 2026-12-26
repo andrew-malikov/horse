@@ -20,13 +20,15 @@ Feature: Notification center
     And a minute passes in chat
     And I click "Notifications, new activity"
     And I click "Meeting scheduled Design review"
-    Then "Design review" appears in the week and daily agenda
+    Then "Design review" appears in the week and daily timeline
 
   Scenario: Configure picture-in-picture before joining a meeting
     Given the app is open
     When I open the thread "Anyone looked at why"
     And I click "Picture-in-picture"
-    And I click "Toggle Sidebar"
+    And I show the "Calendar" list
+    Then the daily timeline is in view
+    When I click "Toggle Sidebar"
     Then picture-in-picture is disabled and the sidebar is out of view
     When I click "Settings"
     Then I see the settings "Appearance"

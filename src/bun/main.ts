@@ -174,6 +174,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       },
       reviews,
       spaceRules: async (rules) => (await mattermost()).spaceRules(rules),
+      routingHistory: async () => (await mattermost()).routingHistory(),
       spaces: async (change) => (await mattermost()).spaces(change),
       counts: async () => (await mattermost()).counts(),
       channels: async () => (await mattermost()).channels(),
