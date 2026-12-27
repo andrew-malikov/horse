@@ -1,5 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { AgentVisual } from "@domain/agent";
+import type { registerHtmlTools } from "./agent-html";
 import { z } from "zod";
 
 export type ChatImages = {
@@ -30,10 +33,27 @@ async function readImage(response: Response) {
   return { type: "image" as const, mimeType, data: Buffer.concat(chunks).toString("base64") };
 }
 
-// One private endpoint per ACP turn. Never expose Mattermost credentials or preview URLs.
-export async function serveChatImages({ ids, download }: ChatImages, signal: AbortSignal) {
+type ToolTurn = {
+  signal: AbortSignal;
+  images?: ChatImages;
+  onView: (status: "completed" | "failed") => void;
+  publish: (visual: AgentVisual) => void;
+};
+
+// The harness keeps its MCP connection, but each HTTP request belongs to the
+// turn that received it, even if its body is still streaming when that turn ends.
+export async function serveChatTools(
+  registerHtml: typeof registerHtmlTools,
+  active: () => ToolTurn | undefined,
+) {
+  const requestTurn = new AsyncLocalStorage<ToolTurn | undefined>();
+  function current() {
+    const turn = requestTurn.getStore();
+    return turn && !turn.signal.aborted ? turn : undefined;
+  }
   const name = "horse_images";
   const server = new McpServer({ name, version: "1.0.0" });
+  registerHtml(server, current);
   server.registerTool(
     "view_attachment",
     {
@@ -42,12 +62,21 @@ export async function serveChatImages({ ids, download }: ChatImages, signal: Abo
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ imageId }) => {
-      signal.throwIfAborted();
-      if (!ids.has(imageId)) throw new Error("Image is not in this conversation.");
-      const response = await download(imageId, signal).catch(() => {
-        throw new Error("Could not load this image.");
-      });
-      return { content: [await readImage(response)] };
+      const turn = current();
+      if (!turn?.images?.ids.has(imageId)) throw new Error("Image is not in this conversation.");
+      let image;
+      try {
+        const response = await turn.images.download(imageId, turn.signal).catch(() => {
+          throw new Error("Could not load this image.");
+        });
+        image = await readImage(response);
+      } catch (error) {
+        if (!turn.signal.aborted) turn.onView("failed");
+        throw error;
+      }
+      turn.signal.throwIfAborted();
+      turn.onView("completed");
+      return { content: [image] };
     },
   );
   const transport = new WebStandardStreamableHTTPServerTransport({
@@ -60,8 +89,8 @@ export async function serveChatImages({ ids, download }: ChatImages, signal: Abo
     hostname: "127.0.0.1",
     port: 0,
     fetch: (request) =>
-      new URL(request.url).pathname === path && !signal.aborted
-        ? transport.handleRequest(request)
+      new URL(request.url).pathname === path
+        ? requestTurn.run(active(), () => transport.handleRequest(request))
         : new Response(null, { status: 404 }),
   });
   return {

@@ -127,7 +127,7 @@ const start = (
         viewChannel: fromPromise(({ input }) => viewChannel(input)),
         counts: fromPromise(() => counts()),
         reply: fromPromise(({ input }) => reply(input)),
-        ask: fromPromise(({ input }) => ask(input)),
+        ask: fromPromise(async ({ input }) => ({ answer: await ask(input) })),
       },
     }),
   ).start();
@@ -455,12 +455,13 @@ describe("appMachine", () => {
     // Act
     actor.send({ type: "ask", chat, messageId: "m1", text: "first?" });
     actor.send({ type: "ask", chat, messageId: "m2", text: "second?" });
+    actor.send({ type: "agentChunk", id: "m1", step: { kind: "message", text: "One" } });
     answers.get("m2")!("two");
     await waitFor(actor, (s) => s.context.asks.m2?.[0]?.answer !== undefined);
 
     // Assert
-    expect(actor.getSnapshot().context.asks).toEqual({
-      m1: [{ chat, question: "first?" }],
+    expect(actor.getSnapshot().context.asks).toMatchObject({
+      m1: [{ chat, question: "first?", work: { steps: [{ text: "One" }] } }],
       m2: [{ chat, question: "second?", answer: "two" }],
     });
   });

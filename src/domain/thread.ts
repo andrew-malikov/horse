@@ -1,3 +1,4 @@
+import type { AgentVisual, AgentWork } from "./agent";
 import type { MessageFile } from "./file";
 import type { Meeting } from "./meeting";
 
@@ -295,7 +296,8 @@ export type ThreadDetails = {
 /** One question to the agent and its result; pending until answered or failed. */
 export type Ask = {
   readonly chat?: ThreadChat;
-  readonly partial?: string;
+  readonly work?: AgentWork;
+  readonly visuals?: readonly AgentVisual[];
   readonly question: string;
   readonly answer?: string;
   readonly error?: string;

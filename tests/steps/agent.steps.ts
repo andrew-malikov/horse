@@ -1,6 +1,7 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
+import type { Ask } from "@domain/thread";
 import { open, activePane, threadSheet } from "./chat";
 
 const { Given, When, Then } = createBdd();
@@ -78,7 +79,9 @@ Given("the agent can report its model and effort", async ({ page }) => {
       models: provider === "claude" ? [{ value: "sonnet", name: "Sonnet" }] : [],
       efforts: model === "sonnet" ? [{ value: "high", name: "High" }] : [],
     }),
-    ask: async ({ chat }) => [chat.provider, chat.model, chat.effort].filter(Boolean).join(" / "),
+    ask: async ({ chat }) => ({
+      answer: [chat.provider, chat.model, chat.effort].filter(Boolean).join(" / "),
+    }),
   });
 });
 When("I open two chats with different providers", async ({ page }) => {
@@ -109,3 +112,193 @@ Then("the first chat still uses the original provider", async ({ page }) => {
   await expect(chat.getByRole("button", { name: "Provider and model" })).toHaveText("Codex");
   await expect(chat.getByText("claude / sonnet / high")).not.toBeVisible();
 });
+
+Then("a new private chat uses my last model and effort", async ({ page }) => {
+  await activePane(page).getByRole("button", { name: "Ask about this thread" }).click();
+  const chat = page.getByRole("complementary", { name: "Private thread chat" });
+  await chat.getByRole("button", { name: "Summarize the discussion" }).click();
+  await expect(chat.getByText("claude / sonnet / high")).toBeVisible();
+});
+
+When("I watch the agent check an attachment in a narrow window", async ({ page }) => {
+  const done = Promise.withResolvers<void>();
+  const steps = [
+    { kind: "message", text: "I'll inspect the image." },
+    { kind: "tool", id: "image", title: "View attachment", status: "completed" },
+  ] as const;
+  const history: Record<string, Ask[]> = {};
+  await page.setViewportSize({ width: 780, height: 850 });
+  await open(page, {
+    ...mockBackend(),
+    asks: async () => history,
+    ask: async ({ messageId, chat, text }) => {
+      await page.evaluate(
+        ({ id, steps: events }) => {
+          for (const step of events)
+            window.dispatchEvent(
+              new CustomEvent("horse:update", { detail: { type: "agentChunk", id, step } }),
+            );
+        },
+        { id: messageId, steps },
+      );
+      await done.promise;
+      const reply = {
+        answer: "The sign says hello.",
+        work: { startedAt: 1000, finishedAt: 74000, steps },
+      };
+      history[messageId] = [{ question: text, chat, ...reply }];
+      return reply;
+    },
+  });
+  await activePane(page).getByRole("button", { name: "Ask about this thread" }).click();
+  const input = page.getByRole("textbox", { name: "Private question" });
+  await input.fill("What does the sign say?");
+  await input.press("Enter");
+  await expect(page.getByRole("button", { name: /Working/, expanded: true })).toBeVisible();
+  await expect(page.getByText("I'll inspect the image.")).toBeVisible();
+  await expect(page.getByText("View attachment", { exact: true })).toBeVisible();
+  done.resolve();
+});
+
+When("I reopen the private chat", async ({ page }) => {
+  await activePane(page).getByRole("button", { name: "Ask about this thread" }).click();
+});
+
+Then("I can review the agent's work separately from its answer", async ({ page }) => {
+  const chat = page.getByRole("complementary", { name: "Private thread chat" });
+  await expect(chat.getByText("The sign says hello.")).toBeVisible();
+  await expect(chat.getByText("I'll inspect the image.")).toBeHidden();
+  await chat.getByRole("button", { name: /2 steps.*Worked for 1m 13s/, expanded: false }).click();
+  await expect(chat.getByText("I'll inspect the image.")).toBeVisible();
+  await expect(chat.getByText("View attachment")).toBeVisible();
+});
+
+Then("I can resize the docked chat and restore its height", async ({ page }) => {
+  const handle = page.getByRole("separator", { name: "Resize thread chat" });
+  const box = (await handle.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 80, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await handle.boundingBox())!.y).toBeGreaterThan(box.y + 60);
+  await handle.press("ArrowUp");
+  await expect.poll(async () => (await handle.boundingBox())!.y).toBeLessThan(box.y + 60);
+  await handle.dblclick();
+  await expect.poll(async () => (await handle.boundingBox())!.y).toBeCloseTo(box.y);
+});
+
+When("I insert the answer into my reply", async ({ page }) => {
+  await page.getByRole("button", { name: "Insert into reply" }).click();
+});
+Then("only the final answer is in the reply draft", async ({ page }) => {
+  await expect(activePane(page).locator("[contenteditable=true]")).toHaveText(
+    "The sign says hello.",
+  );
+});
+
+const reports: Record<string, string> = {
+  Chart: 'Chart("Sales","bar",[["Jan",-3],["Feb",14]])',
+  Table: 'Table("Results",["Region","Total"],[["West",12],["East",3]])',
+  Slides: 'Slides("Review",[["First slide","Overview"],["Second slide","Details"]])',
+  Form: 'Form("Decide",[["Owner","text"],["Priority",["High","Low"]],["Notify","check"]])',
+};
+
+Given("the agent can show interactive reports", async ({ page }) => {
+  await open(page, {
+    ...mockBackend(),
+    ask: async ({ text }) => {
+      if (text === "Preview")
+        return {
+          answer: `A private counter.
+
+\`\`\`artifact
+<!doctype html><button>Count</button><output>0</output><script>
+const output = document.querySelector("output");
+document.querySelector("button").onclick = () => output.value++;
+try { top.document.title; output.value="host access"; } catch {}
+fetch("https://example.invalid/preview").catch(()=>{});
+</script>
+\`\`\``,
+        };
+      return {
+        answer: reports[text] ? "```openui\nroot = " + reports[text] + "\n```" : "Received " + text,
+      };
+    },
+  });
+  await activePane(page).getByRole("button", { name: "Ask about this thread" }).click();
+});
+async function requestReport(page: Page, text: string) {
+  const input = page.getByRole("textbox", { name: "Private question" });
+  await input.fill(text);
+  await input.press("Enter");
+}
+When("I filter the chart and sort the results", async ({ page }) => {
+  await requestReport(page, "Chart");
+  const chart = page.getByRole("region", { name: "Sales" });
+  await chart.getByRole("button", { name: "Line chart" }).click();
+  await expect(chart.getByRole("button", { name: "Jan: -3" })).toBeVisible();
+  await chart.getByRole("searchbox").fill("Feb");
+  await expect(chart.getByRole("button", { name: "Jan: -3" })).toBeHidden();
+  await expect(chart.getByRole("button", { name: "Feb: 14" })).toBeVisible();
+  await requestReport(page, "Table");
+  const table = page.getByRole("region", { name: "Results" });
+  await table.getByRole("button", { name: "Total" }).click();
+  await expect(table.getByRole("row").nth(1)).toContainText("East");
+  await table.getByRole("button", { name: "Total" }).click();
+  await expect(table.getByRole("row").nth(1)).toContainText("West");
+});
+When("I page through the slides", async ({ page }) => {
+  await requestReport(page, "Slides");
+  const deck = page.getByRole("region", { name: "Review", exact: true });
+  await deck.getByRole("button", { name: "Next slide" }).click();
+  await expect(deck.getByText("Second slide")).toBeVisible();
+  await deck.getByRole("button", { name: "Full screen" }).click();
+  await deck.getByRole("button", { name: "Previous slide" }).press("ArrowLeft");
+  await expect(deck.getByText("First slide")).toBeVisible();
+  await deck.getByRole("button", { name: "Exit full screen" }).click();
+  await expect(deck.getByRole("button", { name: "Full screen", exact: true })).toBeVisible();
+});
+Then("I can submit my decisions without losing my private draft", async ({ page }) => {
+  await requestReport(page, "Form");
+  const input = page.getByRole("textbox", { name: "Private question" });
+  const form = page.getByRole("region", { name: "Decide" });
+  await expect(form).toBeVisible();
+  await input.fill("Also check the timeline");
+  await form.getByRole("textbox", { name: "Owner" }).fill("Ada");
+  await form.getByRole("combobox").selectOption("High");
+  await form.getByRole("checkbox", { name: "Notify" }).check();
+  await form.getByRole("button", { name: "Send to agent" }).click();
+  await expect(page.getByText("Received Owner: Ada Priority: High Notify: Yes")).toBeVisible();
+  await expect(input).toHaveValue("Also check the timeline");
+});
+When("I run the custom preview", async ({ page }) => {
+  await requestReport(page, "Preview");
+  await page.getByRole("button", { name: "View source" }).click();
+  await expect(page.getByText("document.querySelector", { exact: false })).toBeVisible();
+  await expect(page.locator('iframe[title="Sandboxed preview"]')).toHaveCount(0);
+  const requests: string[] = [];
+  await page.route("https://example.invalid/**", (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await page.getByRole("button", { name: "Run preview" }).click();
+  const preview = page
+    .frameLocator('iframe[title="Sandboxed preview"]')
+    .frameLocator('iframe[title="Artifact"]');
+  await preview.getByRole("button", { name: "Count" }).click();
+  await expect(preview.locator("output")).toHaveText("1");
+  expect(requests).toEqual([]);
+});
+Then(
+  "the preview works in isolation and only its summary goes into the reply",
+  async ({ page }) => {
+    await page.getByRole("button", { name: "Stop preview" }).click();
+    await expect(page.locator('iframe[title="Sandboxed preview"]')).toHaveCount(0);
+    await page.getByRole("button", { name: "Insert into reply" }).click();
+    await expect(activePane(page).locator("[contenteditable=true]")).toHaveText(
+      "A private counter.",
+    );
+  },
+);

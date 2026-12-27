@@ -9,9 +9,15 @@ const question = { messageId: "first", text: "Who took it?", chat };
 it("restores chat settings and only supplies completed turns from the same private conversation", async () => {
   const db = openStore(":memory:");
   const me = db.account("me");
-  await me.ask(question, async () => "Alice");
-  await me.ask({ ...question, messageId: "second" }, async () => "Other chat");
-  await db.account("other").ask(question, async () => "Other account");
+  const work = {
+    startedAt: 100,
+    finishedAt: 500,
+    steps: [{ kind: "message", text: "Checking the thread." }],
+  } as const;
+  await me.ask(question, async () => ({ answer: "Alice", work }));
+  expect(me.asks().first?.[0]?.work).toEqual(work);
+  await me.ask({ ...question, messageId: "second" }, async () => ({ answer: "Other chat" }));
+  await db.account("other").ask(question, async () => ({ answer: "Other account" }));
   await expect(
     me.ask(question, async () => {
       throw new Error("Stopped");
@@ -20,7 +26,7 @@ it("restores chat settings and only supplies completed turns from the same priva
   const followup = { ...question, chat: { ...chat, model: "opus" }, text: "When?" };
   await me.ask(followup, async (_, history) => {
     expect(history).toEqual([{ question: question.text, answer: "Alice" }]);
-    return "Friday";
+    return { answer: "Friday" };
   });
   expect(me.asks().first?.at(-1)).toMatchObject({ chat: followup.chat, answer: "Friday" });
 });
@@ -34,7 +40,7 @@ it("includes earlier replies in order, omitting private ephemeral messages and i
     at: 1,
     avatar: "private-image",
   });
-  const { prompt, imageIds } = await agentPrompt(
+  const { prompt: render, imageIds } = await agentPrompt(
     question,
     [],
     async (id, cursor) => {
@@ -62,6 +68,7 @@ it("includes earlier replies in order, omitting private ephemeral messages and i
     },
     new AbortController().signal,
   );
+  const prompt = render();
   expect(prompt.indexOf("first-post")).toBeGreaterThan(-1);
   expect(prompt.indexOf("first-post")).toBeLessThan(prompt.indexOf("last-post"));
   expect(prompt).not.toContain("private-image");

@@ -141,6 +141,12 @@ const migrations = [
     db.run("alter table asks add column chat text");
     db.run("create index chat_history on asks(owner, message_id, id)");
   },
+  function agentWork(db: Database) {
+    db.run("alter table asks add column work text");
+  },
+  function agentVisuals(db: Database) {
+    db.run("alter table asks add column visuals text");
+  },
 ];
 
 export function migrate(db: Database) {

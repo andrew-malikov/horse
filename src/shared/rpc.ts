@@ -1,3 +1,6 @@
+import type { AgentReply, AgentStep } from "@domain/agent";
+import type { AppCall, AppRef, AppView } from "./agent-app";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { RoutingEvent } from "@domain/routing";
 import type { ScheduledList, ScheduleChange } from "@domain/scheduled";
 import type { MRApproval, MRPreview } from "@domain/gitlab";
@@ -140,6 +143,8 @@ export type HorseRPC = {
       retryQuote: { params: string; response: Quote };
       /** The user's saved agent conversations, keyed by post id or thread chat UUID. */
       asks: { params: void; response: Record<string, Ask[]> };
+      openAgentApp: { params: AppRef; response: AppView | undefined };
+      callAgentApp: { params: AppCall; response: CallToolResult | undefined };
       scheduled: { params: void; response: ScheduledList };
       changeSchedule: { params: ScheduleChange; response: void };
       canSchedule: { params: void; response: boolean };
@@ -155,7 +160,7 @@ export type HorseRPC = {
       notificationHistory: { params: HistoryRequest; response: NotificationHistory };
       listDrafts: { params: { owner: string }; response: DraftSummary[] };
       draft: { params: DraftRequest; response: SavedDraft | null };
-      ask: { params: Question; response: string };
+      ask: { params: Question; response: AgentReply };
       /** Users whose name or username starts with the term, for @mentions; the conversation's channel members first. */
       users: {
         params: { term: string; id: string };
@@ -178,7 +183,7 @@ export type HorseRPC = {
     requests: { leaveMeetings: { params: void; response: void } };
     messages: {
       /** A thread changed or appeared on the server. */
-      agentChunk: { id: string; text: string };
+      agentChunk: { id: string; step: AgentStep };
       thread: Thread;
       /** A post arrived in a thread. */
       botDialog: BotDialog;

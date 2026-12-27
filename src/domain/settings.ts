@@ -54,6 +54,11 @@ export type Preferences = {
   readonly codexHome?: string;
   readonly aiEfforts?: Partial<Record<"codex" | "claude", string>>;
   readonly aiModels?: Partial<Record<"codex" | "claude", string>>;
+  /** Private chat choices are independent of automatic routing. */
+  readonly chatDefaults?: {
+    provider: "codex" | "claude";
+    choices: Partial<Record<"codex" | "claude", { model: string; effort: string }>>;
+  };
   readonly theme: Theme;
   readonly codeTheme?: string;
   readonly notificationsMuted: boolean;

@@ -1,3 +1,4 @@
+import type { AgentReply } from "@domain/agent";
 import { gitlabServer, type GitLabSettings, type ReviewPreset } from "@domain/reviews";
 import { routingHistoryLimit, type RoutingEvent } from "@domain/routing";
 import {
@@ -203,6 +204,7 @@ export function openStore(path: string, secrets = Bun.secrets) {
       aiProvider: provider(),
       aiModels: models(),
       aiEfforts: efforts(),
+      chatDefaults: JSON.parse(get("chatDefaults") ?? "null") ?? undefined,
       ...codexRuntime(),
       statusMcp: get("statusMcp") === "true",
       spaceMcp: get("spaceMcp") === "true",
@@ -236,6 +238,7 @@ export function openStore(path: string, secrets = Bun.secrets) {
             key,
             key === "collapsedChannelCategories" ||
               key === "channelOrder" ||
+              key === "chatDefaults" ||
               key === "aiModels" ||
               key === "aiEfforts"
               ? JSON.stringify(value)
@@ -772,15 +775,21 @@ function accountStore(
             answer: string | null;
             error: string | null;
             chat: string | null;
+            work: string | null;
+            visuals: string | null;
           },
           [string]
-        >("select message_id, question, answer, error, chat from asks where owner = ? order by id")
+        >(
+          "select message_id, question, answer, error, chat, work, visuals from asks where owner = ? order by id",
+        )
         .all(owner);
       const asks: Record<string, Ask[]> = {};
-      for (const { message_id, question, answer, error, chat } of rows)
+      for (const { message_id, question, answer, error, chat, work, visuals } of rows)
         (asks[message_id] ??= []).push({
           question,
           ...(chat && { chat: JSON.parse(chat) }),
+          ...(work && { work: JSON.parse(work) }),
+          ...(visuals && { visuals: JSON.parse(visuals) }),
           ...(answer !== null && { answer }),
           ...(error !== null && { error }),
         });
@@ -789,7 +798,7 @@ function accountStore(
     /** Saves the question before the agent runs, then its answer or failure. */
     ask: async (
       question: Question,
-      agent: (question: Question, history: Ask[]) => Promise<string>,
+      agent: (question: Question, history: Ask[]) => Promise<AgentReply>,
     ) => {
       const history = db
         .query<Ask, [string, string]>(
@@ -808,9 +817,28 @@ function accountStore(
         ],
       );
       try {
-        const answer = await agent(question, history);
-        db.run("update asks set answer = ? where id = ?", [answer, id]);
-        return answer;
+        const reply = await agent(question, history);
+        const visuals = reply.visuals?.length ? JSON.stringify(reply.visuals) : null;
+        db.transaction(() => {
+          db.run("update asks set answer = ?, work = ?, visuals = ? where id = ?", [
+            reply.answer,
+            reply.work ? JSON.stringify(reply.work) : null,
+            visuals,
+            id,
+          ]);
+          // All chats load together. Keep the newest 16 MiB per account, preserving answer text.
+          if (visuals)
+            db.run(
+              `update asks set visuals = null where id in (
+                select id from (
+                  select id, sum(length(cast(visuals as blob))) over (order by id desc) as bytes
+                  from asks where owner = ? and visuals is not null
+                ) where bytes > ?
+              )`,
+              [owner, 16 * 1024 * 1024],
+            );
+        })();
+        return reply;
       } catch (error) {
         db.run("update asks set error = ? where id = ?", [String(error), id]);
         throw error;

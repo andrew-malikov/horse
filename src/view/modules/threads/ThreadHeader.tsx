@@ -67,49 +67,55 @@ export function useThreadHeader(chat: Page, name: string) {
     ];
   }
   const controls = (
-    <>
-      <div className="flex shrink-0 items-center @max-[34rem]:[&>button:not(:first-child)]:hidden">
-        {(details || place) && <ThreadSpace threadId={id} place={place} />}
-        {keepOpen && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={keepOpen.label}
-            title={keepOpen.label}
-            onClick={keepOpen.run}
-          >
-            {place.keepOpen ? <AlarmClockOff /> : <Clock />}
-          </Button>
-        )}
-        {settle && (
-          <Button variant="ghost" size="icon-sm" aria-label={settle.label} onClick={settle.run}>
-            {place.settled ? <ArchiveRestore /> : <Archive />}
-          </Button>
-        )}
-        <ThreadBookmark id={id} />
-      </div>
-      <div className="text-muted-foreground flex max-w-[35%] shrink-0 items-center text-xs @max-[24rem]:hidden">
-        {openChannel ? (
-          <button
-            type="button"
-            title={name}
-            className="electrobun-webkit-app-region-no-drag truncate hover:underline"
-            onClick={openChannel}
-          >
-            {name}
-          </button>
-        ) : (
-          <span className="truncate" title={name}>
-            {name}
-          </span>
-        )}
-        {replies !== undefined && (
-          <small className="ml-2 shrink-0 text-xs tabular-nums @max-[34rem]:sr-only">
-            {replies === 0 ? "1 message" : `${replies + 1} messages`}
-          </small>
-        )}
-      </div>
-    </>
+    <div className="flex shrink-0 items-center @max-[34rem]:[&>button:not(:first-child)]:hidden">
+      {(details || place) && <ThreadSpace threadId={id} place={place} />}
+      {keepOpen && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={keepOpen.label}
+          title={keepOpen.label}
+          onClick={keepOpen.run}
+        >
+          {place.keepOpen ? <AlarmClockOff /> : <Clock />}
+        </Button>
+      )}
+      {settle && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={settle.label}
+          title={settle.label}
+          onClick={settle.run}
+        >
+          {place.settled ? <ArchiveRestore /> : <Archive />}
+        </Button>
+      )}
+      <ThreadBookmark id={id} />
+    </div>
   );
-  return { controls, items };
+  const description = (
+    <div className="text-muted-foreground flex items-center gap-1.5 px-5 pb-2 text-xs">
+      {openChannel ? (
+        <button
+          type="button"
+          title={name}
+          className="electrobun-webkit-app-region-no-drag truncate hover:underline"
+          onClick={openChannel}
+        >
+          {name}
+        </button>
+      ) : (
+        <span className="truncate" title={name}>
+          {name}
+        </span>
+      )}
+      {replies !== undefined && (
+        <small className="shrink-0 text-xs tabular-nums before:mr-1.5 before:content-['·']">
+          {replies === 0 ? "1 message" : `${replies + 1} messages`}
+        </small>
+      )}
+    </div>
+  );
+  return { controls, description, items };
 }

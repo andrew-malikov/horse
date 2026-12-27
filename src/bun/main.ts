@@ -10,7 +10,9 @@ import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/ev
 import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
 import { agentPrompt } from "./thread-agent";
-import { chatAnswer, installAdapter, installedAdapters, routingOptions } from "./acp";
+import { createChatSessions, installAdapter, installedAdapters, routingOptions } from "./acp";
+import { callAgentApp, createAgentApps, openAgentApp } from "./agent-apps";
+import { registerHtmlTools } from "./agent-html";
 import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "./mcp";
 import { reviewRequest, type Reviews } from "@domain/reviews";
 import { setMRApproval, mergeRequestTitle, previewMR } from "./gitlab";
@@ -106,30 +108,41 @@ function updateMcp(preferences: Partial<typeof settings>) {
 }
 updateMcp(settings);
 
+const chats = createChatSessions({ createAgentApps, registerHtmlTools });
 const runs = new Map<string, AbortController>();
-async function ask(question: Question): Promise<string> {
+function closeChats() {
+  const closing = chats.close();
+  for (const run of runs.values()) run.abort(new Error("Stopped"));
+  runs.clear();
+  return closing;
+}
+
+async function ask(question: Question) {
+  if (shutdown !== "running") throw new Error("Stopped");
+  const startedAt = Date.now();
   const { messageId, chat } = question;
   const controller = new AbortController();
   if (runs.has(messageId)) throw new Error("This chat is already running.");
   runs.set(messageId, controller);
   try {
     const connection = await mattermost();
-    const runtime = store.routing(chat.provider);
+    controller.signal.throwIfAborted();
     return await connection.ask(question, async (q, history) => {
-      const { prompt, imageIds } = await agentPrompt(
-        q,
-        history,
-        connection.messages,
-        controller.signal,
+      const input = await agentPrompt(q, history, connection.messages, controller.signal);
+      return chats.answer(
+        { owner: connection.owner, chatId: messageId, threadId: chat.threadId },
+        { ...store.routing(chat.provider), aiModel: chat.model, aiEffort: chat.effort },
+        input,
+        {
+          signal: controller.signal,
+          images: { ids: input.imageIds, download: connection.download },
+          startedAt,
+          onStep: (step) => rpc.send.agentChunk({ id: messageId, step }),
+        },
       );
-      return chatAnswer({ ...runtime, aiModel: chat.model, aiEffort: chat.effort }, prompt, {
-        signal: controller.signal,
-        images: imageIds.size ? { ids: imageIds, download: connection.download } : undefined,
-        onText: (text) => rpc.send.agentChunk({ id: messageId, text }),
-      });
     });
   } finally {
-    runs.delete(messageId);
+    if (runs.get(messageId) === controller) runs.delete(messageId);
   }
 }
 
@@ -157,6 +170,8 @@ const logged = <T extends Record<string, (...args: never[]) => unknown>>(handler
 const rpc = BrowserView.defineRPC<HorseRPC>({
   handlers: {
     requests: logged({
+      openAgentApp: async (ref) => openAgentApp((await mattermost()).owner, ref),
+      callAgentApp: async (call) => callAgentApp((await mattermost()).owner, call),
       installAdapter,
       routingOptions: ({ model, provider }) =>
         routingOptions({ ...store.routing(provider), aiModel: model }),
@@ -174,7 +189,10 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
         const login = await signIn(server);
         return login && verifyBrowserLogin(login);
       },
-      connect,
+      connect: async (next) => {
+        await connect(next);
+        await closeChats();
+      },
       threads: async (query) => (await mattermost()).threads(query),
       place: async (params) => (await mattermost()).place(params),
       read: async ({ threadId, through }) => (await mattermost()).read(threadId, through),
@@ -187,7 +205,10 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       setStatus: async (params) => (await mattermost()).setStatus(params),
       setCustomStatus: async (p) => (await mattermost()).setCustomStatus(p),
       // Forgets the login here only: it is the browser's, so revoking it would sign that out too.
-      logout,
+      logout: async () => {
+        await logout();
+        await closeChats();
+      },
       gitlab: store.gitlab,
       setMRApproval: async (params) => {
         const server = store.gitlabServer();
@@ -297,16 +318,15 @@ function beforeQuit(event: ElectrobunEvent<unknown, { allow: boolean }>) {
   event.response = { allow: false };
   if (shutdown === "leaving") return;
   shutdown = "leaving";
+  const closing = closeChats();
   stopMcp?.();
-  void rpc.request
-    .leaveMeetings(undefined, { maxRequestTime: 2500 })
-    .catch((error) => {
-      log.warn("main", "Could not finish leaving meetings", { error: String(error) });
-    })
-    .finally(() => {
-      shutdown = "ready";
-      quit();
-    });
+  const leaving = rpc.request.leaveMeetings(undefined, { maxRequestTime: 2500 }).catch((error) => {
+    log.warn("main", "Could not finish leaving meetings", { error: String(error) });
+  });
+  void Promise.all([closing, leaving]).finally(() => {
+    shutdown = "ready";
+    quit();
+  });
 }
 electrobunEventEmitter.on("before-quit", beforeQuit);
 main.on("will-close", (event) => beforeQuit(event as ElectrobunEvent<unknown, { allow: boolean }>));

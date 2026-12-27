@@ -27,6 +27,7 @@
   --ring: oklch(0.708 0 0);
   --sidebar: oklch(0.954 0.002 270);
   --workspace-selected: var(--card);
+  --agent-surface: var(--card);
   --workspace-focus: oklch(0.55 0.18 255);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -58,6 +59,7 @@
   --input: oklch(1 0 0 / 16%);
   --ring: oklch(0.556 0 0);
   --workspace-selected: oklch(0.282 0.003 270);
+  --agent-surface: color-mix(in srgb, var(--foreground) 3%, var(--card));
   --workspace-focus: oklch(0.79 0.12 255);
   --sidebar: var(--background);
   --sidebar-foreground: oklch(0.985 0 0);

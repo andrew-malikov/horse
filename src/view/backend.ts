@@ -1,3 +1,6 @@
+import type { AgentReply, AgentStep } from "@domain/agent";
+import type { AppCall, AppRef, AppView } from "@shared/agent-app";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { RoutingEvent } from "@domain/routing";
 import type { MenuCommand } from "@shared/rpc";
 import type { ScheduledList, ScheduleChange } from "@domain/scheduled";
@@ -138,7 +141,9 @@ export type Backend = {
   readonly listDrafts: (owner: string) => Promise<DraftSummary[]>;
   readonly draft: (params: DraftRequest) => Promise<SavedDraft | null>;
   /** Resolves with the agent's answer, which may take minutes. */
-  readonly ask: (question: Question) => Promise<string>;
+  readonly ask: (question: Question) => Promise<AgentReply>;
+  readonly openAgentApp?: (ref: AppRef) => Promise<AppView | undefined>;
+  readonly callAgentApp?: (call: AppCall) => Promise<CallToolResult | undefined>;
   /** Users whose name or username starts with the term, for @mentions; members of the channel of conversation `id` first. */
   readonly users: (term: string, id: string) => Promise<MentionUser[]>;
   readonly mentionPeople: (handles: string[]) => Promise<MentionUser[]>;
@@ -149,7 +154,7 @@ export type Backend = {
 };
 
 export type Update =
-  | { type: "agentChunk"; id: string; text: string }
+  | { type: "agentChunk"; id: string; step: AgentStep }
   | { type: "menu"; command: MenuCommand }
   | { type: "resume" }
   | { type: "botDialog"; request: BotDialog }
@@ -170,6 +175,8 @@ export const ConversationServices = createContext<Pick<
   Backend,
   | "routingOptions"
   | "stopAgent"
+  | "openAgentApp"
+  | "callAgentApp"
   | "watchAuthor"
   | "latestReply"
   | "searchValues"

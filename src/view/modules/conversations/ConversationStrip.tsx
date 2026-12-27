@@ -1,4 +1,4 @@
-import { MessageSquare, Waves, AtSign } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { ThreadAgent, ThreadAgentButton } from "../agent/ThreadAgent";
 import type { LexicalEditor } from "lexical";
 import { useRef, useState } from "react";
@@ -79,7 +79,11 @@ function ChatPane({
     chat.kind === "thread" ? (details?.rootText ?? summary?.text ?? root?.text ?? null) : undefined;
   const emojis = root?.emojis ?? summary?.emojis;
   const title = rootText === undefined ? name : rootText || "Thread in " + name;
-  const preview = rootText ? <MarkdownPreview text={rootText} emojis={emojis} /> : title;
+  const preview = rootText ? (
+    <MarkdownPreview text={rootText} emojis={emojis} />
+  ) : chat.kind === "thread" ? (
+    "Thread"
+  ) : undefined;
   const thread = useThreadHeader(chat, name);
   const channelActions = useChannelActions();
   const channel = AppActor.useSelector(({ context }) =>
@@ -136,9 +140,13 @@ function ChatPane({
       }
       title={title}
       preview={preview}
-      icon={chat.kind === "thread" ? MessageSquare : channel?.direct ? AtSign : Waves}
+      icon={chat.kind === "thread" ? MessageSquare : undefined}
       controls={chat.kind === "thread" && thread.controls}
-      description={description && <ChannelHeader text={description} />}
+      description={
+        chat.kind === "thread"
+          ? thread.description
+          : description && <ChannelHeader text={description} />
+      }
       actions={() =>
         chat.kind === "thread"
           ? thread.items()

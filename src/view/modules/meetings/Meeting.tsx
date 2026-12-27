@@ -1,3 +1,4 @@
+import { HeightHandle } from "@view/components/ui/height-handle";
 import {
   ArrowUpRight,
   ChevronRight,
@@ -754,7 +755,6 @@ export function CalendarMeetings({
   chat?: boolean;
 }) {
   const [height, setHeight] = useState(() => Number(preference(heightKey)) || undefined);
-  const drag = useRef({ y: 0, height: 0 });
   const selection = useContext(MeetingSelection);
   const container = useRef<HTMLDivElement>(null);
   const newest = selection?.pending[0];
@@ -776,35 +776,12 @@ export function CalendarMeetings({
   return (
     <>
       {resizable && (
-        <div
-          role="separator"
-          aria-label="Resize pending meetings"
-          title="Drag to resize · Double-click to reset"
-          aria-orientation="horizontal"
-          tabIndex={0}
-          className="relative z-10 -my-1 flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center select-none after:absolute after:h-1 after:w-8 after:rounded-full after:bg-muted-foreground/60 after:transition-colors hover:after:bg-foreground focus-visible:after:bg-foreground active:after:bg-foreground"
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            drag.current = { y: event.clientY, height: container.current!.clientHeight };
-          }}
-          onPointerMove={(event) => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId))
-              resize(drag.current.height + drag.current.y - event.clientY, false);
-          }}
-          onPointerUp={(event) => {
-            if (
-              event.currentTarget.hasPointerCapture(event.pointerId) &&
-              event.clientY !== drag.current.y
-            )
-              resize(drag.current.height + drag.current.y - event.clientY, true);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-            event.preventDefault();
-            resize(container.current!.clientHeight + (event.key === "ArrowUp" ? 24 : -24), true);
-          }}
-          onDoubleClick={() => {
+        <HeightHandle
+          label="Resize pending meetings"
+          panel={container}
+          className="-my-1"
+          resize={resize}
+          reset={() => {
             setHeight(undefined);
             remember(heightKey, null);
           }}

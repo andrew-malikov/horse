@@ -1,25 +1,30 @@
-import { Check, Copy, Quote, Reply } from "lucide-react";
+import { Quote, Reply } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@view/components/ui/button";
 import { AppActor } from "@view/app-machine";
 import { Markdown } from "../messages/Markdown";
-import { actionList } from "./openui";
+import { richAnswer, shareText } from "./openui";
+import { RichPanel } from "./RichPanel";
+import { CopyButton } from "../messages/CopyButton";
 
 export default function AgentAnswer({
   text,
   threadId,
   insert,
   onSource,
+  send,
 }: {
   text: string;
   threadId: string;
   insert: (text: string) => void;
   onSource: (id: string) => void;
+  send?: (answer: string) => void;
 }) {
-  const list = useMemo(() => actionList(text), [text]);
+  const rich = useMemo(() => richAnswer(text), [text]);
+  const panel = rich?.panel;
+  const list = panel?.kind === "Actions" ? panel : undefined;
   const messages = AppActor.useSelector((s) => s.context.messages[threadId]);
   const [skip, setSkip] = useState<string[]>([]);
-  const [copy, setCopy] = useState<"done" | "failed">();
   const rows = list?.items.map(([task, id]) => ({
     task,
     id,
@@ -31,10 +36,13 @@ export default function AgentAnswer({
         .filter((row) => !skip.includes(row.key))
         .map(({ task }) => "- " + task)
         .join("\n")
-    : text;
+    : rich
+      ? shareText(rich.summary, rich.panel)
+      : text;
   return (
     <>
-      <Markdown text={list?.summary ?? text} />
+      <Markdown text={rich?.summary ?? text} />
+      {panel && panel.kind !== "Actions" && <RichPanel panel={panel} send={send} />}
       <div className={rows ? "mt-3 overflow-hidden rounded-lg border divide-y" : "mt-1"}>
         {rows?.map(({ task, key, id, author }) => (
           <div key={key} className="flex items-center gap-1 px-2 py-1.5 text-xs">
@@ -61,30 +69,17 @@ export default function AgentAnswer({
             </Button>
           </div>
         ))}
-        <div className="flex items-center gap-1 p-0.5 text-muted-foreground">
-          <Button variant="ghost" size="xs" disabled={!selected} onClick={() => insert(selected)}>
-            <Reply />
-            Insert into reply
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={!selected}
-            className="ml-auto"
-            aria-label="Copy answer"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(selected);
-                setCopy("done");
-              } catch {
-                setCopy("failed");
-              }
-              setTimeout(() => setCopy(undefined), 1600);
-            }}
-          >
-            {copy === "done" ? <Check /> : copy === "failed" ? "Copy failed" : <Copy />}
-          </Button>
-        </div>
+        {(selected || rows) && (
+          <div className="flex items-center gap-1 p-0.5 text-muted-foreground">
+            <Button variant="ghost" size="xs" disabled={!selected} onClick={() => insert(selected)}>
+              <Reply />
+              Insert into reply
+            </Button>
+            {selected && (
+              <CopyButton className="ml-auto" size="icon-xs" label="Copy answer" value={selected} />
+            )}
+          </div>
+        )}
       </div>
     </>
   );

@@ -1,7 +1,17 @@
+import {
+  appendStep,
+  splitReply,
+  type AgentReply,
+  type AgentStep,
+  type AgentVisual,
+} from "@domain/agent";
 import type { RoutingOptions } from "@domain/settings";
 import {
   type SessionConfigOption,
+  type SessionUpdate,
   type AgentApp,
+  type ClientContext,
+  type ClientConnection,
   type McpServer,
   type Stream,
   client,
@@ -11,7 +21,9 @@ import {
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { serveChatImages, type ChatImages } from "./agent-images";
+import type { createAgentApps } from "./agent-apps";
+import type { registerHtmlTools } from "./agent-html";
+import { serveChatTools, type ChatImages } from "./agent-images";
 import type { Classify } from "../mattermost/routing";
 
 const PATH = [
@@ -93,12 +105,11 @@ async function configureRouting(
 }
 
 export async function routingOptions(runtime: Runtime): Promise<RoutingOptions> {
-  const { models, efforts } = await session(runtime);
+  const { models, efforts } = await route(runtime);
   return { models, efforts };
 }
 
-export const classify: Classify = async (runtime, prompt) =>
-  (await session(runtime, prompt)).answer;
+export const classify: Classify = async (runtime, prompt) => (await route(runtime, prompt)).answer;
 
 export function adapterEnvironment({ aiProvider, codexPath, codexHome }: Runtime) {
   const env: NodeJS.ProcessEnv = { ...process.env, PATH };
@@ -110,116 +121,336 @@ export function adapterEnvironment({ aiProvider, codexPath, codexHome }: Runtime
   return env;
 }
 
-type ChatRun = { signal: AbortSignal; onText: (chunk: string) => void; images?: ChatImages };
-export async function chatAnswer(runtime: Runtime, prompt: string, run: ChatRun) {
-  run.signal.throwIfAborted();
-  const { answer } = await session(runtime, prompt, run);
-  if (!answer) throw new Error("The agent returned no answer.");
-  return answer;
+type ChatRun = {
+  signal: AbortSignal;
+  startedAt: number;
+  onStep: (step: AgentStep) => void;
+  images?: ChatImages;
+};
+
+function chatStep(update: SessionUpdate): AgentStep | undefined {
+  switch (update.sessionUpdate) {
+    case "agent_message_chunk":
+    case "agent_thought_chunk":
+      if (update.content.type !== "text" || !update.content.text) return;
+      return {
+        kind: update.sessionUpdate === "agent_message_chunk" ? "message" : "thought",
+        id: update.messageId ?? undefined,
+        text: update.content.text,
+      };
+    case "tool_call":
+    case "tool_call_update": {
+      const title =
+        update.name === "mcp__horse_images__view_attachment" ||
+        update.title?.includes("view_attachment")
+          ? "View attachment"
+          : update.title;
+      return {
+        kind: "tool",
+        id: update.toolCallId,
+        ...(title && { title }),
+        ...(update.status && { status: update.status }),
+      };
+    }
+  }
 }
 
-async function session(runtime: Runtime, prompt?: string, run?: ChatRun) {
-  const { aiProvider: provider } = runtime;
-  const cwd = mkdtempSync(join(tmpdir(), run ? "horse-chat-" : "horse-route-"));
-  const command = adapters[provider];
-  try {
-    const executable = Bun.which(command, { PATH });
-    if (!executable) throw new Error("Install " + command + " in Settings → Providers");
-    const proc = Bun.spawn([executable], {
-      cwd,
-      env: adapterEnvironment(runtime),
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "ignore",
-      timeout: run ? 600000 : 60000,
-    });
-    // Let the adapter stop its own work. Reap unresponsive processes too.
-    let forceStop: ReturnType<typeof setTimeout> | undefined;
-    const abort = () => {
-      forceStop = setTimeout(() => proc.kill(), 1000);
-    };
-    run?.signal.addEventListener("abort", abort, { once: true });
-    try {
-      const output = new WritableStream<Uint8Array>({
-        write: async (chunk) => {
-          proc.stdin.write(chunk);
-          await proc.stdin.flush();
-        },
-      });
-      return await routeSession(ndJsonStream(output, proc.stdout), cwd, runtime, prompt, run);
-    } catch (error) {
-      if (run?.signal.aborted) throw new Error("Stopped", { cause: error });
-      throw error;
-    } finally {
-      clearTimeout(forceStop);
-      run?.signal.removeEventListener("abort", abort);
+type Apps = ReturnType<typeof createAgentApps>;
+type Adapter = {
+  target: Stream | AgentApp;
+  exited?: Promise<number>;
+  close(): void;
+};
+
+function spawnAdapter(runtime: Runtime, cwd: string, apps?: Apps): Adapter {
+  const command = adapters[runtime.aiProvider];
+  const executable = Bun.which(command, { PATH });
+  if (!executable) throw new Error("Install " + command + " in Settings → Providers");
+  const env = adapterEnvironment(runtime);
+  const proc = Bun.spawn([executable], {
+    cwd,
+    env: apps ? apps.environment(runtime.aiProvider, executable, env) : env,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "ignore",
+    timeout: apps ? undefined : 60000,
+  });
+  const output = new WritableStream<Uint8Array>({
+    write: async (chunk) => {
+      proc.stdin.write(chunk);
+      await proc.stdin.flush();
+    },
+  });
+  return {
+    target: ndJsonStream(output, proc.stdout),
+    exited: proc.exited,
+    close() {
       proc.stdin.end();
       proc.kill();
-    }
+      const force = setTimeout(() => proc.kill("SIGKILL"), 1000);
+      void proc.exited.then(() => clearTimeout(force));
+    },
+  };
+}
+
+async function route(runtime: Runtime, prompt?: string) {
+  const cwd = mkdtempSync(join(tmpdir(), "horse-route-"));
+  let adapter: Adapter | undefined;
+  try {
+    adapter = spawnAdapter(runtime, cwd);
+    return await routeSession(adapter.target, cwd, runtime, prompt);
   } finally {
+    adapter?.close();
     rmSync(cwd, { recursive: true, force: true });
   }
 }
 
+async function initialize(ctx: ClientContext) {
+  const { agentCapabilities } = await ctx.request("initialize", {
+    protocolVersion: PROTOCOL_VERSION,
+    clientCapabilities: {},
+  });
+  return agentCapabilities;
+}
+
+type Tools = Awaited<ReturnType<typeof serveChatTools>>;
+async function newSession(
+  ctx: ClientContext,
+  runtime: Runtime,
+  cwd: string,
+  prompting: boolean,
+  tools?: Tools,
+) {
+  const mcpServers: McpServer[] = tools ? [tools.config] : [];
+  const { sessionId, configOptions } = await ctx.request("session/new", { cwd, mcpServers });
+  const choices = await configureRouting(
+    runtime,
+    configOptions ?? [],
+    prompting,
+    async (configId, value) =>
+      (await ctx.request("session/set_config_option", { sessionId, configId, value }))
+        .configOptions,
+  );
+  return { sessionId, choices };
+}
+
+// Automatic routing always uses a fresh adapter without private chat tools or permissions.
 export async function routeSession(
   target: Stream | AgentApp,
   cwd: string,
   runtime: Runtime,
   prompt?: string,
-  run?: ChatRun,
-) {
+): Promise<RoutingOptions & AgentReply> {
   let answer = "";
-  let images: Awaited<ReturnType<typeof serveChatImages>> | undefined;
   return client({ name: "horse" })
-    .onRequest("session/request_permission", ({ params: { toolCall, options } }) => {
+    .onRequest("session/request_permission", () => ({ outcome: { outcome: "cancelled" } }))
+    .onNotification("session/update", ({ params: { update } }) => {
+      if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text")
+        answer += update.content.text;
+    })
+    .connectWith(target, async (ctx) => {
+      await initialize(ctx);
+      const { sessionId, choices } = await newSession(ctx, runtime, cwd, prompt !== undefined);
+      if (prompt === undefined) return { ...choices, answer: "" };
+      const result = await ctx.request("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text: prompt }],
+      });
+      return { ...choices, answer: result.stopReason === "end_turn" ? answer.trim() : "" };
+    });
+}
+
+function chatTurn(run: ChatRun) {
+  const done = new AbortController();
+  const signal = AbortSignal.any([run.signal, done.signal]);
+  const visuals: AgentVisual[] = [];
+  let steps: AgentStep[] = [];
+  function record(step: AgentStep) {
+    if (signal.aborted) return;
+    steps = appendStep(steps, step);
+    run.onStep(step);
+  }
+  return {
+    signal,
+    images: run.images,
+    record,
+    publish(visual: AgentVisual) {
+      if (!signal.aborted) visuals.push(visual);
+    },
+    onView(status: "completed" | "failed") {
+      // Reuse the adapter's row when it announced the lookup. Some only stream text.
+      const pending = steps.find(
+        (step) =>
+          step.kind === "tool" &&
+          step.title === "View attachment" &&
+          step.status !== "completed" &&
+          step.status !== "failed",
+      );
+      record({
+        kind: "tool",
+        id: pending?.id ?? crypto.randomUUID(),
+        title: "View attachment",
+        status,
+      });
+    },
+    finish() {
+      done.abort();
+    },
+    reply(): AgentReply {
+      const { answer, activity } = splitReply(steps);
+      const hasApp = activity.some((step) => step.kind === "tool" && step.app);
+      if (!answer.trim() && !visuals.length && !hasApp)
+        throw new Error("The agent returned no answer.");
+      return {
+        answer: answer.trim(),
+        ...(visuals.length && { visuals }),
+        work: activity.length
+          ? { startedAt: run.startedAt, finishedAt: Date.now(), steps: activity }
+          : undefined,
+      };
+    },
+  };
+}
+
+type Chat = { owner: string; chatId: string; threadId: string };
+type ChatPrompt = { snapshot: string; prompt: (previous?: string) => string };
+type ChatHooks = {
+  createAgentApps: typeof createAgentApps;
+  registerHtmlTools: typeof registerHtmlTools;
+  launch?: (runtime: Runtime, cwd: string, apps: Apps) => Adapter;
+  idleMs?: number;
+};
+
+function openChat(chat: Chat, runtime: Runtime, hooks: ChatHooks, remove: () => void) {
+  const cwd = homedir();
+  const apps = hooks.createAgentApps(chat);
+  let tools: Tools | undefined;
+  let sessionId: string | undefined;
+  let snapshot: string | undefined;
+  let active: ReturnType<typeof chatTurn> | undefined;
+  let busy = false;
+  let closed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const peer = client({ name: "horse" })
+    .onRequest("session/request_permission", ({ params }) => {
       const allow =
-        images &&
-        toolCall.name === "mcp__horse_images__view_attachment" &&
-        options.find((option) => option.kind === "allow_once");
+        active &&
+        !active.signal.aborted &&
+        params.sessionId === sessionId &&
+        params.options.find((option) => option.kind === "allow_once");
       return allow
         ? { outcome: { outcome: "selected", optionId: allow.optionId } }
         : { outcome: { outcome: "cancelled" } };
     })
-    .onNotification("session/update", ({ params: { update } }) => {
-      if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
-        answer += update.content.text;
-        if (!run?.signal.aborted) run?.onText(update.content.text);
+    .onNotification("session/update", ({ params }) => {
+      if (!active || active.signal.aborted || params.sessionId !== sessionId) return;
+      const app = apps.observe(params.update);
+      const step = chatStep(params.update);
+      if (step?.kind === "tool" && app) step.app = app;
+      if (step) active.record(step);
+    });
+  let adapter: Adapter | undefined;
+  let connection: ClientConnection;
+  try {
+    adapter = (hooks.launch ?? spawnAdapter)(runtime, cwd, apps);
+    // The SDK has separate overloads for stdio and in-process agents.
+    const { target } = adapter;
+    connection = "readable" in target ? peer.connect(target) : peer.connect(target);
+  } catch (error) {
+    adapter?.close();
+    apps.close();
+    throw error;
+  }
+  const ctx = connection.agent;
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    remove();
+    clearTimeout(timer);
+    active?.finish();
+    connection.close();
+    adapter?.close();
+    apps.close();
+    return Promise.allSettled([tools?.close(), adapter?.exited]);
+  }
+  void connection.closed.then(close);
+  void adapter.exited?.then(close);
+
+  async function answer(input: ChatPrompt, run: ChatRun) {
+    busy = true;
+    clearTimeout(timer);
+    function cancel() {
+      if (!sessionId || !active) return close();
+      void ctx.notify("session/cancel", { sessionId }).catch(close);
+      timer = setTimeout(close, 1000);
+    }
+    run.signal.addEventListener("abort", cancel, { once: true });
+    try {
+      if (!sessionId) {
+        const capabilities = await initialize(ctx);
+        if (capabilities?.mcpCapabilities?.http) {
+          tools = await serveChatTools(hooks.registerHtmlTools, () => active);
+          if (closed) await tools.close();
+        }
+        connection.signal.throwIfAborted();
+        sessionId = (await newSession(ctx, runtime, cwd, true, tools)).sessionId;
       }
-    })
-    .connectWith(target, async (ctx) => {
-      const { agentCapabilities } = await ctx.request("initialize", {
-        protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {},
+      run.signal.throwIfAborted();
+      active = chatTurn(run);
+      const result = await ctx.request("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text: input.prompt(snapshot) }],
       });
-      if (run?.images && agentCapabilities?.mcpCapabilities?.http) {
-        images = await serveChatImages(run.images, run.signal);
-      }
-      const mcpServers: McpServer[] = images ? [images.config] : [];
-      const { sessionId, configOptions } = await ctx.request("session/new", { cwd, mcpServers });
-      const choices = await configureRouting(
-        runtime,
-        configOptions ?? [],
-        prompt !== undefined,
-        async (configId, value) =>
-          (await ctx.request("session/set_config_option", { sessionId, configId, value }))
-            .configOptions,
-      );
-      if (prompt === undefined) return { ...choices, answer: "" };
-      run?.signal.throwIfAborted();
-      const cancel = () => {
-        void ctx.notify("session/cancel", { sessionId }).catch(() => {});
-      };
-      run?.signal.addEventListener("abort", cancel, { once: true });
-      try {
-        const result = await ctx.request("session/prompt", {
-          sessionId,
-          prompt: [{ type: "text", text: prompt }],
-        });
-        run?.signal.throwIfAborted();
-        return { ...choices, answer: result.stopReason === "end_turn" ? answer.trim() : "" };
-      } finally {
-        run?.signal.removeEventListener("abort", cancel);
-      }
-    })
-    .finally(() => images?.close());
+      run.signal.throwIfAborted();
+      if (result.stopReason !== "end_turn")
+        throw new Error("The agent stopped: " + result.stopReason);
+      const reply = active.reply();
+      snapshot = input.snapshot;
+      timer = setTimeout(close, hooks.idleMs ?? 15 * 60_000);
+      return reply;
+    } catch (error) {
+      // The adapter may already have acted. Only a new user request can start another turn.
+      close();
+      run.signal.throwIfAborted();
+      throw error;
+    } finally {
+      active?.finish();
+      active = undefined;
+      busy = false;
+      run.signal.removeEventListener("abort", cancel);
+    }
+  }
+
+  return { answer, close, busy: () => busy, dead: () => connection.signal.aborted };
+}
+
+export function createChatSessions(hooks: ChatHooks) {
+  const chats = new Map<string, { settings: string; session: ReturnType<typeof openChat> }>();
+  return {
+    async answer(chat: Chat, runtime: Runtime, input: ChatPrompt, run: ChatRun) {
+      run.signal.throwIfAborted();
+      const key = JSON.stringify([chat.owner, chat.chatId]);
+      const { aiProvider, aiModel, aiEffort, codexPath, codexHome } = runtime;
+      const settings = JSON.stringify([
+        chat.threadId,
+        aiProvider,
+        aiModel,
+        aiEffort,
+        codexPath,
+        codexHome,
+      ]);
+      const old = chats.get(key);
+      if (old?.session.busy()) throw new Error("This chat is already running.");
+      if (old && old.settings === settings && !old.session.dead())
+        return old.session.answer(input, run);
+      old?.session.close();
+      const session = openChat(chat, runtime, hooks, () => chats.delete(key));
+      chats.set(key, { settings, session });
+      return session.answer(input, run);
+    },
+    close() {
+      return Promise.all([...chats.values()].map(({ session }) => session.close()));
+    },
+  };
 }

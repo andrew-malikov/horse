@@ -10,7 +10,12 @@ it("keeps agent conversations across restarts, failing the ones cut off", async 
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
   const store = openStore(path).account("me");
   const question = (text: string) => ({ chat, messageId: "m", text });
-  await store.ask(question("why?"), async () => "because");
+  const work = {
+    startedAt: 100,
+    finishedAt: 1200,
+    steps: [{ kind: "tool", id: "image", title: "View attachment", status: "completed" }],
+  } as const;
+  await store.ask(question("why?"), async () => ({ answer: "because", work }));
   await expect(
     store.ask(question("and?"), async () => {
       throw new Error("agent crashed");
@@ -24,7 +29,7 @@ it("keeps agent conversations across restarts, failing the ones cut off", async 
   // Assert
   expect(asks).toEqual({
     m: [
-      { chat, question: "why?", answer: "because" },
+      { chat, question: "why?", answer: "because", work },
       { chat, question: "and?", error: "Error: agent crashed" },
       { chat, question: "still there?", error: "Horse quit before the agent answered" },
     ],
@@ -386,7 +391,7 @@ it("isolates identical thread, team, space and message ids on one server across 
   a.spaces({ type: "rename", id: "imbox", name: "Private" });
 
   a.spaceRules([rule]);
-  await a.ask({ chat, messageId: "m", text: "mine" }, async () => "private");
+  await a.ask({ chat, messageId: "m", text: "mine" }, async () => ({ answer: "private" }));
 
   expect(b.horizon("team")).toBeUndefined();
   expect(b.thread("t")).toBeUndefined();
@@ -398,7 +403,7 @@ it("isolates identical thread, team, space and message ids on one server across 
   b.read("t", 2);
   b.readAllBut([]);
   b.spaces({ type: "delete", id: "imbox" });
-  await b.ask({ chat, messageId: "m", text: "other" }, async () => "second");
+  await b.ask({ chat, messageId: "m", text: "other" }, async () => ({ answer: "second" }));
 
   const reopened = openStore(path);
   const original = reopened.account(first);
@@ -593,6 +598,28 @@ function localStore(path = ":memory:") {
     delete: async ({ name }) => values.delete(name),
   });
 }
+
+it("remembers private model choices without changing automatic routing", async () => {
+  const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
+  const db = localStore(path);
+  db.setPreferences({
+    aiProvider: "codex",
+    aiModels: { codex: "mini" },
+    aiEfforts: { codex: "low" },
+  });
+  const chatDefaults = {
+    provider: "claude",
+    choices: { claude: { model: "sonnet", effort: "high" }, codex: { model: "", effort: "" } },
+  } as const;
+  db.setPreferences({ chatDefaults });
+  const reopened = localStore(path);
+  expect((await reopened.settings()).chatDefaults).toEqual(chatDefaults);
+  expect(reopened.routing()).toMatchObject({
+    aiProvider: "codex",
+    aiModel: "mini",
+    aiEffort: "low",
+  });
+});
 
 it("restores collapsed and re-expanded categories after restart", async () => {
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;

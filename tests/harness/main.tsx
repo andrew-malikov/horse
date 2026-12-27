@@ -102,6 +102,8 @@ declare global {
     horseListDrafts: Host["listDrafts"];
     horseDraft: Host["draft"];
     horseAsk: Host["ask"];
+    horseOpenAgentApp: Host["openAgentApp"];
+    horseCallAgentApp: Host["callAgentApp"];
     horseUsers: Host["users"];
     horseMentionPeople: Host["mentionPeople"];
     horseMention: Host["mention"];
@@ -182,6 +184,8 @@ const app = (
       listDrafts: (owner) => window.horseListDrafts(owner),
       draft: (p) => window.horseDraft(p),
       ask: (q) => window.horseAsk(q),
+      openAgentApp: window.horseOpenAgentApp,
+      callAgentApp: window.horseCallAgentApp,
       users: (term, id) => window.horseUsers(term, id),
       mentionPeople: (handles) => window.horseMentionPeople(handles),
       mention: (handle) => window.horseMention(handle),

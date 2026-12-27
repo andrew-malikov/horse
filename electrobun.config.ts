@@ -8,8 +8,9 @@ export default {
     version: process.env.HORSE_VERSION || "0.0.0",
   },
   build: {
-    bun: { entrypoint: "src/bun/main.ts" },
+    bun: { entrypoint: "src/bun/main.ts", external: ["playwright-core"] },
     copy: {
+      "node_modules/playwright-core": "node_modules/playwright-core",
       "dist/index.html": "views/mainview/index.html",
       "dist/assets": "views/mainview/assets",
       "node_modules/lib-jitsi-meet/LICENSE": "views/mainview/lib-jitsi-meet.LICENSE",

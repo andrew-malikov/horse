@@ -33,3 +33,27 @@ Feature: Private thread chats
     When I set the window width to 1280
     And I open two chats with different providers
     Then the first chat still uses the original provider
+    When I reload the app
+    And I open the thread "Thread list on the right"
+    Then a new private chat uses my last model and effort
+
+  Scenario: Review agent progress without putting it in a reply
+    When I watch the agent check an attachment in a narrow window
+    Then I can review the agent's work separately from its answer
+    And I can resize the docked chat and restore its height
+    When I reload the app
+    And I reopen the private chat
+    Then I can review the agent's work separately from its answer
+    When I insert the answer into my reply
+    Then only the final answer is in the reply draft
+
+  Scenario: Explore a report and send a decision back to the agent
+    Given the agent can show interactive reports
+    When I filter the chart and sort the results
+    And I page through the slides
+    Then I can submit my decisions without losing my private draft
+
+  Scenario: Run an interactive preview privately
+    Given the agent can show interactive reports
+    When I run the custom preview
+    Then the preview works in isolation and only its summary goes into the reply

@@ -9,16 +9,23 @@ export type Tabs = { active: string; tabs: Tab[] };
 export const ChatDrafts = createContext<Map<string, Tabs> | null>(null);
 export const ProviderSettings = createContext<() => void>(() => {});
 
+function preferredProvider(settings: Settings) {
+  const preferred = settings.chatDefaults?.provider ?? settings.aiProvider ?? "codex";
+  const other = preferred === "codex" ? "claude" : "codex";
+  return !settings.adapters?.[preferred] && settings.adapters?.[other] ? other : preferred;
+}
+
 export function defaults(
   settings: Settings,
   threadId: string,
-  provider = settings.aiProvider ?? "codex",
+  provider = preferredProvider(settings),
 ): ThreadChat {
+  const saved = settings.chatDefaults?.choices[provider];
   return {
     threadId,
     provider,
-    model: settings.aiModels?.[provider] ?? "",
-    effort: settings.aiEfforts?.[provider] ?? "",
+    model: saved?.model ?? settings.aiModels?.[provider] ?? "",
+    effort: saved?.effort ?? settings.aiEfforts?.[provider] ?? "",
   };
 }
 function newTab(config: ThreadChat): Tab {
@@ -41,11 +48,7 @@ export function useChats(threadId: string) {
     const previous = saved.get(threadId);
     if (previous) return previous;
     const tabs = restoreChats(threadId, asks);
-    const preferred = settings.aiProvider ?? "codex";
-    const other = preferred === "codex" ? "claude" : "codex";
-    const provider =
-      !settings.adapters?.[preferred] && settings.adapters?.[other] ? other : preferred;
-    if (!tabs.length) tabs.push(newTab(defaults(settings, threadId, provider)));
+    if (!tabs.length) tabs.push(newTab(defaults(settings, threadId)));
     return { tabs, active: tabs.at(-1)!.id };
   });
   useLayoutEffect(() => {
@@ -53,6 +56,11 @@ export function useChats(threadId: string) {
   }, [saved, threadId, state]);
   const current = state.tabs.find((t) => t.id === state.active)!;
   function patch(change: Partial<Tab>) {
+    if (change.config) {
+      const { provider, model, effort } = change.config;
+      const choices = { ...settings.chatDefaults?.choices, [provider]: { model, effort } };
+      send({ type: "preferences", preferences: { chatDefaults: { provider, choices } } });
+    }
     set((s) => ({
       ...s,
       tabs: s.tabs.map((t) => (t.id === current.id ? { ...t, ...change } : t)),
@@ -60,7 +68,7 @@ export function useChats(threadId: string) {
   }
   function add() {
     const blank = state.tabs.find((t) => !asks[t.id] && !t.draft);
-    const next = blank ?? newTab(current.config);
+    const next = blank ?? newTab(defaults(settings, threadId));
     set({ tabs: blank ? state.tabs : [...state.tabs, next], active: next.id });
   }
   function ask(text?: string) {

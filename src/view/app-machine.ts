@@ -1,3 +1,4 @@
+import { appendStep, type AgentReply } from "@domain/agent";
 import { routingHistory } from "@domain/routing";
 import type { CalendarEvent } from "@domain/calendar";
 import { addNotice, emptyHistory, type MailNotice, recentHistory } from "@domain/notifications";
@@ -162,7 +163,7 @@ const appSetup = setup({
       | {
           type: `xstate.done.actor.ask.${string}`;
           actorId: string;
-          output: string;
+          output: AgentReply;
         }
       | {
           type: `xstate.done.actor.messages.${string}`;
@@ -354,7 +355,7 @@ const appSetup = setup({
     reply: fromPromise<Message | null, Reply>(async () => {
       throw new Error("No backend");
     }),
-    ask: fromPromise<string, Question>(async () => {
+    ask: fromPromise<AgentReply, Question>(async () => {
       throw new Error("No backend");
     }),
   },
@@ -1033,9 +1034,9 @@ export const appMachine = appSetup.createMachine({
       actions: assign({
         asks: ({ context, event }) => {
           const last = context.asks[event.id]?.at(-1);
-          if (!last || !isPending(context.asks[event.id])) return context.asks;
+          if (!last?.work || !isPending(context.asks[event.id])) return context.asks;
           return settle(context.asks, askPrefix + event.id, {
-            partial: (last.partial ?? "") + event.text,
+            work: { ...last.work, steps: appendStep(last.work.steps, event.step) },
           });
         },
       }),
@@ -1050,7 +1051,7 @@ export const appMachine = appSetup.createMachine({
         const text = event.text.trim();
         const conversation = [
           ...(context.asks[event.messageId] ?? []),
-          { question: text, chat: event.chat },
+          { question: text, chat: event.chat, work: { startedAt: Date.now(), steps: [] } },
         ];
         enqueue.assign({
           asks: { ...context.asks, [event.messageId]: conversation },
@@ -1063,7 +1064,7 @@ export const appMachine = appSetup.createMachine({
     },
     "xstate.done.actor.ask.*": {
       actions: assign({
-        asks: ({ context, event }) => settle(context.asks, event.actorId, { answer: event.output }),
+        asks: ({ context, event }) => settle(context.asks, event.actorId, event.output),
       }),
     },
     "xstate.error.actor.ask.*": {

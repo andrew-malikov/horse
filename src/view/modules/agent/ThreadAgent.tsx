@@ -11,12 +11,13 @@ import {
 import type { LexicalEditor } from "lexical";
 import { AppActor, isPending } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
+import { HeightHandle } from "@view/components/ui/height-handle";
+import { preference, remember } from "@view/preferences";
 import { Button } from "@view/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@view/components/ui/dropdown-menu";
 import { Textarea } from "@view/components/ui/textarea";
@@ -24,7 +25,10 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "../messages/Avatar";
 import { $appendDraft } from "../composer/PreparedDraft";
 import { useChats, ProviderSettings } from "./chats";
+import { AgentActivity } from "./AgentActivity";
+import { RichPanel } from "./RichPanel";
 import { AgentModel, names } from "./AgentModel";
+const heightKey = "horse.threadChatHeight";
 const AgentAnswer = lazy(() => import("./AgentAnswer"));
 
 export function ThreadAgentButton({
@@ -47,7 +51,8 @@ export function ThreadAgentButton({
       onClick={onClick}
       className={cn(
         open && "bg-secondary",
-        paired && "relative -mr-3.5 w-10 rounded-l-xl rounded-r-none border border-r-0 bg-card!",
+        paired &&
+          "relative -mr-3.5 w-10 rounded-l-xl rounded-r-none border border-r-0 bg-(--agent-surface)!",
       )}
     >
       <Bot className="size-4" />
@@ -80,6 +85,9 @@ export function ThreadAgent({
   const pending = isPending(turns);
   const installed = settings.adapters?.[current.config.provider];
   const [warning, warn] = useState("");
+  const docked = !paired && !expanded;
+  const panel = useRef<HTMLElement>(null);
+  const [height, setHeight] = useState(() => Number(preference(heightKey)) || undefined);
   const input = useRef<HTMLTextAreaElement>(null);
   const history = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -97,7 +105,7 @@ export function ThreadAgent({
   useLayoutEffect(() => {
     if (follow.current && history.current) history.current.scrollTop = history.current.scrollHeight;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Follow the active transcript as text streams or the panel resizes.
-  }, [last, current.id, paired, expanded]);
+  }, [last, current.id, paired, expanded, height]);
   function insert(text: string) {
     const target = editor.current;
     if (!target) {
@@ -117,16 +125,18 @@ export function ThreadAgent({
   }
   return (
     <aside
+      ref={panel}
+      style={docked ? { height } : undefined}
       aria-label="Private thread chat"
       data-slot="thread-chat"
       data-layout={expanded ? "expanded" : paired ? "side" : "dock"}
       className={cn(
-        "bg-card @container flex min-h-0 min-w-0 flex-col text-sm",
+        "bg-(--agent-surface) @container flex min-h-0 min-w-0 flex-col text-sm",
         expanded
           ? "absolute inset-0 z-20"
           : paired
             ? "col-start-2 row-start-1 row-span-2 border-l"
-            : "mt-auto h-[min(68%,34rem)] shrink-0 border-t",
+            : "@container-size mt-auto h-[min(68%,34rem)] max-h-[min(80%,100%-8rem)] min-h-[min(60%,14rem)] shrink-0 border-t",
       )}
       onKeyDown={(e) => {
         if (
@@ -141,6 +151,26 @@ export function ThreadAgent({
         }
       }}
     >
+      {docked && (
+        <HeightHandle
+          label="Resize thread chat"
+          panel={panel}
+          className="-my-2.5"
+          resize={(value, save) => {
+            const available = panel.current!.parentElement!.clientHeight;
+            const next = Math.max(
+              Math.min(224, available * 0.6),
+              Math.min(value, available * 0.8, available - 128),
+            );
+            setHeight(next);
+            if (save) remember(heightKey, String(next));
+          }}
+          reset={() => {
+            setHeight(undefined);
+            remember(heightKey, null);
+          }}
+        />
+      )}
       <div className="flex h-11 shrink-0 items-center gap-0.5 px-2 text-muted-foreground">
         <div className="relative flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]">
           {tabs.map((tab) => (
@@ -182,7 +212,6 @@ export function ThreadAgent({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="max-h-72 w-64 overflow-auto">
-            <DropdownMenuLabel>Private chats in this thread</DropdownMenuLabel>
             {tabs.map((tab) => (
               <DropdownMenuItem key={tab.id} onSelect={() => select(tab.id)}>
                 <span className="truncate">{label(tab.id)}</span>
@@ -213,7 +242,7 @@ export function ThreadAgent({
         </Button>
       </div>
       <div
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-2"
+        className="scroll-fade min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-2"
         ref={history}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -224,8 +253,9 @@ export function ThreadAgent({
           <div className="mx-auto flex max-w-sm flex-col gap-1.5 py-3">
             <p className="font-semibold">Ask about this thread</p>
             <p className="mb-2 text-xs text-muted-foreground">
-              Only you see this chat. {names[current.config.provider]} receives thread text and chat
-              history, and can view attached images when needed.
+              {names[current.config.provider]} receives thread text and chat history, and can view
+              attached images. It can run commands, edit files and use your connected tools without
+              asking first.
             </p>
             {installed
               ? [
@@ -267,6 +297,18 @@ export function ThreadAgent({
               </span>
               <div className="min-w-0 flex-1">
                 <b>{names[turn.chat!.provider]}</b>
+                {turn.work && (
+                  <AgentActivity
+                    work={turn.work}
+                    chatId={current.id}
+                    appOnly={turn.answer === "" && !turn.visuals?.length}
+                    send={!pending && installed ? submit : undefined}
+                  />
+                )}
+                {turn.visuals?.map((visual, index) => (
+                  // oxlint-disable-next-line react/no-array-index-key -- Immutable publication order, including duplicate titles.
+                  <RichPanel key={index} panel={{ kind: "Visual", ...visual }} />
+                ))}
                 {turn.answer !== undefined ? (
                   <Suspense
                     fallback={
@@ -275,6 +317,7 @@ export function ThreadAgent({
                   >
                     <AgentAnswer
                       text={turn.answer}
+                      send={!pending && installed ? submit : undefined}
                       threadId={threadId}
                       insert={insert}
                       onSource={onSource}
@@ -292,11 +335,7 @@ export function ThreadAgent({
                       Retry
                     </Button>
                   </div>
-                ) : (
-                  <p role="status" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {turn.partial?.split("```openui")[0] || "Reading thread…"}
-                  </p>
-                )}
+                ) : null}
               </div>
             </div>
           </div>
@@ -316,7 +355,10 @@ export function ThreadAgent({
         <Textarea
           ref={input}
           rows={1}
-          className="max-h-60 min-h-11 resize-none border-0 bg-transparent px-4 pt-3 pb-0 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+          className={cn(
+            "max-h-60 min-h-11 resize-none border-0 bg-transparent px-4 pt-3 pb-0 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent",
+            docked && "max-h-[min(15rem,35cqh)]",
+          )}
           aria-label="Private question"
           placeholder={turns.length ? "Ask a follow-up…" : "Ask about this thread…"}
           value={current.draft}

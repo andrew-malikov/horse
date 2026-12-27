@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
 } from "@view/components/ui/dropdown-menu";
+import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 import type { PaneDeck } from "./panes";
 
@@ -199,7 +200,7 @@ export function Pane({
   expanded?: boolean;
   title: string;
   preview?: ReactNode;
-  icon: LucideIcon;
+  icon?: LucideIcon;
   controls?: ReactNode;
   description?: ReactNode;
   actions: () => MenuEntry[];
@@ -286,12 +287,7 @@ export function Pane({
         onContextMenu={menu}
         className={cn("min-w-0 shrink-0", paired && "z-10 bg-card", expanded && "invisible")}
       >
-        <div
-          className={cn(
-            "@container flex h-11 items-center gap-1 px-3 text-sm select-none",
-            active ? "font-semibold" : "text-muted-foreground font-medium",
-          )}
-        >
+        <div className="@container text-muted-foreground flex h-11 items-center px-3 text-sm select-none">
           <button
             type="button"
             draggable
@@ -301,20 +297,26 @@ export function Pane({
             }}
             title={title}
             onClick={focus}
-            className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-workspace-focus active:cursor-grabbing"
+            className={cn(
+              "mr-2 flex min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-workspace-focus active:cursor-grabbing",
+              active ? "text-foreground font-semibold" : "font-medium",
+            )}
           >
             <GripVertical className="text-muted-foreground/60 size-3.5 shrink-0 @max-[19rem]:hidden" />
-            <Icon className="size-4 shrink-0" />
+            {Icon && <Icon className="size-4 shrink-0" />}
             <span className="truncate">{preview ?? title}</span>
           </button>
           {controls}
           <DropdownMenu modal={false}>
-            <DropdownMenuTrigger
-              data-pane-action
-              aria-label={"Manage " + title}
-              className="hover:bg-accent shrink-0 rounded-md p-1"
-            >
-              <Ellipsis className="size-4" />
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                data-pane-action
+                aria-label={"Manage " + title}
+              >
+                <Ellipsis />
+              </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownActions

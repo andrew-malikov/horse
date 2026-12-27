@@ -1001,14 +1001,15 @@ export function mockBackend(
     ask: async ({ chat: { threadId } }: Question) => {
       const messages = threads.find((t) => t.id === threadId)?.messages ?? replies[threadId];
       if (!messages?.length) throw new Error("Thread unavailable");
-      return (
-        "Two follow-ups.\n\n```openui\nroot = Actions(" +
-        JSON.stringify([
-          ["Open the PR", messages[0]!.id],
-          ["Check the release", messages.at(-1)!.id],
-        ]) +
-        ")\n```"
-      );
+      return {
+        answer:
+          "Two follow-ups.\n\n```openui\nroot = Actions(" +
+          JSON.stringify([
+            ["Open the PR", messages[0]!.id],
+            ["Check the release", messages.at(-1)!.id],
+          ]) +
+          ")\n```",
+      };
     },
   };
 }
