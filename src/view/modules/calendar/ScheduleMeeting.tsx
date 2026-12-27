@@ -4,10 +4,9 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { CalendarRange, Guest } from "@domain/calendar";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
+import { DateTimePicker } from "@view/components/ui/date-time-picker";
 import { Input } from "@view/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@view/components/ui/popover";
-
-import { MeetingTime } from "./MeetingTime";
 
 export function ScheduleMeeting({
   backend,
@@ -137,8 +136,9 @@ export function ScheduleMeeting({
               value={title}
               onChange={(event) => setTitle(event.target.value)}
             />
-            <div className="grid gap-2">
-              <MeetingTime
+            <div className="grid grid-cols-[3rem_1fr] items-center gap-2">
+              <span>Starts</span>
+              <DateTimePicker
                 label="Starts"
                 value={start}
                 onChange={(next) => {
@@ -146,7 +146,8 @@ export function ScheduleMeeting({
                   setStart(next);
                 }}
               />
-              <MeetingTime label="Ends" value={end} onChange={setEnd} />
+              <span>Ends</span>
+              <DateTimePicker label="Ends" value={end} onChange={setEnd} />
             </div>
             {!valid && (
               <p role="alert" className="text-destructive text-xs">

@@ -426,7 +426,7 @@ function MessageInput(props: MessageInputProps) {
                         {placeholder}
                       </div>
                     }
-                    className="max-h-60 min-h-10 overflow-y-auto text-sm break-words whitespace-pre-wrap outline-none"
+                    className="max-h-60 min-h-8 overflow-y-auto text-sm break-words whitespace-pre-wrap outline-none"
                   />
                 }
                 ErrorBoundary={LexicalErrorBoundary}

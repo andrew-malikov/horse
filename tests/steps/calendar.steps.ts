@@ -1,7 +1,13 @@
+import type { RSVP } from "@domain/calendar";
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
+import { chooseTime } from "./date-time-picker";
 
 const { Given, When, Then } = createBdd();
+
+Given("the day starts before the meeting", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 15, 9, 30));
+});
 
 Given("today is Friday, January 1", async ({ page }) => {
   await page.clock.setFixedTime(new Date(2027, 0, 1, 10, 15));
@@ -21,8 +27,16 @@ Given("{string} is on today's calendar", async ({ page }, title: string) => {
     const start = date.setHours(10, 0, 0, 0);
     const end = date.setHours(10, 30);
     const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let response: RSVP | "pending" = "pending";
     window.horseCalendarDetails = async () => ({
-      organizer: "Alice Liddell",
+      organizer: { name: "Alice Liddell", username: "alice" },
+      attendees: [
+        { name: "Me Myself", username: "me", self: true, response },
+        { name: "Bob", username: "bob", response: "accepted" },
+        { name: "Carol", username: "carol", response: "tentative" },
+        { name: "Dan", response: "declined" },
+      ],
+      response,
       html: true,
       description:
         "<p>**Review scope &amp; timing**</p><p>[Assign owners](https://example.com/tasks)</p>",
@@ -30,13 +44,73 @@ Given("{string} is on today's calendar", async ({ page }, title: string) => {
     window.horseCalendarEvents = async () => [
       {
         id,
+        changeKey: "revision",
         start,
         end,
         title: meetingTitle,
         meeting: { id, href: `https://chatzone.o3t.ru/meet/${id}` },
       },
     ];
+    window.horseRespondToEvent = async (reply) => {
+      if (reply.id !== id || reply.changeKey !== "revision") throw new Error("Wrong invitation");
+      response = reply.response;
+    };
   }, title);
+});
+
+Given("the invitation repeats and the first reply will fail", async ({ page }) => {
+  await page.evaluate(() => {
+    const details = window.horseCalendarDetails;
+    window.horseCalendarDetails = async (item) => ({ ...(await details(item)), recurring: true });
+    let offline = true;
+    window.horseRespondToEvent = async (reply) => {
+      if (offline) {
+        offline = false;
+        throw new Error("Offline");
+      }
+      if (reply.series || reply.response !== "declined") throw new Error("Wrong response");
+      window.horseCalendarEvents = async () => [];
+    };
+  });
+});
+
+Then("the invitation shows a profile photo for {string}", async ({ page }, name: string) => {
+  const people = page.getByRole("list", { name: "Participants" });
+  await expect(people.getByRole("listitem").filter({ hasText: name }).locator("img")).toBeVisible();
+});
+
+Then("I see the invitation participants and their replies", async ({ page }) => {
+  const invitation = page.getByRole("dialog", { name: "Release planning" });
+  await expect(invitation.getByText("Organized by Alice Liddell")).toBeVisible();
+  await expect(
+    invitation.getByRole("paragraph").filter({ hasText: "Organized by" }).locator("img"),
+  ).toBeVisible();
+  await invitation.getByRole("button", { name: "Show all 4 participants" }).click();
+  const people = invitation.getByRole("list", { name: "Participants" }).getByRole("listitem");
+  await expect(people.filter({ hasText: "Dan" }).getByText("DA", { exact: true })).toBeVisible();
+  const replies = [
+    ["You", "No response"],
+    ["Bob", "Accepted"],
+    ["Carol", "Tentative"],
+    ["Dan", "Declined"],
+  ] as const;
+  await Promise.all(
+    replies.map(([name, status]) => expect(people.filter({ hasText: name })).toContainText(status)),
+  );
+});
+
+Then("my invitation response is {string}", async ({ page }, name: string) => {
+  const dialog = page.getByRole("dialog", { name: "Release planning" });
+  await expect(dialog.getByRole("button", { name, pressed: true })).toBeVisible();
+  await expect(dialog.getByRole("listitem").filter({ hasText: "You" })).toContainText(name);
+});
+
+Then("my invitation response failed", async ({ page }) => {
+  const dialog = page.getByRole("dialog", { name: "Release planning" });
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t send your response");
+  await expect(dialog.getByRole("listitem").filter({ hasText: "You" })).toContainText(
+    "No response",
+  );
 });
 
 When("I prepare to join {string} from its details", async ({ page }, title: string) => {
@@ -280,15 +354,7 @@ When("I choose {string} on today's timeline with the keyboard", async ({ page },
 });
 
 When("I move the meeting start to {string}", async ({ page }, time: string) => {
-  await page.getByRole("button", { name: /^Starts / }).click();
-  const [hour, minute] = time.split(":");
-  await page.getByRole("combobox", { name: "Hour" }).click();
-  await page.getByRole("option", { name: hour, exact: true }).press("Enter");
-  const minutes = page.getByRole("combobox", { name: "Minute" });
-  await minutes.click();
-  await page.getByRole("option", { name: minute, exact: true }).press("Enter");
-  await expect(minutes).toBeFocused();
-  await page.keyboard.press("Escape");
+  await chooseTime(page, "Starts", time);
 });
 
 When("I move the meeting end back one day", async ({ page }) => {

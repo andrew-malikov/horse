@@ -72,6 +72,7 @@ declare global {
     horseMailPreview: Host["mailPreview"];
     horseCalendarEvents: Host["calendarEvents"];
     horseCalendarDetails: Host["calendarDetails"];
+    horseRespondToEvent: Host["respondToEvent"];
     horseCalendarGuests: Host["calendarGuests"];
     horseScheduleMeeting: Host["scheduleMeeting"];
     horseSavedIds: Host["savedIds"];
@@ -142,6 +143,7 @@ const app = (
       mailPreview: (id) => window.horseMailPreview(id),
       calendarEvents: (params) => window.horseCalendarEvents(params),
       calendarDetails: (params) => window.horseCalendarDetails(params),
+      respondToEvent: (params) => window.horseRespondToEvent(params),
       calendarGuests: (params) => window.horseCalendarGuests(params),
       scheduleMeeting: (params) => window.horseScheduleMeeting(params),
       savedIds: () => window.horseSavedIds(),

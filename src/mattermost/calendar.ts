@@ -1,7 +1,9 @@
 import type {
   CalendarDetails,
   CalendarEvent,
+  CalendarItem,
   CalendarRange,
+  CalendarReply,
   Guest,
   GuestSearch,
   MeetingDraft,
@@ -9,7 +11,7 @@ import type {
 import { parseMeetingLink } from "@domain/meeting";
 
 type EventView = {
-  itemId: { id: string };
+  itemId: CalendarItem;
   start: string;
   end: string;
   subject: string;
@@ -18,17 +20,88 @@ type EventView = {
   isCancelled?: boolean;
 };
 
-type Participant = {
-  user: { email: string; firstName?: string; lastName?: string; login: string };
+type User = {
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  login?: string;
+  responseType?: string;
 };
 
-function fullName(user: Participant["user"]) {
+type Invitation = {
+  body?: { data: string; type: string };
+  organizer?: User;
+  requiredAttendees?: User[];
+  optionalAttendees?: User[];
+  responseType?: string;
+  isFromMe?: boolean;
+  isCancelled?: boolean;
+  isRecurring?: boolean;
+};
+
+function fullName(user: User) {
   return [user.firstName, user.lastName].filter(Boolean).join(" ");
 }
 
+function responseOf(type?: string): CalendarDetails["response"] {
+  switch (type) {
+    case "Accept":
+      return "accepted";
+    case "Tentative":
+      return "tentative";
+    case "Decline":
+      return "declined";
+    case "NoResponseReceived":
+    case "Unknown":
+      return "pending";
+  }
+}
+
+function invitationDetails(event: Invitation, myEmail: string): CalendarDetails {
+  const { organizer, body } = event;
+  const isMe = (user?: User) => !!user?.email && user.email.toLowerCase() === myEmail.toLowerCase();
+  const organizerName = organizer && (fullName(organizer) || organizer.email || organizer.login);
+  const seen = new Set<string>();
+  const attendees: CalendarDetails["attendees"] = [];
+  for (const user of [...(event.requiredAttendees ?? []), ...(event.optionalAttendees ?? [])]) {
+    const name = fullName(user) || user.login || user.email;
+    const email = user.email?.toLowerCase();
+    const key = email || user.login;
+    if (
+      !name ||
+      user.responseType === "Organizer" ||
+      (user.login && user.login === organizer?.login) ||
+      (email && email === organizer?.email?.toLowerCase()) ||
+      (key && seen.has(key))
+    )
+      continue;
+    if (key) seen.add(key);
+    attendees.push({
+      name,
+      username: user.login,
+      email: user.email,
+      self: isMe(user),
+      response: responseOf(user.responseType),
+    });
+  }
+  return {
+    organizer: organizerName ? { name: organizerName, username: organizer?.login } : undefined,
+    attendees,
+    response:
+      event.isFromMe || isMe(organizer) || event.isCancelled
+        ? undefined
+        : responseOf(event.responseType),
+    recurring: event.isRecurring,
+    description: body?.data ?? "",
+    html: body?.type === "BODY_HTML",
+  };
+}
+
+const replyStatus = { accepted: "accept", tentative: "tentatively", declined: "decline" };
+
 export function calendar(
   request: (path: string, options: RequestInit) => Promise<Response>,
-  organizerEmail: string,
+  myEmail: string,
   escapeHTML: (text: string) => string,
 ) {
   async function send(path: string, body?: object) {
@@ -54,6 +127,7 @@ export function calendar(
       const { views }: { views?: EventView[] } = await response.json();
       return (views ?? []).map((view) => ({
         id: view.itemId.id,
+        changeKey: view.itemId.changeKey,
         title: view.subject || "Untitled meeting",
         start: Date.parse(view.start),
         end: Date.parse(view.end),
@@ -62,21 +136,18 @@ export function calendar(
         cancelled: view.isCancelled,
       }));
     },
-    async calendarDetails({ id }: { id: string }): Promise<CalendarDetails> {
+    async calendarDetails({ id, changeKey }: CalendarItem): Promise<CalendarDetails> {
       const params = new URLSearchParams({ "itemId.id": id });
+      if (changeKey) params.set("itemId.changeKey", changeKey);
       const response = await send(`event?${params}`);
-      const {
-        body,
-        organizer,
-      }: {
-        body?: { data: string; type: string };
-        organizer?: Participant["user"];
-      } = await response.json();
-      return {
-        organizer: organizer ? fullName(organizer) || organizer.email : undefined,
-        description: body?.data ?? "",
-        html: body?.type === "BODY_HTML",
-      };
+      return invitationDetails(await response.json(), myEmail);
+    },
+    async respondToEvent({ id, changeKey, response, series }: CalendarReply) {
+      await send("event/response", {
+        itemId: { id, changeKey },
+        status: replyStatus[response],
+        isRecurring: series,
+      });
     },
     async calendarGuests({ start, end, query }: GuestSearch): Promise<Guest[]> {
       const params = new URLSearchParams({
@@ -85,13 +156,13 @@ export function calendar(
         query,
       });
       const response = await send(`event/participant-search?${params}`);
-      const { attendees }: { attendees?: Participant[] } = await response.json();
+      const { attendees }: { attendees?: { user: User }[] } = await response.json();
       return (attendees ?? []).flatMap(({ user }) =>
-        user?.email && user.email !== organizerEmail
+        user?.email && user.email !== myEmail
           ? [
               {
                 email: user.email,
-                name: fullName(user) || user.login,
+                name: fullName(user) || user.login || user.email,
               },
             ]
           : [],
@@ -106,7 +177,7 @@ export function calendar(
         end: new Date(end).toISOString(),
         allDay: false,
         body: { data: html, type: "BODY_HTML" },
-        attendeesRequired: [...new Set([organizerEmail, ...guests].filter(Boolean))],
+        attendeesRequired: [...new Set([myEmail, ...guests].filter(Boolean))],
         isRecurring: false,
         endRecurrence: null,
         interval: 1,

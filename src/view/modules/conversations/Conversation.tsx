@@ -367,7 +367,7 @@ function MessageList({
         >
           <Button
             type="button"
-            size="sm"
+            size="icon-sm"
             variant="secondary"
             aria-label="Jump to first unread"
             title="Jump to first unread"
@@ -375,7 +375,6 @@ function MessageList({
             onClick={jump}
           >
             <ChevronUp />
-            Unread
           </Button>
         </li>
       )}

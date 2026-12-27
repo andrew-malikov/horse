@@ -1,7 +1,8 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
+import { chooseTime } from "./date-time-picker";
 
-const { When, Then } = createBdd();
+const { Given, When, Then } = createBdd();
 
 When("I open my profile", async ({ page }) => {
   await page.getByRole("button", { name: "Profile" }).click();
@@ -46,7 +47,7 @@ When(
     await page.getByRole("button", { name: "Choose status emoji" }).click();
     await page.getByRole("combobox", { name: "Search emoji" }).fill(emoji);
     await page.getByRole("option", { name: emoji, exact: true }).click();
-    await page.getByRole("combobox", { name: "Clear after" }).click();
+    await page.getByRole("combobox", { name: "Duration" }).click();
     await page.getByRole("option", { name: "1 hour" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
   },
@@ -64,7 +65,7 @@ When(
 
 When("I add a one-hour {string} preset", async ({ page }, text: string) => {
   await page.getByLabel("Status message").fill(text);
-  await page.getByRole("combobox", { name: "Clear after" }).click();
+  await page.getByRole("combobox", { name: "Duration" }).click();
   await page.getByRole("option", { name: "1 hour" }).click();
   await page.getByRole("button", { name: "Save as preset" }).click();
   await expect(page.getByRole("button", { name: "Preset saved" })).toBeDisabled();
@@ -75,11 +76,12 @@ When("I use the {string} preset at noon", async ({ page }, text: string) => {
   await page.getByRole("button", { name: `Use ${text} preset` }).click();
 });
 
-Then("my custom status expires at one in the afternoon", async ({ page }) => {
-  const time = await page.evaluate(() =>
-    new Date(2026, 5, 15, 13).toLocaleTimeString(undefined, { timeStyle: "short" }),
+Then("my custom status expires at {int}:{int}", async ({ page }, hour: number, minute: number) => {
+  const time = await page.evaluate(
+    ([h, m]) => new Date(2026, 5, 15, h, m).toLocaleTimeString(undefined, { timeStyle: "short" }),
+    [hour, minute] as const,
   );
-  await expect(page.getByRole("combobox", { name: "Clear after" })).toContainText("Until " + time);
+  await expect(page.getByRole("combobox", { name: "Duration" })).toContainText("Until " + time);
 });
 
 When("I remove the {string} preset", async ({ page }, text: string) => {
@@ -100,16 +102,40 @@ When("I select {string} for custom status availability", async ({ page }, name: 
 
 When("I save my custom status for one hour at noon", async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 5, 15, 12));
-  await page.getByRole("combobox", { name: "Clear after" }).click();
+  await page.getByRole("combobox", { name: "Duration" }).click();
   await page.getByRole("option", { name: "1 hour" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
 });
 
-Then("Do Not Disturb ends at one in the afternoon", async ({ page }) => {
-  const time = await page.evaluate(() =>
-    new Date(2026, 5, 15, 13).toLocaleTimeString(undefined, { timeStyle: "short" }),
+Then("Do Not Disturb ends at {int}:{int}", async ({ page }, hour: number, minute: number) => {
+  const time = await page.evaluate(
+    ([h, m]) => new Date(2026, 5, 15, h, m).toLocaleTimeString(undefined, { timeStyle: "short" }),
+    [hour, minute] as const,
   );
   await expect(page.getByRole("menuitem", { name: /Do Not Disturb/ })).toContainText(
     "Until " + time,
   );
 });
+
+Given("it is noon", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 15, 12));
+});
+
+When("I choose a custom end time", async ({ page }) => {
+  await page.getByRole("combobox", { name: "Duration" }).click();
+  await page.getByRole("option", { name: "Custom…" }).click();
+});
+
+Then("I cannot save a status that ends in the past", async ({ page }) => {
+  await chooseTime(page, "Clear at (local time)", "11:30");
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save as preset" })).toBeDisabled();
+});
+
+When(
+  "I save my custom status until {int}:{int}",
+  async ({ page }, hour: number, minute: number) => {
+    await chooseTime(page, "Clear at (local time)", `${hour}:${minute}`);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+  },
+);

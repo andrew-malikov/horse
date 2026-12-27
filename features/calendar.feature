@@ -1,5 +1,34 @@
 Feature: Calendar
 
+  Scenario: Review an upcoming invitation and answer it without joining
+    Given the day starts before the meeting
+    And the app is open
+    And "Release planning" is on today's calendar
+    When I show the "Calendar" list
+    And I open "Release planning" on today's timeline
+    Then I see the invitation participants and their replies
+    When I click "Tentative"
+    Then my invitation response is "Tentative"
+    When I press Escape
+    Then the event "Release planning" is closed
+    When I open "Release planning" on the weekly grid
+    Then my invitation response is "Tentative"
+    When I click "Accept"
+    Then my invitation response is "Accepted"
+
+  Scenario: Retry a declined occurrence without declining the series
+    Given the day starts before the meeting
+    And the app is open
+    And "Release planning" is on today's calendar
+    And the invitation repeats and the first reply will fail
+    When I show the "Calendar" list
+    And I open "Release planning" on the weekly grid
+    And I click "Decline"
+    And I click "This meeting"
+    Then my invitation response failed
+    When I click "This meeting"
+    Then "Release planning" is absent from the daily timeline
+
   Scenario: Schedule a meeting from today’s timeline without an active call
     Given the app is open
     When I show the "Calendar" list
@@ -7,6 +36,8 @@ Feature: Calendar
     Then the scheduling popover focuses the title
     When I schedule "Design review" with "Alice Liddell"
     Then the Meetings sidebar confirms the scheduled time
+    When I open "Design review" on today's timeline
+    Then the invitation shows a profile photo for "Alice Liddell"
 
   Scenario: Review a meeting and choose a free slot today
     Given the app is open

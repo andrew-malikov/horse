@@ -8,7 +8,6 @@ import {
   type LexicalEditor,
   type RangeSelection,
 } from "lexical";
-import { localTime } from "@domain/scheduled";
 import type { Reply } from "@domain/thread";
 import {
   Bold,
@@ -26,7 +25,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "@view/components/ui/button";
-import { Input } from "@view/components/ui/input";
+import { DateTimePicker } from "@view/components/ui/date-time-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { cn } from "@view/lib/tw";
 
@@ -129,7 +128,7 @@ export function ComposerTools({
     <>
       {formattingAbove && buttons}
       {input}
-      <div className="flex items-center gap-1 px-2 pb-2">
+      <div className="flex items-center gap-1 p-2">
         <Button
           variant="ghost"
           size="icon-sm"
@@ -269,12 +268,12 @@ function ScheduleForm({
   onSubmit: (at: number) => void;
 }) {
   const [now] = useState(Date.now);
-  const later = localTime(now + 60 * 60_000);
-  const tomorrow = localTime(new Date(now).setHours(24 + 9, 0, 0, 0));
+  const later = new Date(now + 3_600_000).setSeconds(0, 0);
+  const tomorrow = new Date(now).setHours(24 + 9, 0, 0, 0);
   const [time, setTime] = useState(later);
   const [error, setError] = useState(false);
 
-  function choose(value: string) {
+  function choose(value: number) {
     setTime(value);
     setError(false);
   }
@@ -284,26 +283,22 @@ function ScheduleForm({
       className="space-y-2 border-t pt-3"
       onSubmit={(event) => {
         event.preventDefault();
-        const at = new Date(time).getTime();
-        if (!(at > Date.now())) return setError(true);
-        if (canSubmit) onSubmit(at);
+        if (time <= Date.now()) return setError(true);
+        if (canSubmit) onSubmit(time);
       }}
     >
-      <label className="block">
+      <div>
         <span className="text-muted-foreground mb-2 flex justify-between text-xs">
           <span className="font-medium">Send later</span>
           <span>Local time</span>
         </span>
-        <Input
-          aria-label="Send at (local time)"
-          type="datetime-local"
-          required
-          className="rounded-lg px-2.5 text-sm tabular-nums"
+        <DateTimePicker
+          label="Send at (local time)"
           value={time}
-          aria-invalid={error}
-          onChange={(event) => choose(event.currentTarget.value)}
+          invalid={error}
+          onChange={choose}
         />
-      </label>
+      </div>
       <div className="flex gap-2">
         {(
           [

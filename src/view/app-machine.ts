@@ -12,7 +12,7 @@ import {
   type MessagePage,
   type Place,
   type ThreadPlacement,
-  type CustomStatus,
+  type CustomStatusChange,
   type Profile,
   type Reply,
   type Status,
@@ -148,7 +148,7 @@ const appSetup = setup({
       | { type: "position"; id: string; anchor: Anchor | null }
       | { type: "pollProfile" }
       | { type: "status"; status: Status; dndUntil?: number }
-      | { type: "setCustomStatus"; status?: CustomStatus; availability?: Status }
+      | ({ type: "setCustomStatus" } & CustomStatusChange)
       | { type: "logout" }
       | { type: "historyMounted"; id: string; channel?: boolean }
       | { type: "historyClosed"; id: string }
@@ -331,11 +331,9 @@ const appSetup = setup({
     setStatus: fromPromise<Profile, { status: Status; dndUntil?: number }>(async () => {
       throw new Error("No backend");
     }),
-    setCustomStatus: fromPromise<Profile, { status?: CustomStatus; availability?: Status }>(
-      async () => {
-        throw new Error("No backend");
-      },
-    ),
+    setCustomStatus: fromPromise<Profile, CustomStatusChange>(async () => {
+      throw new Error("No backend");
+    }),
     logout: fromPromise<void>(async () => {}),
     channels: fromPromise<Category[]>(async () => []),
     reorderCategories: fromPromise<void, string[]>(async () => {}),

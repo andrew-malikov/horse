@@ -37,7 +37,7 @@ import {
   type Place,
   type ThreadPlacement,
   type PostAction,
-  type CustomStatus,
+  type CustomStatusChange,
   type Profile,
   type SaveMessages,
   type SavedMessagePage,
@@ -413,7 +413,12 @@ export function mockBackend(
     customStatus: { emoji: "palm_tree", text: "On holiday" },
   };
 
-  const events: (CalendarEvent & { notes: string })[] = [];
+  const events: (CalendarEvent & { notes: string; guests: string[] })[] = [];
+  const contacts = team.map(({ name, username }) => ({
+    name,
+    username,
+    email: username + "@example.com",
+  }));
   let email = "";
   const readMail = new Set<string>();
   return {
@@ -447,15 +452,21 @@ export function mockBackend(
         : { html: false, content: "Review the new designs." },
     calendarEvents: async ({ start, end }: CalendarRange) =>
       events.filter((event) => event.start < end && event.end > start),
-    calendarDetails: async ({ id }: { id: string }) => ({
-      description: events.find((event) => event.id === id)?.notes ?? "",
-    }),
+    calendarDetails: async ({ id }: { id: string }) => {
+      const event = events.find((item) => item.id === id);
+      return {
+        organizer: { name: profile.name, username: profile.username },
+        description: event?.notes ?? "",
+        attendees: contacts.filter((contact) => event?.guests.includes(contact.email)),
+      };
+    },
+    respondToEvent: async () => {
+      throw new Error("You organize this meeting.");
+    },
     calendarGuests: async ({ query }: GuestSearch) =>
-      team
-        .filter((person) => person.name.toLowerCase().includes(query.toLowerCase()))
-        .map(({ name, username }) => ({ name, email: username + "@example.com" })),
-    scheduleMeeting: async ({ title, start, end, notes }: MeetingDraft) => {
-      events.push({ id: crypto.randomUUID(), title, start, end, notes });
+      contacts.filter((person) => person.name.toLowerCase().includes(query.toLowerCase())),
+    scheduleMeeting: async ({ title, start, end, notes, guests }: MeetingDraft) => {
+      events.push({ id: crypto.randomUUID(), title, start, end, notes, guests });
     },
     savedIds: async () => [...saved],
     setSaved: async ({ ids, saved: active }: SaveMessages) => {
@@ -556,8 +567,17 @@ export function mockBackend(
     me: async () => profile,
     setStatus: async ({ status, dndUntil }: { status: Status; dndUntil?: number }) =>
       (profile = { ...profile, status, dndUntil }),
-    setCustomStatus: async ({ status }: { status?: CustomStatus }) =>
-      (profile = { ...profile, customStatus: status }),
+    setCustomStatus: async ({ status, availability }: CustomStatusChange) => {
+      profile = { ...profile, customStatus: status };
+      if (availability) {
+        profile = {
+          ...profile,
+          status: availability,
+          dndUntil: availability === "dnd" ? status?.until : undefined,
+        };
+      }
+      return profile;
+    },
     logout: async () => {
       settings = { ...settings, token: "", session: "", antibot: "" };
     },

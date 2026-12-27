@@ -1,15 +1,32 @@
 import type { Meeting } from "./meeting";
 
 export type CalendarRange = { start: number; end: number };
-export type CalendarEvent = CalendarRange & {
+export type CalendarItem = { id: string; changeKey?: string };
+export type CalendarEvent = CalendarRange &
+  CalendarItem & {
+    title: string;
+    location?: string;
+    meeting?: Meeting;
+    cancelled?: boolean;
+  };
+export type RSVP = "accepted" | "tentative" | "declined";
+export type CalendarReply = {
   id: string;
-  title: string;
-  location?: string;
-  meeting?: Meeting;
-  cancelled?: boolean;
+  changeKey: string;
+  response: RSVP;
+  series: boolean;
+};
+export type CalendarPerson = { name: string; username?: string };
+export type Attendee = CalendarPerson & {
+  email?: string;
+  response?: RSVP | "pending";
+  self?: boolean;
 };
 export type CalendarDetails = {
-  organizer?: string;
+  organizer?: CalendarPerson;
+  attendees: Attendee[];
+  response?: RSVP | "pending";
+  recurring?: boolean;
   description: string;
   html?: boolean;
 };

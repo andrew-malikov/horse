@@ -335,6 +335,7 @@ export function Calendar({
             </nav>
             <DayTimeline
               backend={backend}
+              onResponded={refresh}
               date={date}
               now={now}
               loading={!result}
@@ -412,6 +413,7 @@ export function Calendar({
               </div>
               <TimeGrid
                 backend={backend}
+                onResponded={refresh}
                 days={days}
                 now={now}
                 date={date}
@@ -429,7 +431,10 @@ export function Calendar({
   );
 }
 
-type CalendarBackend = Pick<Backend, "calendarDetails" | "calendarGuests" | "scheduleMeeting">;
+type CalendarBackend = Pick<
+  Backend,
+  "calendarDetails" | "respondToEvent" | "calendarGuests" | "scheduleMeeting"
+>;
 
 function useScheduling(backend: CalendarBackend, onScheduled: (day: Date) => void) {
   const selection = useRef<HTMLDivElement>(null);
@@ -455,6 +460,7 @@ const columnsFor = (days: Date[]) => `3.5rem repeat(${days.length}, minmax(0, 1f
 
 function TimeGrid({
   backend,
+  onResponded,
   days,
   now,
   date,
@@ -466,6 +472,7 @@ function TimeGrid({
   setSchedule,
 }: {
   backend: CalendarBackend;
+  onResponded: () => void;
   days: Date[];
   now: Date;
   date?: Date;
@@ -559,7 +566,12 @@ function TimeGrid({
             );
             if (event.cancelled) return block;
             return (
-              <EventPopover key={event.id} event={event} details={backend.calendarDetails}>
+              <EventPopover
+                key={event.id}
+                event={event}
+                backend={backend}
+                onResponded={onResponded}
+              >
                 {block}
               </EventPopover>
             );
@@ -584,6 +596,7 @@ function TimeGrid({
 
 function DayTimeline({
   backend,
+  onResponded,
   date,
   now,
   loading,
@@ -593,6 +606,7 @@ function DayTimeline({
   onScheduled,
 }: {
   backend: CalendarBackend;
+  onResponded: () => void;
   date: Date;
   now: Date;
   loading: boolean;
@@ -628,7 +642,14 @@ function DayTimeline({
         </p>
       )}
       <div ref={scroller} aria-busy={loading} className="scroll-fade min-h-0 flex-1 overflow-auto">
-        <TimeGrid backend={backend} days={[date]} now={now} events={events} {...gridProps} />
+        <TimeGrid
+          backend={backend}
+          onResponded={onResponded}
+          days={[date]}
+          now={now}
+          events={events}
+          {...gridProps}
+        />
       </div>
       {dialog}
     </section>

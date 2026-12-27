@@ -84,6 +84,7 @@ export function ChannelList({
 
   const term = filter.query.trim().toLowerCase();
   const filtering = !!term || unmuted;
+  const header = recentOnly ? "none" : term ? "label" : "toggle";
   const shown = filtering
     ? categories?.flatMap(({ name, channels }) => {
         const matches = channels.filter(
@@ -99,7 +100,7 @@ export function ChannelList({
 
   function visibleChannels() {
     return shown?.flatMap(({ name, channels }) =>
-      !term && collapsed.includes(name) ? [] : channels.map((channel) => channel.id),
+      header === "toggle" && collapsed.includes(name) ? [] : channels.map((channel) => channel.id),
     );
   }
 
@@ -194,7 +195,7 @@ export function ChannelList({
             category={category}
             picking={picking}
             filtering={filtering || recentOnly}
-            searching={!!term || recentOnly}
+            header={header}
             onDetails={setDetailsId}
             moveCategory={(name, gap) => {
               const names = shown.map((c) => c.name);
@@ -233,7 +234,7 @@ function ChannelCategory({
   category: { name, channels },
   picking,
   filtering,
-  searching,
+  header,
   onDetails,
   moveCategory,
   onMove,
@@ -242,7 +243,7 @@ function ChannelCategory({
   picking: ChannelSelection;
   moveCategory: (name: string, gap: number) => void;
   filtering: boolean;
-  searching: boolean;
+  header: "none" | "label" | "toggle";
   onDetails: (id: string) => void;
   onMove: (id: string, index: number) => void;
 }) {
@@ -255,8 +256,8 @@ function ChannelCategory({
     if (event.dataTransfer.types.includes(categoryDrag)) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
-      const header = event.currentTarget.querySelector("button")!.getBoundingClientRect();
-      setGap(event.clientY < header.top + header.height / 2 ? "before" : "after");
+      const { top, height } = event.currentTarget.querySelector("button")!.getBoundingClientRect();
+      setGap(event.clientY < top + height / 2 ? "before" : "after");
       return;
     }
     if (!event.dataTransfer.types.includes(channelDrag)) return;
@@ -269,7 +270,7 @@ function ChannelCategory({
     });
     setGap(next < 0 ? channels.length : next);
   }
-  const open = searching || !collapsed.includes(name);
+  const open = header !== "toggle" || !collapsed.includes(name);
   const mentions = open ? 0 : channels.reduce((total, channel) => total + channel.mentions, 0);
 
   return (
@@ -296,9 +297,10 @@ function ChannelCategory({
         else moveCategory(event.dataTransfer.getData(categoryDrag), gap === "after" ? 1 : 0);
       }}
     >
-      {searching ? (
+      {header === "label" && (
         <SidebarGroupLabel className="pl-3 uppercase">{name}</SidebarGroupLabel>
-      ) : (
+      )}
+      {header === "toggle" && (
         <SidebarGroupLabel
           asChild
           className="hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent h-8 min-w-0 cursor-grab active:cursor-grabbing gap-1.5 px-2 uppercase"

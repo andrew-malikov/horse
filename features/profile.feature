@@ -72,7 +72,7 @@ Feature: My profile from the titlebar
     And I use the "Lunch" preset at noon
     And I click "Edit custom status"
     Then the status editor shows "Lunch"
-    And my custom status expires at one in the afternoon
+    And my custom status expires at 13:00
     When I press Escape
     And I click "Edit custom status"
     And I remove the "Lunch" preset
@@ -110,4 +110,37 @@ Feature: My profile from the titlebar
     And I select "Do Not Disturb" for custom status availability
     And I save my custom status for one hour at noon
     And I open my profile
-    Then Do Not Disturb ends at one in the afternoon
+    Then Do Not Disturb ends at 13:00
+
+  Scenario: A custom end time applies to both the status and Do Not Disturb
+    Given the app is open
+    And it is noon
+    When I click "Edit custom status"
+    And I select "Do Not Disturb" for custom status availability
+    And I choose a custom end time
+    Then I cannot save a status that ends in the past
+    When I save my custom status until 13:37
+    And I click "Edit custom status"
+    Then my custom status expires at 13:37
+    When I press Escape
+    And I open my profile
+    Then Do Not Disturb ends at 13:37
+
+  Scenario: Do Not Disturb stays on with a custom status that does not clear
+    Given the app is open
+    When I open my profile
+    And I choose "Away" in my profile
+    And I click "Edit custom status"
+    And I select "Do Not Disturb" for custom status availability
+    And I change my status message from "On holiday" to "Back in January"
+    And I open my profile
+    Then my profile shows "Until changed"
+
+  Scenario: A preset without availability respects the selected Do Not Disturb
+    Given the app is open
+    When I click "Edit custom status"
+    And I add a one-hour "Lunch" preset
+    And I select "Do Not Disturb" for custom status availability
+    And I use the "Lunch" preset at noon
+    And I open my profile
+    Then Do Not Disturb ends at 13:00

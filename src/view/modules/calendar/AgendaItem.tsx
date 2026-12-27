@@ -1,7 +1,7 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import { Popover, PopoverTrigger, PopoverContent } from "@view/components/ui/popover";
 import type { Backend } from "@view/backend";
 import { CalendarDays, ChevronDown, MapPin, Video } from "lucide-react";
@@ -10,6 +10,7 @@ import { copyItem, showContextMenu } from "@view/components/ui/context-menu";
 import { Button } from "@view/components/ui/button";
 import { CopyButton } from "@view/modules/messages/CopyButton";
 import { MeetingAnchor } from "@view/modules/meetings/Meeting";
+import { Invitation } from "./Invitation";
 
 const invitationComponents: Components = {
   img: ({ alt }) => alt,
@@ -66,13 +67,15 @@ function revealDetails(node: HTMLDivElement | null) {
 
 type EventDetails = {
   event: CalendarEvent;
-  details: Backend["calendarDetails"];
+  backend: Pick<Backend, "calendarDetails" | "respondToEvent">;
+  onResponded: () => void;
 };
 
 export function EventPopover({
   children,
   event,
-  details,
+  backend,
+  onResponded,
 }: EventDetails & { children: ReactElement }) {
   const [open, setOpen] = useState(false);
   return (
@@ -86,29 +89,45 @@ export function EventPopover({
         hideWhenDetached
         className="@container flex max-h-[min(70dvh,var(--radix-popover-content-available-height))] w-84 max-w-(--radix-popover-content-available-width) flex-col gap-3 rounded-xl p-0 text-sm shadow-xl"
       >
-        <AgendaItem event={event} details={details} onPrepare={() => setOpen(false)} />
+        <AgendaItem
+          key={event.changeKey}
+          event={event}
+          backend={backend}
+          onResponded={onResponded}
+          onPrepare={() => setOpen(false)}
+        />
       </PopoverContent>
     </Popover>
   );
 }
 
-function AgendaItem({ event, details, onPrepare }: EventDetails & { onPrepare: () => void }) {
+function AgendaItem({
+  event,
+  backend,
+  onResponded,
+  onPrepare,
+}: EventDetails & { onPrepare: () => void }) {
   const [expanded, setExpanded] = useState(false);
-  const [status, setStatus] = useState<
-    "loading" | "failed" | { organizer?: string; notes: string }
-  >();
-  const info = typeof status === "object" ? status : undefined;
-  async function toggle() {
-    setExpanded(!expanded);
-    if (expanded || info || status === "loading") return;
-    setStatus("loading");
-    try {
-      const result = await details({ id: event.id });
-      setStatus({ organizer: result.organizer, notes: invitationText(result) });
-    } catch {
-      setStatus("failed");
-    }
-  }
+  const [info, setInfo] = useState<CalendarDetails | null>();
+  const { id, changeKey } = event;
+  useEffect(() => {
+    if (info !== undefined) return;
+    let current = true;
+    void backend.calendarDetails({ id, changeKey }).then(
+      (details) => {
+        if (current) setInfo(details);
+      },
+      () => {
+        if (current) setInfo(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [backend, id, changeKey, info]);
+
+  const toggle = () => setExpanded(!expanded);
+  const notes = expanded && info ? invitationText(info) : "";
 
   return (
     <>
@@ -148,32 +167,43 @@ function AgendaItem({ event, details, onPrepare }: EventDetails & { onPrepare: (
             {event.location}
           </p>
         )}
-        {expanded && (
+        {info ? (
+          <Invitation
+            id={id}
+            changeKey={changeKey}
+            details={info}
+            respond={backend.respondToEvent}
+            onResponded={onResponded}
+          />
+        ) : info === null ? (
+          <div role="alert" className="mt-3 flex items-center justify-between gap-2 text-xs">
+            Couldn’t load invitation.
+            <Button variant="outline" size="xs" onClick={() => setInfo(undefined)}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="text-muted-foreground mt-3 text-xs">
+            Loading invitation…
+          </p>
+        )}
+        {expanded && info && (
           <div
             ref={revealDetails}
             className="mt-3 space-y-2 border-t pt-3 text-[13px] leading-relaxed wrap-anywhere"
             aria-live="polite"
           >
-            {info?.organizer && (
-              <p className="text-muted-foreground">Organized by {info.organizer}</p>
-            )}
-            {info?.notes ? (
+            {notes ? (
               <div className="select-text space-y-2 [&_a]:underline [&_a]:underline-offset-2 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-4 [&_ol]:pl-4">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm, remarkBreaks]}
                   components={invitationComponents}
                 >
-                  {info.notes}
+                  {notes}
                 </ReactMarkdown>
               </div>
             ) : (
-              <p>
-                {status === "failed"
-                  ? "Couldn’t load details. Collapse and reopen to retry."
-                  : info
-                    ? "No description"
-                    : "Loading details…"}
-              </p>
+              <p>No description</p>
             )}
           </div>
         )}

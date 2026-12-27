@@ -738,6 +738,68 @@ it("routes a private bot menu and its dialog back through the originating DM", a
   }
 });
 
+it("applies DND with a custom status even when the availability lookup is unavailable", async () => {
+  const json = (data: unknown, status = 200) =>
+    Response.json(data, { status, headers: { "Content-Type": "application/json" } });
+  let customStatus: string | undefined;
+  let allowDnd = true;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/api/v4/users/me")
+        return json({ id: "self", username: "me", props: { customStatus } });
+      if (pathname === "/api/v4/users/me/teams") return json([]);
+      if (pathname === "/api/v4/users/me/status/custom" && request.method === "PUT") {
+        customStatus = await request.text();
+        return json({ status: "OK" });
+      }
+      if (pathname === "/api/v4/users/self/status" && request.method === "PUT") {
+        if (!allowDnd) return json({ user_id: "self", status: "away" });
+        const { status, dnd_end_time } = await request.json();
+        return json({ user_id: "self", status, dnd_end_time: dnd_end_time || 0 });
+      }
+      return json({ status_code: 503 }, 503);
+    },
+  });
+  const noop = () => {};
+  const client = await connectMattermost(
+    { server: server.url.origin, token: "fixture", session: "", antibot: "", userAgent: "" },
+    openStore(":memory:"),
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+  );
+  try {
+    const until = new Date().setHours(48, 17, 0, 0);
+    const status = { emoji: "palm_tree", text: "On holiday" };
+    const timed = await client.setCustomStatus({
+      status: { ...status, until },
+      availability: "dnd",
+    });
+    expect(timed).toMatchObject({
+      status: "dnd",
+      dndUntil: until,
+      customStatus: { ...status, until },
+    });
+    const indefinite = await client.setCustomStatus({ status, availability: "dnd" });
+    expect(indefinite.status).toBe("dnd");
+    expect(indefinite.dndUntil).toBeUndefined();
+    expect(indefinite.customStatus?.until).toBeUndefined();
+    allowDnd = false;
+    await expect(client.setCustomStatus({ status, availability: "dnd" })).rejects.toThrow(
+      "Do Not Disturb",
+    );
+  } finally {
+    client.close();
+    void server.stop(true);
+  }
+});
+
 it("loads a mentioned user as offline when Mattermost has no status entry", async () => {
   let emptyAvatar = false;
   const json = (data: unknown, init?: ResponseInit) =>

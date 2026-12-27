@@ -12,7 +12,9 @@ import { createContext, useContext } from "react";
 import type {
   CalendarDetails,
   CalendarEvent,
+  CalendarItem,
   CalendarRange,
+  CalendarReply,
   Guest,
   GuestSearch,
   MeetingDraft,
@@ -40,7 +42,7 @@ import type {
   Place,
   ThreadPlacement,
   PostAction,
-  CustomStatus,
+  CustomStatusChange,
   Profile,
   Quote,
   Reply,
@@ -73,7 +75,7 @@ export type Backend = {
   readonly read: (params: { threadId: string; through: number }) => Promise<Thread | null>;
   readonly me: () => Promise<Profile>;
   readonly setStatus: (params: { status: Status; dndUntil?: number }) => Promise<Profile>;
-  readonly setCustomStatus: (params: { status?: CustomStatus }) => Promise<Profile>;
+  readonly setCustomStatus: (params: CustomStatusChange) => Promise<Profile>;
   readonly logout: () => Promise<void>;
   readonly gitlab: (params: GitLabSettings) => Promise<void>;
   readonly setMRApproval: (params: MRApproval) => Promise<void>;
@@ -94,7 +96,8 @@ export type Backend = {
   readonly markMailRead: (id: string) => Promise<void>;
   readonly mailPreview: (id: string) => Promise<MailBody>;
   readonly calendarEvents: (params: CalendarRange) => Promise<CalendarEvent[]>;
-  readonly calendarDetails: (params: { id: string }) => Promise<CalendarDetails>;
+  readonly calendarDetails: (params: CalendarItem) => Promise<CalendarDetails>;
+  readonly respondToEvent: (params: CalendarReply) => Promise<void>;
   readonly calendarGuests: (params: GuestSearch) => Promise<Guest[]>;
   readonly scheduleMeeting: (params: MeetingDraft) => Promise<void>;
   readonly savedIds: () => Promise<string[]>;

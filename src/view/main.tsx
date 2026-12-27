@@ -122,6 +122,7 @@ const app = (
       mailPreview: (id) => rpc.request.mailPreview(id),
       calendarEvents: (params) => rpc.request.calendarEvents(params),
       calendarDetails: (params) => rpc.request.calendarDetails(params),
+      respondToEvent: (params) => rpc.request.respondToEvent(params),
       calendarGuests: (params) => rpc.request.calendarGuests(params),
       scheduleMeeting: (params) => rpc.request.scheduleMeeting(params),
       savedIds: () => rpc.request.savedIds(),

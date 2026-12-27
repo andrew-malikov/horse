@@ -1,5 +1,5 @@
 import { parseMeetingLink } from "@domain/meeting";
-import { quoteForLink, type CustomStatus, type MentionUser, type Quote } from "@domain/thread";
+import { quoteForLink, type CustomStatus, type Quote } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { AppActor } from "@view/app-machine";
 import { ConversationServices } from "@view/backend";
@@ -33,7 +33,7 @@ import { Avatar } from "./Avatar";
 import { CodeBlock } from "./CodeBlock";
 import { MergeRequestLink } from "./MergeRequestLink";
 import { MeetingLink } from "../meetings/Meeting";
-import { mentionPerson } from "./mention-people";
+import { useMentionPerson } from "./mention-people";
 import { QuickLook } from "./QuickLook";
 
 // Mattermost, unlike CommonMark, turns a single newline into a line break.
@@ -195,30 +195,12 @@ function ChannelLink({ slug }: { slug: string }) {
 }
 
 function Mention({ handle }: { handle: string }) {
-  const lookup = useContext(ConversationServices)?.mentionPeople;
-  const [person, setPerson] = useState<MentionUser | null>();
-  useEffect(() => {
-    if (!lookup) return;
-    let active = true;
-    void mentionPerson(lookup, handle).then(
-      (user) => {
-        if (active) setPerson(user ?? null);
-      },
-      () => {
-        if (active) setPerson(null);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [lookup, handle]);
+  const person = useMentionPerson(handle);
   return (
     <QuickLook handle={handle}>
       <button type="button" className={`${mentionStyle} hover:underline`}>
-        {lookup && person === undefined && (
-          <span className="mr-1 inline-block size-4 align-[-0.2em]" />
-        )}
-        {person && person.username.toLowerCase() === handle.toLowerCase() && (
+        {person === undefined && <span className="mr-1 inline-block size-4 align-[-0.2em]" />}
+        {person && (
           <Avatar
             name={person.name}
             src={person.avatar}
@@ -268,13 +250,16 @@ function profileHandle(href: string | undefined, children: ReactNode) {
   }
 }
 
+// A list marker still leaves the link on a line of its own.
+const quoteLinePrefix = /^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)?$/;
+
 function quotePlacement(node: ExtraProps["node"], source: string, compact?: boolean) {
   const { start, end } = node?.position ?? {};
   const standalone =
     !compact &&
     start?.offset !== undefined &&
     end?.offset !== undefined &&
-    !source.slice(start.offset - start.column + 1, start.offset).trim() &&
+    quoteLinePrefix.test(source.slice(start.offset - start.column + 1, start.offset)) &&
     /^[^\S\r\n]*(?:\r|\n|$)/.test(source.slice(end.offset));
   const hasLabel =
     start?.offset !== undefined &&

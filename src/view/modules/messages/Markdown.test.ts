@@ -170,6 +170,41 @@ it("only previews the linked destination on the server where the post was found"
   expect(html).toContain(">missing</a>");
 });
 
+it("shows a full preview when a message link is the only content of a list item", () => {
+  const id = "abcdefghijklmnopqrstuvwxyz";
+  const url = `https://chat.test/team/pl/${id}`;
+  const html = renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(Markdown, {
+        text: [
+          `1. [тред 1](${url})`,
+          `2. See [context](${url})`,
+          `3. [details](${url}) here`,
+          "",
+          `- ${url}`,
+        ].join("\n"),
+        quotes: [
+          {
+            id,
+            origin: "https://chat.test",
+            channel: "dev",
+            user: "Alice",
+            username: "alice",
+            text: "Fixed.",
+          },
+        ],
+      }),
+    ),
+  );
+  expect(html).toContain(">тред 1</span>");
+  expect(html.match(/>Alice<\/span>/g)).toHaveLength(2);
+  expect(html.match(/Fixed\./g)).toHaveLength(2);
+  expect(html).toContain(">context</a>");
+  expect(html).toContain(">details</a>");
+});
+
 it.each([
   { channelId: "other-dev-channel", channelLabels: 2 },
   { channelId: "dev-channel", channelLabels: 0 },

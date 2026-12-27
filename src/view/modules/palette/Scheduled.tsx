@@ -1,14 +1,10 @@
 import { useEffect, useState } from "react";
-import {
-  localTime,
-  type ScheduledList,
-  type ScheduledMessage,
-  type ScheduleChange,
-} from "@domain/scheduled";
+import type { ScheduledList, ScheduledMessage, ScheduleChange } from "@domain/scheduled";
 import type { Backend } from "@view/backend";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { CommandInput, CommandItem, CommandList } from "@view/components/ui/command";
+import { DateTimePicker } from "@view/components/ui/date-time-picker";
 
 export function Scheduled({ backend, onOpen }: { backend: Backend; onOpen: () => void }) {
   const { send } = AppActor.useActorRef();
@@ -71,14 +67,13 @@ export function Scheduled({ backend, onOpen }: { backend: Backend; onOpen: () =>
           e.preventDefault();
           if (busy || confirm) return;
           const data = new FormData(e.currentTarget);
-          const time = String(data.get("at"));
           void save({
             action: "update",
             id: item.id,
             teamId: item.teamId,
             version: item.version,
             text: String(data.get("text")),
-            at: time === localTime(item.at) ? item.at : new Date(time).getTime(),
+            at: item.at,
           });
         }}
       >
@@ -94,16 +89,14 @@ export function Scheduled({ backend, onOpen }: { backend: Backend; onOpen: () =>
           autoFocus
         />
         {item.files > 0 && <p>{item.files} attached · Files will be kept</p>}
-        <label>
-          Send at{" "}
-          <input
-            className="rounded border p-1"
-            type="datetime-local"
-            required
-            name="at"
-            defaultValue={localTime(item.at)}
+        <div className="grid gap-1.5">
+          <span>Send at (local time)</span>
+          <DateTimePicker
+            label="Send at (local time)"
+            value={item.at}
+            onChange={(at) => select({ ...item, at })}
           />
-        </label>
+        </div>
         {error && <p role="alert">{error}</p>}
         <fieldset disabled={busy} className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="ghost" onClick={back}>

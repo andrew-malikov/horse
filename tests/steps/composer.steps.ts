@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
 import { activePane, chooseFiles, editBox, message, messageRow, open, threadSheet } from "./chat";
+import { chooseTime } from "./date-time-picker";
 
 const { Given, When, Then } = createBdd();
 
@@ -226,12 +227,17 @@ Then("the reply draft contains {string}", async ({ page }, text: string) => {
   await expect(activePane(page).getByRole("textbox", { name: "Reply" })).toHaveText(text);
 });
 
-When("I schedule the reply {string}", async ({ page }, text: string) => {
-  await activePane(page).getByRole("textbox", { name: "Reply" }).fill(text);
-  await activePane(page).getByRole("button", { name: "Send later" }).click();
-  await page.getByRole("button", { name: "Schedule", exact: true }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: text })).toHaveCount(0);
-});
+When(
+  "I schedule the reply {string} for tomorrow at {string}",
+  async ({ page }, text: string, time: string) => {
+    await activePane(page).getByRole("textbox", { name: "Reply" }).fill(text);
+    await activePane(page).getByRole("button", { name: "Send later" }).click();
+    await page.getByRole("button", { name: "Tomorrow 9 AM" }).click();
+    await chooseTime(page, "Send at (local time)", time);
+    await page.getByRole("button", { name: "Schedule", exact: true }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: text })).toHaveCount(0);
+  },
+);
 
 Then("I see the scheduling confirmation", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Scheduled for" })).toBeVisible();
@@ -305,20 +311,23 @@ Then("the link to {string} precedes {string} in the draft", async ({ page }, tex
 });
 
 When(
-  "I edit the scheduled reply {string} to {string}",
-  async ({ page }, before: string, after: string) => {
+  "I edit the {string} reply {string} to {string} at {string}",
+  async ({ page }, originalTime: string, before: string, after: string, newTime: string) => {
     await page.getByRole("option", { name: "Scheduled", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByPlaceholder("Search scheduled messages…").fill(before);
     await dialog.getByRole("option").filter({ hasText: before }).click();
     await dialog.getByLabel("Message", { exact: true }).fill(after);
+    await expect(dialog.getByLabel("Send at (local time)")).toContainText(originalTime);
+    await chooseTime(page, "Send at (local time)", newTime);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await dialog.getByPlaceholder("Search scheduled messages…").fill(after);
   },
 );
-Then("I can cancel the scheduled reply {string}", async ({ page }, text: string) => {
+Then("I can cancel the {string} reply {string}", async ({ page }, time: string, text: string) => {
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("option").filter({ hasText: text }).click();
+  await expect(dialog.getByLabel("Send at (local time)")).toContainText(time);
   await dialog.getByRole("button", { name: "Cancel message" }).click();
   await dialog.getByRole("button", { name: "Confirm cancellation" }).click();
   await expect(dialog.getByRole("status")).toContainText("Scheduled message cancelled.");

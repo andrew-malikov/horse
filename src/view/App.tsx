@@ -89,14 +89,7 @@ export function App({ backend }: { backend: Backend }) {
           counts: fromPromise(() => backend.counts()),
           me: fromPromise(() => backend.me()),
           setStatus: fromPromise(({ input }) => backend.setStatus(input)),
-          setCustomStatus: fromPromise(async ({ input: { status, availability }, signal }) => {
-            const profile = await backend.setCustomStatus({ status });
-            if (!availability || signal.aborted) return profile;
-            return backend.setStatus({
-              status: availability,
-              dndUntil: availability === "dnd" ? status?.until : undefined,
-            });
-          }),
+          setCustomStatus: fromPromise(({ input }) => backend.setCustomStatus(input)),
           logout: fromPromise(() => backend.logout()),
           channels: fromPromise(() => backend.channels()),
           reorderCategories: fromPromise(({ input }) => backend.reorderCategories(input)),

@@ -9,7 +9,9 @@ import type { BotDialog, DialogAnswer, DialogResult } from "@domain/bot";
 import type {
   CalendarDetails,
   CalendarEvent,
+  CalendarItem,
   CalendarRange,
+  CalendarReply,
   Guest,
   GuestSearch,
   MeetingDraft,
@@ -37,7 +39,7 @@ import type {
   Place,
   ThreadPlacement,
   PostAction,
-  CustomStatus,
+  CustomStatusChange,
   Profile,
   Quote,
   Reply,
@@ -85,7 +87,7 @@ export type HorseRPC = {
         params: { status: Status; dndUntil?: number };
         response: Profile;
       };
-      setCustomStatus: { params: { status?: CustomStatus }; response: Profile };
+      setCustomStatus: { params: CustomStatusChange; response: Profile };
       /** Forgets the login and disconnects. */
       logout: { params: void; response: void };
       /** Applies the change, if any; answers with every space in order. */
@@ -111,7 +113,8 @@ export type HorseRPC = {
       markMailRead: { params: string; response: void };
       mailPreview: { params: string; response: MailBody };
       calendarEvents: { params: CalendarRange; response: CalendarEvent[] };
-      calendarDetails: { params: { id: string }; response: CalendarDetails };
+      calendarDetails: { params: CalendarItem; response: CalendarDetails };
+      respondToEvent: { params: CalendarReply; response: void };
       calendarGuests: { params: GuestSearch; response: Guest[] };
       scheduleMeeting: { params: MeetingDraft; response: void };
       savedIds: { params: void; response: string[] };

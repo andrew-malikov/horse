@@ -191,12 +191,12 @@ Feature: Draft and send messages
 
   Scenario: Scheduling queues a reply without posting it immediately
     Given Mattermost supports scheduling
-    When I schedule the reply "Tomorrow's update"
+    When I schedule the reply "Tomorrow's update" for tomorrow at "09:15"
     Then I see the scheduling confirmation
     And the reply draft is empty
     When I press Shift twice
-    And I edit the scheduled reply "Tomorrow's update" to "Final report"
-    Then I can cancel the scheduled reply "Final report"
+    And I edit the "09:15" reply "Tomorrow's update" to "Final report" at "10:30"
+    Then I can cancel the "10:30" reply "Final report"
 
   Scenario: Completing a group handle after an underscore
     Given the app is open

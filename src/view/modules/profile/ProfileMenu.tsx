@@ -105,8 +105,10 @@ export function ProfileMenu({ signIn }: { signIn: SignIn }) {
               <CircleMinus />
               <div>
                 Do Not Disturb
-                {me.status === "dnd" && me.dndUntil && (
-                  <p className="text-muted-foreground text-xs">Until {formatUntil(me.dndUntil)}</p>
+                {me.status === "dnd" && (
+                  <p className="text-muted-foreground text-xs">
+                    {me.dndUntil ? "Until " + formatUntil(me.dndUntil) : "Until changed"}
+                  </p>
                 )}
               </div>
             </DropdownMenuSubTrigger>
@@ -172,7 +174,8 @@ export function CustomStatusButton() {
         alignOffset={-20}
         sideOffset={8}
         aria-label="Custom status"
-        className="w-72 rounded-xl p-2"
+        collisionPadding={8}
+        className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-xl p-3 shadow-lg"
       >
         <CustomStatusForm
           key={account}

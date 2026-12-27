@@ -26,7 +26,7 @@ import type {
   Place,
   ThreadPlacement,
   PostAction,
-  CustomStatus,
+  CustomStatusChange,
   Profile,
   Reply,
   Upload,
@@ -243,6 +243,18 @@ export async function connectMattermost(
   // Fetched afresh each time: the status changes on the server, by other clients and by itself.
   const profile = async () =>
     toProfile(...(await Promise.all([client.getMe(), userStatus(client, me.id)])));
+  async function setStatus({ status, dndUntil }: { status: Status; dndUntil?: number }) {
+    const updated = await client.updateStatus({
+      user_id: me.id,
+      status,
+      manual: true,
+      // Mattermost counts this one in seconds.
+      dnd_end_time: dndUntil && Math.floor(dndUntil / 1000),
+    });
+    if (status === "dnd" && updated.status !== "dnd")
+      throw new Error("Mattermost did not enable Do Not Disturb.");
+    return toProfile(await client.getMe(), updated);
+  }
   // The channel to post replies in, by id of every thread listed so far.
   const channels = new Map<string, string>();
   // Ids of the channels whose posts show by channel: direct and group messages listed, and any opened.
@@ -999,17 +1011,8 @@ export async function connectMattermost(
       return current(threadId, filed) ? updated : null;
     },
     me: profile,
-    setStatus: async ({ status, dndUntil }: { status: Status; dndUntil?: number }) => {
-      await client.updateStatus({
-        user_id: me.id,
-        status,
-        manual: true,
-        // Mattermost counts this one in seconds.
-        dnd_end_time: dndUntil && Math.floor(dndUntil / 1000),
-      });
-      return profile();
-    },
-    setCustomStatus: async ({ status }: { status?: CustomStatus }) => {
+    setStatus,
+    setCustomStatus: async ({ status, availability }: CustomStatusChange) => {
       if (status) {
         await client.updateCustomStatus({
           emoji: status.emoji,
@@ -1022,6 +1025,11 @@ export async function connectMattermost(
       } else {
         await client.unsetCustomStatus();
       }
+      if (availability)
+        return setStatus({
+          status: availability,
+          dndUntil: availability === "dnd" ? status?.until : undefined,
+        });
       return profile();
     },
     counts: () => {

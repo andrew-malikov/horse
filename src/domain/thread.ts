@@ -365,6 +365,8 @@ export type MentionTarget =
 
 export type Status = "online" | "away" | "dnd" | "offline";
 
+export type CustomStatusChange = { status?: CustomStatus; availability?: Status };
+
 export type CustomStatus = {
   /** An emoji name, without colons. */
   readonly emoji: string;

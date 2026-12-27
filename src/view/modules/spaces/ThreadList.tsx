@@ -81,10 +81,7 @@ export function NewSpace() {
 
 function SpaceSheet({ space, onDone }: { space?: Space; onDone: () => void }) {
   return (
-    <SheetContent
-      side="bottom"
-      className="mx-auto max-h-[85vh] max-w-xl gap-0 rounded-t-xl border-x"
-    >
+    <SheetContent side="top" className="mx-auto max-h-[85vh] max-w-xl gap-0 rounded-b-xl border-x">
       <SheetHeader className="border-b pr-12">
         <SheetTitle>{space?.name ?? "New space"}</SheetTitle>
         <SheetDescription>

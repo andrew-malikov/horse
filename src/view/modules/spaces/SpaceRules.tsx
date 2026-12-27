@@ -46,8 +46,8 @@ export function SpaceRules({
         </Button>
       </SheetTrigger>
       <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[85vh] max-w-xl gap-0 rounded-t-xl border-x"
+        side="top"
+        className="mx-auto max-h-[85vh] max-w-xl gap-0 rounded-b-xl border-x"
       >
         <SheetHeader className="border-b pr-12">
           <SheetTitle>Space rules</SheetTitle>
