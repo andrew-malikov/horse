@@ -1,4 +1,14 @@
-import { AtSign, Bell, CalendarPlus, Mail, MessageCircle, MessagesSquare } from "lucide-react";
+import {
+  AtSign,
+  Bell,
+  BellOff,
+  CalendarPlus,
+  Mail,
+  MessageCircle,
+  MessagesSquare,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MarkdownPreview } from "./modules/messages/Markdown";
 import { useTextEmojis } from "./modules/messages/useTextEmojis";
@@ -43,6 +53,8 @@ function NotificationText({ text }: { text: string }) {
 export function Notifications() {
   const { send } = AppActor.useActorRef();
   const items = AppActor.useSelector((s) => s.context.notices);
+  const muted = AppActor.useSelector((s) => s.context.settings.notificationsMuted);
+  const sounds = AppActor.useSelector((s) => s.context.settings.sounds);
   const openingMessage = useRef(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -50,7 +62,11 @@ export function Notifications() {
     const timer = setInterval(() => send({ type: "expireNotifications" }), 60_000);
     return () => clearInterval(timer);
   }, [items.length, send]);
-  const unread = AppActor.useSelector((s) => s.context.notificationsUnread) && !open;
+  const unread = AppActor.useSelector((s) => s.context.notificationsUnread) && !open && !muted;
+  const audible = sounds && !muted;
+  const bellLabel = muted ? "Notifications, muted" : "Notifications";
+  const soundLabel = audible ? "Mute notification sounds" : "Unmute notification sounds";
+  const muteLabel = muted ? "Unmute all notifications" : "Mute all notifications";
   return (
     <Popover
       open={open}
@@ -65,10 +81,10 @@ export function Notifications() {
           variant="ghost"
           size="icon-sm"
           className="electrobun-webkit-app-region-no-drag text-muted-foreground relative ml-auto size-7"
-          title="Notifications"
-          aria-label={unread ? "Notifications, new activity" : "Notifications"}
+          title={bellLabel}
+          aria-label={unread ? "Notifications, new activity" : bellLabel}
         >
-          <Bell />
+          {muted ? <BellOff /> : <Bell />}
           {unread && (
             <span className="ring-background absolute top-1 right-1 size-1.5 rounded-full bg-blue-500 ring-2" />
           )}
@@ -83,8 +99,31 @@ export function Notifications() {
         aria-label="Notifications"
         className="w-[min(24rem,95vw)] overflow-hidden rounded-xl p-0"
       >
-        <div className="flex h-11 items-center justify-between border-b px-4">
-          <h2 className="text-sm font-semibold">Notifications</h2>
+        <div className="flex h-11 items-center gap-1 border-b px-4">
+          <h2 className="mr-auto text-sm font-semibold">Notifications</h2>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            title={soundLabel}
+            aria-label={soundLabel}
+            disabled={muted}
+            onClick={() => send({ type: "preferences", preferences: { sounds: !sounds } })}
+          >
+            {audible ? <Volume2 /> : <VolumeX />}
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            title={muteLabel}
+            aria-label={muteLabel}
+            onClick={() =>
+              send({ type: "preferences", preferences: { notificationsMuted: !muted } })
+            }
+          >
+            {muted ? <BellOff /> : <Bell />}
+          </Button>
           {items.length > 0 && (
             <Button
               size="xs"

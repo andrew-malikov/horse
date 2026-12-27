@@ -19,6 +19,8 @@ import { defaultSpaces } from "@domain/thread";
 import { appMachine } from "./app-machine";
 import { fetchConversation } from "./backend";
 
+const chat: Question["chat"] = { threadId: "a", provider: "codex", model: "", effort: "" };
+
 const thread = (id: string, extra: Partial<Thread> = {}): Thread => ({
   id,
   channel: "c",
@@ -77,6 +79,7 @@ const start = (
       actors: {
         settings: fromPromise<Settings>(async () => ({
           theme: "dark",
+          notificationsMuted: false,
           sounds: true,
           debug: false,
           collapsed: [],
@@ -199,6 +202,41 @@ describe("appMachine", () => {
     expect(actor.getSnapshot().context.notices).toHaveLength(5);
     actor.send({ type: "clearNotifications" });
     expect(actor.getSnapshot().context.notices).toHaveLength(0);
+    actor.stop();
+  });
+
+  it("keeps history but skips new messages, mail and meetings while muted", async () => {
+    const chime = vi.fn<(senderId: string) => void>();
+    const actor = start(noReply, undefined, { chime });
+    await waitFor(actor, (s) => s.context.page?.id === "a");
+    const at = Date.now();
+    const mail = { kind: "mail" as const, id: "first", sender: "Kim", subject: "Hello", at };
+    actor.send({ type: "mailReceived", notices: [mail] });
+    actor.send({ type: "notificationsSeen" });
+    actor.send({ type: "preferences", preferences: { notificationsMuted: true } });
+    actor.send({ type: "mailReceived", notices: [{ ...mail, id: "second" }] });
+    actor.send({
+      type: "meetingScheduled",
+      event: { id: "review", title: "Review", start: at, end: at + 60_000 },
+    });
+    const notification = {
+      kind: "mention" as const,
+      sender: "Kim",
+      senderId: "kim",
+      conversationId: "b",
+      postId: "post",
+      text: "Hi",
+      at,
+    };
+    actor.send({ type: "notification", notification });
+    expect(actor.getSnapshot().context.notices).toEqual([mail]);
+    expect(actor.getSnapshot().context.notificationsUnread).toBe(false);
+    expect(chime).not.toHaveBeenCalled();
+
+    actor.send({ type: "preferences", preferences: { notificationsMuted: false } });
+    actor.send({ type: "notification", notification: { ...notification, postId: "next" } });
+    expect(actor.getSnapshot().context.notificationsUnread).toBe(true);
+    expect(chime).toHaveBeenCalledWith("kim");
     actor.stop();
   });
 
@@ -405,7 +443,7 @@ describe("appMachine", () => {
     actor.stop();
   });
 
-  it("answers concurrent asks on the message each was asked about", async () => {
+  it("keeps concurrent answers in their own private chats", async () => {
     // Arrange
     const answers = new Map<string, (answer: string) => void>();
     const actor = start(
@@ -415,19 +453,19 @@ describe("appMachine", () => {
     await waitFor(actor, (s) => s.matches("ready"));
 
     // Act
-    actor.send({ type: "ask", messageId: "m1", text: "first?" });
-    actor.send({ type: "ask", messageId: "m2", text: "second?" });
+    actor.send({ type: "ask", chat, messageId: "m1", text: "first?" });
+    actor.send({ type: "ask", chat, messageId: "m2", text: "second?" });
     answers.get("m2")!("two");
     await waitFor(actor, (s) => s.context.asks.m2?.[0]?.answer !== undefined);
 
     // Assert
     expect(actor.getSnapshot().context.asks).toEqual({
-      m1: [{ question: "first?" }],
-      m2: [{ question: "second?", answer: "two" }],
+      m1: [{ chat, question: "first?" }],
+      m2: [{ chat, question: "second?", answer: "two" }],
     });
   });
 
-  it("reports a failed ask on its message", async () => {
+  it("reports a failed ask in its chat", async () => {
     // Arrange
     const actor = start(
       async () => ({ id: "m", user: "me", username: "me", at: 0, text: "" }),
@@ -438,7 +476,7 @@ describe("appMachine", () => {
     await waitFor(actor, (s) => s.matches("ready"));
 
     // Act
-    actor.send({ type: "ask", messageId: "m1", text: "why?" });
+    actor.send({ type: "ask", chat, messageId: "m1", text: "why?" });
     await waitFor(actor, (s) => s.context.asks.m1?.[0]?.error !== undefined);
 
     // Assert
@@ -452,17 +490,17 @@ describe("appMachine", () => {
       async (q) => `re: ${q.text}`,
     );
     await waitFor(actor, (s) => s.matches("ready"));
-    actor.send({ type: "ask", messageId: "m1", text: "why?" });
+    actor.send({ type: "ask", chat, messageId: "m1", text: "why?" });
     await waitFor(actor, (s) => s.context.asks.m1?.[0]?.answer !== undefined);
 
     // Act
-    actor.send({ type: "ask", messageId: "m1", text: "and then?" });
+    actor.send({ type: "ask", chat, messageId: "m1", text: "and then?" });
     await waitFor(actor, (s) => s.context.asks.m1?.[1]?.answer !== undefined);
 
     // Assert
     expect(actor.getSnapshot().context.asks.m1).toEqual([
-      { question: "why?", answer: "re: why?" },
-      { question: "and then?", answer: "re: and then?" },
+      { chat, question: "why?", answer: "re: why?" },
+      { chat, question: "and then?", answer: "re: and then?" },
     ]);
   });
 });
@@ -475,7 +513,7 @@ describe("appMachine reconnecting", () => {
       },
     });
     await waitFor(actor, (s) => s.matches("ready"));
-    actor.send({ type: "ask", messageId: "m", text: "private" });
+    actor.send({ type: "ask", chat, messageId: "m", text: "private" });
     await waitFor(actor, (s) => s.context.asks.m?.[0]?.answer === "answer");
     actor.send({
       type: "connect",

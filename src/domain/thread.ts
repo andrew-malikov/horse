@@ -132,9 +132,16 @@ export type ChatDestination = { id: string; name: string } & (
   | { kind: "thread"; messageId: string }
 );
 
-/** A private question to the agent about one message; never posted to the thread. */
-export type Question = {
+export type ThreadChat = {
   readonly threadId: string;
+  readonly provider: "codex" | "claude";
+  readonly model: string;
+  readonly effort: string;
+};
+
+/** A private question. messageId is the private chat UUID. */
+export type Question = {
+  readonly chat: ThreadChat;
   readonly messageId: string;
   readonly text: string;
 };
@@ -287,6 +294,8 @@ export type ThreadDetails = {
 
 /** One question to the agent and its result; pending until answered or failed. */
 export type Ask = {
+  readonly chat?: ThreadChat;
+  readonly partial?: string;
   readonly question: string;
   readonly answer?: string;
   readonly error?: string;

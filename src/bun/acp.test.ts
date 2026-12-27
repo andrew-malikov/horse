@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { agent, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import { expect, it } from "bun:test";
 import { homedir } from "node:os";
@@ -75,4 +77,90 @@ it("expands Codex overrides only for Codex and inherits blank values", () => {
   const blank = adapterEnvironment({ ...runtime, codexPath: " ", codexHome: "~other" });
   expect(blank.CODEX_PATH).toBe(process.env.CODEX_PATH);
   expect(blank.CODEX_HOME).toBe("~other");
+});
+
+it("streams answer text and cancels the running ACP turn on Stop", async () => {
+  const stopped = Promise.withResolvers<string>();
+  const controller = new AbortController();
+  const fixture = agent({ name: "chat fixture" })
+    .onRequest("initialize", () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }))
+    .onRequest("session/new", () => ({ sessionId: "chat" }))
+    .onNotification("session/cancel", ({ params }) => stopped.resolve(params.sessionId))
+    .onRequest("session/prompt", async (ctx) => {
+      await ctx.client.notify("session/update", {
+        sessionId: "chat",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Here is" },
+        },
+      });
+      await stopped.promise;
+      return { stopReason: "cancelled" as const };
+    });
+  const chunks: string[] = [];
+  const answer = routeSession(fixture, "/", { ...runtime, aiModel: "" }, "what changed?", {
+    signal: controller.signal,
+    onText: (text) => {
+      chunks.push(text);
+      controller.abort(new Error("Stopped"));
+    },
+  });
+  await expect(answer).rejects.toThrow("Stopped");
+  expect(chunks).toEqual(["Here is"]);
+  expect(await stopped.promise).toBe("chat");
+});
+
+it("lets an ACP chat fetch only its own images on demand and closes access after the turn", async () => {
+  const downloads: string[] = [];
+  const client = new Client({ name: "fixture", version: "1" });
+  let endpoint: URL;
+  const fixture = agent({ name: "vision fixture" })
+    .onRequest("initialize", () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      agentCapabilities: { mcpCapabilities: { http: true } },
+    }))
+    .onRequest("session/new", async ({ params }) => {
+      const server = params.mcpServers[0];
+      if (!server || !("url" in server)) throw new Error("Missing image tool");
+      endpoint = new URL(server.url);
+      await client.connect(new StreamableHTTPClientTransport(endpoint));
+      return { sessionId: "chat" };
+    })
+    .onRequest("session/prompt", async (ctx) => {
+      const view = (imageId: string) =>
+        client.callTool({ name: "view_attachment", arguments: { imageId } });
+      expect((await view("other-thread")).isError).toBe(true);
+      expect(downloads).toEqual([]);
+      expect((await view("photo")).content).toEqual([
+        { type: "image", mimeType: "image/png", data: Buffer.from("pixels").toString("base64") },
+      ]);
+      expect((await view("login")).isError).toBe(true);
+      const permission = (name: string) =>
+        ctx.client.request("session/request_permission", {
+          sessionId: "chat",
+          toolCall: { toolCallId: "call", name },
+          options: [{ kind: "allow_once", optionId: "once", name: "Allow once" }],
+        });
+      expect((await permission("mcp__horse_images__view_attachment")).outcome.outcome).toBe(
+        "selected",
+      );
+      expect((await permission("shell")).outcome.outcome).toBe("cancelled");
+      await client.close();
+      return { stopReason: "end_turn" as const };
+    });
+  await routeSession(fixture, "/", { ...runtime, aiModel: "" }, "What's in the picture?", {
+    signal: new AbortController().signal,
+    onText: () => {},
+    images: {
+      ids: new Set(["photo", "login"]),
+      download: async (id) => {
+        downloads.push(id);
+        return new Response("pixels", {
+          headers: { "Content-Type": id === "photo" ? "image/png" : "text/html" },
+        });
+      },
+    },
+  });
+  expect(downloads).toEqual(["photo", "login"]);
+  await expect(fetch(endpoint!)).rejects.toThrow();
 });

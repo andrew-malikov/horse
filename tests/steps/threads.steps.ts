@@ -5,6 +5,22 @@ import { activePane, messageMenu, messageRow, open, threadButton, threadSheet } 
 
 const { Given, When, Then } = createBdd();
 
+When("I hover over the thread reply box", async ({ page }) => {
+  await threadSheet(page).getByRole("textbox", { name: "Reply in thread" }).hover();
+});
+
+When("I hover over the text {string}", async ({ page }, text: string) => {
+  await page.getByText(text, { exact: true }).hover();
+});
+
+Then("the joined reply {string} hides its message menu button", async ({ page }, text: string) => {
+  await expect(messageMenu(page, text)).toHaveCSS("opacity", "0");
+});
+
+Then("the joined reply {string} shows its message menu button", async ({ page }, text: string) => {
+  await expect(messageMenu(page, text)).toHaveCSS("opacity", "1");
+});
+
 Given("the app is open with the design thread outside the loaded sidebar lists", ({ page }) => {
   const backend = mockBackend();
   return open(page, {

@@ -64,7 +64,11 @@ import type {
 
 /** What the view needs from the host; Electrobun in the app, Playwright in tests. */
 export type Backend = {
-  readonly routingOptions?: (model: string) => Promise<RoutingOptions>;
+  readonly stopAgent?: (id: string) => void;
+  readonly routingOptions?: (
+    model: string,
+    provider?: "codex" | "claude",
+  ) => Promise<RoutingOptions>;
   readonly installAdapter?: (provider: "codex" | "claude") => Promise<void>;
   readonly settings: () => Promise<Settings>;
   readonly setPreferences: (preferences: Partial<Preferences>) => Promise<void>;
@@ -145,6 +149,7 @@ export type Backend = {
 };
 
 export type Update =
+  | { type: "agentChunk"; id: string; text: string }
   | { type: "menu"; command: MenuCommand }
   | { type: "resume" }
   | { type: "botDialog"; request: BotDialog }
@@ -163,6 +168,8 @@ export type Update =
 
 export const ConversationServices = createContext<Pick<
   Backend,
+  | "routingOptions"
+  | "stopAgent"
   | "watchAuthor"
   | "latestReply"
   | "searchValues"

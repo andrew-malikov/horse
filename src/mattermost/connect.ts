@@ -1337,8 +1337,8 @@ export async function connectMattermost(
     emojiImage,
     reactionEmojis,
     videoUrl: previews.videoUrl,
-    download: async (id: string) => {
-      const response = await download(id);
+    download: async (id: string, signal?: AbortSignal) => {
+      const response = await download(id, { signal });
       if (!response.ok) throw new Error(`Could not download the file (HTTP ${response.status}).`);
       return response;
     },

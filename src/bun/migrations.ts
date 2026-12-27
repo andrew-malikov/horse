@@ -137,6 +137,10 @@ const migrations = [
     );
     db.run("create index account_routing_history on routing_history (owner, id)");
   },
+  function threadChats(db: Database) {
+    db.run("alter table asks add column chat text");
+    db.run("create index chat_history on asks(owner, message_id, id)");
+  },
 ];
 
 export function migrate(db: Database) {

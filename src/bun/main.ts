@@ -9,7 +9,8 @@ import { Updater } from "electrobun/main/updater";
 import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/events";
 import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
-import { installAdapter, installedAdapters, routingOptions } from "./acp";
+import { agentPrompt } from "./thread-agent";
+import { chatAnswer, installAdapter, installedAdapters, routingOptions } from "./acp";
 import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "./mcp";
 import { reviewRequest, type Reviews } from "@domain/reviews";
 import { setMRApproval, mergeRequestTitle, previewMR } from "./gitlab";
@@ -105,8 +106,32 @@ function updateMcp(preferences: Partial<typeof settings>) {
 }
 updateMcp(settings);
 
-// shortcut: no agent yet, it echoes the question; wire the agent harness here.
-const agent = async ({ text }: Question) => `You asked "${text}". A real agent would answer here.`;
+const runs = new Map<string, AbortController>();
+async function ask(question: Question): Promise<string> {
+  const { messageId, chat } = question;
+  const controller = new AbortController();
+  if (runs.has(messageId)) throw new Error("This chat is already running.");
+  runs.set(messageId, controller);
+  try {
+    const connection = await mattermost();
+    const runtime = store.routing(chat.provider);
+    return await connection.ask(question, async (q, history) => {
+      const { prompt, imageIds } = await agentPrompt(
+        q,
+        history,
+        connection.messages,
+        controller.signal,
+      );
+      return chatAnswer({ ...runtime, aiModel: chat.model, aiEffort: chat.effort }, prompt, {
+        signal: controller.signal,
+        images: imageIds.size ? { ids: imageIds, download: connection.download } : undefined,
+        onText: (text) => rpc.send.agentChunk({ id: messageId, text }),
+      });
+    });
+  } finally {
+    runs.delete(messageId);
+  }
+}
 
 // The view shows a failed request's message only; the log keeps the whole error.
 const logged = <T extends Record<string, (...args: never[]) => unknown>>(handlers: T): T =>
@@ -133,7 +158,8 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
   handlers: {
     requests: logged({
       installAdapter,
-      routingOptions: (model) => routingOptions({ ...store.routing(), aiModel: model }),
+      routingOptions: ({ model, provider }) =>
+        routingOptions({ ...store.routing(provider), aiModel: model }),
       settings: async () => ({
         mcpPath: join(mcpDirectory, "mcp.sock"),
         ...(await store.settings()),
@@ -225,12 +251,13 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       notificationHistory: store.notificationHistory,
       listDrafts: store.listDrafts,
       draft: store.draft,
-      ask: async (question) => (await mattermost()).ask(question, agent),
+      ask,
       users: async ({ term, id }) => (await mattermost()).users(term, id),
       mentionPeople: async ({ handles }) => (await mattermost()).mentionPeople(handles),
       mention: async ({ handle }) => (await mattermost()).mention(handle),
     }),
     messages: {
+      stopAgent: (id) => runs.get(id)?.abort(new Error("Stopped")),
       showContextMenu: (items) => ContextMenu.showContextMenu(items),
       activateWindow: () => main.activate(),
       startWindowDrag: () => startWindowDrag(main),

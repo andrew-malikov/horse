@@ -1,16 +1,15 @@
 import { showContextMenu, type MenuEntry } from "@view/components/ui/context-menu";
-import { hasProvider } from "@domain/settings";
 import type { Message } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { MessageSquare } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { AppActor, isPending } from "@view/app-machine";
+import { AppActor } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
 import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
 import { Button } from "@view/components/ui/button";
+import { PreviewStrip } from "../attachments/PreviewStrip";
 import { FilePreview } from "../attachments/FilePreview";
 import { SheetTrigger } from "@view/components/ui/sheet";
-import { AgentPanel, AgentToggle } from "../agent/AgentPanel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@view/components/ui/tooltip";
 import { cn } from "@view/lib/tw";
 
@@ -30,9 +29,6 @@ export type MessageItemProps = {
   grouped: boolean;
   inImageRow?: boolean;
   className?: string;
-  /** Set only once the user opened or closed the agent box by hand. */
-  expanded?: boolean;
-  onExpand?: (value: boolean) => void;
   onEdit?: () => void;
 };
 
@@ -41,13 +37,10 @@ export function MessageItem({
   grouped,
   inImageRow,
   className,
-  expanded,
-  onExpand,
   onEdit,
   replyCount,
   onReply,
 }: MessageItemProps & { replyCount?: number; onReply?: () => void }) {
-  const available = AppActor.useSelector((s) => hasProvider(s.context.settings)) && !!onExpand;
   const author = !grouped && !m.bot && m.username ? m.authorId : undefined;
   const { watchAuthor } = useConversationServices();
   useEffect(() => (author ? watchAuthor(author) : undefined), [author, watchAuthor]);
@@ -55,29 +48,15 @@ export function MessageItem({
   const availability = presence === "dnd" ? "Do not disturb" : presence;
   const replies = replyCount !== undefined;
   const count = replyCount ?? 0;
-  // Only this message's agent conversation, so asks elsewhere don't re-render it.
-  const conversation = AppActor.useSelector((s) => s.context.asks[m.id]) ?? [];
-  const { send } = AppActor.useActorRef();
-  const pending = isPending(conversation);
-  const asked = conversation.length > 0;
-  // Open by default once the agent has been asked, until the user collapses it.
-  const open = available && (expanded ?? asked);
-  const agentTrigger = useRef<HTMLButtonElement>(null);
   const action = usePostAction();
   const contextMenu = useRef<MenuEntry[]>([]);
-  const agent = {
-    agentOpen: open,
-    agentCount: available ? conversation.length : 0,
-    onToggleAgent: available ? () => onExpand(!open) : undefined,
-  };
   const joinedActions = grouped && onEdit && (
     <MessageActions
       message={m}
       action={action}
       onEdit={onEdit}
       onReply={onReply}
-      joined={agentTrigger}
-      agent={agent}
+      joined
       contextMenu={contextMenu}
     />
   );
@@ -133,7 +112,6 @@ export function MessageItem({
               <MessageAuthor message={m} availability={availability} />
               {onEdit && (
                 <MessageActions
-                  agent={agent}
                   contextMenu={contextMenu}
                   onReply={onReply}
                   message={m}
@@ -141,34 +119,11 @@ export function MessageItem({
                   onEdit={onEdit}
                 />
               )}
-              {available && (
-                <AgentToggle
-                  trigger={agentTrigger}
-                  user={m.user}
-                  count={conversation.length}
-                  open={open}
-                  pending={pending}
-                  onClick={() => onExpand(!open)}
-                />
-              )}
             </div>
           ) : (
             inImageRow && <div className="flex min-h-6 justify-end">{joinedActions}</div>
           )}
           <MessageContent message={m} action={action} showReactions={!replies} />
-          {open && (
-            <AgentPanel
-              user={m.user}
-              conversation={conversation}
-              pending={pending}
-              autoFocus={expanded === true}
-              onAsk={(text) => send({ type: "ask", messageId: m.id, text })}
-              onClose={() => {
-                onExpand?.(false);
-                agentTrigger.current?.focus();
-              }}
-            />
-          )}
         </div>
       </div>
       {replies && <ThreadSummary message={m} count={count} action={action} />}
@@ -224,6 +179,7 @@ function MessageContent({
   action,
   showReactions,
 }: PostProps & { showReactions: boolean }) {
+  const files = m.files?.map((file) => <FilePreview key={file.id} file={file} />);
   const scrollFiles = (m.files?.filter((file) => file.src !== undefined).length ?? 0) > 1;
   return (
     <>
@@ -245,29 +201,21 @@ function MessageContent({
             </div>
           )}
           <MessageAttachments message={m} action={action} />
-          {m.files && m.files.length > 0 && (
-            <div
-              role={scrollFiles ? "group" : undefined}
-              aria-label={
-                scrollFiles
-                  ? m.files.some((file) => file.kind === "text" || file.kind === "video")
+          {m.files &&
+            m.files.length > 0 &&
+            (scrollFiles ? (
+              <PreviewStrip
+                label={
+                  m.files.some((file) => file.kind === "text" || file.kind === "video")
                     ? "File previews"
                     : "Image previews"
-                  : undefined
-              }
-              tabIndex={scrollFiles ? 0 : undefined}
-              className={cn(
-                "mt-2 flex items-start gap-2",
-                scrollFiles
-                  ? "message-files scroll-fade-x overflow-x-auto pb-1 *:shrink-0"
-                  : "flex-wrap",
-              )}
-            >
-              {m.files.map((file) => (
-                <FilePreview key={file.id} file={file} />
-              ))}
-            </div>
-          )}
+                }
+              >
+                {files}
+              </PreviewStrip>
+            ) : (
+              <div className="mt-2 flex flex-wrap items-start gap-2">{files}</div>
+            ))}
         </MessageBody>
         {showReactions && <Reactions message={m} action={action} className="mt-1.5" />}
         {action.error && (

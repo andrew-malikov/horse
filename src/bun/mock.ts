@@ -389,6 +389,7 @@ export function mockBackend(
   let settings: Settings = {
     adapters: { codex: true, claude: true },
     theme: "dark",
+    notificationsMuted: false,
     sounds: true,
     debug: false,
     collapsed: [],
@@ -997,13 +998,17 @@ export function mockBackend(
       threads[index] = { ...thread, messages: [...thread.messages, posted] };
       return posted;
     },
-    ask: async ({ threadId, messageId, text }: Question) => {
-      const asked = threads
-        .find((t) => t.id === threadId)
-        ?.messages.find((m) => m.id === messageId);
-      if (!asked) throw new Error(`No message ${messageId}`);
-      await new Promise((r) => setTimeout(r, 1500));
-      return `You asked "${text}" about ${asked.user}'s message. A real agent would answer here.`;
+    ask: async ({ chat: { threadId } }: Question) => {
+      const messages = threads.find((t) => t.id === threadId)?.messages ?? replies[threadId];
+      if (!messages?.length) throw new Error("Thread unavailable");
+      return (
+        "Two follow-ups.\n\n```openui\nroot = Actions(" +
+        JSON.stringify([
+          ["Open the PR", messages[0]!.id],
+          ["Check the release", messages.at(-1)!.id],
+        ]) +
+        ")\n```"
+      );
     },
   };
 }

@@ -8,6 +8,7 @@ import { parseChatLink } from "@domain/thread";
 
 import { Alert, AlertDescription } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
+import { ProviderSettings } from "./modules/agent/chats";
 import { SidebarProvider } from "./components/ui/sidebar";
 import { WindowDragSpace } from "./WindowDragSpace";
 import { BottomBar } from "./BottomBar";
@@ -116,7 +117,12 @@ export function App({ backend }: { backend: Backend }) {
             };
           }),
           reply: fromPromise(({ input }) => backend.reply(input)),
-          ask: fromPromise(({ input }) => backend.ask(input)),
+          ask: fromPromise(({ input, signal }) => {
+            signal.addEventListener("abort", () => backend.stopAgent?.(input.messageId), {
+              once: true,
+            });
+            return backend.ask(input);
+          }),
         },
       })}
     >
@@ -342,12 +348,14 @@ function Layout({ backend }: { backend: Backend }) {
                     )}
                     <BotPrompt value={bot.prompt}>
                       <PreparedDraft value={preparedDraft}>
-                        <ChatWorkspace
-                          key={account}
-                          current={conversation}
-                          visible={showConversation}
-                          backend={backend}
-                        />
+                        <ProviderSettings value={() => setSettingsSection("providers")}>
+                          <ChatWorkspace
+                            key={account}
+                            current={conversation}
+                            visible={showConversation}
+                            backend={backend}
+                          />
+                        </ProviderSettings>
                       </PreparedDraft>
                     </BotPrompt>
                     <MeetingSurfaces visibleId={meetingPage ? page.id : undefined} />

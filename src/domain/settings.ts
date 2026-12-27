@@ -56,6 +56,7 @@ export type Preferences = {
   readonly aiModels?: Partial<Record<"codex" | "claude", string>>;
   readonly theme: Theme;
   readonly codeTheme?: string;
+  readonly notificationsMuted: boolean;
   readonly sounds: boolean;
   readonly debug: boolean;
   /** Ids of the spaces whose threads the list hides. */

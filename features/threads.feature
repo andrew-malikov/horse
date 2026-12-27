@@ -91,16 +91,26 @@ Feature: Read and reply in threads
     When I reply "Ship it"
     Then I see the message "Ship it"
 
+  Scenario: Accessing the message menu on a joined code block
+    Given a direct message has consecutive replies by the same author
+    When I set the window width to 900
+    And I show the "Channels" list
+    And I open the channel "alice"
+    And I click "2 replies"
+    Then the code in the message "deploy-fix" is labelled "text"
+    When I copy the code in the message "deploy-fix"
+    Then the clipboard has "deploy-fix"
+    When I hover over the thread reply box
+    Then the joined reply "deploy-fix" hides its message menu button
+    When I hover over the text "deploy-fix"
+    Then the joined reply "deploy-fix" shows its message menu button
+
   Scenario: Escape dismisses one layer at a time in a thread
     Given a direct message has consecutive replies by the same author
     When I set the window width to 900
     And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
-    And I open the agent panel from the message menu on "deploy-fix"
-    Then the agent input in "deploy-fix" has focus
-    When I press Escape
-    Then focus returns to the message menu on "deploy-fix"
     When I click "Pick emoji" in the active conversation
     And I dismiss the emoji picker with Escape
     Then the thread reply box has focus

@@ -1,0 +1,351 @@
+import { ArrowUp, Bot, Check, Expand, History, Plus, Shrink, Square, X } from "lucide-react";
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import type { LexicalEditor } from "lexical";
+import { AppActor, isPending } from "@view/app-machine";
+import { useConversationServices } from "@view/backend";
+import { Button } from "@view/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@view/components/ui/dropdown-menu";
+import { Textarea } from "@view/components/ui/textarea";
+import { cn } from "@view/lib/tw";
+import { Avatar } from "../messages/Avatar";
+import { $appendDraft } from "../composer/PreparedDraft";
+import { useChats, ProviderSettings } from "./chats";
+import { AgentModel, names } from "./AgentModel";
+const AgentAnswer = lazy(() => import("./AgentAnswer"));
+
+export function ThreadAgentButton({
+  open,
+  paired,
+  onClick,
+}: {
+  open: boolean;
+  paired: boolean;
+  onClick: () => void;
+}) {
+  const label = open ? "Hide thread chats" : "Ask about this thread";
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-expanded={open}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cn(
+        open && "bg-secondary",
+        paired && "relative -mr-3.5 w-10 rounded-l-xl rounded-r-none border border-r-0 bg-card!",
+      )}
+    >
+      <Bot className="size-4" />
+    </Button>
+  );
+}
+
+type Props = {
+  threadId: string;
+  paired: boolean;
+  expanded: boolean;
+  expand: (on: boolean) => void;
+  close: () => void;
+  editor: RefObject<LexicalEditor | null>;
+  onSource: (id: string) => void;
+};
+export function ThreadAgent({
+  threadId,
+  paired,
+  expanded,
+  expand,
+  close,
+  editor,
+  onSource,
+}: Props) {
+  const { current, turns, tabs, asks, patch, select, add, ask, settings } = useChats(threadId);
+  const { stopAgent } = useConversationServices();
+  const configure = useContext(ProviderSettings);
+  const me = AppActor.useSelector((s) => s.context.me);
+  const pending = isPending(turns);
+  const installed = settings.adapters?.[current.config.provider];
+  const [warning, warn] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const history = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const last = turns.at(-1);
+  const label = (id: string) =>
+    asks[id]?.[0]?.question || tabs.find((t) => t.id === id)?.draft.trim() || "New chat";
+  useLayoutEffect(() => {
+    input.current?.focus({ preventScroll: true });
+    const tab = history.current?.parentElement?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (tab?.parentElement)
+      tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft;
+    follow.current = true;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Move focus when changing chats.
+  }, [current.id]);
+  useLayoutEffect(() => {
+    if (follow.current && history.current) history.current.scrollTop = history.current.scrollHeight;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Follow the active transcript as text streams or the panel resizes.
+  }, [last, current.id, paired, expanded]);
+  function insert(text: string) {
+    const target = editor.current;
+    if (!target) {
+      warn("Finish editing or wait for the thread to load before inserting.");
+      return;
+    }
+    warn("");
+    if (!paired) close();
+    else expand(false);
+    target.update(() => $appendDraft(text), { discrete: true });
+    requestAnimationFrame(() => target.focus());
+  }
+  function submit(text?: string) {
+    if (!installed || pending) return;
+    follow.current = true;
+    ask(text);
+  }
+  return (
+    <aside
+      aria-label="Private thread chat"
+      data-slot="thread-chat"
+      data-layout={expanded ? "expanded" : paired ? "side" : "dock"}
+      className={cn(
+        "bg-card @container flex min-h-0 min-w-0 flex-col text-sm",
+        expanded
+          ? "absolute inset-0 z-20"
+          : paired
+            ? "col-start-2 row-start-1 row-span-2 border-l"
+            : "mt-auto h-[min(68%,34rem)] shrink-0 border-t",
+      )}
+      onKeyDown={(e) => {
+        if (
+          e.key === "Escape" &&
+          !e.nativeEvent.isComposing &&
+          e.currentTarget.contains(e.target as Node)
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (expanded) expand(false);
+          else close();
+        }
+      }}
+    >
+      <div className="flex h-11 shrink-0 items-center gap-0.5 px-2 text-muted-foreground">
+        <div className="relative flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]">
+          {tabs.map((tab) => (
+            <Button
+              key={tab.id}
+              title={label(tab.id)}
+              size="xs"
+              variant="ghost"
+              aria-pressed={tab.id === current.id}
+              className="h-7 max-w-[9rem] aria-pressed:bg-secondary aria-pressed:text-foreground @max-[24rem]:max-w-24"
+              onClick={() => select(tab.id)}
+            >
+              {isPending(asks[tab.id]) && (
+                <span className="bg-workspace-focus size-1.5 shrink-0 rounded-full motion-safe:animate-pulse" />
+              )}
+              <span className="truncate">{label(tab.id)}</span>
+            </Button>
+          ))}
+        </div>
+        <Button
+          aria-label="New private chat"
+          title="New private chat"
+          variant="ghost"
+          size="icon-xs"
+          onClick={add}
+        >
+          <Plus />
+        </Button>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              aria-label="All thread chats"
+              title="All thread chats"
+              className="ml-auto"
+              size="icon-xs"
+              variant="ghost"
+            >
+              <History />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-h-72 w-64 overflow-auto">
+            <DropdownMenuLabel>Private chats in this thread</DropdownMenuLabel>
+            {tabs.map((tab) => (
+              <DropdownMenuItem key={tab.id} onSelect={() => select(tab.id)}>
+                <span className="truncate">{label(tab.id)}</span>
+                <small className="ml-auto text-muted-foreground">
+                  {names[tab.config.provider]}
+                </small>
+                {current.id === tab.id && <Check />}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button
+          aria-label={expanded ? "Restore chat" : "Expand chat"}
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? <Shrink /> : <Expand />}
+        </Button>
+        <Button
+          aria-label="Close thread chat"
+          title="Close chat (Esc)"
+          variant="ghost"
+          size="icon-xs"
+          onClick={close}
+        >
+          <X />
+        </Button>
+      </div>
+      <div
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-2"
+        ref={history}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
+        {!turns.length && (
+          <div className="mx-auto flex max-w-sm flex-col gap-1.5 py-3">
+            <p className="font-semibold">Ask about this thread</p>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Only you see this chat. {names[current.config.provider]} receives thread text and chat
+              history, and can view attached images when needed.
+            </p>
+            {installed
+              ? [
+                  "Summarize the discussion",
+                  "List action items",
+                  "What’s still open?",
+                  "Draft a reply",
+                ].map((text) => (
+                  <Button
+                    key={text}
+                    size="sm"
+                    variant="secondary"
+                    className="justify-between font-normal"
+                    onClick={() => submit(text)}
+                  >
+                    {text}
+                    <ArrowUp className="size-3 text-muted-foreground" />
+                  </Button>
+                ))
+              : null}
+          </div>
+        )}
+        {turns.map((turn, i) => (
+          <div
+            // oxlint-disable-next-line react/no-array-index-key -- turns are append-only in this chat
+            key={current.id + i}
+            className="space-y-3"
+          >
+            <div className="flex items-start gap-2">
+              <Avatar name={me?.name ?? "You"} src={me?.avatar} className="size-7 text-xs" />
+              <div className="min-w-0">
+                <b>You</b>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{turn.question}</p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-foreground">
+                <Bot className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <b>{names[turn.chat!.provider]}</b>
+                {turn.answer !== undefined ? (
+                  <Suspense
+                    fallback={
+                      <span className="text-xs text-muted-foreground"> Loading answer…</span>
+                    }
+                  >
+                    <AgentAnswer
+                      text={turn.answer}
+                      threadId={threadId}
+                      insert={insert}
+                      onSource={onSource}
+                    />
+                  </Suspense>
+                ) : turn.error ? (
+                  <div role="alert" className="break-words text-xs text-destructive">
+                    {turn.error}
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={pending || !installed}
+                      onClick={() => submit(turn.question)}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
+                  <p role="status" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {turn.partial?.split("```openui")[0] || "Reading thread…"}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {!installed && (
+        <Button className="mx-3 mb-1" variant="outline" size="sm" onClick={configure}>
+          Set up {names[current.config.provider]} in Providers
+        </Button>
+      )}
+      {warning && (
+        <p role="alert" className="px-3 text-xs text-destructive">
+          {warning}
+        </p>
+      )}
+      <div className="composer-surface mt-1.5 shrink-0">
+        <Textarea
+          ref={input}
+          rows={1}
+          className="max-h-60 min-h-11 resize-none border-0 bg-transparent px-4 pt-3 pb-0 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+          aria-label="Private question"
+          placeholder={turns.length ? "Ask a follow-up…" : "Ask about this thread…"}
+          value={current.draft}
+          onChange={(e) => patch({ draft: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <div className="flex items-center gap-1 p-2">
+          <AgentModel
+            key={JSON.stringify([current.config.provider, current.config.model, installed])}
+            config={current.config}
+            settings={settings}
+            change={(config) => patch({ config })}
+          />
+          <Button
+            className="ml-auto rounded-full"
+            size="icon-sm"
+            disabled={pending ? !stopAgent : !installed || !current.draft.trim()}
+            aria-label={pending ? "Stop agent" : "Send privately"}
+            onClick={() => (pending ? stopAgent?.(current.id) : submit())}
+          >
+            {pending ? <Square className="size-3" fill="currentColor" /> : <ArrowUp />}
+          </Button>
+        </div>
+      </div>
+    </aside>
+  );
+}

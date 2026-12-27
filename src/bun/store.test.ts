@@ -3,11 +3,13 @@ import { expect, it } from "vitest";
 
 import { openStore } from "./store";
 
+const chat = { threadId: "t", provider: "codex", model: "", effort: "" } as const;
+
 it("keeps agent conversations across restarts, failing the ones cut off", async () => {
   // Arrange
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
   const store = openStore(path).account("me");
-  const question = (text: string) => ({ threadId: "t", messageId: "m", text });
+  const question = (text: string) => ({ chat, messageId: "m", text });
   await store.ask(question("why?"), async () => "because");
   await expect(
     store.ask(question("and?"), async () => {
@@ -22,9 +24,9 @@ it("keeps agent conversations across restarts, failing the ones cut off", async 
   // Assert
   expect(asks).toEqual({
     m: [
-      { question: "why?", answer: "because" },
-      { question: "and?", error: "Error: agent crashed" },
-      { question: "still there?", error: "Horse quit before the agent answered" },
+      { chat, question: "why?", answer: "because" },
+      { chat, question: "and?", error: "Error: agent crashed" },
+      { chat, question: "still there?", error: "Horse quit before the agent answered" },
     ],
   });
 });
@@ -384,7 +386,7 @@ it("isolates identical thread, team, space and message ids on one server across 
   a.spaces({ type: "rename", id: "imbox", name: "Private" });
 
   a.spaceRules([rule]);
-  await a.ask({ threadId: "t", messageId: "m", text: "mine" }, async () => "private");
+  await a.ask({ chat, messageId: "m", text: "mine" }, async () => "private");
 
   expect(b.horizon("team")).toBeUndefined();
   expect(b.thread("t")).toBeUndefined();
@@ -396,7 +398,7 @@ it("isolates identical thread, team, space and message ids on one server across 
   b.read("t", 2);
   b.readAllBut([]);
   b.spaces({ type: "delete", id: "imbox" });
-  await b.ask({ threadId: "t", messageId: "m", text: "other" }, async () => "second");
+  await b.ask({ chat, messageId: "m", text: "other" }, async () => "second");
 
   const reopened = openStore(path);
   const original = reopened.account(first);
@@ -414,8 +416,8 @@ it("isolates identical thread, team, space and message ids on one server across 
     name: "Private",
   });
   expect(original.spaceRules()).toEqual([rule]);
-  expect(original.asks()).toEqual({ m: [{ question: "mine", answer: "private" }] });
-  expect(other.asks()).toEqual({ m: [{ question: "other", answer: "second" }] });
+  expect(original.asks()).toEqual({ m: [{ chat, question: "mine", answer: "private" }] });
+  expect(other.asks()).toEqual({ m: [{ chat, question: "other", answer: "second" }] });
   expect(other.thread("t")).toMatchObject({ ...guest, unread: false });
   expect(other.removeThread("t")).toBe(true);
   expect(original.thread("t")?.data).toBe(thread.data);
@@ -604,6 +606,7 @@ it("combines saved preferences and login cookies and clears only login on logout
   const store = localStore();
   expect(await store.settings()).toMatchObject({
     theme: "dark",
+    notificationsMuted: false,
     sounds: true,
     hidden: [],
     token: "",
@@ -611,6 +614,7 @@ it("combines saved preferences and login cookies and clears only login on logout
   const preferences = {
     theme: "light" as const,
     codeTheme: "nord",
+    notificationsMuted: true,
     sounds: false,
     collapsed: ["a", "b"],
     hidden: ["c"],

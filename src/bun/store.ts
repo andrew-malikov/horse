@@ -107,8 +107,7 @@ export function openStore(path: string, secrets = Bun.secrets) {
     codexPath: get("codexPath") ?? "",
     codexHome: get("codexHome") ?? "",
   });
-  const routing = () => {
-    const aiProvider = provider();
+  const routing = (aiProvider = provider()) => {
     return {
       aiRouting: get("aiRouting") === "true",
       aiProvider,
@@ -212,6 +211,7 @@ export function openStore(path: string, secrets = Bun.secrets) {
       channelMcp: get("channelMcp") === "true",
       theme: (get("theme") as Theme | undefined) ?? "dark",
       codeTheme: get("codeTheme") ?? "auto",
+      notificationsMuted: get("notificationsMuted") === "true",
       sounds: get("sounds") !== "false",
       debug: get("debug") === "true",
       collapsed: spaceIds("collapsed"),
@@ -766,27 +766,49 @@ function accountStore(
     asks: () => {
       const rows = db
         .query<
-          { message_id: string; question: string; answer: string | null; error: string | null },
+          {
+            message_id: string;
+            question: string;
+            answer: string | null;
+            error: string | null;
+            chat: string | null;
+          },
           [string]
-        >("select message_id, question, answer, error from asks where owner = ? order by id")
+        >("select message_id, question, answer, error, chat from asks where owner = ? order by id")
         .all(owner);
       const asks: Record<string, Ask[]> = {};
-      for (const { message_id, question, answer, error } of rows)
+      for (const { message_id, question, answer, error, chat } of rows)
         (asks[message_id] ??= []).push({
           question,
+          ...(chat && { chat: JSON.parse(chat) }),
           ...(answer !== null && { answer }),
           ...(error !== null && { error }),
         });
       return asks;
     },
     /** Saves the question before the agent runs, then its answer or failure. */
-    ask: async (question: Question, agent: (question: Question) => Promise<string>) => {
+    ask: async (
+      question: Question,
+      agent: (question: Question, history: Ask[]) => Promise<string>,
+    ) => {
+      const history = db
+        .query<Ask, [string, string]>(
+          "select question, answer from asks where owner = ? and message_id = ? and answer is not null order by id desc limit 30",
+        )
+        .all(owner, question.messageId)
+        .reverse();
       const { lastInsertRowid: id } = db.run(
-        "insert into asks (owner, thread_id, message_id, question) values (?, ?, ?, ?)",
-        [owner, question.threadId, question.messageId, question.text],
+        "insert into asks (owner, thread_id, message_id, question, chat) values (?, ?, ?, ?, ?)",
+        [
+          owner,
+          question.chat.threadId,
+          question.messageId,
+          question.text,
+          JSON.stringify(question.chat),
+        ],
       );
       try {
-        const answer = await agent(question);
+        const answer = await agent(question, history);
         db.run("update asks set answer = ? where id = ?", [answer, id]);
         return answer;
       } catch (error) {

@@ -208,8 +208,7 @@
 
 /* Reach the pane edges while keeping content aligned with the message at rest.
    The start inset includes the avatar and gap as well as the pane padding. */
-.message-body > .markdown > .markdown-table,
-.message-files {
+.message-body > .markdown > .markdown-table {
   @apply -ms-15.5 -me-5 ps-15.5 pe-5;
 }
 
@@ -254,4 +253,23 @@
   --fade-top: var(--fade-end);
   --fade-bottom: var(--fade-start);
   --visible-bottom: calc(100% - var(--composer, 0px));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="thread-chat"][data-layout="side"] {
+    animation: thread-slide 320ms cubic-bezier(0.22, 0.85, 0.25, 1);
+  }
+  [data-slot="thread-chat"][data-layout="dock"] {
+    animation: thread-rise 250ms cubic-bezier(0.22, 0.85, 0.25, 1);
+  }
+}
+@keyframes thread-slide {
+  from {
+    translate: -100% 0;
+  }
+}
+@keyframes thread-rise {
+  from {
+    translate: 0 100%;
+  }
 }

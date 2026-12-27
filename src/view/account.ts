@@ -38,12 +38,13 @@ export type Account = MessageState &
     replyErrors: Record<string, { message: string; scheduledAt?: number } | undefined>;
     canSchedule: boolean;
     connectionError: string | null;
-    /** The user's private conversation with the agent about each message, keyed by message id. */
+    /** Private conversations keyed by post id or thread chat UUID. */
     asks: Record<string, readonly Ask[]>;
   };
 
 export const defaults: Settings = {
   theme: "dark",
+  notificationsMuted: false,
   sounds: true,
   debug: false,
   collapsed: [],

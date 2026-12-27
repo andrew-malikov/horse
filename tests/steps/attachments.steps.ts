@@ -157,6 +157,16 @@ Then(
     ]);
     expect(after!.y).toBe(before!.y);
     expect(after!.x).toBeGreaterThan(before!.x);
+    const pane = activePane(page);
+    const previous = pane.getByRole("button", { name: "Previous preview" });
+    const next = pane.getByRole("button", { name: "Next preview" });
+    await expect(previous).toBeHidden();
+    await next.click();
+    await expect(secondImage).toBeInViewport({ ratio: 0.99 });
+    await expect(next).toBeHidden();
+    await previous.click();
+    await expect(firstImage).toBeInViewport({ ratio: 0.99 });
+    await expect(previous).toBeHidden();
     await row.press("ArrowRight");
     await expect.poll(() => row.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   },

@@ -229,6 +229,22 @@ export function SettingsDialog({
             ) : section.id === "notifications" ? (
               <Card>
                 <Row
+                  id="notificationsMuted"
+                  title="Mute all notifications"
+                  description="Stop new message, mail and meeting notifications. Your existing history stays available."
+                >
+                  <Checkbox
+                    id="notificationsMuted"
+                    checked={settings.notificationsMuted}
+                    onCheckedChange={(checked) =>
+                      send({
+                        type: "preferences",
+                        preferences: { notificationsMuted: checked === true },
+                      })
+                    }
+                  />
+                </Row>
+                <Row
                   id="sounds"
                   title="Message sounds"
                   description="Each sender has a distinct chime for direct messages, mentions and followed replies."
@@ -238,7 +254,8 @@ export function SettingsDialog({
                   </Button>
                   <Checkbox
                     id="sounds"
-                    checked={settings.sounds}
+                    disabled={settings.notificationsMuted}
+                    checked={settings.sounds && !settings.notificationsMuted}
                     onCheckedChange={(checked) =>
                       send({ type: "preferences", preferences: { sounds: checked === true } })
                     }

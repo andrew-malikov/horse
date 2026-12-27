@@ -1,3 +1,5 @@
+import { PreviewStrip } from "../attachments/PreviewStrip";
+import { ThreadAgentButton } from "../agent/ThreadAgent";
 import { ThreadEditor } from "../composer/PreparedDraft";
 import type { LexicalEditor } from "lexical";
 import { ThreadSpace } from "@view/modules/spaces/ThreadSpace";
@@ -37,14 +39,6 @@ import { useFirstUnread } from "./useFirstUnread";
 import { BotPrompt } from "../bot/BotDialogs";
 import { padComposer, useHistoryScroller, useReadingPosition } from "./useHistoryScroller";
 
-function useExpandedMessages() {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const onExpand = useCallback((id: string, value: boolean) => {
-    setExpanded((current) => ({ ...current, [id]: value }));
-  }, []);
-  return { expanded, onExpand };
-}
-
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
 export function Conversation({
   id,
@@ -54,7 +48,15 @@ export function Conversation({
   active,
   wide,
   space,
+  threadEditor,
+  docked,
+  source,
+  onAskThread,
 }: {
+  threadEditor: React.RefObject<LexicalEditor | null>;
+  docked: boolean;
+  source?: string;
+  onAskThread: (id: string) => void;
   id: string;
   name: string;
   link: ChatDestination | null;
@@ -72,8 +74,6 @@ export function Conversation({
     () => (rootText === undefined ? undefined : (original ?? { text: rootText ?? "" })),
     [original, rootText],
   );
-  // Agent boxes the user opened or closed by hand; conversations themselves live in the machine.
-  const { expanded, onExpand } = useExpandedMessages();
   const [pane, setPane] = useState<HTMLElement | null>(null);
   const [thread, setThread] = useState<{
     conversationId: string;
@@ -81,7 +81,7 @@ export function Conversation({
     link: ChatDestination | null;
   } | null>(null);
   const { edit, onEdit, scroller } = useMessageEdit(id, messages);
-  const threadEditor = useRef<LexicalEditor | null>(null);
+
   const historyRef = useHistoryScroller(id, scroller, messages?.at(-1), root === undefined);
   const openRoot =
     thread?.conversationId === id &&
@@ -100,6 +100,10 @@ export function Conversation({
       pane
         ? {
             pane,
+            askThread: () => {
+              send({ type: "select", threadId: m.id, name, space });
+              onAskThread(m.id);
+            },
             open: openRoot === m.id,
             onOpen: (open) => {
               if (wide && open) send({ type: "select", threadId: m.id, name, space });
@@ -107,9 +111,26 @@ export function Conversation({
             },
           }
         : undefined,
-    [pane, openRoot, wide, send, name, id, link, space],
+    [pane, openRoot, wide, send, name, id, link, space, onAskThread],
   );
 
+  useEffect(() => {
+    if (
+      !source ||
+      link?.kind !== "thread" ||
+      link.messageId !== source ||
+      !messages?.some((m) => m.id === source)
+    )
+      return;
+    const node = scroller.current?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(source)}"]`,
+    );
+    if (node)
+      node.animate(
+        [{ backgroundColor: "var(--workspace-focus)" }, { backgroundColor: "transparent" }],
+        { duration: 1200 },
+      );
+  }, [source, link, messages, scroller]);
   return (
     <ThreadEditor value={root && !edit ? threadEditor : null}>
       <section
@@ -137,15 +158,13 @@ export function Conversation({
             channel={name}
             root={root}
             className="overflow-x-clip px-5 pt-1 pb-4"
-            expanded={expanded}
-            onExpand={onExpand}
             onEdit={onEdit}
             replies={root ? undefined : replies}
           />
         </div>
         {/* Outside the scroller: the mention menu closes when its caret sits in a scrolling box. */}
         <div
-          className={cn("absolute inset-x-0 bottom-0", openRoot && "invisible")}
+          className={cn("absolute inset-x-0 bottom-0", openRoot && "invisible", docked && "hidden")}
           inert={!!openRoot}
           aria-hidden={!!openRoot}
           ref={padComposer}
@@ -281,7 +300,12 @@ function ReplyComposer({
   );
 }
 
-type ReplyControls = { pane: HTMLElement; open: boolean; onOpen: (open: boolean) => void };
+type ReplyControls = {
+  askThread: () => void;
+  pane: HTMLElement;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+};
 type RootPreview = Pick<Message, "text" | "emojis" | "attachments">;
 
 function rootPreview(root: RootPreview) {
@@ -292,8 +316,6 @@ function rootPreview(root: RootPreview) {
 type MessageRowProps = {
   channel?: string;
   root?: RootPreview;
-  expanded: Record<string, boolean>;
-  onExpand: (id: string, value: boolean) => void;
   onEdit: (message: Message) => void;
   replies?: (message: Message) => ReplyControls | undefined;
 };
@@ -389,8 +411,6 @@ const MessageRow = memo(function MessageRow({
   grouped,
   channel,
   root,
-  expanded,
-  onExpand,
   onEdit,
   replies,
 }: MessageRowProps & { messages: Message | Message[]; imageOnly: boolean; grouped: boolean }) {
@@ -405,8 +425,6 @@ const MessageRow = memo(function MessageRow({
         grouped={grouped || index > 0}
         inImageRow={inImageRow}
         className={imageOnly ? undefined : spacing}
-        expanded={expanded[m.id]}
-        onExpand={(value) => onExpand(m.id, value)}
         onEdit={() => onEdit(m)}
         replies={replies?.(m)}
       />
@@ -425,16 +443,13 @@ const MessageRow = memo(function MessageRow({
     renderItem(posts[0]!, 0)
   ) : (
     <li key={posts[0]!.id} className={spacing}>
-      <ol
-        aria-label={inImageRow ? "Image previews" : undefined}
-        tabIndex={inImageRow ? 0 : undefined}
-        className={cn(
-          inImageRow && "scroll-fade-x -mx-5 flex items-start gap-2 overflow-x-auto pe-5 pb-1",
-          inImageRow && (grouped ? "ps-15.5" : "ps-5"),
-        )}
-      >
-        {posts.map(renderItem)}
-      </ol>
+      {inImageRow ? (
+        <PreviewStrip posts grouped={grouped}>
+          {posts.map(renderItem)}
+        </PreviewStrip>
+      ) : (
+        <ol>{posts.map(renderItem)}</ol>
+      )}
     </li>
   );
 });
@@ -496,6 +511,7 @@ function Replies({
   pane,
   open,
   onOpen,
+  askThread,
 }: ReplyControls & { item: MessageItemProps; count: number }) {
   const root = item.message;
   // The thread's messages, root post included, once loaded.
@@ -520,8 +536,6 @@ function Replies({
     if (open && thread && focused && !fetching && unread !== false)
       send({ type: "readThread", threadId: root.id });
   }, [open, thread, root.id, send, focused, fetching, unread]);
-  // Agent boxes the user opened or closed by hand, as in the conversation.
-  const { expanded, onExpand } = useExpandedMessages();
   const replies = thread?.filter((m) => m.id !== root.id) ?? [];
   function changeOpen(next: boolean) {
     if (next && !thread && !fetching) send({ type: "older", id: root.id });
@@ -546,7 +560,7 @@ function Replies({
                 event.isComposing ||
                 (event.target instanceof Element &&
                   event.target.closest(
-                    '[data-slot="edit-composer"], [data-slot="bot-prompt"], [data-slot="agent-panel"], [data-slot="reply-composer"]:has([role="listbox"])',
+                    '[data-slot="edit-composer"], [data-slot="bot-prompt"], [data-slot="reply-composer"]:has([role="listbox"])',
                   ))
               ) {
                 event.preventDefault();
@@ -560,6 +574,7 @@ function Replies({
           >
             <SheetHeader className="flex-row items-center justify-between px-5 py-2">
               <SheetTitle className="mr-auto">Thread</SheetTitle>
+              <ThreadAgentButton open={false} paired={false} onClick={askThread} />
               {details && <ThreadSpace threadId={root.id} place={details.place} />}
               <SheetClose asChild>
                 <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
@@ -574,13 +589,7 @@ function Replies({
             >
               <div className="shrink-0 overflow-x-clip px-5 py-4">
                 <ul aria-label="Original message">
-                  <MessageItem
-                    message={root}
-                    grouped={false}
-                    expanded={expanded[root.id]}
-                    onExpand={(value) => onExpand(root.id, value)}
-                    onEdit={() => onEdit(root)}
-                  />
+                  <MessageItem message={root} grouped={false} onEdit={() => onEdit(root)} />
                 </ul>
                 {earlier && (
                   // Styled like the toggle above, as it extends the same list.
@@ -616,8 +625,6 @@ function Replies({
                   editing={edit?.message.id}
                   label={`Replies to ${root.user}`}
                   className="mt-4"
-                  expanded={expanded}
-                  onExpand={onExpand}
                   onEdit={onEdit}
                 />
               </div>

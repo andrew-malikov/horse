@@ -24,6 +24,7 @@ const rpc = Electroview.defineRPC<HorseRPC>({
       contextMenuSelected: selectContextMenu,
       menuCommand: (command) => notify({ type: "menu", command }),
       pipVisible: (visible) => pipVisible?.(visible),
+      agentChunk: (chunk) => notify({ type: "agentChunk", ...chunk }),
       thread: (thread) => notify({ type: "thread", thread }),
       botDialog: (request) => notify({ type: "botDialog", request }),
       message: ({ threadId, message }) => notify({ type: "message", threadId, message }),
@@ -89,7 +90,8 @@ function syncAuthors() {
 const app = (
   <App
     backend={{
-      routingOptions: (model) => rpc.request.routingOptions(model),
+      routingOptions: (model, provider) => rpc.request.routingOptions({ model, provider }),
+      stopAgent: (id) => rpc.send.stopAgent(id),
       installAdapter: (provider) => rpc.request.installAdapter(provider),
       settings: () => rpc.request.settings(),
       setPreferences: (preferences) => rpc.request.setPreferences(preferences),

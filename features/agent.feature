@@ -1,39 +1,35 @@
-Feature: Ask the agent about a message
+Feature: Private thread chats
 
-  Scenario: Opening and closing the agent panel on a joined code block
-    Given a direct message has consecutive replies by the same author
-    When I set the window width to 900
+  Scenario: Private chats stay separate while the thread and its agent share a narrow window
+    Given the app is open
+    When I set the window width to 1420
+    And I ask about the whole thread
+    Then the thread and the private chat are side by side
+    When I start a second chat and write a private draft
+    And I set the window width to 780
+    Then my second private draft is docked under the thread
+    When I insert one action from the first chat
+    Then only that action is in the reply draft
+    And the thread still has 6 messages
+
+  Scenario: Ask about a thread from the channel reply sheet
+    Given the app is open
+    When I set the window width to 850
     And I show the "Channels" list
     And I open the channel "alice"
     And I click "2 replies"
-    Then the code in the message "deploy-fix" is labelled "text"
-    When I copy the code in the message "deploy-fix"
-    Then the clipboard has "deploy-fix"
-    When I hover over the thread reply box
-    Then the joined reply "deploy-fix" hides its message menu button
-    When I hover over the text "deploy-fix"
-    Then the joined reply "deploy-fix" shows its message menu button
-    When I open the agent panel from the message menu on "deploy-fix"
-    Then the agent input in "deploy-fix" has focus
-    When I click "Close agent panel"
-    Then focus returns to the message menu on "deploy-fix"
+    And I open thread chat from the reply sheet
+    Then the agent sees the deploy thread
 
-  Scenario: Asking the agent about a message answers below it, not in the thread
+  Scenario: A source takes me to the original message without losing my question
     Given the app is open
-    When I ask the agent "Is this fixed?" about the message "Nice, can you open a PR?"
-    Then the agent answers below that message
-    And the thread still has 6 messages
+    When I set the window width to 1280
+    And I ask about the whole thread
+    And I follow the first action source with a draft
+    Then I can read the build question alongside my private draft
 
-  Scenario: Following up keeps the conversation with the agent
-    Given the app is open
-    When I ask the agent "Is this fixed?" about the message "Nice, can you open a PR?"
-    And I follow up with "Who fixed it?"
-    Then the agent conversation shows "Is this fixed?" and "Who fixed it?"
-
-  Scenario: Collapsing and expanding the agent conversation
-    Given the app is open
-    When I ask the agent "Is this fixed?" about the message "Nice, can you open a PR?"
-    And I toggle the agent conversation
-    Then I do not see the agent conversation
-    When I toggle the agent conversation
-    Then the agent conversation shows "Is this fixed?"
+  Scenario: Changing the model in one private chat leaves the other chat alone
+    Given the agent can report its model and effort
+    When I set the window width to 1280
+    And I open two chats with different providers
+    Then the first chat still uses the original provider

@@ -1,5 +1,7 @@
 import { MessageSquare, Waves, AtSign } from "lucide-react";
-import { useState } from "react";
+import { ThreadAgent, ThreadAgentButton } from "../agent/ThreadAgent";
+import type { LexicalEditor } from "lexical";
+import { useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
 import { pageName, selectedThread } from "@view/inbox";
@@ -17,27 +19,52 @@ import { Pane, PaneStrip, type PanePosition } from "../PaneStrip";
 
 export function ConversationStrip({ deck, visible }: { deck: Deck; visible: boolean }) {
   const { panes, index } = deck;
+  const [agent, setAgent] = useState<string>();
   return (
     <ReadingPositions value={deck.layout.anchors}>
       <PaneStrip
         deck={deck}
         visible={visible}
+        companionId={agent}
         label="Conversations"
         besideChannel={panes[index]?.kind === "thread" && panes[index - 1]?.kind === "channel"}
         empty={
           <p className="text-muted-foreground m-auto text-sm">No conversations in this space.</p>
         }
       >
-        {(position) => <ChatPane deck={deck} position={position} />}
+        {(position) => (
+          <ChatPane deck={deck} position={position} agent={agent} setAgent={setAgent} />
+        )}
       </PaneStrip>
     </ReadingPositions>
   );
 }
 
-function ChatPane({ deck, position }: { deck: Deck; position: PanePosition }) {
+function ChatPane({
+  deck,
+  position,
+  agent,
+  setAgent,
+}: {
+  deck: Deck;
+  position: PanePosition;
+  agent?: string;
+  setAgent: (id?: string) => void;
+}) {
   const { index, wide } = position;
   const chat = deck.panes[index]!;
   const active = index === deck.index;
+  const { send } = AppActor.useActorRef();
+  const editor = useRef<LexicalEditor | null>(null);
+  const open = chat.kind === "thread" && agent === chat.id;
+  const [expanded, expand] = useState(false);
+  const [source, setSource] = useState<string>();
+  function close() {
+    setAgent(undefined);
+    expand(false);
+    setSource(undefined);
+  }
+
   const name = AppActor.useSelector((s) => pageName(s.context, chat)) ?? chat.name ?? chat.id;
   const details = AppActor.useSelector(({ context }) =>
     chat.kind === "thread" ? context.threadDetails[chat.id] : undefined,
@@ -68,6 +95,45 @@ function ChatPane({ deck, position }: { deck: Deck; position: PanePosition }) {
       deck={deck}
       position={position}
       ref={setPane}
+      expanded={open && expanded}
+      attachment={
+        chat.kind === "thread" && (
+          <ThreadAgentButton
+            open={open}
+            paired={position.paired}
+            onClick={() => {
+              if (open) close();
+              else {
+                expand(false);
+                setAgent(chat.id);
+              }
+            }}
+          />
+        )
+      }
+      companion={
+        open && (
+          <ThreadAgent
+            threadId={chat.id}
+            paired={position.paired}
+            expanded={expanded}
+            expand={expand}
+            close={close}
+            editor={editor}
+            onSource={(messageId) => {
+              expand(false);
+              setSource(messageId);
+              send({
+                type: "select",
+                threadId: chat.id,
+                space: deck.space,
+                name,
+                link: { kind: "thread", id: chat.id, name, messageId },
+              });
+            }}
+          />
+        )
+      }
       title={title}
       preview={preview}
       icon={chat.kind === "thread" ? MessageSquare : channel?.direct ? AtSign : Waves}
@@ -91,6 +157,10 @@ function ChatPane({ deck, position }: { deck: Deck; position: PanePosition }) {
       )}
       <Conversation
         id={chat.id}
+        threadEditor={editor}
+        docked={open && !position.paired}
+        source={open ? source : undefined}
+        onAskThread={setAgent}
         name={name}
         link={chat.link ?? null}
         rootText={rootText}

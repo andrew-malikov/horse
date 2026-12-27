@@ -67,7 +67,10 @@ export type PipRPC = {
 export type HorseRPC = {
   bun: {
     requests: {
-      routingOptions: { params: string; response: RoutingOptions };
+      routingOptions: {
+        params: { model: string; provider?: "codex" | "claude" };
+        response: RoutingOptions;
+      };
       installAdapter: { params: "codex" | "claude"; response: void };
       settings: { params: void; response: Settings };
       setPreferences: { params: Partial<Preferences>; response: void };
@@ -135,7 +138,7 @@ export type HorseRPC = {
       searchValues: { params: SearchValueQuery; response: SearchSuggestion[] };
       openSearchResult: { params: SearchTarget; response: ChatDestination };
       retryQuote: { params: string; response: Quote };
-      /** The user's saved agent conversations, keyed by message id. */
+      /** The user's saved agent conversations, keyed by post id or thread chat UUID. */
       asks: { params: void; response: Record<string, Ask[]> };
       scheduled: { params: void; response: ScheduledList };
       changeSchedule: { params: ScheduleChange; response: void };
@@ -163,6 +166,7 @@ export type HorseRPC = {
       mention: { params: { handle: string }; response: MentionTarget };
     };
     messages: {
+      stopAgent: string;
       activateWindow: undefined;
       startWindowDrag: undefined;
       meetingPip: boolean;
@@ -174,6 +178,7 @@ export type HorseRPC = {
     requests: { leaveMeetings: { params: void; response: void } };
     messages: {
       /** A thread changed or appeared on the server. */
+      agentChunk: { id: string; text: string };
       thread: Thread;
       /** A post arrived in a thread. */
       botDialog: BotDialog;

@@ -1,5 +1,25 @@
 Feature: Notification center
 
+  Scenario: Muting all notifications preserves the sound choice
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And I click "Notifications"
+    And I click "Mute notification sounds"
+    And I click "Mute all notifications"
+    And I reload the app
+    And I open the thread "Anyone looked at why"
+    And Dave mentions me in the design thread
+    And I click "Notifications, muted"
+    Then the notification center is empty
+    When I click "Unmute all notifications"
+    And I press Escape
+    And Dave mentions me in the design thread
+    And I click "Notifications, new activity"
+    Then Dave's notification shows the emoji
+    When I click "Unmute notification sounds"
+    And I press Escape
+    Then the notification bell has no new activity
+
   Scenario: Follow a mention to its message
     Given the app is open
     When I open the thread "Anyone looked at why"

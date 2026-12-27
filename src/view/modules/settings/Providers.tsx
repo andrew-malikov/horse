@@ -1,8 +1,10 @@
+import { Check, ChevronRight, CircleCheck, CircleAlert, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
+import { CopyButton } from "../messages/CopyButton";
 import { Row } from "./Row";
 
 const providers = {
@@ -18,17 +20,29 @@ const providers = {
   },
 };
 
+function Command({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="bg-muted/60 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1 pl-2.5">
+      <code className="min-w-0 flex-1 select-text wrap-anywhere text-xs text-foreground">
+        {value}
+      </code>
+      <CopyButton key={value} size="icon-xs" value={value} label={label} />
+    </div>
+  );
+}
+
 export function Providers({ backend }: { backend: Pick<Backend, "settings" | "installAdapter"> }) {
   const settings = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
   const selected = settings.aiProvider ?? "codex";
   const [provider, select] = useState(selected);
-  const installed = settings.adapters;
-  const [busy, setBusy] = useState(false);
+  const installed = settings.adapters?.[provider];
+  const [progress, setProgress] = useState("");
+  const busy = !!progress;
   const [error, setError] = useState("");
   const { name, adapter, login } = providers[provider];
   const check = async (install = false) => {
-    setBusy(true);
+    setProgress(install ? (installed ? "Updating…" : "Installing…") : "Checking…");
     setError("");
     try {
       if (install) await backend.installAdapter?.(provider);
@@ -36,7 +50,7 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(false);
+      setProgress("");
     }
   };
   useEffect(() => {
@@ -47,7 +61,7 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
   }, [backend, send]);
   return (
     <div className="text-sm">
-      <div className="flex flex-wrap items-center gap-2 border-b pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex gap-1 rounded-lg bg-muted p-1">
           {(["codex", "claude"] as const).map((id) => (
             <Button
@@ -68,11 +82,12 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
           ))}
         </div>
         {selected === provider ? (
-          <span className="ml-auto text-xs text-muted-foreground">Used for routing</span>
+          <span className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+            <Check className="size-3.5" /> Used for routing
+          </span>
         ) : (
           <Button
             size="sm"
-            className="ml-auto"
             variant="outline"
             onClick={() => send({ type: "preferences", preferences: { aiProvider: provider } })}
           >
@@ -80,91 +95,123 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
           </Button>
         )}
       </div>
-      <div className="space-y-3 border-b py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+      <section className="mt-4 divide-y divide-border/60 rounded-xl border">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="space-y-1">
             <h3 className="font-medium">{adapter}</h3>
-            <p role="status" className="mt-1 text-xs text-muted-foreground">
-              {busy
-                ? "Working…"
-                : installed
-                  ? installed[provider]
-                    ? "Installed"
-                    : "Missing"
-                  : "Status unknown"}
+            <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              {busy ? (
+                progress
+              ) : installed === undefined ? (
+                "Status unknown"
+              ) : installed ? (
+                <>
+                  <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                  Installed
+                </>
+              ) : (
+                <>
+                  <CircleAlert className="size-3.5 text-amber-600 dark:text-amber-400" />
+                  Not installed
+                </>
+              )}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void check()}>
-              Check again
+          <div className="flex items-center gap-2">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className="text-muted-foreground"
+              aria-label="Check again"
+              title="Check again"
+              disabled={busy}
+              onClick={() => void check()}
+            >
+              <RefreshCw className={busy ? "motion-safe:animate-spin" : undefined} />
             </Button>
             {backend.installAdapter && (
-              <Button size="sm" disabled={busy} onClick={() => void check(true)}>
-                {installed?.[provider] ? "Update" : "Install"} adapter
+              <Button
+                size="sm"
+                variant={installed ? "outline" : "default"}
+                disabled={busy}
+                onClick={() => void check(true)}
+              >
+                {installed ? "Update" : "Install"} adapter
               </Button>
             )}
           </div>
+          {error && (
+            <p className="w-full break-words text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          )}
         </div>
-        {error && (
-          <p className="break-words text-xs text-destructive" role="alert">
-            {error}
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">
+        <div className="space-y-2 px-4 py-3">
+          <h3 className="font-medium">Sign in to {name}</h3>
           {provider === "codex" && (settings.codexHome?.trim() || settings.codexPath?.trim()) ? (
-            "Sign in from Terminal using the same Codex binary and CODEX_HOME as Horse."
+            <p className="text-xs text-muted-foreground">
+              Sign in from Terminal using the binary and CODEX_HOME configured below.
+            </p>
           ) : (
             <>
-              Sign in to {name} in Terminal with{" "}
-              <code className="select-text whitespace-nowrap text-foreground">{login}</code>.
+              <p className="text-xs text-muted-foreground">Run this command in Terminal.</p>
+              <Command value={login} label="Copy sign-in command" />
             </>
           )}
-        </p>
-        <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer hover:text-foreground">Installation details</summary>
-          <p className="mt-2">
-            {backend.installAdapter && "Horse installs globally with Bun. "}To install manually, run
-          </p>
-          <code className="mt-2 block select-text break-all rounded-md bg-muted p-2 text-foreground">
-            npm install -g @agentclientprotocol/{adapter}
-          </code>
+        </div>
+        <details key={provider} className="group px-4 py-3 text-xs text-muted-foreground">
+          <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-foreground">
+            <ChevronRight className="size-3.5 group-open:rotate-90" />
+            Manual installation
+          </summary>
+          <div className="mt-2 space-y-2">
+            {backend.installAdapter && (
+              <p>Horse uses Bun. To install with npm instead, run this in Terminal.</p>
+            )}
+            <Command
+              value={"npm install -g @agentclientprotocol/" + adapter}
+              label="Copy installation command"
+            />
+          </div>
         </details>
-      </div>
+      </section>
       {provider === "codex" && (
-        <section className="mt-2 divide-y divide-border/60">
-          <h3 className="pb-2 text-base font-semibold">Runtime</h3>
-          <Row
-            id="codex-path"
-            title="Binary path"
-            description="Override the Codex executable bundled with the adapter."
-          >
-            <Input
+        <section className="mt-6">
+          <h3 className="mb-2 font-medium">Codex runtime</h3>
+          <div className="divide-y divide-border/60 rounded-xl border px-4">
+            <Row
               id="codex-path"
-              className="h-8 w-full @lg:w-60"
-              spellCheck={false}
-              placeholder="Adapter default"
-              value={settings.codexPath ?? ""}
-              onChange={(e) =>
-                send({ type: "preferences", preferences: { codexPath: e.target.value } })
-              }
-            />
-          </Row>
-          <Row
-            id="codex-home"
-            title="CODEX_HOME path"
-            description="Directory for Codex configuration and sign-in data."
-          >
-            <Input
+              title="Binary path"
+              description="Leave blank to use the bundled executable."
+            >
+              <Input
+                id="codex-path"
+                className="h-8 w-full font-mono text-xs md:text-xs @lg:w-60"
+                spellCheck={false}
+                placeholder="Adapter default"
+                value={settings.codexPath ?? ""}
+                onChange={(e) =>
+                  send({ type: "preferences", preferences: { codexPath: e.target.value } })
+                }
+              />
+            </Row>
+            <Row
               id="codex-home"
-              className="h-8 w-full @lg:w-60"
-              spellCheck={false}
-              placeholder="~/.codex"
-              value={settings.codexHome ?? ""}
-              onChange={(e) =>
-                send({ type: "preferences", preferences: { codexHome: e.target.value } })
-              }
-            />
-          </Row>
+              title="CODEX_HOME"
+              description="Where Codex stores settings and sign-in data."
+            >
+              <Input
+                id="codex-home"
+                className="h-8 w-full font-mono text-xs md:text-xs @lg:w-60"
+                spellCheck={false}
+                placeholder="~/.codex"
+                value={settings.codexHome ?? ""}
+                onChange={(e) =>
+                  send({ type: "preferences", preferences: { codexHome: e.target.value } })
+                }
+              />
+            </Row>
+          </div>
         </section>
       )}
     </div>

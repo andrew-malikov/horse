@@ -3,7 +3,6 @@ import { ThreadEditor, $prependLink } from "../composer/PreparedDraft";
 import type { FileDownload, Message, PostAction } from "@domain/thread";
 import {
   Bookmark,
-  Bot,
   Copy,
   Download,
   Ellipsis,
@@ -113,20 +112,14 @@ export function MessageActions({
   onEdit,
   onReply,
   joined,
-  agent,
   contextMenu,
 }: {
   message: Message;
   action: Action;
   onEdit: () => void;
   onReply?: () => void;
-  joined?: RefObject<HTMLButtonElement | null>;
+  joined?: boolean;
   contextMenu: RefObject<MenuEntry[]>;
-  agent: {
-    agentOpen: boolean;
-    agentCount: number;
-    onToggleAgent?: () => void;
-  };
 }) {
   const { ids, pending, change } = useSavedPosts();
   const saved = ids?.has(message.id);
@@ -137,8 +130,7 @@ export function MessageActions({
   const [copyFailed, setCopyFailed] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reacting, setReacting] = useState(false);
-  const editMenu = useRef<HTMLButtonElement>(null);
-  const menu = joined ?? editMenu;
+  const menu = useRef<HTMLButtonElement>(null);
   const movingFocus = useRef(false);
 
   const { link, replyWithLink } = useMessageLink(message);
@@ -157,17 +149,6 @@ export function MessageActions({
     disabled: action.pending,
     run: () => setReacting(true),
   });
-  if (agent.onToggleAgent)
-    primary.push({
-      label: agent.agentOpen
-        ? "Close agent panel"
-        : agent.agentCount > 0
-          ? `Open agent conversation (${agent.agentCount})`
-          : "Ask the agent",
-      icon: Bot,
-      moveFocus: !agent.agentOpen,
-      run: agent.onToggleAgent,
-    });
   const common: MessageAction[] = [];
   const failed = () => setCopyFailed(true);
   if (link) common.push({ ...copyItem("Copy message link", link, failed), icon: Link2 });
@@ -248,11 +229,7 @@ export function MessageActions({
                 ref={menu}
                 variant="ghost"
                 size="icon-xs"
-                className={
-                  reacting || (joined && (agent.agentOpen || agent.agentCount))
-                    ? undefined
-                    : actionButton
-                }
+                className={reacting ? undefined : actionButton}
                 aria-label="Message actions"
                 disabled={!joined && action.pending}
               >

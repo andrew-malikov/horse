@@ -1,8 +1,9 @@
+import { ChatDrafts, type Tabs } from "./agent/chats";
 import { useSelection } from "@view/lib/useSelection";
 
 import { Sidebar as SidebarRoot, useSidebar, SidebarContent } from "@view/components/ui/sidebar";
 import { Archive, CalendarDays, MessageSquare, Mail, Video, Timer, Sparkles } from "lucide-react";
-import { useLayoutEffect, useRef, useEffect, useEffectEvent } from "react";
+import { useState, useLayoutEffect, useRef, useEffect, useEffectEvent } from "react";
 
 import { hasProvider, isChatZone, settleInterval } from "@domain/settings";
 
@@ -127,6 +128,7 @@ export function ChatWorkspace({
   visible: boolean;
 }) {
   const deck = useDeck(current);
+  const [chats] = useState(() => new Map<string, Tabs>());
   const { space, tabs } = deck;
   const { send } = AppActor.useActorRef();
   const needsChannels = AppActor.useSelector((s) => !!s.context.me && !s.context.channels);
@@ -231,6 +233,25 @@ export function ChatWorkspace({
           })}
         </div>
         <NewSpace />
+        {available && (
+          <Button
+            variant="workspace"
+            size="icon-sm"
+            aria-label="AI routing"
+            aria-pressed={aiRouting}
+            disabled={!connected}
+            title={
+              aiRouting
+                ? running || waiting
+                  ? `Routing · ${waiting} waiting · Click to disable`
+                  : "Disable AI routing"
+                : "Enable AI routing · Configure in Settings → Providers"
+            }
+            onClick={() => send({ type: "preferences", preferences: { aiRouting: !aiRouting } })}
+          >
+            <Sparkles className={running ? "motion-safe:animate-pulse" : undefined} />
+          </Button>
+        )}
         <SpaceRules
           routingOptions={backend.routingOptions}
           spaceRules={backend.spaceRules}
@@ -254,28 +275,6 @@ export function ChatWorkspace({
               move={move}
               toggleItem={toggleItem}
             >
-              {available && (
-                <Button
-                  variant="workspace"
-                  size="icon-sm"
-                  aria-label="AI routing"
-                  aria-pressed={aiRouting}
-                  disabled={!connected}
-                  title={
-                    aiRouting
-                      ? running || waiting
-                        ? `Routing · ${waiting} waiting · Click to disable`
-                        : "Disable AI routing"
-                      : "Enable AI routing · Configure in Settings → Providers"
-                  }
-                  onClick={() =>
-                    send({ type: "preferences", preferences: { aiRouting: !aiRouting } })
-                  }
-                >
-                  <Sparkles className={running ? "motion-safe:animate-pulse" : undefined} />
-                </Button>
-              )}
-
               <Button
                 variant="workspace"
                 size="icon-sm"
@@ -304,11 +303,13 @@ export function ChatWorkspace({
           )}
           {visible && <CalendarMeetings chat />}
         </aside>
-        <ConversationStrip
-          key={JSON.stringify([space, !isChannelSpace(space) && settled])}
-          deck={deck}
-          visible={visible}
-        />
+        <ChatDrafts value={chats}>
+          <ConversationStrip
+            key={JSON.stringify([space, !isChannelSpace(space) && settled])}
+            deck={deck}
+            visible={visible}
+          />
+        </ChatDrafts>
       </div>
     </div>
   );

@@ -76,7 +76,7 @@ type ReplyEvent = { type: "reply"; threadId?: string; onSent?: () => void } & Om
   "threadId"
 >;
 
-// Child id per message, so concurrent asks route their results back by id.
+// Child id per chat, so concurrent asks route their results back by id.
 const askPrefix = "ask.";
 // Child id per thread whose messages are loading.
 const messagesPrefix = "messages.";
@@ -154,7 +154,7 @@ const appSetup = setup({
       | { type: "historyClosed"; id: string }
       | MessageRequest
       | ReplyEvent
-      | { type: "ask"; messageId: string; text: string }
+      | ({ type: "ask" } & Question)
       | { type: "adapters"; adapters: Settings["adapters"] }
       | { type: "preferences"; preferences: Partial<Preferences> }
       | { type: "connect"; connection: Connection }
@@ -924,6 +924,7 @@ export const appMachine = appSetup.createMachine({
       actions: [assign({ notificationsUnread: false }), "saveNotifications"],
     },
     mailReceived: {
+      guard: ({ context }) => !context.settings.notificationsMuted,
       actions: enqueueActions(({ context, event, enqueue }) => {
         const notices = event.notices.reduceRight(
           (items, item) => addNotice(items, item),
@@ -935,6 +936,7 @@ export const appMachine = appSetup.createMachine({
       }),
     },
     meetingScheduled: {
+      guard: ({ context }) => !context.settings.notificationsMuted,
       actions: enqueueActions(({ context, event, enqueue }) => {
         const notices = addNotice(context.notices, {
           kind: "meeting",
@@ -947,7 +949,7 @@ export const appMachine = appSetup.createMachine({
       }),
     },
     notification: {
-      guard: ({ context }) => !!context.me,
+      guard: ({ context }) => !!context.me && !context.settings.notificationsMuted,
       actions: enqueueActions(({ context, event: { notification }, enqueue }) => {
         const { settings, me, focused, page, notices } = context;
         const next = addNotice(notices, notification);
@@ -1027,6 +1029,17 @@ export const appMachine = appSetup.createMachine({
     "xstate.error.actor.preferences.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
+    agentChunk: {
+      actions: assign({
+        asks: ({ context, event }) => {
+          const last = context.asks[event.id]?.at(-1);
+          if (!last || !isPending(context.asks[event.id])) return context.asks;
+          return settle(context.asks, askPrefix + event.id, {
+            partial: (last.partial ?? "") + event.text,
+          });
+        },
+      }),
+    },
     ask: {
       guard: ({ context, event }) =>
         context.page !== null &&
@@ -1035,17 +1048,16 @@ export const appMachine = appSetup.createMachine({
         !isPending(context.asks[event.messageId]),
       actions: enqueueActions(({ context, event, enqueue }) => {
         const text = event.text.trim();
-        const conversation = [...(context.asks[event.messageId] ?? []), { question: text }];
+        const conversation = [
+          ...(context.asks[event.messageId] ?? []),
+          { question: text, chat: event.chat },
+        ];
         enqueue.assign({
           asks: { ...context.asks, [event.messageId]: conversation },
         });
         enqueue.spawnChild("ask", {
           id: askPrefix + event.messageId,
-          input: {
-            threadId: context.page!.id,
-            messageId: event.messageId,
-            text,
-          },
+          input: { chat: event.chat, messageId: event.messageId, text },
         });
       }),
     },
@@ -1256,6 +1268,9 @@ function settle(
   if (!conversation || !last) return asks;
   return {
     ...asks,
-    [messageId]: [...conversation.slice(0, -1), { ...last, ...result }],
+    [messageId]: [
+      ...conversation.slice(0, -1),
+      { question: last.question, chat: last.chat, ...result },
+    ],
   };
 }
