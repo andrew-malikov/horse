@@ -98,6 +98,7 @@ function ChatPane({
     <Pane
       deck={deck}
       position={position}
+      className={active && wide ? "selected-conversation" : undefined}
       ref={setPane}
       expanded={open && expanded}
       attachment={

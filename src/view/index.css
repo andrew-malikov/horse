@@ -29,6 +29,7 @@
   --workspace-selected: var(--card);
   --agent-surface: var(--card);
   --workspace-focus: oklch(0.55 0.18 255);
+  --selected-conversation: color-mix(in srgb, var(--foreground) 4%, var(--card));
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
@@ -176,6 +177,13 @@
 
 @utility workspace-pane {
   @apply bg-card overflow-clip rounded-xl;
+}
+
+@utility selected-conversation {
+  --card: var(--selected-conversation);
+  --muted: color-mix(in srgb, var(--foreground) 6%, var(--card));
+  --secondary: var(--muted);
+  --accent: var(--muted);
 }
 
 @utility composer-surface {

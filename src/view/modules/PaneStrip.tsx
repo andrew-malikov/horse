@@ -181,6 +181,7 @@ const paneDrag = "application/x-horse-pane";
 export function Pane({
   deck,
   position: { index, slot, paired, size },
+  className,
   companion,
   attachment,
   expanded,
@@ -195,6 +196,7 @@ export function Pane({
 }: {
   deck: PaneDeck;
   position: PanePosition;
+  className?: string;
   companion?: ReactNode;
   attachment?: ReactNode;
   expanded?: boolean;
@@ -228,6 +230,7 @@ export function Pane({
       data-active={active}
       className={cn(
         "workspace-pane absolute inset-y-0 flex min-w-0 flex-col",
+        className,
         paired &&
           "grid grid-cols-2 grid-rows-[auto_minmax(0,1fr)] [&>section]:z-10 [&>section]:bg-card",
         expanded && "[&>section]:invisible",
