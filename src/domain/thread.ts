@@ -1,3 +1,4 @@
+import type { ModelChoice } from "./settings";
 import type { AgentVisual, AgentWork } from "./agent";
 import type { MessageFile } from "./file";
 import type { Meeting } from "./meeting";
@@ -133,12 +134,7 @@ export type ChatDestination = { id: string; name: string } & (
   | { kind: "thread"; messageId: string }
 );
 
-export type ThreadChat = {
-  readonly threadId: string;
-  readonly provider: "codex" | "claude";
-  readonly model: string;
-  readonly effort: string;
-};
+export type ThreadChat = ModelChoice & { readonly threadId: string };
 
 /** A private question. messageId is the private chat UUID. */
 export type Question = {
@@ -295,6 +291,7 @@ export type ThreadDetails = {
 
 /** One question to the agent and its result; pending until answered or failed. */
 export type Ask = {
+  readonly title?: string;
   readonly chat?: ThreadChat;
   readonly work?: AgentWork;
   readonly visuals?: readonly AgentVisual[];

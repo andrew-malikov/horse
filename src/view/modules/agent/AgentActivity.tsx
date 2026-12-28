@@ -35,8 +35,7 @@ export function AgentActivity({
   send?: (text: string) => void;
 }) {
   const live = work.finishedAt === undefined;
-  const { activity, answer } = live ? splitReply(work.steps) : { activity: work.steps, answer: "" };
-  const partial = answer.split(/^```(?:openui|artifact)/m, 1)[0];
+  const activity = live ? splitReply(work.steps).activity : work.steps;
   return (
     <>
       {activity.length ? (
@@ -94,7 +93,6 @@ export function AgentActivity({
           step.kind === "tool" &&
           step.app && <AgentApp key={step.app} id={step.app} chatId={chatId} send={send} />,
       )}
-      {partial && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{partial}</p>}
     </>
   );
 }

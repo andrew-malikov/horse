@@ -165,6 +165,49 @@ async function readText(src: string, signal: AbortSignal) {
   return text + decoder.decode();
 }
 
+function ExpandedImage({
+  src,
+  originalSrc,
+  name,
+  dimensions,
+  kind,
+}: Pick<MessageFile, "src" | "originalSrc" | "name" | "dimensions" | "kind">) {
+  const [ready, setReady] = useState(false);
+  const pending = !!originalSrc && originalSrc !== src && !ready;
+  const className = "max-h-[calc(100vh-6rem)] max-w-full rounded-md object-contain";
+  return (
+    <>
+      {pending && (
+        <img
+          src={src}
+          alt={name}
+          className={className}
+          style={
+            dimensions && {
+              width: `min(${dimensions.width}px, (100vh - 6rem) * ${dimensions.width / dimensions.height})`,
+              aspectRatio: `${dimensions.width} / ${dimensions.height}`,
+            }
+          }
+        />
+      )}
+      <img
+        src={originalSrc ?? src}
+        alt={name}
+        hidden={pending}
+        onLoad={(event) => {
+          if (pending)
+            void event.currentTarget.decode().then(
+              () => setReady(true),
+              () => {},
+            );
+        }}
+        className={className}
+        style={kind === "gif" ? { width: "90vw" } : undefined}
+      />
+    </>
+  );
+}
+
 function Preview({
   trigger,
   src,
@@ -258,11 +301,13 @@ function Preview({
             className="max-h-[calc(100vh-6rem)] w-[95vw] rounded-md bg-black"
           />
         ) : (
-          <img
-            src={originalSrc ?? src}
-            alt={name}
-            className="max-h-[calc(100vh-6rem)] max-w-full rounded-md object-contain"
-            style={kind === "gif" ? { width: "90vw" } : undefined}
+          <ExpandedImage
+            key={originalSrc}
+            src={src}
+            originalSrc={originalSrc}
+            name={name}
+            dimensions={dimensions}
+            kind={kind}
           />
         )}
         {kind !== "text" && kind !== "video" && (

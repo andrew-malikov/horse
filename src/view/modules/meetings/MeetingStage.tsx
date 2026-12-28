@@ -414,7 +414,7 @@ function MeetingAvatar({ name, src }: { name: string; src?: string }) {
             // Cross-origin images can be displayed but may block pixel reads.
           }
         }}
-        className="aspect-square h-auto w-1/5 max-w-28 rounded-full bg-black/30 text-xl text-white [&_span]:text-white!"
+        className="aspect-square h-auto w-1/5 max-w-28 bg-black/30 text-xl text-white [&_span]:text-white!"
       />
     </span>
   );
@@ -587,7 +587,7 @@ function MeetingOptions({
 }
 
 function ParticipantAvatar({ name, handle, src }: { name: string; handle?: string; src?: string }) {
-  const avatar = <Avatar name={name} src={src} className="size-5 rounded-full text-xs" />;
+  const avatar = <Avatar name={name} src={src} className="size-5 text-xs" />;
   return handle ? (
     <QuickLook handle={handle}>
       <button type="button" aria-label={`Show user card for ${name}`}>

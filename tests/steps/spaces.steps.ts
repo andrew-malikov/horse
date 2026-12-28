@@ -256,27 +256,28 @@ Then(
 When(
   "I select the routing model {string} for {string}",
   async ({ page }, model: string, provider: string) => {
-    const dialog = page.getByRole("dialog", { name: "Settings / Providers" });
-    await dialog.getByRole("button", { name: new RegExp("^" + provider) }).click();
-    const use = dialog.getByRole("button", { name: "Use for routing" });
-    if (await use.isVisible()) await use.click();
+    const dialog = page.getByRole("dialog", { name: "Settings / Models" });
+    const picker = dialog
+      .getByRole("region", { name: "AI routing" })
+      .getByRole("button", { name: "Provider and model" });
+    await picker.click();
+    await page.getByRole("menuitem", { name: provider, exact: true }).click();
+    await picker.click();
+    await page.getByRole("menuitem", { name: model }).click();
     await dialog.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "Space rules" }).click();
-    await page.getByLabel("Model").selectOption(model);
-    await page.getByRole("button", { name: "Save rules" }).click();
   },
 );
 
 Then(
   "the routing model is {string} for {string}",
   async ({ page }, model: string, provider: string) => {
-    const dialog = page.getByRole("dialog", { name: "Settings / Providers" });
-    await expect(dialog.getByRole("button", { name: new RegExp("^" + provider) })).toContainText(
-      "Used for routing",
+    const dialog = page.getByRole("dialog", { name: "Settings / Models" });
+    const routing = dialog.getByRole("region", { name: "AI routing" });
+    await expect(routing.getByRole("button", { name: "Provider and model" })).toHaveAttribute(
+      "title",
+      provider + " · " + model,
     );
     await dialog.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "Space rules" }).click();
-    await expect(page.getByLabel("Model")).toHaveValue(model);
   },
 );
 

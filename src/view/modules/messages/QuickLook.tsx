@@ -229,11 +229,7 @@ function GroupCard({ group }: { group: Extract<MentionTarget, { handle: string }
                       title={name + " @" + username}
                       type="button"
                     >
-                      <Avatar
-                        name={name}
-                        src={avatar}
-                        className="mr-1 size-5 rounded-full text-[9px]"
-                      />
+                      <Avatar name={name} src={avatar} className="mr-1 size-5 text-[9px]" />
                       <span className="truncate">{name}</span>{" "}
                       <span className="text-muted-foreground truncate text-xs">@{username}</span>
                     </button>

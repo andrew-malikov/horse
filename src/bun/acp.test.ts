@@ -436,6 +436,7 @@ it("shares the chat tools across prompts while images and HTML belong to just on
   const mcp = new Client({ name: "local", version: "1" });
   const visual = { title: "First", html: "<p>first</p>", height: 200 };
   const render = () => mcp.callTool({ name: "html_render", arguments: visual });
+  const readThread = () => mcp.callTool({ name: "read_thread", arguments: {} });
   const view = (imageId = "photo") =>
     mcp.callTool({ name: "view_attachment", arguments: { imageId } });
   const downloading = Promise.withResolvers<void>();
@@ -458,7 +459,13 @@ it("shares the chat tools across prompts while images and HTML belong to just on
     })
     .onRequest("session/prompt", async ({ client }) => {
       turns++;
-      if (turns === 1) expect((await render()).isError).toBeFalsy();
+      if (turns === 1) {
+        expect((await render()).isError).toBeFalsy();
+        expect((await mcp.callTool({ name: "panel_syntax", arguments: {} })).isError).toBeFalsy();
+      }
+      expect((await readThread()).content).toEqual([
+        { type: "text", text: expect.stringContaining(turns === 1 ? "original" : "current") },
+      ]);
       expect(Boolean((await view()).isError)).toBe(turns !== 2);
       if (turns === 2) {
         late = view("slow");
@@ -479,7 +486,13 @@ it("shares the chat tools across prompts while images and HTML belong to just on
     });
   const chats = createChatSessions({ ...hooks, launch: () => ({ target: fixture, close() {} }) });
   try {
-    const first = await chats.answer(chat, config, input("publish"), run());
+    const first = await chats.answer(
+      chat,
+      config,
+      { ...input("publish"), snapshot: "original" },
+      run(),
+    );
+    expect((await readThread()).isError).toBe(true);
     expect(first.visuals).toEqual([visual]);
     expect((await render()).isError).toBe(true);
     const second = await chats.answer(chat, config, input("inspect"), {

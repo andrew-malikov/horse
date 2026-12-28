@@ -34,9 +34,7 @@ function CalendarAvatar({ person, small }: { person: CalendarPerson; small?: boo
     <Avatar
       name={person.name}
       src={profile?.avatar}
-      className={
-        small ? "mt-0.5 size-4 rounded-full text-[8px]" : "size-6 rounded-full text-[10px]"
-      }
+      className={small ? "mt-0.5 size-4 text-[8px]" : "size-6 text-[10px]"}
     />
   );
 }

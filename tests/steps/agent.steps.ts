@@ -302,3 +302,86 @@ Then(
     );
   },
 );
+
+When("the agent pauses halfway through a comparison", async ({ page }) => {
+  const finish = Promise.withResolvers<void>();
+  const table =
+    "**Comparison**\n\n| Criteria | First | Second |\n| --- | --- | --- |\n| Explicit rules | Yes | No |";
+  const chat = page.getByRole("complementary", { name: "Private thread chat" });
+  await open(page, {
+    ...mockBackend(),
+    ask: async ({ messageId }) => {
+      await page.evaluate(
+        ({ id, text }) => {
+          for (const chunk of [text.slice(0, 23), text.slice(23)]) {
+            window.dispatchEvent(
+              new CustomEvent("horse:update", {
+                detail: { type: "agentChunk", id, step: { kind: "message", text: chunk } },
+              }),
+            );
+          }
+        },
+        { id: messageId, text: table },
+      );
+      await finish.promise;
+      await page.evaluate((id) => {
+        window.dispatchEvent(
+          new CustomEvent("horse:update", {
+            detail: { type: "chatTitle", id, title: "Compare business rules" },
+          }),
+        );
+      }, messageId);
+      return { answer: table + "\n| Coverage | Full | Partial |" };
+    },
+  });
+  await activePane(page).getByRole("button", { name: "Ask about this thread" }).click();
+  const question = chat.getByRole("textbox", { name: "Private question" });
+  await question.fill("Which change expresses the domain more clearly?");
+  await question.press("Enter");
+  try {
+    await expect(chat.getByRole("cell", { name: "No", exact: true })).toBeVisible();
+    await expect(chat.getByRole("button", { name: "Insert into reply" })).toBeHidden();
+  } finally {
+    finish.resolve();
+  }
+});
+
+Then("the completed comparison is ready to share", async ({ page }) => {
+  const chat = page.getByRole("complementary", { name: "Private thread chat" });
+  await expect(chat.getByRole("cell", { name: "Coverage" })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Compare business rules" })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Insert into reply" })).toBeEnabled();
+});
+
+When("I choose Claude for private chat titles", async ({ page }) => {
+  await page.getByRole("combobox", { name: "Title generation" }).click();
+  await page.getByRole("option", { name: "Custom model" }).click();
+  const picker = page
+    .getByRole("region", { name: "Chat titles" })
+    .getByRole("button", { name: "Provider and model" });
+  await picker.click();
+  await page.getByRole("menuitem", { name: "Claude" }).click();
+  await picker.click();
+  await page.getByRole("menuitem", { name: "Sonnet" }).click();
+  await expect(picker).toContainText("Sonnet");
+});
+When("I check and disable Claude", async ({ page }) => {
+  const dialog = page.getByRole("dialog", { name: "Settings / Models" });
+  await dialog.getByRole("button", { name: "Manage providers" }).click();
+  await page.getByRole("button", { name: "Claude", exact: true }).click();
+  await page.getByRole("button", { name: "Check connection" }).click();
+  await expect(page.getByText("Session connected")).toBeVisible();
+  await page.getByRole("checkbox", { name: "Enable Claude" }).uncheck();
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+});
+Then("Claude is unavailable for titles and Codex is still available for chat", async ({ page }) => {
+  await expect(page.getByRole("region", { name: "Chat titles" })).toContainText(
+    "Claude unavailable",
+  );
+  const picker = page
+    .getByRole("region", { name: "Private chats" })
+    .getByRole("button", { name: "Provider and model" });
+  await picker.click();
+  await expect(page.getByRole("menuitem", { name: "Claude" })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Codex" })).toBeEnabled();
+});

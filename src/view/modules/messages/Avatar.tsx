@@ -33,7 +33,7 @@ export function Avatar({
           .join("");
   // Decorative: the name is always shown next to it.
   return (
-    <AvatarRoot aria-hidden className={cn("rounded", className)}>
+    <AvatarRoot aria-hidden className={cn("rounded-[25%]", className)}>
       <AvatarImage
         onLoad={(event) => onLoad?.(event.currentTarget)}
         src={src}

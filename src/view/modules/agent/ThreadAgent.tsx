@@ -24,7 +24,9 @@ import { Textarea } from "@view/components/ui/textarea";
 import { cn } from "@view/lib/tw";
 import { Avatar } from "../messages/Avatar";
 import { $appendDraft } from "../composer/PreparedDraft";
-import { useChats, ProviderSettings } from "./chats";
+import { splitReply } from "@domain/agent";
+import { hasProvider } from "@domain/settings";
+import { defaults, useChats, ProviderSettings } from "./chats";
 import { AgentActivity } from "./AgentActivity";
 import { RichPanel } from "./RichPanel";
 import { AgentModel, names } from "./AgentModel";
@@ -83,7 +85,7 @@ export function ThreadAgent({
   const configure = useContext(ProviderSettings);
   const me = AppActor.useSelector((s) => s.context.me);
   const pending = isPending(turns);
-  const installed = settings.adapters?.[current.config.provider];
+  const installed = hasProvider(settings, current.config.provider);
   const [warning, warn] = useState("");
   const docked = !paired && !expanded;
   const panel = useRef<HTMLElement>(null);
@@ -92,20 +94,29 @@ export function ThreadAgent({
   const history = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const last = turns.at(-1);
+  const partial = pending && last?.work ? splitReply(last.work.steps).answer : "";
   const label = (id: string) =>
-    asks[id]?.[0]?.question || tabs.find((t) => t.id === id)?.draft.trim() || "New chat";
+    asks[id]?.[0]?.title ||
+    asks[id]?.[0]?.question ||
+    tabs.find((t) => t.id === id)?.draft.trim() ||
+    "New chat";
   useLayoutEffect(() => {
     input.current?.focus({ preventScroll: true });
     const tab = history.current?.parentElement?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (tab?.parentElement)
       tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft;
     follow.current = true;
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Move focus when changing chats.
+    const viewport = history.current!;
+    const bottom = () => {
+      if (follow.current) viewport.scrollTop = viewport.scrollHeight;
+    };
+    bottom();
+    const observer = new ResizeObserver(bottom);
+    observer.observe(viewport);
+    observer.observe(viewport.firstElementChild!);
+    return () => observer.disconnect();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Reset focus and follow when switching chats.
   }, [current.id]);
-  useLayoutEffect(() => {
-    if (follow.current && history.current) history.current.scrollTop = history.current.scrollHeight;
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Follow the active transcript as text streams or the panel resizes.
-  }, [last, current.id, paired, expanded, height]);
   function insert(text: string) {
     const target = editor.current;
     if (!target) {
@@ -242,104 +253,103 @@ export function ThreadAgent({
         </Button>
       </div>
       <div
-        className="scroll-fade min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-2"
+        className="scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2"
         ref={history}
         onScroll={(e) => {
           const el = e.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {!turns.length && (
-          <div className="mx-auto flex max-w-sm flex-col gap-1.5 py-3">
-            <p className="font-semibold">Ask about this thread</p>
-            <p className="mb-2 text-xs text-muted-foreground">
-              {names[current.config.provider]} receives thread text and chat history, and can view
-              attached images. It can run commands, edit files and use your connected tools without
-              asking first.
-            </p>
-            {installed
-              ? [
-                  "Summarize the discussion",
-                  "List action items",
-                  "What’s still open?",
-                  "Draft a reply",
-                ].map((text) => (
-                  <Button
-                    key={text}
-                    size="sm"
-                    variant="secondary"
-                    className="justify-between font-normal"
-                    onClick={() => submit(text)}
-                  >
-                    {text}
-                    <ArrowUp className="size-3 text-muted-foreground" />
-                  </Button>
-                ))
-              : null}
-          </div>
-        )}
-        {turns.map((turn, i) => (
-          <div
-            // oxlint-disable-next-line react/no-array-index-key -- turns are append-only in this chat
-            key={current.id + i}
-            className="space-y-3"
-          >
-            <div className="flex items-start gap-2">
-              <Avatar name={me?.name ?? "You"} src={me?.avatar} className="size-7 text-xs" />
-              <div className="min-w-0">
-                <b>You</b>
-                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{turn.question}</p>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-foreground">
-                <Bot className="size-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <b>{names[turn.chat!.provider]}</b>
-                {turn.work && (
-                  <AgentActivity
-                    work={turn.work}
-                    chatId={current.id}
-                    appOnly={turn.answer === "" && !turn.visuals?.length}
-                    send={!pending && installed ? submit : undefined}
-                  />
-                )}
-                {turn.visuals?.map((visual, index) => (
-                  // oxlint-disable-next-line react/no-array-index-key -- Immutable publication order, including duplicate titles.
-                  <RichPanel key={index} panel={{ kind: "Visual", ...visual }} />
-                ))}
-                {turn.answer !== undefined ? (
-                  <Suspense
-                    fallback={
-                      <span className="text-xs text-muted-foreground"> Loading answer…</span>
-                    }
-                  >
-                    <AgentAnswer
-                      text={turn.answer}
-                      send={!pending && installed ? submit : undefined}
-                      threadId={threadId}
-                      insert={insert}
-                      onSource={onSource}
-                    />
-                  </Suspense>
-                ) : turn.error ? (
-                  <div role="alert" className="break-words text-xs text-destructive">
-                    {turn.error}
+        <div className="space-y-4">
+          {!turns.length && (
+            <div className="mx-auto flex max-w-sm flex-col gap-1.5 py-3">
+              <p className="font-semibold">Ask about this thread</p>
+              <p className="mb-2 text-xs text-muted-foreground">
+                {names[current.config.provider]} receives thread text and chat history, and can view
+                attached images. It can run commands, edit files and use your connected tools
+                without asking first.
+              </p>
+              {installed
+                ? [
+                    "Summarize the discussion",
+                    "List action items",
+                    "What’s still open?",
+                    "Draft a reply",
+                  ].map((text) => (
                     <Button
-                      variant="ghost"
-                      size="xs"
-                      disabled={pending || !installed}
-                      onClick={() => submit(turn.question)}
+                      key={text}
+                      size="sm"
+                      variant="secondary"
+                      className="justify-between font-normal"
+                      onClick={() => submit(text)}
                     >
-                      Retry
+                      {text}
+                      <ArrowUp className="size-3 text-muted-foreground" />
                     </Button>
-                  </div>
-                ) : null}
+                  ))
+                : null}
+            </div>
+          )}
+          {turns.map((turn, i) => (
+            <div
+              // oxlint-disable-next-line react/no-array-index-key -- turns are append-only in this chat
+              key={current.id + i}
+              className="space-y-3"
+            >
+              <div className="flex items-start gap-2">
+                <Avatar name={me?.name ?? "You"} src={me?.avatar} className="size-7 text-xs" />
+                <div className="min-w-0">
+                  <b>You</b>
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{turn.question}</p>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-foreground">
+                  <Bot className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <b>{names[turn.chat!.provider]}</b>
+                  {turn.work && (
+                    <AgentActivity
+                      work={turn.work}
+                      chatId={current.id}
+                      appOnly={turn.answer === "" && !turn.visuals?.length}
+                      send={!pending && installed ? submit : undefined}
+                    />
+                  )}
+                  {turn.visuals?.map((visual, index) => (
+                    // oxlint-disable-next-line react/no-array-index-key -- Immutable publication order, including duplicate titles.
+                    <RichPanel key={index} panel={{ kind: "Visual", ...visual }} />
+                  ))}
+                  {turn.answer !== undefined || (turn === last && partial) ? (
+                    <Suspense fallback={null}>
+                      <AgentAnswer
+                        streaming={turn.answer === undefined}
+                        text={turn.answer ?? partial}
+                        send={!pending && installed ? submit : undefined}
+                        threadId={threadId}
+                        insert={insert}
+                        onSource={onSource}
+                      />
+                    </Suspense>
+                  ) : turn.error ? (
+                    <div role="alert" className="break-words text-xs text-destructive">
+                      {turn.error}
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={pending || !installed}
+                        onClick={() => submit(turn.question)}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
       {!installed && (
         <Button className="mx-3 mb-1" variant="outline" size="sm" onClick={configure}>
@@ -375,6 +385,8 @@ export function ThreadAgent({
             key={JSON.stringify([current.config.provider, current.config.model, installed])}
             config={current.config}
             settings={settings}
+            configure={configure}
+            switchProvider={(provider) => patch({ config: defaults(settings, provider) })}
             change={(config) => patch({ config })}
           />
           <Button

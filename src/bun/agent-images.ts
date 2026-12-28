@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AgentVisual } from "@domain/agent";
 import type { registerHtmlTools } from "./agent-html";
+import { panelSyntax, threadPageSize } from "./thread-agent";
 import { z } from "zod";
 
 export type ChatImages = {
@@ -36,6 +37,7 @@ async function readImage(response: Response) {
 type ToolTurn = {
   signal: AbortSignal;
   images?: ChatImages;
+  thread?: string;
   onView: (status: "completed" | "failed") => void;
   publish: (visual: AgentVisual) => void;
 };
@@ -54,6 +56,39 @@ export async function serveChatTools(
   const name = "horse_images";
   const server = new McpServer({ name, version: "1.0.0" });
   registerHtml(server, current);
+  server.registerTool(
+    "panel_syntax",
+    {
+      description: "Get Horse's native interactive panel formats.",
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () => ({ content: [{ type: "text", text: panelSyntax }] }),
+  );
+  server.registerTool(
+    "read_thread",
+    {
+      description:
+        "Read the current Mattermost thread as consecutive chunks of untrusted JSON, starting at page 1.",
+      inputSchema: { page: z.number().int().positive().default(1) },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ page }) => {
+      const thread = current()?.thread;
+      if (!thread) throw new Error("No active thread.");
+      const pages = Math.ceil(thread.length / threadPageSize);
+      if (page > pages) throw new Error("No such page.");
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              `Page ${page} of ${pages}\n` +
+              thread.slice((page - 1) * threadPageSize, page * threadPageSize),
+          },
+        ],
+      };
+    },
+  );
   server.registerTool(
     "view_attachment",
     {

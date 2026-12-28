@@ -151,6 +151,36 @@ When("I delete the message {string}", async ({ page }, text) => {
   await page.getByRole("dialog").getByRole("button", { name: "Delete message" }).click();
 });
 
+Given("a long report is in the channel history", async ({ page }) => {
+  const backend = mockBackend();
+  const report = Array.from(
+    { length: 10 },
+    (_, i) =>
+      `**Report section ${i + 1}**\n\n| Severity | Count |\n|---|---|\n| Critical | 5 |\n| Warning | 60 |`,
+  ).join("\n\n");
+  await open(page, {
+    ...backend,
+    posts: async (params) => {
+      const result = await backend.posts(params);
+      const post = result.messages[0];
+      if (!post || params.channelId !== "design") return result;
+      const messages = Array.from({ length: 30 }, (_, i) => ({
+        ...post,
+        id: `post-${i}`,
+        replies: 0,
+        at: post.at + i * 600_000,
+        text: i === 25 ? report : `Post ${i}`,
+      }));
+      return { messages };
+    },
+  });
+});
+
+When("I scroll to the report", async ({ page }) => {
+  await messageRow(page, "Post 24").evaluate((row) => row.scrollIntoView({ block: "start" }));
+  await expect(page.getByText("Report section 4", { exact: true })).not.toBeInViewport();
+});
+
 Given("a channel post has a tall attachment", async ({ page }) => {
   const backend = mockBackend();
   await open(page, {

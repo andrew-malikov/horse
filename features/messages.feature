@@ -143,6 +143,15 @@ Feature: Read and interact with messages
     When I click "Show more"
     Then the message "Release checklist" is unfolded
 
+  Scenario: Expanding a long report in channel history keeps the next section in view
+    Given a long report is in the channel history
+    When I show the "Channels" list
+    And I open the channel "design"
+    And I scroll to the report
+    And I click "Show more"
+    Then the message "Report section 4" is in view
+    And the message "Report section 1" is unfolded
+
   Scenario: Clipboard failure is announced beside the code
     Given the app is open
     When I open the thread "Thread list on the right"

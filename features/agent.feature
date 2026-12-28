@@ -57,3 +57,16 @@ Feature: Private thread chats
     Given the agent can show interactive reports
     When I run the custom preview
     Then the preview works in isolation and only its summary goes into the reply
+
+  Scenario: Read a comparison before the agent finishes
+    When the agent pauses halfway through a comparison
+    Then the completed comparison is ready to share
+
+  Scenario: Choose a title model and disable its provider
+    Given the app is open
+    When I press Shift twice
+    And I run the command "Settings"
+    And I click "Models"
+    And I choose Claude for private chat titles
+    And I check and disable Claude
+    Then Claude is unavailable for titles and Codex is still available for chat

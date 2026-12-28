@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Check, ChevronDown, ListFilter, Plus, Trash2, X } from "lucide-react";
 import { type ComponentProps, useEffect, useState } from "react";
 
-import { hasProvider, type RoutingOptions } from "@domain/settings";
+import { hasProvider } from "@domain/settings";
 import type { SpaceRule } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
@@ -24,13 +24,9 @@ import {
   SheetTrigger,
 } from "@view/components/ui/sheet";
 
-type Props = Pick<Backend, "spaceRules" | "routingOptions">;
+type Props = Pick<Backend, "spaceRules">;
 
-export function SpaceRules({
-  spaceRules,
-  routingOptions,
-  disabled,
-}: Props & { disabled: boolean }) {
+export function SpaceRules({ spaceRules, disabled }: Props & { disabled: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open && !disabled} onOpenChange={setOpen}>
@@ -56,17 +52,13 @@ export function SpaceRules({
             Threads in other spaces stay put.
           </SheetDescription>
         </SheetHeader>
-        <RuleEditor
-          routingOptions={routingOptions}
-          spaceRules={spaceRules}
-          close={() => setOpen(false)}
-        />
+        <RuleEditor spaceRules={spaceRules} close={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );
 }
 
-function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () => void }) {
+function RuleEditor({ spaceRules, close }: Props & { close: () => void }) {
   const { send } = AppActor.useActorRef();
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
@@ -77,26 +69,6 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
   const settings = AppActor.useSelector((s) => s.context.settings);
   const available = hasProvider(settings);
   const provider = settings.aiProvider ?? "codex";
-  const savedModel = settings.aiModels?.[provider] ?? "";
-  const savedEffort = settings.aiEfforts?.[provider] ?? "";
-  const [model, setModel] = useState(savedModel);
-  const [effort, setEffort] = useState(savedEffort);
-  const [options, setOptions] = useState<RoutingOptions | null>();
-  useEffect(() => {
-    if (!available || !routingOptions) return;
-    let active = true;
-    void routingOptions(model).then(
-      (choices) => {
-        if (active) setOptions(choices);
-      },
-      () => {
-        if (active) setOptions(null);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [available, routingOptions, model]);
   const [rules, setRules] = useState<(SpaceRule & { key: string })[]>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -119,14 +91,6 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
     setSaving(true);
     try {
       await spaceRules(rules.map(({ channelIds, spaceId }) => ({ channelIds, spaceId })));
-      if (model !== savedModel || effort !== savedEffort)
-        send({
-          type: "preferences",
-          preferences: {
-            aiModels: { ...settings.aiModels, [provider]: model },
-            aiEfforts: { ...settings.aiEfforts, [provider]: effort },
-          },
-        });
       close();
     } catch {
       setError("Couldn’t save space rules. Please try again.");
@@ -147,39 +111,9 @@ function RuleEditor({ spaceRules, routingOptions, close }: Props & { close: () =
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 For unmatched mentions, Horse sends the channel, root post, mention and opted-in
-                space descriptions to {provider === "codex" ? "Codex" : "Claude"}. Choose a provider
-                in Settings → Providers.
+                space descriptions to {provider === "codex" ? "Codex" : "Claude"}. Choose the
+                routing model in Settings → Models.
               </p>
-              {routingOptions && (
-                <>
-                  <RoutingSelect
-                    label="Model"
-                    choices={options?.models}
-                    value={model}
-                    onChange={(value) => {
-                      setOptions(undefined);
-                      setModel(value);
-                      setEffort("");
-                    }}
-                  />
-                  <RoutingSelect
-                    label="Effort"
-                    choices={options?.efforts}
-                    value={effort}
-                    onChange={setEffort}
-                  />
-                  {options === undefined && (
-                    <p role="status" className="text-xs text-muted-foreground">
-                      Loading provider options…
-                    </p>
-                  )}
-                  {options === null && (
-                    <p role="alert" className="text-xs text-destructive">
-                      Couldn’t load options. Check the adapter and sign-in in Settings → Providers.
-                    </p>
-                  )}
-                </>
-              )}
               <p className="text-xs text-muted-foreground">
                 Toggle routing with the sparkles button in Spaces. Opt in under Description & AI for
                 each space.
@@ -360,41 +294,5 @@ function RuleSelect(props: ComponentProps<"select">) {
         className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground"
       />
     </span>
-  );
-}
-
-function RoutingSelect({
-  label,
-  choices,
-  value,
-  onChange,
-}: {
-  label: string;
-  choices?: RoutingOptions["models"];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="flex items-center gap-3">
-      <span className="w-12">{label}</span>
-      <RuleSelect
-        disabled={!value && !choices?.length}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">Provider default</option>
-        {value && !choices?.some((choice) => choice.value === value) && (
-          <option disabled value={value}>
-            {value}
-            {choices && " (unavailable)"}
-          </option>
-        )}
-        {choices?.map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.name}
-          </option>
-        ))}
-      </RuleSelect>
-    </label>
   );
 }

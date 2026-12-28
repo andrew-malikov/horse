@@ -2,7 +2,16 @@ import { showContextMenu, type MenuEntry } from "@view/components/ui/context-men
 import type { Message } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { MessageSquare } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { AppActor } from "@view/app-machine";
 import { Badge } from "@view/components/ui/badge";
 import { Bubble, BubbleReactions } from "@view/components/ui/bubble";
@@ -79,7 +88,7 @@ export function MessageItem({
         {grouped ? (
           <div className="justify-self-center">{!inImageRow && joinedActions}</div>
         ) : !m.username ? (
-          <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
+          <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 text-xs" />
         ) : (
           <QuickLook handle={m.username}>
             {/* The name next to it opens the same card for keyboard and screen reader users. */}
@@ -90,7 +99,7 @@ export function MessageItem({
               title={availability}
               className="group/portrait relative self-start"
             >
-              <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 rounded-md text-xs" />
+              <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 text-xs" />
               {presence && (
                 <StatusDot
                   status={presence}
@@ -242,7 +251,7 @@ function ThreadSummary({ message: m, count, action }: PostProps & { count: numbe
                     key={p.name}
                     name={p.name}
                     src={p.avatar}
-                    className="ring-secondary size-4 rounded-full text-[8px] ring-2"
+                    className="ring-secondary size-4 text-[8px] ring-2"
                   />
                 ))}
               </span>
@@ -258,9 +267,24 @@ function ThreadSummary({ message: m, count, action }: PostProps & { count: numbe
   );
 }
 
+export const MessageBodyResize = createContext<((body: HTMLElement) => void) | null>(null);
+
 function MessageBody({ children }: { children: ReactNode }) {
   const [long, setLong] = useState(false);
   const [full, setFull] = useState(false);
+  const resize = useContext(MessageBodyResize);
+  const body = useRef<HTMLDivElement>(null);
+  const beforeExpand = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!full || !body.current) return;
+    resize?.(body.current);
+    // Reversed histories can grow upwards. Keep the reader at the fold.
+    if (beforeExpand.current !== null) {
+      const shift = body.current.getBoundingClientRect().top - beforeExpand.current;
+      body.current.closest("[data-history]")?.scrollBy(0, shift);
+      beforeExpand.current = null;
+    }
+  }, [full, resize]);
   // Observe the unclipped content so wrapping and late previews can both
   // add and remove the disclosure without measuring every row on scroll.
   const measure = useCallback((element: HTMLDivElement | null) => {
@@ -276,6 +300,7 @@ function MessageBody({ children }: { children: ReactNode }) {
   return (
     <>
       <div
+        ref={body}
         style={{ maxHeight: full ? undefined : messageBodyLimit }}
         className={cn(
           "overflow-y-clip",
@@ -300,7 +325,11 @@ function MessageBody({ children }: { children: ReactNode }) {
           size="xs"
           aria-expanded={full}
           className="mt-1 self-center rounded-full"
-          onClick={() => setFull(!full)}
+          onClick={() => {
+            if (!full && body.current)
+              beforeExpand.current = body.current.getBoundingClientRect().top;
+            setFull(!full);
+          }}
         >
           {full ? "Show less" : "Show more"}
         </Button>

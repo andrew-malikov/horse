@@ -154,6 +154,7 @@ export type Backend = {
 };
 
 export type Update =
+  | { type: "chatTitle"; id: string; title: string }
   | { type: "agentChunk"; id: string; step: AgentStep }
   | { type: "menu"; command: MenuCommand }
   | { type: "resume" }

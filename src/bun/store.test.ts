@@ -682,3 +682,20 @@ it("retains an omitted GitLab token only for the same normalized server", async 
   await store.gitlab({ server: other, token: " " });
   expect(await store.gitlabToken(other)).toBe("");
 });
+
+it("disabling a provider pauses its routing without losing the independent title choice", async () => {
+  const db = localStore();
+  const titleModel = { provider: "claude", model: "sonnet", effort: "low" } as const;
+  db.setPreferences({
+    aiRouting: true,
+    aiProvider: "codex",
+    titleModel,
+    disabledProviders: ["codex"],
+  });
+  expect(db.routing().aiRouting).toBe(false);
+  expect(db.providerEnabled("claude")).toBe(true);
+  expect((await db.settings()).titleModel).toEqual(titleModel);
+  db.setPreferences({ disabledProviders: [], titleModel: "off" });
+  expect(db.routing().aiRouting).toBe(true);
+  expect(db.titleModel()).toBe("off");
+});

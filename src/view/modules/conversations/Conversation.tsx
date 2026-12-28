@@ -33,7 +33,7 @@ import { Composer, EditComposer, type MessageEdit } from "../composer/Composer";
 import { formatTime, systemSummary } from "../messages/format";
 import { MarkdownPreview } from "../messages/Markdown";
 import { MeetingSource } from "../meetings/Meeting";
-import { MessageItem, type MessageItemProps } from "../messages/MessageItem";
+import { MessageItem, MessageBodyResize, type MessageItemProps } from "../messages/MessageItem";
 import { useMessageWindow } from "./useMessageWindow";
 import { useFirstUnread } from "./useFirstUnread";
 import { BotPrompt } from "../bot/BotDialogs";
@@ -343,7 +343,7 @@ function MessageList({
     messages,
     active,
   );
-  const { measure, visible, before } = useMessageWindow(
+  const { measure, resize, visible, before } = useMessageWindow(
     id,
     list,
     messages,
@@ -370,12 +370,14 @@ function MessageList({
                     New messages
                   </li>
                 )}
-                <MessageRow
-                  {...rowProps}
-                  grouped={row.grouped}
-                  imageOnly={row.imageOnly}
-                  messages={posts.length === 1 ? posts[0]! : posts}
-                />
+                <MessageBodyResize value={resize}>
+                  <MessageRow
+                    {...rowProps}
+                    grouped={row.grouped}
+                    imageOnly={row.imageOnly}
+                    messages={posts.length === 1 ? posts[0]! : posts}
+                  />
+                </MessageBodyResize>
               </ul>
             </li>
             {gap > 0 && <li role="presentation" style={{ height: gap }} />}

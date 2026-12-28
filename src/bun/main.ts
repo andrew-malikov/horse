@@ -9,8 +9,14 @@ import { Updater } from "electrobun/main/updater";
 import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/events";
 import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
-import { agentPrompt } from "./thread-agent";
-import { createChatSessions, installAdapter, installedAdapters, routingOptions } from "./acp";
+import { agentPrompt, chatTitle } from "./thread-agent";
+import {
+  classify,
+  createChatSessions,
+  installAdapter,
+  installedAdapters,
+  routingOptions,
+} from "./acp";
 import { callAgentApp, createAgentApps, openAgentApp } from "./agent-apps";
 import { registerHtmlTools } from "./agent-html";
 import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "./mcp";
@@ -121,13 +127,17 @@ async function ask(question: Question) {
   if (shutdown !== "running") throw new Error("Stopped");
   const startedAt = Date.now();
   const { messageId, chat } = question;
+  if (!store.providerEnabled(chat.provider))
+    throw new Error("Provider disabled in Settings → Providers");
   const controller = new AbortController();
   if (runs.has(messageId)) throw new Error("This chat is already running.");
   runs.set(messageId, controller);
   try {
     const connection = await mattermost();
     controller.signal.throwIfAborted();
-    return await connection.ask(question, async (q, history) => {
+    let first = false;
+    const reply = await connection.ask(question, async (q, history) => {
+      first = history.length === 0;
       const input = await agentPrompt(q, history, connection.messages, controller.signal);
       return chats.answer(
         { owner: connection.owner, chatId: messageId, threadId: chat.threadId },
@@ -141,6 +151,21 @@ async function ask(question: Question) {
         },
       );
     });
+    const choice = store.titleModel();
+    if (first && choice !== "off" && !controller.signal.aborted) {
+      const { provider, model, effort } = choice === "chat" ? chat : choice;
+      if (store.providerEnabled(provider)) {
+        const runtime = { ...store.routing(provider), aiModel: model, aiEffort: effort };
+        void chatTitle(classify, runtime, question.text, reply.answer)
+          .then((title) => {
+            if (!title || shutdown !== "running") return;
+            connection.setChatTitle(messageId, title);
+            rpc.send.chatTitle({ id: messageId, title });
+          })
+          .catch(() => log.info("agent", "Could not generate chat title"));
+      }
+    }
+    return reply;
   } finally {
     if (runs.get(messageId) === controller) runs.delete(messageId);
   }
@@ -173,8 +198,12 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       openAgentApp: async (ref) => openAgentApp((await mattermost()).owner, ref),
       callAgentApp: async (call) => callAgentApp((await mattermost()).owner, call),
       installAdapter,
-      routingOptions: ({ model, provider }) =>
-        routingOptions({ ...store.routing(provider), aiModel: model }),
+      routingOptions: ({ model, provider }) => {
+        const runtime = store.routing(provider);
+        if (!store.providerEnabled(runtime.aiProvider))
+          throw new Error("Provider disabled in Settings → Providers");
+        return routingOptions({ ...runtime, aiModel: model });
+      },
       settings: async () => ({
         mcpPath: join(mcpDirectory, "mcp.sock"),
         ...(await store.settings()),

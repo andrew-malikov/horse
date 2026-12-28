@@ -245,18 +245,14 @@ export function ChatWorkspace({
                 ? running || waiting
                   ? `Routing · ${waiting} waiting · Click to disable`
                   : "Disable AI routing"
-                : "Enable AI routing · Configure in Settings → Providers"
+                : "Enable AI routing · Configure in Settings → Models"
             }
             onClick={() => send({ type: "preferences", preferences: { aiRouting: !aiRouting } })}
           >
             <Sparkles className={running ? "motion-safe:animate-pulse" : undefined} />
           </Button>
         )}
-        <SpaceRules
-          routingOptions={backend.routingOptions}
-          spaceRules={backend.spaceRules}
-          disabled={!connected}
-        />
+        <SpaceRules spaceRules={backend.spaceRules} disabled={!connected} />
         <RoutingActivity routes={routes} disabled={!connected} />
         <SpacesMenu />
       </div>

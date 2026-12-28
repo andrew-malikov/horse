@@ -67,7 +67,7 @@ function Preview({
     >
       <div className="mx-auto max-w-2xl wrap-anywhere">
         <header className="mb-5 flex items-start gap-2.5 text-sm">
-          <Avatar name={message.sender} className="mt-0.5 rounded-lg" />
+          <Avatar name={message.sender} className="mt-0.5" />
           <div className="min-w-0 flex-1">
             <strong>{message.sender}</strong>
             {message.address !== message.sender && (

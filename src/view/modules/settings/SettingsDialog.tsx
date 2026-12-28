@@ -1,9 +1,11 @@
 import { CodePreview, CodeTheme, useCodeThemes } from "../messages/CodeBlock";
 import { Row } from "./Row";
 import { Checkbox } from "@view/components/ui/checkbox";
+import { Models } from "./Models";
 import { Providers } from "./Providers";
 import type { Backend } from "@view/backend";
 import {
+  SlidersHorizontal,
   Minus,
   Plus,
   Bot,
@@ -42,6 +44,7 @@ const sections = [
   { id: "mattermost", label: "Mattermost", icon: Server },
   { id: "gitlab", label: "GitLab", icon: GitPullRequest },
   { id: "providers", label: "Providers", icon: Bot },
+  { id: "models", label: "Models", icon: SlidersHorizontal },
   { id: "mcp", label: "MCP", icon: Plug },
   { id: "advanced", label: "Advanced", icon: Bug },
 ] as const;
@@ -266,6 +269,8 @@ export function SettingsDialog({
               <GitLab backend={backend} savedServer={settings.gitlabServer ?? ""} />
             ) : section.id === "providers" ? (
               <Providers backend={backend} />
+            ) : section.id === "models" ? (
+              <Models configure={() => onSection("providers")} />
             ) : section.id === "mcp" ? (
               <>
                 <Card>

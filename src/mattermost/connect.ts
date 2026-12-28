@@ -821,6 +821,7 @@ export async function connectMattermost(
     online: () => updates.online,
     resume: updates.resume,
     asks: store.asks,
+    setChatTitle: store.setChatTitle,
     routingHistory: store.routingHistory,
     ask: store.ask,
     ...calendar((path, options) => authenticatedRequest(url + path, options), me.email, escapeHTML),

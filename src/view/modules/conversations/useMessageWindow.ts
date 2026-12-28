@@ -73,15 +73,29 @@ export function useMessageWindow(
     },
     scrollToFn: () => {},
   });
+  // Expansion can move the scroll offset before ResizeObserver reports the
+  // new height. With the old height the next scroll can unmount the very row
+  // that just expanded, losing its local state.
+  const resize = useCallback(
+    (body: HTMLElement) => {
+      const row = body.closest<HTMLElement>("[data-index]");
+      if (row && row.closest("ol") === list.current) {
+        virtual.resizeItem(Number(row.dataset.index), row.offsetHeight);
+      }
+    },
+    [list, virtual],
+  );
   if (!windowed)
     return {
       measure: undefined,
+      resize: null,
       before: 0,
       visible: rows.map((row, index) => ({ row, index, gap: 0 })).reverse(),
     };
   const items = virtual.getVirtualItems();
   return {
     measure: virtual.measureElement,
+    resize,
     before: virtual.getTotalSize() - (items.at(-1)?.end ?? 0),
     visible: items
       .map(({ index, start }, i) => ({

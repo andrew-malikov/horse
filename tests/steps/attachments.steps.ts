@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
 import { activePane, chooseFiles, expectPaneWidth, open } from "./chat";
@@ -80,6 +80,59 @@ When("I open the image {string}", async ({ page }, name: string) => {
     .locator("main")
     .getByRole("button", { name: `View ${name}` })
     .click();
+});
+
+const originals = new WeakMap<Page, Promise<Route>>();
+const picture = (width: number, height: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%"/></svg>`;
+
+Given("the original image for {string} is delayed", async ({ page }, name: string) => {
+  const backend = mockBackend();
+  const originalSrc = "https://example.invalid/original.svg";
+  const pending = Promise.withResolvers<Route>();
+  originals.set(page, pending.promise);
+  await page.route(originalSrc, pending.resolve);
+  await open(page, {
+    ...backend,
+    messages: async (params) => {
+      const result = await backend.messages(params);
+      for (const message of result.messages) {
+        const file = message.files?.find((attachment) => attachment.name === name);
+        if (file)
+          Object.assign(file, {
+            src: "data:image/svg+xml," + encodeURIComponent(picture(320, 240)),
+            originalSrc,
+            dimensions: { width: 2400, height: 1800 },
+          });
+      }
+      return result;
+    },
+  });
+});
+
+async function expectExpandedImage(page: Page, naturalWidth: number) {
+  const image = page.getByRole("dialog").getByRole("img");
+  await expect(image).toBeVisible();
+  await expect(image).toHaveJSProperty("naturalWidth", naturalWidth);
+  const size = await image.evaluate((img: HTMLImageElement) => [img.width, img.height]);
+  expect(size[0]).toBeGreaterThan(320);
+  return size;
+}
+
+Then("I see the enlarged preview until the full resolution image arrives", async ({ page }) => {
+  const original = await originals.get(page)!;
+  const previewSize = await expectExpandedImage(page, 320);
+  await original.fulfill({
+    contentType: "image/svg+xml",
+    body: picture(2400, 1800),
+  });
+  expect(await expectExpandedImage(page, 2400)).toEqual(previewSize);
+});
+
+Then("I can still see the enlarged preview if the original fails", async ({ page }) => {
+  const original = await originals.get(page)!;
+  await original.abort();
+  await expectExpandedImage(page, 320);
 });
 
 When("I toggle the image {string}", async ({ page }, name: string) => {

@@ -183,6 +183,7 @@ export type HorseRPC = {
     requests: { leaveMeetings: { params: void; response: void } };
     messages: {
       /** A thread changed or appeared on the server. */
+      chatTitle: { id: string; title: string };
       agentChunk: { id: string; step: AgentStep };
       thread: Thread;
       /** A post arrived in a thread. */

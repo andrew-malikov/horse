@@ -107,7 +107,7 @@ export function Invitations({ href }: { href: string }) {
           <p className="text-muted-foreground text-xs">Send the meeting link by direct message.</p>
           {results.map((user) => (
             <div key={user.username} className="flex items-center gap-2 text-sm">
-              <Avatar name={user.name} src={user.avatar} className="size-7 rounded-full" />
+              <Avatar name={user.name} src={user.avatar} className="size-7" />
               <span className="min-w-0 flex-1 truncate">
                 {user.name}
                 <span className="text-muted-foreground block truncate text-xs">

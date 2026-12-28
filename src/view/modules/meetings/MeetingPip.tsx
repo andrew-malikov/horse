@@ -216,7 +216,7 @@ export function MeetingPip({ onBack, onClose }: { onBack: () => void; onClose: (
     <main
       className={`${drag} relative grid h-dvh select-none place-items-center overflow-hidden bg-zinc-950 text-white`}
     >
-      <span className="mb-6 grid size-20 place-items-center rounded-full bg-indigo-400/20 text-3xl font-semibold text-indigo-200">
+      <span className="mb-6 grid size-20 place-items-center rounded-[25%] bg-indigo-400/20 text-3xl font-semibold text-indigo-200">
         {initials}
       </span>
       <canvas

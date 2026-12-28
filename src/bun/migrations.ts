@@ -147,6 +147,9 @@ const migrations = [
   function agentVisuals(db: Database) {
     db.run("alter table asks add column visuals text");
   },
+  function chatTitles(db: Database) {
+    db.run("alter table asks add column title text");
+  },
 ];
 
 export function migrate(db: Database) {

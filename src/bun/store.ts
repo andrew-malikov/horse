@@ -13,6 +13,7 @@ import {
   defaultAutoSettleDays,
   type Connection,
   type Preferences,
+  type Provider,
   type Settings,
   type Theme,
 } from "@domain/settings";
@@ -102,6 +103,9 @@ export function openStore(path: string, secrets = Bun.secrets) {
   };
   const provider = () =>
     get("aiProvider") === "claude" ? ("claude" as const) : ("codex" as const);
+  const disabledProviders = (): Provider[] => JSON.parse(get("disabledProviders") ?? "[]");
+  const titleModel = (): NonNullable<Preferences["titleModel"]> =>
+    JSON.parse(get("titleModel") ?? '"chat"');
   const models = (): NonNullable<Preferences["aiModels"]> => JSON.parse(get("aiModels") ?? "{}");
   const efforts = (): NonNullable<Preferences["aiEfforts"]> => JSON.parse(get("aiEfforts") ?? "{}");
   const codexRuntime = () => ({
@@ -110,7 +114,7 @@ export function openStore(path: string, secrets = Bun.secrets) {
   });
   const routing = (aiProvider = provider()) => {
     return {
-      aiRouting: get("aiRouting") === "true",
+      aiRouting: get("aiRouting") === "true" && !disabledProviders().includes(aiProvider),
       aiProvider,
       ...(aiProvider === "codex" && codexRuntime()),
       aiModel: models()[aiProvider] ?? "",
@@ -119,6 +123,8 @@ export function openStore(path: string, secrets = Bun.secrets) {
   };
   return {
     routing,
+    providerEnabled: (id: Provider) => !disabledProviders().includes(id),
+    titleModel,
     reviewPresets: (owner: string): ReviewPreset[] => JSON.parse(get("reviews:" + owner) ?? "[]"),
     saveReviews: (owner: string, presets: ReviewPreset[]) =>
       set("reviews:" + owner, JSON.stringify(presets)),
@@ -202,6 +208,8 @@ export function openStore(path: string, secrets = Bun.secrets) {
     settings: async (): Promise<Settings> => ({
       aiRouting: get("aiRouting") === "true",
       aiProvider: provider(),
+      disabledProviders: disabledProviders(),
+      titleModel: titleModel(),
       aiModels: models(),
       aiEfforts: efforts(),
       chatDefaults: JSON.parse(get("chatDefaults") ?? "null") ?? undefined,
@@ -239,6 +247,8 @@ export function openStore(path: string, secrets = Bun.secrets) {
             key === "collapsedChannelCategories" ||
               key === "channelOrder" ||
               key === "chatDefaults" ||
+              key === "disabledProviders" ||
+              key === "titleModel" ||
               key === "aiModels" ||
               key === "aiEfforts"
               ? JSON.stringify(value)
@@ -766,11 +776,17 @@ function accountStore(
         if (routed.size && onRouted) await onRouted(routed);
       }
     },
+    setChatTitle: (messageId: string, title: string) =>
+      db.run(
+        "update asks set title = ? where id = (select min(id) from asks where owner = ? and message_id = ?)",
+        [title, owner, messageId],
+      ),
     asks: () => {
       const rows = db
         .query<
           {
             message_id: string;
+            title: string | null;
             question: string;
             answer: string | null;
             error: string | null;
@@ -780,13 +796,14 @@ function accountStore(
           },
           [string]
         >(
-          "select message_id, question, answer, error, chat, work, visuals from asks where owner = ? order by id",
+          "select message_id, title, question, answer, error, chat, work, visuals from asks where owner = ? order by id",
         )
         .all(owner);
       const asks: Record<string, Ask[]> = {};
-      for (const { message_id, question, answer, error, chat, work, visuals } of rows)
+      for (const { message_id, title, question, answer, error, chat, work, visuals } of rows)
         (asks[message_id] ??= []).push({
           question,
+          ...(title && { title }),
           ...(chat && { chat: JSON.parse(chat) }),
           ...(work && { work: JSON.parse(work) }),
           ...(visuals && { visuals: JSON.parse(visuals) }),

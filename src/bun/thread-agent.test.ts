@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import type { Message, ThreadChat } from "@domain/thread";
 import { openStore } from "./store";
-import { agentPrompt } from "./thread-agent";
+import { agentPrompt, chatTitle } from "./thread-agent";
 
 const chat: ThreadChat = { threadId: "root", provider: "claude", model: "sonnet", effort: "high" };
 const question = { messageId: "first", text: "Who took it?", chat };
@@ -76,4 +76,82 @@ it("includes earlier replies in order, omitting private ephemeral messages and i
   expect([...imageIds]).toEqual(["photo"]);
   expect(prompt).toContain('"imageId":"photo"');
   expect(prompt.match(/"id":"overlap"/g)).toHaveLength(1);
+});
+
+it("sends just the follow-up or new posts in a warm session and restores edits", async () => {
+  const build = (...texts: string[]) =>
+    agentPrompt(
+      question,
+      [],
+      async () => ({
+        messages: texts.map((text, index) => ({
+          text,
+          at: index,
+          id: String(index),
+          user: "Alice",
+          username: "a",
+        })),
+      }),
+      new AbortController().signal,
+    );
+  const first = await build("Original");
+  expect(first.prompt(first.snapshot, true)).toBe(question.text);
+  const next = await build("Original", "New reply");
+  expect(next.prompt(first.snapshot, true)).toContain("New reply");
+  expect(next.prompt(first.snapshot, true)).not.toContain("Original");
+  const edited = await build("Edited", "New reply");
+  expect(edited.prompt(next.snapshot, true)).toContain("Edited");
+});
+
+it("keeps oversized threads out of tool-enabled prompts and restores recent chat context", async () => {
+  const input = await agentPrompt(
+    question,
+    [
+      { question: "old", answer: "x".repeat(50000) },
+      { question: "latest", answer: "Friday" },
+    ],
+    async () => ({
+      messages: [
+        {
+          id: "root",
+          user: "Alice",
+          username: "a",
+          at: 1,
+          text: "before" + ".".repeat(20000) + "after",
+        },
+      ],
+    }),
+    new AbortController().signal,
+  );
+  const prompt = input.prompt(undefined, true);
+  expect(prompt).toContain("Friday");
+  expect(prompt.length).toBeLessThan(5000);
+  expect(input.snapshot).toContain("after");
+  expect(input.prompt()).toContain("after");
+});
+
+it("titles only the intended chat and keeps executable content out of title requests", async () => {
+  const db = openStore(":memory:");
+  const me = db.account("me");
+  const other = db.account("other");
+  const answer = "Alice will ship.\n\n```artifact\n<script>private()</script>\n```";
+  await me.ask(question, async () => ({ answer }));
+  await other.ask(question, async () => ({ answer: "Elsewhere" }));
+  const runtime = { aiProvider: "claude" as const, aiModel: "sonnet" };
+  const title = await chatTitle(
+    async (_, prompt) => {
+      expect(prompt).toContain("Alice will ship");
+      expect(prompt).not.toContain("private()");
+      return "“Release owner”";
+    },
+    runtime,
+    question.text,
+    answer,
+  );
+  me.setChatTitle(question.messageId, title!);
+  expect(me.asks().first?.[0]?.title).toBe("Release owner");
+  expect(other.asks().first?.[0]?.title).toBeUndefined();
+  expect(
+    await chatTitle(async () => "Title\nAnother line", runtime, question.text, answer),
+  ).toBeUndefined();
 });

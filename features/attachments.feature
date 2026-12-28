@@ -28,6 +28,16 @@ Feature: Preview and download attachments
     When I open the image "failures.png"
     Then I see the image "failures.png" full size
 
+  Scenario: The expanded preview stays in place while the original loads
+    Given the original image for "failures.png" is delayed
+    When I open the image "failures.png"
+    Then I see the enlarged preview until the full resolution image arrives
+
+  Scenario: The expanded preview survives a failed download
+    Given the original image for "failures.png" is delayed
+    When I open the image "failures.png"
+    Then I can still see the enlarged preview if the original fails
+
   Scenario: An image preview folds away under its name
     Given the app is open
     When I toggle the image "failures.png"

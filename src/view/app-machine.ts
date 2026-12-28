@@ -1030,6 +1030,18 @@ export const appMachine = appSetup.createMachine({
     "xstate.error.actor.preferences.*": {
       actions: assign({ error: ({ event }) => String(event.error) }),
     },
+    chatTitle: {
+      actions: assign({
+        asks: ({ context, event }) => {
+          const turns = context.asks[event.id];
+          if (!turns?.[0]) return context.asks;
+          return {
+            ...context.asks,
+            [event.id]: turns.with(0, { ...turns[0], title: event.title }),
+          };
+        },
+      }),
+    },
     agentChunk: {
       actions: assign({
         asks: ({ context, event }) => {
@@ -1271,7 +1283,12 @@ function settle(
     ...asks,
     [messageId]: [
       ...conversation.slice(0, -1),
-      { question: last.question, chat: last.chat, ...result },
+      {
+        question: last.question,
+        chat: last.chat,
+        ...(last.title && { title: last.title }),
+        ...result,
+      },
     ],
   };
 }

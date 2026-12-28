@@ -193,7 +193,7 @@ Feature: Organize threads in spaces
     When I include "Imbox" in AI routing for "Incoming requests"
     And I press Shift twice
     And I run the command "Settings"
-    And I click "Providers"
+    And I click "Models"
     And I select the routing model "sonnet" for "Claude"
     And I toggle AI routing
     And I reload the app
@@ -204,7 +204,7 @@ Feature: Organize threads in spaces
     And "Imbox" still accepts AI routing for "Incoming requests"
     When I press Shift twice
     And I run the command "Settings"
-    And I click "Providers"
+    And I click "Models"
     Then the routing model is "sonnet" for "Claude"
 
   Scenario: Open a thread from routing activity

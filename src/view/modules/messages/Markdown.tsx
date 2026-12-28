@@ -204,7 +204,7 @@ function Mention({ handle }: { handle: string }) {
           <Avatar
             name={person.name}
             src={person.avatar}
-            className="mr-1 inline-flex size-4 rounded-sm align-[-0.2em] text-[9px]"
+            className="mr-1 inline-flex size-4 align-[-0.2em] text-[9px]"
           />
         )}
         @{handle}
@@ -546,13 +546,19 @@ const components: Components = {
   table: ({ node: _node, ...props }) => (
     <div className="markdown-table scroll-fade-x overflow-x-auto">
       <table
-        className="w-max text-sm [overflow-wrap:break-word] [&_td]:max-w-[40ch] [&_th]:max-w-[40ch]"
+        className="w-max min-w-full border-collapse text-sm wrap-break-word [&_tr]:border-b [&_tr]:border-border/60 [&_tbody_tr:last-child]:border-b-0 [&_tbody_tr:hover]:bg-muted/40"
         {...props}
       />
     </div>
   ),
-  th: styled("th", "border px-2 py-1 text-left font-semibold"),
-  td: styled("td", "border px-2 py-1"),
+  th: styled(
+    "th",
+    "min-w-[8ch] max-w-[50ch] px-2.5 py-2 text-start font-semibold first:ps-0 last:pe-0",
+  ),
+  td: styled(
+    "td",
+    "min-w-[8ch] max-w-[50ch] px-2.5 py-2 align-top tabular-nums first:ps-0 last:pe-0",
+  ),
   span,
 };
 
@@ -618,10 +624,12 @@ const excerptComponents: Components = {
   thead: styled("span", "table-header-group", { role: "rowgroup" }),
   tbody: styled("span", "table-row-group", { role: "rowgroup" }),
   tr: styled("span", "table-row", { role: "row" }),
-  th: styled("span", "table-cell border px-1.5 py-0.5 text-center font-semibold", {
+  th: styled("span", "table-cell border-b px-1.5 py-1 text-center font-semibold", {
     role: "columnheader",
   }),
-  td: styled("span", "table-cell border px-1.5 py-0.5 text-center tabular-nums", { role: "cell" }),
+  td: styled("span", "table-cell border-b border-border/60 px-1.5 py-1 text-center tabular-nums", {
+    role: "cell",
+  }),
 };
 const tableLayout = new Set(["table", "thead", "tbody", "tr"]);
 const graphemes = new Intl.Segmenter();

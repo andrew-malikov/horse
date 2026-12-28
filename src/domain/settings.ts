@@ -1,3 +1,10 @@
+export type Provider = "codex" | "claude";
+export type ModelChoice = {
+  readonly provider: Provider;
+  readonly model: string;
+  readonly effort: string;
+};
+
 export type RoutingOptions = {
   models: { value: string; name: string }[];
   efforts: { value: string; name: string }[];
@@ -49,15 +56,17 @@ export type Preferences = {
   readonly gitlabServer?: string;
   readonly channelMcp?: boolean;
   readonly aiRouting?: boolean;
-  readonly aiProvider?: "codex" | "claude";
+  readonly aiProvider?: Provider;
+  readonly disabledProviders?: readonly Provider[];
+  readonly titleModel?: ModelChoice | "chat" | "off";
   readonly codexPath?: string;
   readonly codexHome?: string;
-  readonly aiEfforts?: Partial<Record<"codex" | "claude", string>>;
-  readonly aiModels?: Partial<Record<"codex" | "claude", string>>;
+  readonly aiEfforts?: Partial<Record<Provider, string>>;
+  readonly aiModels?: Partial<Record<Provider, string>>;
   /** Private chat choices are independent of automatic routing. */
   readonly chatDefaults?: {
-    provider: "codex" | "claude";
-    choices: Partial<Record<"codex" | "claude", { model: string; effort: string }>>;
+    provider: Provider;
+    choices: Partial<Record<Provider, { model: string; effort: string }>>;
   };
   readonly theme: Theme;
   readonly codeTheme?: string;
@@ -84,5 +93,5 @@ export type Settings = Connection &
     readonly adapters?: { codex: boolean; claude: boolean };
   };
 
-export const hasProvider = (settings: Settings) =>
-  !!settings.adapters?.[settings.aiProvider ?? "codex"];
+export const hasProvider = (settings: Settings, provider = settings.aiProvider ?? "codex") =>
+  !!settings.adapters?.[provider] && !settings.disabledProviders?.includes(provider);

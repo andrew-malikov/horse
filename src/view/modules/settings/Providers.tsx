@@ -1,4 +1,5 @@
-import { Check, ChevronRight, CircleCheck, CircleAlert, RefreshCw } from "lucide-react";
+import { Checkbox } from "@view/components/ui/checkbox";
+import { ChevronRight, CircleCheck, CircleAlert, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
@@ -31,11 +32,18 @@ function Command({ value, label }: { value: string; label: string }) {
   );
 }
 
-export function Providers({ backend }: { backend: Pick<Backend, "settings" | "installAdapter"> }) {
+export function Providers({
+  backend,
+}: {
+  backend: Pick<Backend, "settings" | "installAdapter" | "routingOptions">;
+}) {
   const settings = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
-  const selected = settings.aiProvider ?? "codex";
-  const [provider, select] = useState(selected);
+  const [provider, select] = useState(settings.chatDefaults?.provider ?? "codex");
+  const disabled = settings.disabledProviders ?? [];
+  const enabled = !disabled.includes(provider);
+  const [checked, setChecked] = useState("");
+  const runtime = JSON.stringify([provider, settings.codexPath, settings.codexHome]);
   const installed = settings.adapters?.[provider];
   const [progress, setProgress] = useState("");
   const busy = !!progress;
@@ -44,9 +52,16 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
   const check = async (install = false) => {
     setProgress(install ? (installed ? "Updating…" : "Installing…") : "Checking…");
     setError("");
+    setChecked("");
     try {
       if (install) await backend.installAdapter?.(provider);
-      send({ type: "adapters", adapters: (await backend.settings()).adapters });
+      const { adapters } = await backend.settings();
+      send({ type: "adapters", adapters });
+      if (enabled && adapters?.[provider] && backend.routingOptions) {
+        setProgress("Opening session…");
+        await backend.routingOptions("", provider);
+        setChecked(runtime);
+      }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -77,23 +92,29 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
               }}
             >
               {providers[id].name}
-              {selected === id && <span className="sr-only">Used for routing</span>}
             </Button>
           ))}
         </div>
-        {selected === provider ? (
-          <span className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-            <Check className="size-3.5" /> Used for routing
-          </span>
-        ) : (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => send({ type: "preferences", preferences: { aiProvider: provider } })}
-          >
-            Use for routing
-          </Button>
-        )}
+        <label className="flex items-center gap-2 text-xs font-medium">
+          <Checkbox
+            aria-label={"Enable " + name}
+            checked={enabled}
+            disabled={busy}
+            onCheckedChange={(next) => {
+              setChecked("");
+              setError("");
+              send({
+                type: "preferences",
+                preferences: {
+                  disabledProviders: next
+                    ? disabled.filter((p) => p !== provider)
+                    : [...disabled, provider],
+                },
+              });
+            }}
+          />
+          {enabled ? "Enabled" : "Disabled"}
+        </label>
       </div>
       <section className="mt-4 divide-y divide-border/60 rounded-xl border">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -107,7 +128,7 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
               ) : installed ? (
                 <>
                   <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                  Installed
+                  {checked === runtime ? "Session connected" : "Installed"}
                 </>
               ) : (
                 <>
@@ -119,15 +140,19 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
           </div>
           <div className="flex items-center gap-2">
             <Button
-              size="icon-sm"
+              size="sm"
               variant="ghost"
               className="text-muted-foreground"
-              aria-label="Check again"
-              title="Check again"
+              title={
+                enabled
+                  ? "Check installation and open a session without sending a prompt"
+                  : "Check installation"
+              }
               disabled={busy}
               onClick={() => void check()}
             >
               <RefreshCw className={busy ? "motion-safe:animate-spin" : undefined} />
+              {enabled ? "Check connection" : "Check installation"}
             </Button>
             {backend.installAdapter && (
               <Button
@@ -147,14 +172,18 @@ export function Providers({ backend }: { backend: Pick<Backend, "settings" | "in
           )}
         </div>
         <div className="space-y-2 px-4 py-3">
-          <h3 className="font-medium">Sign in to {name}</h3>
+          <h3 className="font-medium">Set up {name}</h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Install the adapter above, sign in with the {name} CLI, then check the connection.
+            Choose where to use {name} in Settings → Models.
+          </p>
           {provider === "codex" && (settings.codexHome?.trim() || settings.codexPath?.trim()) ? (
             <p className="text-xs text-muted-foreground">
               Sign in from Terminal using the binary and CODEX_HOME configured below.
             </p>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">Run this command in Terminal.</p>
+              <p className="text-xs text-muted-foreground">Run in Terminal</p>
               <Command value={login} label="Copy sign-in command" />
             </>
           )}

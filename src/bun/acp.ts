@@ -104,9 +104,18 @@ async function configureRouting(
   return { models, efforts };
 }
 
-export async function routingOptions(runtime: Runtime): Promise<RoutingOptions> {
-  const { models, efforts } = await route(runtime);
-  return { models, efforts };
+// Settings can show the same model for several tasks. Only share simultaneous
+// lookups so a later connection check always opens a fresh session.
+const lookups = new Map<string, Promise<RoutingOptions>>();
+export function routingOptions(runtime: Runtime): Promise<RoutingOptions> {
+  const key = JSON.stringify(runtime);
+  const pending = lookups.get(key);
+  if (pending) return pending;
+  const result = route(runtime)
+    .then(({ models, efforts }) => ({ models, efforts }))
+    .finally(() => lookups.delete(key));
+  lookups.set(key, result);
+  return result;
 }
 
 export const classify: Classify = async (runtime, prompt) => (await route(runtime, prompt)).answer;
@@ -260,7 +269,7 @@ export async function routeSession(
     });
 }
 
-function chatTurn(run: ChatRun) {
+function chatTurn(run: ChatRun, thread: string) {
   const done = new AbortController();
   const signal = AbortSignal.any([run.signal, done.signal]);
   const visuals: AgentVisual[] = [];
@@ -272,6 +281,7 @@ function chatTurn(run: ChatRun) {
   }
   return {
     signal,
+    thread,
     images: run.images,
     record,
     publish(visual: AgentVisual) {
@@ -313,7 +323,7 @@ function chatTurn(run: ChatRun) {
 }
 
 type Chat = { owner: string; chatId: string; threadId: string };
-type ChatPrompt = { snapshot: string; prompt: (previous?: string) => string };
+type ChatPrompt = { snapshot: string; prompt: (previous?: string, tools?: boolean) => string };
 type ChatHooks = {
   createAgentApps: typeof createAgentApps;
   registerHtmlTools: typeof registerHtmlTools;
@@ -397,10 +407,10 @@ function openChat(chat: Chat, runtime: Runtime, hooks: ChatHooks, remove: () => 
         sessionId = (await newSession(ctx, runtime, cwd, true, tools)).sessionId;
       }
       run.signal.throwIfAborted();
-      active = chatTurn(run);
+      active = chatTurn(run, input.snapshot);
       const result = await ctx.request("session/prompt", {
         sessionId,
-        prompt: [{ type: "text", text: input.prompt(snapshot) }],
+        prompt: [{ type: "text", text: input.prompt(snapshot, !!tools) }],
       });
       run.signal.throwIfAborted();
       if (result.stopReason !== "end_turn")
