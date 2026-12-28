@@ -54,7 +54,7 @@ import { cn } from "@view/lib/tw";
 import { formatAge } from "../messages/format";
 import { MarkdownPreview } from "../messages/Markdown";
 
-const spaceDrag = "application/x-horse-space-item";
+export const spaceDrag = "application/x-horse-space-item";
 function startDrag(event: DragEvent, kind: "threads" | "space", id: string) {
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData(spaceDrag, `${kind}:${id}`);
@@ -70,8 +70,9 @@ export function NewSpace() {
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="New space" className="mr-auto">
+        <Button variant="workspace" size="icon-sm" aria-label="New space" title="New space">
           <Plus />
+          <span className="space-action-label">New space</span>
         </Button>
       </SheetTrigger>
       <SpaceSheet onDone={() => setOpen(false)} />
@@ -317,6 +318,7 @@ export function SpaceTab({
         type="button"
         role="radio"
         aria-label={name}
+        title={name}
         aria-checked={active}
         onClick={onSelect}
         onContextMenu={(event) => {
@@ -564,8 +566,9 @@ export function SpacesMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="Spaces">
+        <Button variant="ghost" size="icon-sm" aria-label="Spaces" title="Show or hide spaces">
           <Eye />
+          <span className="space-action-label">Show or hide spaces</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">

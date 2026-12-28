@@ -99,6 +99,14 @@ Then("the {string} space has tags {string}", async ({ page }, name: string, tags
   await sheet.getByRole("button", { name: "Cancel" }).click();
 });
 
+When("I switch to {string} from the space picker", async ({ page }, name: string) => {
+  await page.getByRole("button", { name: /^(Switch space, |All spaces$)/ }).click();
+  await page
+    .getByRole("dialog", { name: "Switch space" })
+    .getByRole("radio", { name, exact: true })
+    .click();
+});
+
 When("I add the space {string}", async ({ page }, name: string) => {
   await page.getByRole("button", { name: "New space" }).click();
   await page.getByRole("textbox", { name: "Space name" }).fill(name);

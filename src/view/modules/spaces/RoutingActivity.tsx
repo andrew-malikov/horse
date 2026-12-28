@@ -51,6 +51,7 @@ export function RoutingActivity({
           title="Routing activity"
         >
           <History />
+          <span className="space-action-label">Routing activity</span>
           {!open && unread && (
             <span className="absolute right-1 top-1 size-1.5 rounded-full bg-amber-500" />
           )}

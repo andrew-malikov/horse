@@ -236,6 +236,7 @@ function Layout({ backend }: { backend: Backend }) {
       !s.context.me &&
       (s.matches("ready") || s.matches({ opening: "offline" }) || !!s.context.error),
   );
+  const [spaceBar, setSpaceBar] = useState<HTMLDivElement | null>(null);
   const showMeetingSidebar = meetingPage && !showConnectPrompt;
   const appError = AppActor.useSelector((s) => s.context.error);
   const error = signIn.error || (connectionError(appError) ? null : appError);
@@ -296,13 +297,20 @@ function Layout({ backend }: { backend: Backend }) {
             <header className="@container relative flex h-11 shrink-0 items-center pl-20 max-[550px]:pl-16 text-sm font-semibold select-none">
               <div className="electrobun-webkit-app-region-drag absolute top-0 left-0 h-10 w-20 max-[550px]:w-16" />
               {!showConnectPrompt && (
-                <div className="electrobun-webkit-app-region-no-drag mr-2 flex shrink-0 items-center max-[550px]:hidden">
+                <div className="electrobun-webkit-app-region-no-drag mr-1.5 flex shrink-0 items-center max-[550px]:hidden *:w-7">
                   <PageHistoryButtons />
                 </div>
               )}
               {!showConnectPrompt && <Modes />}
-              <WindowDragSpace start={backend.startWindowDrag} />
-              <div className="electrobun-webkit-app-region-no-drag mr-2 ml-auto flex items-center gap-1">
+              {showConversation && !showConnectPrompt ? (
+                <div
+                  ref={setSpaceBar}
+                  className="@container/spaces flex min-w-0 flex-1 items-center self-stretch"
+                />
+              ) : (
+                <WindowDragSpace start={backend.startWindowDrag} />
+              )}
+              <div className="electrobun-webkit-app-region-no-drag mr-2 ml-1 flex shrink-0 items-center gap-1">
                 {account && (
                   <TodayMeetings
                     key={account}
@@ -351,6 +359,7 @@ function Layout({ backend }: { backend: Backend }) {
                         <ProviderSettings value={() => setSettingsSection("providers")}>
                           <ChatWorkspace
                             key={account}
+                            header={spaceBar}
                             current={conversation}
                             visible={showConversation}
                             backend={backend}

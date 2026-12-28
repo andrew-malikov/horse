@@ -1,5 +1,17 @@
 Feature: Organize threads in spaces
 
+  Scenario: Switching spaces while the window is narrow
+    Given the app is open
+    When I set the window width to 470
+    And I switch to "Channels" from the space picker
+    And I open the channel "alice"
+    And I set the window width to 1250
+    Then I see the message "Can you look at my deploy script?"
+    When I show the "Guest" list
+    And I set the window width to 470
+    And I switch to "Channels" from the space picker
+    Then I see the message "Can you look at my deploy script?"
+
   Scenario: A pinned thread leads its space until unpinned
     Given the app is open
     When I pin the thread "Thread list on the right"

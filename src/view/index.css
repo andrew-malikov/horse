@@ -137,6 +137,43 @@
   }
 }
 
+@layer utilities {
+  header .workspace-tab {
+    @apply h-[29px] max-w-44 gap-1.5 px-[9px] text-[13px] font-medium whitespace-nowrap;
+
+    > .tabular-nums {
+      @apply text-[11px];
+    }
+  }
+
+  .space-action-label {
+    display: none;
+  }
+
+  .space-menu {
+    .space-action-label {
+      display: inline;
+    }
+    > button,
+    .workspace-tab {
+      @apply w-full justify-start px-2.5;
+    }
+    .tabular-nums {
+      @apply ml-auto;
+      & + span {
+        @apply ml-0;
+      }
+    }
+    [role="radiogroup"] + button {
+      @apply mt-1 border-t;
+    }
+  }
+
+  :is(header, .space-menu) .workspace-tab[aria-checked="true"] {
+    @apply workspace-active;
+  }
+}
+
 @utility workspace-pane {
   @apply bg-card overflow-clip rounded-xl;
 }

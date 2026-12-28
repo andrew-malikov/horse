@@ -39,6 +39,7 @@ export function SpaceRules({ spaceRules, disabled }: Props & { disabled: boolean
           disabled={disabled}
         >
           <ListFilter />
+          <span className="space-action-label">Space rules</span>
         </Button>
       </SheetTrigger>
       <SheetContent
