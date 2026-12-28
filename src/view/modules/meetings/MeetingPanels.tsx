@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MessageSquare, Signal, Check, Link2, Plus, UserPlus } from "lucide-react";
+import {
+  MessageSquare,
+  Signal,
+  Check,
+  Link2,
+  Plus,
+  UserPlus,
+  DoorOpen,
+  ChevronDown,
+} from "lucide-react";
 import type { MeetingRoom } from "@domain/meeting";
 import type { MentionUser, Upload } from "@domain/thread";
 import type { ConferenceCall } from "../../../jitsi/conference";
@@ -52,10 +61,51 @@ export function MeetingLink({ href, compact = false }: { href: string; compact?:
   );
 }
 
-export function Invitations({ href }: { href: string }) {
+export function Invitations({ href, onStage = false }: { href: string; onStage?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const trigger = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={onStage ? "w-10" : undefined}
+      title="Invite participants"
+      aria-label="Invite participants"
+      aria-expanded={open}
+      onClick={onStage ? undefined : () => setOpen(!open)}
+    >
+      <UserPlus />
+    </Button>
+  );
+  if (onStage)
+    return (
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+        <PopoverContent
+          aria-label="Invite participants"
+          collisionPadding={12}
+          className="max-h-(--radix-popover-content-available-height) overflow-auto rounded-xl p-3"
+        >
+          <p className="mb-2 text-sm font-semibold">Invite participants</p>
+          <InvitationForm href={href} />
+        </PopoverContent>
+      </Popover>
+    );
+  return (
+    <>
+      {trigger}
+      {open && (
+        <div className="col-span-full grid gap-2">
+          <MeetingLink href={href} />
+          <InvitationForm href={href} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function InvitationForm({ href }: { href: string }) {
   const { users, meetingAction } = useConversationServices();
   const me = AppActor.useSelector((s) => s.context.me?.username);
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<MentionUser[]>([]);
   const [pending, setPending] = useState("");
@@ -80,73 +130,92 @@ export function Invitations({ href }: { href: string }) {
     };
   }, [query, users, me]);
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon"
-        title="Invite participants"
-        aria-label="Invite participants"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <UserPlus />
-      </Button>
-      {open && (
-        <div className="col-span-full grid gap-2">
-          <MeetingLink href={href} />
-          <Input
-            aria-label="Find people to invite"
-            placeholder="Search by name or username"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setResults([]);
+    <div className="grid gap-2">
+      <Input
+        aria-label="Find people to invite"
+        placeholder="Search by name or username"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setResults([]);
+          setError("");
+        }}
+      />
+      <p className="text-muted-foreground text-xs">Send the meeting link by direct message.</p>
+      {results.map((user) => (
+        <div key={user.username} className="flex items-center gap-2 text-sm">
+          <Avatar name={user.name} src={user.avatar} className="size-7" />
+          <span className="min-w-0 flex-1 truncate">
+            {user.name}
+            <span className="text-muted-foreground block truncate text-xs">@{user.username}</span>
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!!pending || sent.includes(user.username)}
+            onClick={async () => {
+              setPending(user.username);
               setError("");
+              try {
+                await meetingAction({ type: "invite", href, userId: user.id! });
+                setSent((prev) => [...prev, user.username]);
+              } catch {
+                setError("Couldn’t send the invitation.");
+              } finally {
+                setPending("");
+              }
             }}
-          />
-          <p className="text-muted-foreground text-xs">Send the meeting link by direct message.</p>
-          {results.map((user) => (
-            <div key={user.username} className="flex items-center gap-2 text-sm">
-              <Avatar name={user.name} src={user.avatar} className="size-7" />
-              <span className="min-w-0 flex-1 truncate">
-                {user.name}
-                <span className="text-muted-foreground block truncate text-xs">
-                  @{user.username}
-                </span>
-              </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!!pending || sent.includes(user.username)}
-                onClick={async () => {
-                  setPending(user.username);
-                  setError("");
-                  try {
-                    await meetingAction({ type: "invite", href, userId: user.id! });
-                    setSent((prev) => [...prev, user.username]);
-                  } catch {
-                    setError("Couldn’t send the invitation.");
-                  } finally {
-                    setPending("");
-                  }
-                }}
-              >
-                {sent.includes(user.username)
-                  ? "Sent"
-                  : pending === user.username
-                    ? "Sending…"
-                    : "Invite"}
-              </Button>
-            </div>
-          ))}
-          {error && (
-            <p role="alert" className="text-destructive text-xs">
-              {error}
-            </p>
-          )}
+          >
+            {sent.includes(user.username)
+              ? "Sent"
+              : pending === user.username
+                ? "Sending…"
+                : "Invite"}
+          </Button>
         </div>
+      ))}
+      {error && (
+        <p role="alert" className="text-destructive text-xs">
+          {error}
+        </p>
       )}
-    </>
+    </div>
+  );
+}
+
+export function RoomPicker({ call, count }: { call: ConferenceCall; count: number }) {
+  if (!call.rooms.length && !call.canCreateRoom) return null;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="workspace"
+          size="sm"
+          aria-label={"Rooms · " + call.currentRoom.name}
+          title={"Rooms · " + call.currentRoom.name}
+          className="min-w-8 max-w-40 shrink gap-1.5 text-[13px] data-[state=open]:workspace-active max-[700px]:px-2"
+        >
+          <DoorOpen />
+          <span className="truncate max-[700px]:hidden">{call.currentRoom.name}</span>
+          <ChevronDown className="size-3 max-[700px]:hidden" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label="Rooms"
+        align="start"
+        collisionPadding={8}
+        className="flex max-h-(--radix-popover-content-available-height) w-72 flex-col gap-1 overflow-auto rounded-xl p-2 *:shrink-0"
+      >
+        <div className="text-muted-foreground px-3 py-1 text-xs font-medium">Rooms</div>
+        <div className="bg-muted flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold">
+          <span className="flex-1 truncate">
+            {call.currentRoom.name} ({count})
+          </span>
+          <Check aria-label="Current room" className="size-4 text-emerald-500" />
+        </div>
+        <BreakoutRooms call={call} />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -185,6 +254,7 @@ export function BreakoutRooms({ call }: { call: ConferenceCall }) {
               e.preventDefault();
               if (!name.trim()) return;
               try {
+                setError("");
                 call.createRoom(name.trim());
                 setName("");
                 setCreating(false);
@@ -254,11 +324,20 @@ export function MeetingChat({
           const el = e.currentTarget;
           following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
         }}
-        className="min-h-0 flex-1 overflow-auto px-2 text-sm"
+        className="min-h-0 flex-1 overflow-auto px-4 py-2 text-sm"
       >
         {!messages.length && (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3">
-            <MessageSquare aria-hidden="true" className="size-8" strokeWidth={1.5} />
+            <div aria-hidden className="relative h-9 w-10 opacity-80">
+              <MessageSquare
+                className="absolute top-0 right-0 size-7 -scale-x-100 opacity-45"
+                strokeWidth={1.5}
+              />
+              <MessageSquare
+                className="fill-card absolute bottom-0 left-0 size-7"
+                strokeWidth={1.5}
+              />
+            </div>
             <p>No messages yet</p>
           </div>
         )}
@@ -288,7 +367,7 @@ export function MeetingChat({
           })}
         </ol>
       </div>
-      <div className="p-2 [&_[data-slot=reply-composer]]:m-0 [&_[data-slot=reply-composer]]:bg-card [&_[contenteditable]]:max-h-32">
+      <div className="p-3 [&_[data-slot=reply-composer]]:m-0 [&_[contenteditable]]:max-h-32">
         <Composer
           id={"meeting:" + id + ":" + destination}
           typingId={destination}
@@ -326,8 +405,8 @@ export function Elapsed({ since }: { since: number }) {
   }, []);
   const secs = Math.floor((now - since) / 1000);
   return (
-    <span className="text-muted-foreground text-xs tabular-nums">
-      {[Math.floor(secs / 3600), Math.floor(secs / 60) % 60, secs % 60]
+    <span className="text-muted-foreground shrink-0 text-xs tabular-nums max-[530px]:hidden">
+      {[...(secs >= 3600 ? [Math.floor(secs / 3600)] : []), Math.floor(secs / 60) % 60, secs % 60]
         .map((n) => String(n).padStart(2, "0"))
         .join(":")}
     </span>
@@ -361,7 +440,7 @@ export function MeetingConnectionInfo({
           className={
             participant
               ? "absolute right-2 top-2 rounded-full bg-black/50 text-white hover:bg-black/75 hover:text-white"
-              : "ms-2"
+              : "ms-1 text-muted-foreground"
           }
         >
           <Signal aria-hidden="true" />

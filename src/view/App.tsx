@@ -9,7 +9,7 @@ import { parseChatLink } from "@domain/thread";
 import { Alert, AlertDescription } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
 import { ProviderSettings } from "./modules/agent/chats";
-import { SidebarProvider } from "./components/ui/sidebar";
+import { SidebarProvider, SidebarTrigger } from "./components/ui/sidebar";
 import { WindowDragSpace } from "./WindowDragSpace";
 import { BottomBar } from "./BottomBar";
 import { chime, enableAudio } from "./chime";
@@ -302,6 +302,18 @@ function Layout({ backend }: { backend: Backend }) {
                 </div>
               )}
               {!showConnectPrompt && <Modes />}
+              {meetingPage && (
+                <div
+                  role="group"
+                  aria-label="Meeting status"
+                  className="electrobun-webkit-app-region-no-drag ml-3 flex min-w-0 items-center border-l pl-3 max-[620px]:ml-1 max-[620px]:pl-1"
+                >
+                  <span className="max-w-64 truncate" title={page.name}>
+                    {page.name}
+                  </span>
+                  <MeetingHeaderStatus id={page.id} />
+                </div>
+              )}
               {showConversation && !showConnectPrompt ? (
                 <div
                   ref={setSpaceBar}
@@ -311,6 +323,13 @@ function Layout({ backend }: { backend: Backend }) {
                 <WindowDragSpace start={backend.startWindowDrag} />
               )}
               <div className="electrobun-webkit-app-region-no-drag mr-2 ml-1 flex shrink-0 items-center gap-1">
+                {showMeetingSidebar && (
+                  <SidebarTrigger
+                    side="right"
+                    title="Toggle sidebar"
+                    className="text-muted-foreground size-8"
+                  />
+                )}
                 {account && (
                   <TodayMeetings
                     key={account}
@@ -325,16 +344,6 @@ function Layout({ backend }: { backend: Backend }) {
                 </div>
               </div>
             </header>
-            {meetingPage && (
-              <div
-                role="group"
-                aria-label="Meeting status"
-                className="flex h-11 items-center px-4 text-sm font-semibold"
-              >
-                <span className="truncate">{page.name}</span>
-                <MeetingHeaderStatus id={page.id} />
-              </div>
-            )}
             <div className="relative flex min-h-0 flex-1">
               <div className="relative flex min-w-0 flex-1 flex-col">
                 {showConnectPrompt ? (
@@ -382,10 +391,7 @@ function Layout({ backend }: { backend: Backend }) {
               {showMeetingSidebar && <MeetingSidebar />}
             </div>
           </div>
-          <BottomBar
-            showMeetingSidebar={showMeetingSidebar}
-            onSettings={() => setSettingsSection("appearance")}
-          >
+          <BottomBar onSettings={() => setSettingsSection("appearance")}>
             {!showConnectPrompt && (
               <div className="flex min-[550px]:hidden">
                 <PageHistoryButtons />

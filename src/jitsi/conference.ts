@@ -117,8 +117,11 @@ export class ConferenceCall {
   raised = false;
   joined = false;
   joinedAt = 0;
-  rooms: { jid: string; name: string; count: number }[] = [];
-  currentRoom = { jid: "", name: "Main" };
+  currentRoom = { jid: "", name: "Main", main: true };
+  rooms: (typeof this.currentRoom & { count: number })[] = [];
+  get breakoutId() {
+    return this.currentRoom.main ? undefined : this.currentRoom.jid;
+  }
   readonly lobby = new Map<string, string>();
   answerGuest(id: string, admit: boolean) {
     const call = this.conference;
@@ -160,6 +163,7 @@ export class ConferenceCall {
     this.meter = undefined;
     this.peak = 0;
     activity.resetSpeaker();
+    if (!this.room.chat) activity.setUnread(0);
     // Never carry screen sharing into another room.
     const screen = this.local.get("desktop");
     if (screen) {
@@ -273,6 +277,7 @@ export class ConferenceCall {
         this.rooms = Object.entries(rooms)
           .map(([key, r]) => ({
             jid: r.jid || key,
+            main: !!r.isMainRoom,
             name: r.isMainRoom ? "Main" : r.name || r.subject || "Breakout room",
             count: Object.keys(r.participants ?? {}).length,
           }))
@@ -372,6 +377,7 @@ export class ConferenceCall {
       changed();
     });
     call.on(e.MESSAGE_RECEIVED, (id: string, text: string) => {
+      if (call !== this.conference) return;
       if (!this.room.chat && id !== call.myUserId() && typeof text === "string")
         this.events.message(text, {
           id,

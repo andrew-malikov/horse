@@ -7,7 +7,7 @@ import { AppActor } from "@view/app-machine";
 import { reactionChime } from "@view/chime";
 import type { MeetingSession, MeetingEvent } from "./meeting-session";
 
-export type MeetingMessage = Message & { participantId?: string };
+export type MeetingMessage = Message & { participantId?: string; breakoutId?: string };
 
 export function useCall(
   session: MeetingSession,
@@ -19,7 +19,7 @@ export function useCall(
   const [call, setCall] = useState<ConferenceCall>();
   const [, refresh] = useReducer((n) => n + 1, 0);
   const [error, setError] = useState("");
-  const [panel, setPanel] = useState<"chat" | "people" | "focus" | undefined>("chat");
+  const [panel, setPanel] = useState<"chat" | "people" | "focus">("chat");
   const [sounds, setSounds] = useState(true);
   const [reaction, setReaction] = useState("");
   const [messages, setMessages] = useState<MeetingMessage[]>([]);
@@ -28,27 +28,30 @@ export function useCall(
   const reading = visible && panel === "chat";
   const notify = useEffectEvent(onEvent);
   const me = AppActor.useSelector((s) => s.context.me);
-  const append = useEffectEvent((text: string, participant?: { id: string; name: string }) => {
-    const message: MeetingMessage = {
-      participantId: participant?.id,
-      id: crypto.randomUUID(),
-      at: Date.now(),
-      text,
-      user: participant?.name ?? me?.name ?? "You",
-      username: participant ? (call?.usernames.get(participant.id) ?? "") : (me?.username ?? ""),
-      avatar: participant ? call?.avatars.get(participant.id) : me?.avatar,
-    };
-    setMessages((list) => [...list.slice(-99), message]);
-    if (!reading && participant) activity.setUnread(activity.snapshot().unread + 1);
-    if (text.includes("/pl/")) {
-      void meetingAction({ type: "quotes", text })
-        .then(({ quotes }) => {
-          if (quotes?.length)
-            setMessages((list) => list.map((m) => (m.id === message.id ? { ...m, quotes } : m)));
-        })
-        .catch(() => {});
-    }
-  });
+  const append = useEffectEvent(
+    (breakoutId: string | undefined, text: string, participant?: { id: string; name: string }) => {
+      const message: MeetingMessage = {
+        breakoutId,
+        participantId: participant?.id,
+        id: crypto.randomUUID(),
+        at: Date.now(),
+        text,
+        user: participant?.name ?? me?.name ?? "You",
+        username: participant ? (call?.usernames.get(participant.id) ?? "") : (me?.username ?? ""),
+        avatar: participant ? call?.avatars.get(participant.id) : me?.avatar,
+      };
+      setMessages((list) => [...list.slice(-99), message]);
+      if (!reading && participant) activity.setUnread(activity.snapshot().unread + 1);
+      if (text.includes("/pl/")) {
+        void meetingAction({ type: "quotes", text })
+          .then(({ quotes }) => {
+            if (quotes?.length)
+              setMessages((list) => list.map((m) => (m.id === message.id ? { ...m, quotes } : m)));
+          })
+          .catch(() => {});
+      }
+    },
+  );
   const react = useEffectEvent((name: string, key: Reaction) => {
     setReaction(name + "  " + reactions[key]);
     if (sounds) reactionChime(key);
@@ -61,7 +64,7 @@ export function useCall(
       error: setError,
       avatar: async (name, userId) =>
         meetingAction({ type: "avatar", name, userId }).catch(() => undefined),
-      message: append,
+      message: (text, participant) => append(next.breakoutId, text, participant),
       chat: () => setPanel("chat"),
       reaction: react,
     });
@@ -152,6 +155,8 @@ export function useCall(
     });
     setGuestsUntil(result.guestsUntil);
   }
+  // Linked threads span the meeting. Native chat and unsent drafts belong to a single room.
+  const breakoutId = room.chat ? undefined : call?.breakoutId;
   return {
     call,
     error,
@@ -161,7 +166,10 @@ export function useCall(
     sounds,
     setSounds,
     reaction,
-    messages,
+    messages: room.chat
+      ? messages
+      : messages.filter((message) => message.breakoutId === breakoutId),
+    chatId: breakoutId ? session.meeting.id + ":" + breakoutId : session.meeting.id,
     send,
     guests,
     guestsUntil,

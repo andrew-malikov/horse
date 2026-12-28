@@ -55,6 +55,7 @@ import {
   MeetingLink,
   Invitations,
   BreakoutRooms,
+  RoomPicker,
   MeetingChat,
   Elapsed,
 } from "./MeetingPanels";
@@ -114,6 +115,11 @@ function Media({
   );
 }
 
+const callButton =
+  "hover:bg-[#ffffff20] hover:text-white dark:hover:bg-[#ffffff20] data-[state=open]:bg-[#ffffff20]";
+const mutedButton =
+  "bg-[#ff50661f] text-[#ff7582] hover:bg-[#ff506633] hover:text-[#ff7582] dark:hover:bg-[#ff506633]";
+
 function Control({
   panel = false,
   label,
@@ -133,8 +139,8 @@ function Control({
       variant={panel ? "workspace" : "ghost"}
       className={
         panel
-          ? "w-auto min-w-9 px-2"
-          : "relative aria-pressed:bg-blue-500/15 aria-pressed:text-blue-600 dark:aria-pressed:text-blue-400"
+          ? "w-auto gap-1.5 px-2 text-[13px] aria-pressed:bg-foreground/8"
+          : cn(callButton, "aria-pressed:bg-[#288cff38] aria-pressed:text-[#80c4ff]")
       }
       title={label}
       aria-label={label}
@@ -247,11 +253,10 @@ function CallControls({
   const { selected, select } = devices;
   return (
     <>
-      {" "}
       <Button
         size="icon-sm"
         variant="ghost"
-        className={audioMuted ? "bg-rose-500/10 text-rose-500" : undefined}
+        className={audioMuted ? mutedButton : callButton}
         disabled={audioDisabled}
         title={audioMuted ? "Unmute microphone" : "Mute microphone"}
         aria-label={audioMuted ? "Unmute microphone" : "Mute microphone"}
@@ -262,7 +267,7 @@ function CallControls({
       <Button
         size="icon-sm"
         variant="ghost"
-        className={videoMuted ? "bg-rose-500/10 text-rose-500" : undefined}
+        className={videoMuted ? mutedButton : callButton}
         disabled={videoDisabled}
         title={videoMuted ? "Turn on camera" : "Turn off camera"}
         aria-label={videoMuted ? "Turn on camera" : "Turn off camera"}
@@ -275,7 +280,7 @@ function CallControls({
           <Button
             variant="ghost"
             size="icon-sm"
-            className="w-5"
+            className={cn(callButton, "w-5! @max-[570px]:h-10.5!")}
             title="Meeting devices"
             aria-label="Meeting devices"
           >
@@ -325,7 +330,13 @@ function CallControls({
       </Control>
       <Popover>
         <PopoverTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label="React" title="React">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={callButton}
+            aria-label="React"
+            title="React"
+          >
             <Smile />
           </Button>
         </PopoverTrigger>
@@ -501,7 +512,7 @@ type RecordingProps = {
 function RecordingStatus({ call, busy, action }: RecordingProps) {
   if (!call.recording && !call.summary) return null;
   return (
-    <div className="absolute left-4 top-4 flex gap-2 rounded-md bg-black/75 px-2 py-1 text-xs text-white">
+    <div className="absolute left-1/2 -translate-x-1/2 top-4 flex gap-2 rounded-md bg-black/75 px-2 py-1 text-xs text-white">
       {call.recording && (
         <button
           className="flex items-center gap-1.5"
@@ -550,7 +561,13 @@ function MeetingOptions({
   return (
     <Popover open={menu} onOpenChange={setMenu}>
       <PopoverTrigger asChild>
-        <Button size="icon-sm" variant="ghost" aria-label="Meeting options" title="Meeting options">
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className={callButton}
+          aria-label="Meeting options"
+          title="Meeting options"
+        >
           <Ellipsis />
         </Button>
       </PopoverTrigger>
@@ -606,6 +623,7 @@ export function MeetingStage({
   pip,
   onEvent,
   sidebar,
+  header,
   footer,
 }: {
   onLeave: () => void;
@@ -614,21 +632,12 @@ export function MeetingStage({
   requests: HTMLDivElement | null;
   pip?: MeetingSession;
   onEvent: (event: MeetingEvent) => void;
+  header: HTMLDivElement | null;
   footer: HTMLDivElement | null;
   sidebar: HTMLDivElement | null;
 }) {
   const state = useCall(session, room, !!sidebar, onEvent);
-  const {
-    call,
-    error,
-    setError,
-    panel,
-    setPanel,
-
-    reaction,
-    messages,
-    send,
-  } = state;
+  const { call, error, setError, panel, setPanel, reaction, messages, send } = state;
   const { activity, participants, options } = session;
   const { volume, dominantSpeaker, lastSpeaker, unread } = useSyncExternalStore(
     activity.subscribe,
@@ -673,9 +682,11 @@ export function MeetingStage({
     speaker,
     focus,
   );
-  const selectPanel = (next: NonNullable<typeof panel>) => {
+  const waiting = alone && !people[0]?.camera && !focus;
+  const main = call.rooms.find((candidate) => candidate.main);
+  const selectPanel = (next: typeof panel) => {
     if (focus) setPin(undefined);
-    setPanel(panel === next ? undefined : next);
+    setPanel(focus && next === "focus" ? "chat" : next);
   };
 
   const action = async (fn: () => Promise<void>) => {
@@ -774,7 +785,7 @@ export function MeetingStage({
         setMenu={setMenu}
         speaker={speaker || focus}
         switchView={() => {
-          if (focus) setPanel(undefined);
+          if (focus) setPanel("chat");
           setSpeaker(!speaker && !focus);
           setPin(undefined);
           setMenu(false);
@@ -792,6 +803,14 @@ export function MeetingStage({
       role="group"
       className="@container relative flex size-full min-h-0 flex-col"
     >
+      {header &&
+        createPortal(
+          <>
+            <Elapsed since={call.joinedAt} />
+            <RoomPicker call={call} count={people.length} />
+          </>,
+          header,
+        )}
       <GuestRequests requests={requests} call={call} meeting={session.meeting} />
       {confirmShare && (
         <Dialog open onOpenChange={setConfirmShare}>
@@ -828,39 +847,55 @@ export function MeetingStage({
           : [],
       )}
       <div className="relative flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col gap-2 p-2">
-          {stage && <MeetingGallery items={[tile(stage, shared?.screen)]} />}
-          {!focus && !!grid.length && (
-            <MeetingGallery
-              strip={!!stage}
-              items={[
-                ...grid.map((p) => tile(p)),
-                ...(alone
-                  ? [
-                      {
-                        key: "welcome",
-                        content: (
-                          <div className="@container bg-muted/60 flex size-full flex-col items-center justify-center gap-3 overflow-auto rounded-2xl p-2">
-                            <div className="hidden size-16 place-items-center rounded-full bg-blue-500/10 text-blue-600 @sm:grid dark:text-blue-400">
-                              <UserPlus className="size-8" />
-                            </div>
-                            <p className="text-center text-sm font-semibold @sm:text-base">
-                              Invite someone to join you
-                            </p>
-                            <MeetingLink href={href} />
-                          </div>
-                        ),
-                      },
-                    ]
-                  : []),
-              ]}
+        {waiting ? (
+          <div
+            data-waiting
+            className="relative flex flex-1 flex-col items-center justify-center gap-4 pb-8 text-white [container-type:size] @max-[460px]:pb-16
+              bg-[radial-gradient(ellipse_at_83%_14%,#6086a94d,transparent_58%),radial-gradient(ellipse_at_5%_80%,#3a547766,transparent_62%),radial-gradient(ellipse_at_50%_40%,#47668a_0%,#243b58_55%,#111e31_100%)]"
+          >
+            <span className="absolute top-3 left-3 flex items-center gap-1.5 rounded-lg bg-black/25 px-2.5 py-1.5 text-xs font-medium">
+              {call.hand(null) && <Hand className="size-3.5 text-amber-300" />}
+              {people[0]?.muted && <MicOff className="size-3.5" />}
+              You
+            </span>
+            <Avatar
+              name={me?.name || "You"}
+              src={me?.avatar}
+              accent
+              className="aspect-square h-auto w-[clamp(44px,20cqmin,106px)] text-[clamp(16px,7cqmin,36px)] shadow-[0_8px_28px_-6px_#07162750,0_0_0_1px_#ffffff16] [&_span]:bg-white/10 [&_span]:text-white"
             />
-          )}
-        </div>
+            <p className="max-w-[90%] truncate text-center text-[17px] font-semibold tracking-tight">
+              {main ? "You’re alone in " + call.currentRoom.name : "Invite someone to join you"}
+            </p>
+            {main ? (
+              <Button
+                className="bg-white text-slate-900 hover:bg-white/90"
+                onClick={() =>
+                  void call.switchRoom(main.jid).catch(() => setError("Couldn’t switch rooms."))
+                }
+              >
+                Return to Main
+              </Button>
+            ) : (
+              <div className="flex items-center rounded-[10px] bg-[#f7f8fb] text-[#192332] shadow-[0_1px_2px_#07162724,0_4px_16px_#07162712] [&>button]:bg-transparent [&>button]:text-[13px] [&>button]:text-inherit [&>button:hover]:bg-[#19233212]">
+                <MeetingLink href={href} />
+                <span className="h-4 border-l border-[#19233230]" />
+                <Invitations href={href} onStage />
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-1 flex-col gap-2 p-2 pb-21 @max-[460px]:pb-26">
+            {stage && <MeetingGallery items={[tile(stage, shared?.screen)]} />}
+            {!focus && !!grid.length && (
+              <MeetingGallery strip={!!stage} items={grid.map((p) => tile(p))} />
+            )}
+          </div>
+        )}
         {reaction && (
           <div
             role="status"
-            className="bg-popover absolute bottom-4 left-4 rounded-full border px-4 py-2 text-sm shadow"
+            className="bg-popover absolute bottom-24 left-1/2 -translate-x-1/2 rounded-full px-4 py-2 text-sm shadow-lg motion-safe:animate-feedback"
           >
             {reaction}
           </div>
@@ -887,37 +922,40 @@ export function MeetingStage({
       {sidebar &&
         createPortal(
           <>
-            <div className="flex shrink-0 items-center justify-between gap-3 px-2 pt-1 pb-3">
-              <div role="group" aria-label="Meeting panels" className="flex items-center gap-1">
-                <Control panel label="Focus mode" active={focus} click={() => selectPanel("focus")}>
-                  <Focus />
-                </Control>
-                <Control
-                  panel
-                  label="Participants"
-                  active={panel === "people"}
-                  click={() => selectPanel("people")}
-                >
-                  <Users />
-                  <span className="bg-muted-foreground text-background grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px]">
-                    {people.length}
+            <div
+              role="group"
+              aria-label="Meeting panels"
+              className="flex h-11 shrink-0 items-center gap-1 px-2"
+            >
+              <Control
+                panel
+                label="Meeting chat"
+                active={panel === "chat"}
+                click={() => selectPanel("chat")}
+              >
+                <MessageSquare />
+                Chat
+                {unread > 0 && (
+                  <span className="grid h-4 min-w-4 place-items-center rounded-full bg-sidebar-foreground text-sidebar px-1 text-[10px]">
+                    {unread}
                   </span>
-                </Control>
-                <Control
-                  panel
-                  label="Meeting chat"
-                  active={panel === "chat"}
-                  click={() => selectPanel("chat")}
-                >
-                  <MessageSquare />
-                  {unread > 0 && (
-                    <span className="grid h-4 min-w-4 place-items-center rounded-full bg-sidebar-foreground text-sidebar px-1 text-[10px]">
-                      {unread}
-                    </span>
-                  )}
-                </Control>
-              </div>
-              <Elapsed since={call.joinedAt} />
+                )}
+              </Control>
+              <Control
+                panel
+                label="Participants"
+                active={panel === "people"}
+                click={() => selectPanel("people")}
+              >
+                <Users /> People
+                <span className="bg-foreground/10 rounded-md px-1.5 text-[11px] tabular-nums">
+                  {people.length}
+                </span>
+              </Control>
+              <div className="flex-1" />
+              <Control panel label="Focus mode" active={focus} click={() => selectPanel("focus")}>
+                <Focus />
+              </Control>
             </div>
             {!footer && <div className="flex flex-wrap justify-center gap-1 py-1">{actions}</div>}
             {focus && (
@@ -950,7 +988,7 @@ export function MeetingStage({
                 })}
               </aside>
             )}
-            {panel && panel !== "focus" && (
+            {!focus && (
               <aside
                 aria-label={panel === "chat" ? room.chat?.name || "Meeting chat" : "Participants"}
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -975,7 +1013,7 @@ export function MeetingStage({
                     usernames={call.usernames}
                     avatars={call.avatars}
                     chat={room.chat}
-                    id={session.meeting.id}
+                    id={state.chatId}
                     send={send}
                     onError={setError}
                   />

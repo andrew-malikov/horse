@@ -2,15 +2,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover
 import { Settings } from "lucide-react";
 import { AppActor, connectionError } from "./app-machine";
 import { Button } from "./components/ui/button";
-import { SidebarTrigger } from "./components/ui/sidebar";
 import { MeetingPipToggle } from "./modules/meetings/Meeting";
 
 export function BottomBar({
-  showMeetingSidebar,
   children,
   onSettings,
 }: {
-  showMeetingSidebar: boolean;
   children?: React.ReactNode;
   onSettings: () => void;
 }) {
@@ -30,7 +27,6 @@ export function BottomBar({
       <div className="flex-1" />
       {children}
       <MeetingPipToggle />
-      {showMeetingSidebar && <SidebarTrigger side="right" title="Toggle sidebar" />}
     </footer>
   );
 }

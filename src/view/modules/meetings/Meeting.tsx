@@ -63,6 +63,8 @@ export function MeetingSource({
 }
 
 type MeetingSelection = ReturnType<typeof useMeetingSessions> & {
+  header: HTMLDivElement | null;
+  setHeader: (node: HTMLDivElement | null) => void;
   sidebar: HTMLDivElement | null;
   setSidebar: (node: HTMLDivElement | null) => void;
   pipEnabled: boolean;
@@ -77,6 +79,7 @@ export function MeetingProvider({
   children,
   meetingRoom,
 }: Pick<Backend, "meetingRoom"> & { children: ReactNode }) {
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
   const [sidebar, setSidebar] = useState<HTMLDivElement | null>(null);
   const [pending, setPending] = useState<PendingMeeting[]>([]);
   const [pipEnabled, setPipEnabled] = useState(() => preference(pipPreference) !== "false");
@@ -92,6 +95,8 @@ export function MeetingProvider({
   const dismiss = (id: string) => setPending((items) => items.filter((item) => item.id !== id));
   const selection: MeetingSelection = {
     ...session,
+    header,
+    setHeader,
     sidebar,
     setSidebar,
     pipEnabled,
@@ -135,7 +140,7 @@ export function MeetSidebar() {
         ref={selection?.setSidebar}
         role="region"
         aria-label="Meeting controls"
-        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        className="workspace-pane mr-2 flex min-h-0 flex-1 flex-col focus-within:selected-conversation"
       />
       <CalendarMeetings exclude={id} />
     </>
@@ -454,35 +459,26 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
   );
 }
 
-function MeetingWindowControls({ id }: Pick<Meeting, "id">) {
-  const { send } = AppActor.useActorRef();
-  return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Minimize meeting"
-        title="Minimize meeting"
-        onClick={() => send({ type: "go", direction: "back" })}
-      >
-        <Minimize2 aria-hidden="true" />
-      </Button>
-      <LeaveMeeting id={id} />
-    </>
-  );
-}
-
 export function MeetingHeaderStatus({ id }: { id: string }) {
-  const session = useContext(MeetingSelection)?.sessions.get(id);
+  const selection = useContext(MeetingSelection);
+  const session = selection?.sessions.get(id);
   if (!session) return null;
   const { phase, connectionStats } = session;
   return (
     <>
-      <span role="status" className="text-muted-foreground ms-2 text-xs font-normal">
+      <span
+        role="status"
+        className={
+          phase === "joined" ? "sr-only" : "text-muted-foreground ms-2 text-xs font-normal"
+        }
+      >
         {meetingStatus(phase)}
       </span>
       {phase === "joined" && <MeetingConnectionInfo stats={connectionStats} />}
+      <div
+        ref={selection?.setHeader}
+        className="flex min-w-0 items-center gap-2 font-normal max-[700px]:shrink-0"
+      />
     </>
   );
 }
@@ -540,6 +536,7 @@ function MeetingSurface({
   pip: boolean;
   session: MeetingSession;
 }) {
+  const { send } = AppActor.useActorRef();
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const selection = useContext(MeetingSelection);
   if (!selection) return null;
@@ -549,7 +546,7 @@ function MeetingSurface({
       aria-label="Meeting"
       inert={!visible}
       className={cn(
-        "workspace-pane @container relative mx-2 flex min-h-0 flex-1 flex-col",
+        "workspace-pane group/meeting @container relative mx-2 flex min-h-0 flex-1 flex-col",
         !visible && "pointer-events-none invisible absolute inset-0",
       )}
     >
@@ -562,6 +559,7 @@ function MeetingSurface({
             pip={pip ? session : undefined}
             session={session}
             room={room}
+            header={visible ? selection.header : null}
             footer={visible ? footer : null}
             sidebar={sidebar}
             onEvent={(event) => selection.receive(meeting.id, attempt, event)}
@@ -586,19 +584,34 @@ function MeetingSurface({
         <footer
           role="group"
           aria-label="Call actions"
-          className="grid shrink-0 grid-cols-2 items-center gap-2 px-3 py-2 @min-[36rem]:grid-cols-[1fr_auto_1fr] [&_button]:size-11 [&_svg]:size-5!"
+          className="pointer-events-none absolute inset-x-3 bottom-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 text-muted-foreground *:pointer-events-auto
+            group-has-data-waiting/meeting:text-[#ffffffcb] group-has-data-waiting/meeting:[--accent:#ffffff14] group-has-data-waiting/meeting:[--accent-foreground:white]
+            @max-[570px]:inset-x-1.5 @max-[570px]:bottom-2 @max-[460px]:grid-cols-2"
         >
-          <div className="flex gap-1">
-            <OpenMeetingInBrowser href={meeting.href} />
+          <div className="flex w-fit">
+            <OpenMeetingInBrowser href={meeting.href} className="size-8 text-inherit" />
             <CopyMeetingLink compact href={meeting.href} />
           </div>
           <div
-            ref={setFooter}
-            className="flex flex-wrap items-center justify-center gap-1 @max-[36rem]:col-span-2 @max-[36rem]:row-start-1 @max-[36rem]:empty:hidden"
-          />
-          <div className="flex justify-end gap-1">
-            <MeetingWindowControls id={meeting.id} />
+            className="flex items-center gap-1 rounded-[17px] border border-[#ffffff21] bg-[#0e1521ed] p-1.5 text-white shadow-[0_8px_24px_#030f211f,0_2px_6px_#030f211f]
+            @max-[570px]:gap-0.5 @max-[460px]:col-span-full @max-[460px]:row-start-1 @max-[460px]:justify-self-center [&_svg]:size-[19px]!"
+          >
+            <div
+              ref={setFooter}
+              className="contents *:size-10.5 *:rounded-[11px] @max-[570px]:*:size-8.5"
+            />
+            <LeaveMeeting id={meeting.id} />
           </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="w-fit justify-self-end"
+            aria-label="Minimize meeting"
+            title="Minimize meeting"
+            onClick={() => send({ type: "go", direction: "back" })}
+          >
+            <Minimize2 />
+          </Button>
         </footer>
       )}
     </section>
@@ -613,7 +626,11 @@ function LeaveMeeting({ id, compact = false }: { id: string; compact?: boolean }
       type="button"
       variant="ghost"
       size={compact ? "icon-sm" : "icon"}
-      className={cn("text-destructive", !compact && "size-11")}
+      className={
+        compact
+          ? "text-destructive"
+          : "ml-1.5 h-10.5 w-13 rounded-[11px] bg-[#e43a49] text-white hover:bg-[#fa4b55] hover:text-white dark:hover:bg-[#fa4b55] @max-[570px]:size-8.5"
+      }
       aria-label="Leave meeting"
       title="Leave meeting"
       onClick={() => selection.leave(id)}

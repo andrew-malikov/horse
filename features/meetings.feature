@@ -71,6 +71,13 @@ Feature: Join and manage meetings
     Then I can invite someone when the other participant leaves
     And I can create a breakout room
 
+  Scenario: Moving between rooms keeps each room’s messages and draft separate
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I open the full meeting
+    Then I can move between rooms without taking my chat or draft with me
+
   Scenario: Fix blocked camera access before joining
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"

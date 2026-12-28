@@ -469,6 +469,32 @@ Then("I can create a breakout room", async ({ page }) => {
   await expect(meetSidebar(page).getByText("Main (2)")).toBeVisible();
 });
 
+Then("I can move between rooms without taking my chat or draft with me", async ({ page }) => {
+  const chat = meetSidebar(page);
+  const draft = chat.getByRole("textbox", { name: "Meeting message" });
+  const rooms = page.getByRole("dialog", { name: "Rooms" });
+  const main = page.getByRole("button", { name: "Rooms · Main" });
+  await draft.fill("Main draft");
+  await main.click();
+  await rooms.getByRole("button", { name: "Create room" }).click();
+  await rooms.getByRole("textbox", { name: "Room name" }).fill("Design");
+  await rooms.getByRole("button", { name: "Create", exact: true }).click();
+  await rooms.getByRole("button", { name: "Join Design" }).click();
+  await expect(draft).toHaveText("");
+  await expect(chat.getByText("Hello 3")).toBeHidden();
+  await draft.fill("Design only");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(chat.getByText("Design only")).toBeVisible();
+  await draft.fill("Design draft");
+  await meetingPage(page).getByRole("button", { name: "Return to Main" }).click();
+  await expect(draft).toHaveText("Main draft");
+  await expect(chat.getByText("Design only")).toBeHidden();
+  await main.click();
+  await rooms.getByRole("button", { name: "Join Design" }).click();
+  await expect(draft).toHaveText("Design draft");
+  await expect(chat.getByText("Design only")).toBeVisible();
+});
+
 Then("I can raise my hand, react and send a meeting message", async ({ page }) => {
   const stage = meetingPage(page);
   await callActions(page).getByRole("button", { name: "Raise hand" }).click();
