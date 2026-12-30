@@ -15,8 +15,20 @@ async function openSpaceDescription(page: Page, name: string) {
   return page.getByRole("dialog", { name });
 }
 
-Given("the app starts with one open thread", async ({ page }) => {
-  const backend = mockBackend(undefined, { followDesign: false });
+Given(
+  /^the app starts with one open thread( and unavailable previews)?$/,
+  async ({ page }, unavailable?: string) => {
+    const backend = mockBackend(undefined, { followDesign: false });
+    await backend.place({ threadId: "t3", space: "guest", settled: true });
+    if (unavailable) backend.recentlySettled = async () => [];
+    await open(page, backend);
+    await expect(threadButton(page, "Anyone looked at why")).toBeVisible();
+  },
+);
+
+Given("the app starts with an older settled thread beyond the first page", async ({ page }) => {
+  const backend = mockBackend();
+  await backend.place({ threadId: "e".repeat(26), space: "guest", settled: true });
   await backend.place({ threadId: "t3", space: "guest", settled: true });
   await open(page, backend);
   await expect(threadButton(page, "Anyone looked at why")).toBeVisible();
@@ -26,6 +38,14 @@ Then("I am caught up in {string}", async ({ page }, name: string) => {
   await expect(page.getByRole("button", { name: "Punch your break pass" })).toBeVisible();
   await expect(space(page, name)).toBeChecked();
   await expect(page.getByRole("textbox", { name: "Filter threads" })).toBeHidden();
+});
+
+When("I revisit {string} from the recently settled threads", async ({ page }, text: string) => {
+  await page
+    .getByRole("region", { name: "Recently settled" })
+    .getByRole("button")
+    .filter({ hasText: text })
+    .click();
 });
 
 When("I show settled threads from the spaces menu", async ({ page }) => {

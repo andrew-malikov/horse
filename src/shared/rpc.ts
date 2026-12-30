@@ -112,6 +112,7 @@ export type HorseRPC = {
       setChannelMuted: { params: ChannelMute; response: void };
       recordThreadOpen: { params: string; response: void };
       frequentThreads: { params: void; response: FrequentThread[] };
+      recentlySettled: { params: string; response: Thread[] };
       viewChannel: { params: { channelId: string }; response: void };
       /** A channel's newest top-level posts, or the ones before `cursor`; their replies load by `messages`. */
       posts: { params: { channelId: string; cursor?: string }; response: MessagePage };

@@ -243,12 +243,15 @@ function LatestReply({ id, lastAt }: { id: string; lastAt: number }) {
   );
 }
 
-function SpaceCount({ space, settled }: { space: string; settled: boolean }) {
-  const list = AppActor.useSelector((s) => (space === guest ? s.context.lists[space] : undefined));
+function SpaceCount({ space }: { space: string }) {
+  const list = AppActor.useSelector((s) => s.context.lists[space]);
+  const settled = list?.settled;
   const count = AppActor.useSelector((s) => s.context.counts[space]);
   const unread = count?.unread ?? 0;
   const guestPage =
-    list && (list.cursor !== undefined || (list.listing === null && list.threads.length > 0))
+    space === guest &&
+    list &&
+    (list.cursor !== undefined || (list.listing === null && list.threads.length > 0))
       ? list
       : undefined;
   const total = settled ? (count?.settled ?? 0) : (guestPage?.threads.length ?? count?.open ?? 0);
@@ -273,7 +276,6 @@ function SpaceCount({ space, settled }: { space: string; settled: boolean }) {
 export function SpaceTab({
   space: details,
   hide,
-  settled,
   selection,
   move,
   active,
@@ -281,7 +283,6 @@ export function SpaceTab({
 }: Pick<SelectionProps<boolean>, "selection" | "move"> & {
   space: Space;
   hide: MenuAction;
-  settled: boolean;
   active: boolean;
   onSelect: () => void;
 }) {
@@ -359,7 +360,7 @@ export function SpaceTab({
         className={cn("workspace-tab", over && "ring-primary ring-2")}
       >
         <span className="truncate">{name}</span>
-        <SpaceCount space={space} settled={settled} />
+        <SpaceCount space={space} />
       </button>
       <Sheet open={action === "edit"} onOpenChange={close}>
         <SpaceSheet space={details} onDone={close} />
@@ -401,7 +402,6 @@ export function ThreadList({
   const { space, layout } = deck;
   const { send } = AppActor.useActorRef();
   const list = AppActor.useSelector((s) => s.context.lists[space]);
-  const settled = AppActor.useSelector((s) => s.context.settled);
   const selectedId = deck.panes[deck.index]?.id;
   const threadMenu = useThreadActions();
   const filter = useListFilter(layout);
@@ -526,7 +526,7 @@ export function ThreadList({
                         send({
                           type: "place",
                           threadId: thread.id,
-                          place: { space, settled, pinned: !thread.pinned },
+                          place: { space, settled: thread.settled, pinned: !thread.pinned },
                         })
                       }
                     >

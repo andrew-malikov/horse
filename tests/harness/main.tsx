@@ -65,6 +65,7 @@ declare global {
     horseSetChannelMuted: Host["setChannelMuted"];
     horseRecordThreadOpen: Host["recordThreadOpen"];
     horseFrequentThreads: Host["frequentThreads"];
+    horseRecentlySettled: Host["recentlySettled"];
     horseViewChannel: Host["viewChannel"];
     horsePosts: Host["posts"];
     horseInbox: Host["inbox"];
@@ -138,6 +139,7 @@ const app = (
       setChannelMuted: (p) => window.horseSetChannelMuted(p),
       recordThreadOpen: (id) => window.horseRecordThreadOpen(id),
       frequentThreads: () => window.horseFrequentThreads(),
+      recentlySettled: (space) => window.horseRecentlySettled(space),
       viewChannel: (p) => window.horseViewChannel(p),
       posts: (p) => window.horsePosts(p),
       inbox: (params) => window.horseInbox(params),

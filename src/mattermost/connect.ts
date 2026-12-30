@@ -1042,6 +1042,8 @@ export async function connectMattermost(
       };
     },
     recordThreadOpen: (id: string) => database.recordThreadOpen(owner, id),
+    recentlySettled: async (space: string) =>
+      Promise.all(store.recentlySettled(space).map((row) => toThread(JSON.parse(row.data), row))),
     frequentThreads: async () => {
       const results = await Promise.allSettled(
         database.frequentThreadIds(owner).map(async (id) => {

@@ -98,8 +98,6 @@ const countsId = "counts";
 const appSetup = setup({
   types: {
     context: {} as Account & {
-      /** Whether the lists show the settled threads rather than the ones still to deal with. */
-      settled: boolean;
       focused: boolean;
       pending: { reply: Reply; onSent?: () => void } | null;
       error: string | null;
@@ -138,7 +136,7 @@ const appSetup = setup({
       | { type: "openSearchResult"; result: SearchTarget }
       | { type: "more"; space: string }
       | { type: "spaces"; change?: SpaceChange }
-      | { type: "settled" }
+      | { type: "settled"; space: string }
       | { type: "place"; threadId: string; place: Place; follow?: boolean }
       | { type: "reorderCategories"; names: string[] }
       | { type: "channels" }
@@ -251,17 +249,18 @@ const appSetup = setup({
       else if (atLatest(page) && selectedThread(context)?.unread)
         enqueue.raise({ type: "readThread", threadId });
     }),
-    /** Lists every visible space not listed yet. */
+    /** Load new spaces and replace only lists whose filter changed. */
     list: enqueueActions(({ context, enqueue }) => {
       const lists = { ...context.lists };
+      const { hidden, settledSpaces } = context.settings;
       for (const { id: space } of context.spaces) {
-        const { hidden } = context.settings;
-        if (lists[space] || hidden.includes(space)) continue;
+        const settled = settledSpaces.includes(space);
+        if (lists[space]?.settled === settled || hidden.includes(space)) continue;
         const id = listPrefix + crypto.randomUUID();
-        lists[space] = { threads: [], cursor: undefined, listing: id };
+        lists[space] = { settled, threads: [], cursor: undefined, listing: id };
         enqueue.spawnChild("threads", {
           id,
-          input: { space, settled: context.settled },
+          input: { space, settled },
         });
       }
       enqueue.assign({ lists });
@@ -428,7 +427,6 @@ export const appMachine = appSetup.createMachine({
   context: {
     settings: defaults,
     ...emptyAccount,
-    settled: false,
     focused: true,
     pending: null,
     error: null,
@@ -547,17 +545,22 @@ export const appMachine = appSetup.createMachine({
       }),
     },
     settled: {
-      actions: [
-        assign(({ context }) => {
-          const thread = selectedThread(context);
-          return {
-            settled: !context.settled,
-            lists: {},
-            ...(thread && { ...visitPage(context, null), emptySpace: thread.space }),
-          };
-        }),
-        "list",
-      ],
+      actions: enqueueActions(({ context, event: { space }, enqueue }) => {
+        const { settledSpaces } = context.settings;
+        if (
+          context.page?.kind === "thread" &&
+          (context.page.space ?? selectedThread(context)?.space) === space
+        )
+          enqueue.raise({ type: "emptySpace", space });
+        enqueue.raise({
+          type: "preferences",
+          preferences: {
+            settledSpaces: settledSpaces.includes(space)
+              ? settledSpaces.filter((id) => id !== space)
+              : [...settledSpaces, space],
+          },
+        });
+      }),
     },
     more: {
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -571,7 +574,7 @@ export const appMachine = appSetup.createMachine({
           id,
           input: {
             space: event.space,
-            settled: context.settled,
+            settled: list.settled,
             cursor: list.cursor,
           },
         });
@@ -581,7 +584,7 @@ export const appMachine = appSetup.createMachine({
       actions: [
         enqueueActions(({ context, event, enqueue }) => {
           if (
-            !context.settled &&
+            !context.lists[guest]?.settled &&
             context.counts[guest]?.openPartial &&
             context.lists[guest]?.listing === event.actorId
           )
@@ -593,6 +596,7 @@ export const appMachine = appSetup.createMachine({
           const lists = {
             ...context.lists,
             [space]: {
+              settled: list.settled,
               // Threads that arrived over the websocket meanwhile are listed already.
               threads: [
                 ...list.threads,

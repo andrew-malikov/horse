@@ -52,6 +52,7 @@ export const defaults: Settings = {
   unmutedChannelsOnly: false,
   channelOrder: [],
   hidden: [],
+  settledSpaces: [],
   hideEmpty: false,
   showRecentPeople: true,
   server: "",

@@ -87,6 +87,7 @@ const start = (
           unmutedChannelsOnly: false,
           channelOrder: [],
           hidden: [],
+          settledSpaces: [],
           hideEmpty: false,
           showRecentPeople: true,
           server: "s",
@@ -848,7 +849,31 @@ describe("appMachine with a live server", () => {
     actor.stop();
   });
 
-  it("drops a page still on the way when the lists switch to settled threads", async () => {
+  it("keeps another space's loaded pages and filters live updates by destination", async () => {
+    const actor = start(noReply, undefined, {
+      threads: async ({ space, cursor }) => {
+        if (space !== "guest") return { threads: [] };
+        return cursor ? { threads: [thread("b")] } : { threads: [thread("a")], cursor: "next" };
+      },
+    });
+    await waitFor(actor, (s) => s.context.lists.guest?.cursor === "next");
+    actor.send({ type: "more", space: "guest" });
+    await waitFor(actor, (s) => guest(s)?.length === 2);
+
+    actor.send({ type: "settled", space: "imbox" });
+    await waitFor(actor, (s) => s.context.lists.imbox?.listing === null);
+    actor.send({ type: "thread", thread: thread("c", { space: "imbox", settled: true }) });
+    actor.send({ type: "thread", thread: thread("d", { space: "imbox" }) });
+    actor.send({ type: "thread", thread: thread("e") });
+
+    const snapshot = actor.getSnapshot();
+    expect(snapshot.context.page?.id).toBe("a");
+    expect(guest(snapshot)).toEqual(["e", "a", "b"]);
+    expect(snapshot.context.lists.imbox?.threads.map((t) => t.id)).toEqual(["c"]);
+    actor.stop();
+  });
+
+  it("drops a page still on the way when a space switches to settled threads", async () => {
     // Arrange
     const pending: ((page: ThreadPage) => void)[] = [];
     const actor = start(noReply, undefined, {
@@ -866,7 +891,7 @@ describe("appMachine with a live server", () => {
 
     // Act
     actor.send({ type: "more", space: "guest" });
-    actor.send({ type: "settled" });
+    actor.send({ type: "settled", space: "guest" });
     pending[1]!({ threads: [thread("s", { settled: true })] });
     pending[0]!({ threads: [thread("c")] });
     await waitFor(actor, (s) => s.context.lists.guest?.listing === null);

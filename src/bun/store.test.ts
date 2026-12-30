@@ -60,6 +60,24 @@ it("restores the draft for its account and preserves attachments when only its t
   expect(reopened.listDrafts({ owner: "account" })).toEqual([]);
 });
 
+it("remembers settlements by space even when the last thread settled has older messages", async () => {
+  const store = tempStore();
+  for (const lastAt of [1, 2, 3, 4, 5])
+    store.saveThread({ id: String(lastAt), lastAt, data: JSON.stringify(lastAt) });
+  const settled = { ...guest, settled: true };
+  store.place("5", { ...settled, pinned: true });
+  store.place("4", settled);
+  store.place("3", settled);
+  await Bun.sleep(5);
+  store.editThreads([{ threadId: "1", settled: true }]);
+  store.place("2", { ...settled, space: "else" });
+  expect(store.recentlySettled("guest")[0]?.data).toBe("1");
+  expect(store.recentlySettled("guest")).toHaveLength(3);
+  store.place("1", guest);
+  expect(store.recentlySettled("guest").map((row) => row.data)).not.toContain("1");
+  expect(store.recentlySettled("else").map((row) => row.data)).toEqual(["2"]);
+});
+
 it("keeps pins ahead of newer threads across restarts and page boundaries", async () => {
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
   const store = openStore(path).account("me");
@@ -636,6 +654,7 @@ it("combines saved preferences and login cookies and clears only login on logout
     notificationsMuted: false,
     sounds: true,
     hidden: [],
+    settledSpaces: [],
     token: "",
   });
   const preferences = {
@@ -645,6 +664,7 @@ it("combines saved preferences and login cookies and clears only login on logout
     sounds: false,
     collapsed: ["a", "b"],
     hidden: ["c"],
+    settledSpaces: ["guest", "imbox"],
     collapsedChannelCategories: ["one, two"],
     unmutedChannelsOnly: true,
     channelOrder: [{ name: "one, two", ids: ["ch"] }],

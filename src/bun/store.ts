@@ -96,7 +96,8 @@ export function openStore(path: string, secrets = Bun.secrets) {
     db.run("insert or replace into settings (key, value) values (?, ?)", [key, value]);
 
   // String(array) stores space IDs as a comma-separated list.
-  const spaceIds = (key: "collapsed" | "hidden") => get(key)?.split(",").filter(Boolean) ?? [];
+  const spaceIds = (key: "collapsed" | "hidden" | "settledSpaces") =>
+    get(key)?.split(",").filter(Boolean) ?? [];
   const autoSettleDays = () => {
     const days = Number(get("autoSettleDays"));
     return Number.isSafeInteger(days) && days > 0 ? days : defaultAutoSettleDays;
@@ -229,6 +230,7 @@ export function openStore(path: string, secrets = Bun.secrets) {
       unmutedChannelsOnly: get("unmutedChannelsOnly") === "true",
       channelOrder: JSON.parse(get("channelOrder") ?? "[]"),
       hidden: spaceIds("hidden"),
+      settledSpaces: spaceIds("settledSpaces"),
       reopenOnMentionsOnly: get("reopenOnMentionsOnly") !== "false",
       autoSettle: get("autoSettle") !== "false",
       autoSettleDays: autoSettleDays(),
@@ -525,6 +527,15 @@ function accountStore(
        where owner=? and id=?`,
         [Number(muted), owner, id],
       ),
+    // Threads settled before we tracked the transition sort last, by activity.
+    recentlySettled: (space: string) =>
+      db
+        .query<Row, [string, string]>(
+          `select ${columns} from threads where owner = ? and space = ? and settled = 1
+         order by settled_at desc, last_at desc, id desc limit 3`,
+        )
+        .all(owner, space)
+        .map(filed),
     autoSettle: (now = Date.now()) => {
       const cutoff = now - autoSettleDays() * 24 * 60 * 60 * 1000;
       return db

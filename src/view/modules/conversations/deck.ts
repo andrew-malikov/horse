@@ -25,7 +25,6 @@ export function useDeck(current: Chat | null) {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const lists = AppActor.useSelector((s) => s.context.lists);
   const settings = AppActor.useSelector((s) => s.context.settings);
-  const settled = AppActor.useSelector((s) => s.context.settled);
   const emptySpace = AppActor.useSelector((s) => s.context.emptySpace);
   const [layouts] = useState(() => new Map<string, Layout>());
   const visible = spaces.filter(
@@ -68,7 +67,7 @@ export function useDeck(current: Chat | null) {
       name: "~" + t.channel,
     }));
   }
-  const key = (id: string) => JSON.stringify([id, !isChannelSpace(id) && settled]);
+  const key = (id: string) => JSON.stringify([id, lists[id]?.settled ?? false]);
   function layoutFor(id: string): Layout {
     return layouts.get(key(id)) ?? new Layout();
   }
@@ -106,6 +105,8 @@ export function useDeck(current: Chat | null) {
   }
   const list = lists[space];
   return {
+    layoutKey: key(space),
+    settled: list?.settled ?? false,
     emptyThreads:
       panes.length === 0 && list?.listing === null && !list.failed && list.cursor === undefined,
     space,

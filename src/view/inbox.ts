@@ -2,6 +2,7 @@ import type { Category, ChatDestination, SpaceCounts, Thread, ThreadDetails } fr
 import type { Fetch } from "./messages";
 
 type List = {
+  settled: boolean;
   threads: Thread[];
   /** Where the next page starts; undefined once all are listed. */
   cursor: string | undefined;
@@ -100,7 +101,6 @@ export const listing = (lists: Lists, actorId: string) =>
 /** Shows a changed thread in the list it belongs to and takes it out of any other. */
 export function fileThread(
   context: {
-    settled: boolean;
     lists: Lists;
     page: Page | null;
     pageHistory: PageHistory;
@@ -113,7 +113,7 @@ export function fileThread(
   let { page } = context;
   const lists = { ...context.lists };
   for (const [space, list] of Object.entries(lists) as [string, List][]) {
-    if (space === thread.space && thread.settled === context.settled) {
+    if (space === thread.space && thread.settled === list.settled) {
       lists[space] = { ...list, threads: upsert(list.threads, thread) };
       continue;
     }

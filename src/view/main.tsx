@@ -118,6 +118,7 @@ const app = (
       setChannelMuted: (params) => rpc.request.setChannelMuted(params),
       recordThreadOpen: (id) => rpc.request.recordThreadOpen(id),
       frequentThreads: () => rpc.request.frequentThreads(),
+      recentlySettled: (space) => rpc.request.recentlySettled(space),
       viewChannel: (params) => rpc.request.viewChannel(params),
       posts: (params) => rpc.request.posts(params),
       inbox: (params) => rpc.request.inbox(params),

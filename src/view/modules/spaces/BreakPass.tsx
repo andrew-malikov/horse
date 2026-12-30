@@ -7,7 +7,7 @@ export function BreakPass() {
     <div className="m-auto flex flex-col items-center gap-1 p-5 text-center select-none">
       <button
         type="button"
-        className="text-muted-foreground hover:text-foreground/85 focus-visible:ring-workspace-focus mb-4 w-48 max-w-full -rotate-5 cursor-pointer rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:ring-offset-background motion-safe:transition-[color,rotate] motion-safe:hover:rotate-0"
+        className="bg-background text-muted-foreground hover:text-foreground/85 focus-visible:ring-workspace-focus mb-4 w-48 max-w-full -rotate-5 cursor-pointer rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:ring-offset-background motion-safe:transition-[color,rotate] motion-safe:hover:rotate-0"
         aria-label={punched ? "Issue another break pass" : "Punch your break pass"}
         title={punched ? "Reissue pass" : "Punch your ticket"}
         onClick={() => setPunched(!punched)}

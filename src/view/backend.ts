@@ -97,6 +97,7 @@ export type Backend = {
   readonly setChannelMuted: (params: ChannelMute) => Promise<void>;
   readonly recordThreadOpen: (id: string) => Promise<void>;
   readonly frequentThreads: () => Promise<FrequentThread[]>;
+  readonly recentlySettled: (space: string) => Promise<Thread[]>;
   readonly viewChannel: (params: { channelId: string }) => Promise<void>;
   readonly posts: (params: { channelId: string; cursor?: string }) => Promise<MessagePage>;
   readonly inbox: (params: InboxRequest) => Promise<Inbox | null>;

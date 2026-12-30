@@ -74,7 +74,6 @@ export function SpaceBar({
     activityDescription(spaceActivity(s.context.counts), "thread"),
   );
   const hidden = AppActor.useSelector((s) => s.context.settings.hidden);
-  const settled = AppActor.useSelector((s) => s.context.settled);
   const [open, setOpen] = useState(false);
   const activeIndex = tabs.findIndex((tab) => tab.id === space);
   const row = useRef<HTMLDivElement>(null);
@@ -142,7 +141,6 @@ export function SpaceBar({
         hide={hide}
         onSelect={onSelect}
         selection={selection}
-        settled={settled}
         move={move}
       />
     );
@@ -228,7 +226,7 @@ export function SpaceBar({
       <SpaceTools
         spaceRules={backend.spaceRules}
         inline={layout === "inline"}
-        empty={deck.emptyThreads && !settled}
+        emptySpace={deck.emptyThreads && !deck.settled ? space : undefined}
       />
     </>,
     header,
@@ -238,8 +236,8 @@ export function SpaceBar({
 function SpaceTools({
   spaceRules,
   inline,
-  empty,
-}: Pick<Backend, "spaceRules"> & { inline: boolean; empty: boolean }) {
+  emptySpace,
+}: Pick<Backend, "spaceRules"> & { inline: boolean; emptySpace?: string }) {
   const { send } = AppActor.useActorRef();
   const [open, setOpen] = useState(false);
   const connected = AppActor.useSelector((s) => s.matches("ready"));
@@ -249,9 +247,9 @@ function SpaceTools({
   const waiting = routes.filter((route) => route.status === "queued").length;
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
   const unread = AppActor.useSelector((s) => s.context.routingErrorUnread);
-  function showSettled() {
+  function showSettled(space: string) {
     setOpen(false);
-    send({ type: "settled" });
+    send({ type: "settled", space });
   }
   const tools = (
     <>
@@ -277,7 +275,7 @@ function SpaceTools({
       )}
       <SpaceRules spaceRules={spaceRules} disabled={!connected} />
       <RoutingActivity routes={routes} disabled={!connected} />
-      <SpacesMenu showSettled={empty ? showSettled : undefined} />
+      <SpacesMenu showSettled={emptySpace ? () => showSettled(emptySpace) : undefined} />
     </>
   );
   return (

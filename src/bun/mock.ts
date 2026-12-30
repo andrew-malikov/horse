@@ -380,6 +380,7 @@ export function mockBackend(
   const channelMentions: Record<string, number> = { design: 1 };
   let categoryOrder: string[] = [];
   const mutedChannels = new Set<string>();
+  const settlements = new Set<string>();
   const opens = new Map<string, number>();
   const saved = new Set(["t1", designReplyId]);
   const histories = new Map<string, NotificationHistory>();
@@ -397,6 +398,7 @@ export function mockBackend(
     unmutedChannelsOnly: false,
     channelOrder: [],
     hidden: [],
+    settledSpaces: [],
     hideEmpty: false,
     showRecentPeople: true,
     server: "",
@@ -551,6 +553,8 @@ export function mockBackend(
     place: async ({ threadId, space, settled, keepOpen, pinned, follow }: ThreadPlacement) => {
       const thread = searchThreads().find((t) => t.id === threadId);
       if (!thread || (!follow && !places[threadId])) throw new Error(`No thread ${threadId}`);
+      if (settled) settlements.add(threadId);
+      else settlements.delete(threadId);
       places[threadId] = {
         space,
         settled,
@@ -765,6 +769,17 @@ export function mockBackend(
       opens.delete(id);
       opens.set(id, count + 1);
     },
+    recentlySettled: async (space: string) =>
+      [...settlements]
+        .reverse()
+        .filter((id) => placeOf(id).space === space && placeOf(id).settled)
+        .slice(0, 3)
+        .map((id) =>
+          summary(
+            searchThreads().find((t) => t.id === id)!,
+            placeOf(id),
+          ),
+        ),
     frequentThreads: async () =>
       [...opens]
         .reverse()

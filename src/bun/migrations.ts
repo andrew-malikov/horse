@@ -150,6 +150,17 @@ const migrations = [
   function chatTitles(db: Database) {
     db.run("alter table asks add column title text");
   },
+  function recentSettlements(db: Database) {
+    db.run("alter table threads add column settled_at integer");
+    db.run(`create index recent_settlements on threads(owner, space, settled_at desc, last_at desc, id desc)
+      where settled = 1`);
+    db.run(`create trigger record_settlement after update of settled on threads
+      when old.settled = 0 and new.settled = 1
+      begin
+        update threads set settled_at = cast(unixepoch('subsec') * 1000 as integer)
+        where owner = new.owner and id = new.id;
+      end`);
+  },
 ];
 
 export function migrate(db: Database) {

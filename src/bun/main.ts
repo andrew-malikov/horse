@@ -257,6 +257,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       setChannelMuted: async (params) => (await mattermost()).setChannelMuted(params),
       recordThreadOpen: async (id) => (await mattermost()).recordThreadOpen(id),
       frequentThreads: async () => (await mattermost()).frequentThreads(),
+      recentlySettled: async (space) => (await mattermost()).recentlySettled(space),
       viewChannel: async ({ channelId }) => (await mattermost()).viewChannel(channelId),
       posts: async ({ channelId, cursor }) => (await mattermost()).posts(channelId, cursor),
       inbox: async (params) => mailbox((await mattermost()).mailOwner).inbox(params),

@@ -77,12 +77,41 @@ Feature: Organize threads in spaces
     And I run the command "Later"
     Then the "Later" space lists the thread "Thread list on the right"
 
+  Scenario: Each space remembers whether to show settled threads
+    Given the app is open
+    When I drag the thread "Thread list on the right" to the "Imbox" space
+    And I open the thread "Anyone looked at why"
+    And I click the thread header button "Settle"
+    And I show the settled threads
+    Then I see the thread "Anyone looked at why"
+    And the "Imbox" space shows "1" items
+    And the "Imbox" space lists the thread "Thread list on the right"
+    And the "Guest" space lists the thread "Anyone looked at why"
+    When I reload the app
+    Then the "Guest" space lists the thread "Anyone looked at why"
+    And the "Imbox" space lists the thread "Thread list on the right"
+
   Scenario: Returning to the last thread after clearing a space
     Given the app starts with one open thread
     When I click the thread header button "Settle"
     Then I am caught up in "Guest"
     When I show settled threads from the spaces menu
     Then I see the thread "Anyone looked at why"
+    When I click "Settled"
+    Then I am caught up in "Guest"
+
+  Scenario: Browsing settled threads when their preview cards are unavailable
+    Given the app starts with one open thread and unavailable previews
+    When I click the thread header button "Settle"
+    And I click "View settled threads"
+    Then I see the thread "Anyone looked at why"
+    And I see the thread "release notes"
+
+  Scenario: Revisiting a settled thread from a cleared space
+    Given the app starts with an older settled thread beyond the first page
+    When I click the thread header button "Settle"
+    And I revisit "release notes" from the recently settled threads
+    Then I see the message "On it, 14 PRs merged so far."
     When I click "Settled"
     Then I am caught up in "Guest"
 

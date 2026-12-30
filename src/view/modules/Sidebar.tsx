@@ -13,7 +13,7 @@ import { Button } from "@view/components/ui/button";
 
 import { MeetSidebar, CalendarMeetings, useJoinedMeeting } from "./meetings/Meeting";
 import { ChannelList } from "./channels/ChannelList";
-import { BreakPass } from "./spaces/BreakPass";
+import { EmptySpace } from "./spaces/EmptySpace";
 import { SpaceBar } from "./spaces/SpaceBar";
 import { useDeck, isChannelSpace, type Chat } from "./conversations/deck";
 import { ConversationStrip } from "./conversations/ConversationStrip";
@@ -115,7 +115,7 @@ export function ChatWorkspace({
 }) {
   const deck = useDeck(current);
   const [chats] = useState(() => new Map<string, Tabs>());
-  const { space } = deck;
+  const { space, settled } = deck;
   const { send } = AppActor.useActorRef();
   const needsChannels = AppActor.useSelector((s) => !!s.context.me && !s.context.channels);
   useEffect(() => {
@@ -127,7 +127,6 @@ export function ChatWorkspace({
     s.context.page?.kind === "thread" ? s.context.page.id : undefined,
   );
   const { selection, select, toggleItem } = useSelection(activeId);
-  const settled = AppActor.useSelector((s) => s.context.settled);
   const move = (destination: string, items: string[]) => {
     for (const threadId of items)
       send({ type: "place", threadId, place: { space: destination, settled } });
@@ -151,12 +150,12 @@ export function ChatWorkspace({
           {settled ? (
             <div className="text-muted-foreground m-auto text-center text-sm">
               <p>No settled threads</p>
-              <Button variant="link" size="sm" onClick={() => send({ type: "settled" })}>
+              <Button variant="link" size="sm" onClick={() => send({ type: "settled", space })}>
                 Show open threads
               </Button>
             </div>
           ) : (
-            <BreakPass key={space} />
+            <EmptySpace key={space} space={space} recentlySettled={backend.recentlySettled} />
           )}
         </main>
         {visible && (
@@ -178,7 +177,7 @@ export function ChatWorkspace({
           <ChannelList key={space} deck={deck} setChannelMuted={backend.setChannelMuted} />
         ) : (
           <ThreadList
-            key={space}
+            key={deck.layoutKey}
             deck={deck}
             selection={selection}
             move={move}
@@ -203,7 +202,7 @@ export function ChatWorkspace({
               aria-pressed={settled}
               onClick={() => {
                 select(null);
-                send({ type: "settled" });
+                send({ type: "settled", space });
               }}
             >
               <Archive />
@@ -213,11 +212,7 @@ export function ChatWorkspace({
         {visible && <CalendarMeetings chat />}
       </aside>
       <ChatDrafts value={chats}>
-        <ConversationStrip
-          key={JSON.stringify([space, !isChannelSpace(space) && settled])}
-          deck={deck}
-          visible={visible}
-        />
+        <ConversationStrip key={deck.layoutKey} deck={deck} visible={visible} />
       </ChatDrafts>
     </div>
   );
