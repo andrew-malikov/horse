@@ -1,4 +1,5 @@
 import { MessageSkeleton } from "./Loading";
+import { PaperPlane } from "./PaperPlane";
 import { PreviewStrip } from "../attachments/PreviewStrip";
 import { ThreadAgentButton } from "../agent/ThreadAgent";
 import { ThreadEditor } from "../composer/PreparedDraft";
@@ -42,6 +43,7 @@ import { padComposer, useHistoryScroller, useReadingPosition } from "./useHistor
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
 export function Conversation({
+  paneIndex,
   id,
   name,
   link,
@@ -54,6 +56,7 @@ export function Conversation({
   source,
   onAskThread,
 }: {
+  paneIndex: number;
   threadEditor: React.RefObject<LexicalEditor | null>;
   docked: boolean;
   source?: string;
@@ -164,6 +167,7 @@ export function Conversation({
             onEdit={onEdit}
             replies={root ? undefined : replies}
           />
+          {!root && messages && <PaperPlane index={paneIndex} above />}
         </div>
         {/* Outside the scroller: the mention menu closes when its caret sits in a scrolling box. */}
         <div

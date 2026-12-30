@@ -13,6 +13,7 @@ import { ChannelHeader } from "../channels/ChannelHeader";
 import { ChannelDetails } from "../channels/ChannelDetails";
 import { useThreadHeader } from "../threads/ThreadHeader";
 import { Conversation } from "./Conversation";
+import { PaperPlane } from "./PaperPlane";
 
 import { isChannelSpace, type Deck } from "./deck";
 import { ReadingPositions } from "./useHistoryScroller";
@@ -173,6 +174,7 @@ function ChatPane({
         />
       )}
       <Conversation
+        paneIndex={index}
         id={chat.id}
         threadEditor={editor}
         docked={open && !position.paired}
@@ -185,6 +187,7 @@ function ChatPane({
         space={deck.space}
         wide={wide}
       />
+      {root && !open && <PaperPlane index={index} />}
     </Pane>
   );
 }
