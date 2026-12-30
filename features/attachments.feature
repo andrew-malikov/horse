@@ -58,3 +58,10 @@ Feature: Preview and download attachments
     When I attach the wide images "first.svg" and "second.svg"
     And I send the reply
     Then I can scroll from "first.svg" to "second.svg" in one row
+
+  Scenario: Peek at an interactive HTML attachment without losing my place
+    Given the app is open
+    When I attach an interactive HTML report
+    And I send the reply
+    Then I can inspect the source and return to the same report state
+    And Escape from the report returns me to its attachment

@@ -6,7 +6,7 @@ export const sandboxHead = `<meta name="referrer" content="no-referrer">
 
 // Only the bootstrap may write executable markup. In particular, untrusted code
 // must not create another srcdoc that would receive a fresh set of CEF bindings.
-export const renderSandbox = `(html => {
+export const renderSandbox = `((html, attachment = false) => {
   for (const name of ["__electrobunEventBridge", "__electrobunHostBridge", "__electrobunBunBridge", "__electrobunInternalBridge"]) {
     Reflect.deleteProperty(window, name);
   }
@@ -17,12 +17,26 @@ export const renderSandbox = `(html => {
     return;
   }
   const policy = trustedTypes.createPolicy("horse", {createHTML: value => value});
-  // Keep common innerHTML updates working through the browser's safe HTML parser.
+  // setHTML always strips executable markup. Its default allowlist also drops
+  // the buttons, styles and data attributes used by interactive reports.
   if (Element.prototype.setHTML) {
+    const options = attachment ? { sanitizer: {
+      removeElements: ["iframe", "frame", "frameset", "object", "embed", "base", "meta", "link"]
+    }} : undefined;
     Object.defineProperty(Element.prototype, "innerHTML", {
       ...Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML"),
-      set(value) { this.setHTML(String(value)); }
+      set(value) { this.setHTML(String(value), options); }
     });
+    if (attachment) {
+      Object.defineProperty(Element.prototype, "outerHTML", {
+        ...Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML"),
+        set(value) {
+          const template = document.createElement("template");
+          template.setHTML(String(value), options);
+          this.replaceWith(template.content);
+        }
+      });
+    }
   }
   document.write(policy.createHTML(html));
 })`;

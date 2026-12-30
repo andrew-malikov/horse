@@ -14,7 +14,7 @@ const macWindow =
         free: { args: ["ptr"], returns: "void" },
         playVideo: { args: ["ptr", "cstring"], returns: "void" },
         startWindowDrag: { args: ["ptr"], returns: "void" },
-        restrictWindowDrag: { args: ["ptr"], returns: "void" },
+        configureMainWindow: { args: ["ptr"], returns: "void" },
         setPipVisible: { args: ["ptr", "bool"], returns: "bool" },
       }).symbols
     : undefined;
@@ -50,7 +50,7 @@ export function startWindowDrag(main: BrowserWindow) {
 }
 
 export function configureWindows(main: BrowserWindow, visibility: (visible: boolean) => void) {
-  if (main.ptr) macWindow?.restrictWindowDrag(main.ptr);
+  if (main.ptr) macWindow?.configureMainWindow(main.ptr);
   return meetingPip(main, visibility);
 }
 

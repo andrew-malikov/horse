@@ -116,7 +116,7 @@ export function estimateRowHeight({ posts, grouped }: MessageRow) {
     let preview = 0;
     for (const post of posts) {
       for (const file of post.files ?? []) {
-        if (!file.src) continue;
+        if (!file.src || file.kind === "html") continue;
         const height = file.kind === "text" ? 120 : (file.dimensions?.height ?? mediaPreviewLimit);
         preview = Math.max(preview, Math.min(height, mediaPreviewLimit));
       }

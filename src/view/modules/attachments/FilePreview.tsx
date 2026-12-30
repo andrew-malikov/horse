@@ -11,6 +11,8 @@ import {
   DialogTrigger,
 } from "@view/components/ui/dialog";
 import { useConversationServices } from "@view/backend";
+import { HtmlPeek } from "./HtmlPeek";
+import { useTextPreview } from "./useTextPreview";
 import { CopyButton } from "../messages/CopyButton";
 import { mediaPreviewLimit } from "../messages/format";
 import { DownloadButton, useDownload } from "../messages/MessageActions";
@@ -45,7 +47,7 @@ export function FilePreview({ file }: { file: MessageFile }) {
   const [open, setOpen] = useState(true);
   const download = useDownload(file);
   const [preview, setPreview] = useState<HTMLButtonElement | null>(null);
-  const image = src && kind !== "text" && kind !== "video" ? (file.originalSrc ?? src) : undefined;
+  const image = src && (!kind || kind === "gif") ? (file.originalSrc ?? src) : undefined;
   function show(event: React.MouseEvent) {
     showContextMenu(event, [
       !!src &&
@@ -64,6 +66,13 @@ export function FilePreview({ file }: { file: MessageFile }) {
         <DownloadButton download={download} file={file} />
       </div>
     );
+  if (kind === "html")
+    return (
+      <div onContextMenu={show} className="flex max-w-full items-center gap-1">
+        <HtmlPeek key={src} name={name} src={src} trigger={setPreview} />
+        <DownloadButton download={download} file={file} iconOnly />
+      </div>
+    );
   return (
     <div onContextMenu={show} className="flex max-w-full flex-col items-start gap-1">
       <div className="flex max-w-full items-center gap-1">
@@ -78,9 +87,7 @@ export function FilePreview({ file }: { file: MessageFile }) {
           {open ? <ChevronDown /> : <ChevronRight />}
           <span className="truncate">{name}</span>
         </Button>
-        {kind !== "text" && kind !== "video" && (
-          <CopyImage src={file.originalSrc ?? src} name={name} />
-        )}
+        {image && <CopyImage src={image} name={name} />}
         <DownloadButton download={download} file={file} iconOnly />
       </div>
       {/* Keep the same footprint when a virtualized preview mounts again. */}
@@ -151,20 +158,6 @@ function VideoPreview({
   );
 }
 
-async function readText(src: string, signal: AbortSignal) {
-  const response = await fetch(src, { signal });
-  if (!response.ok || !response.body) throw new Error("Preview unavailable");
-  const decoder = new TextDecoder();
-  let remaining = 1024 * 1024;
-  let text = "";
-  for await (const value of response.body) {
-    text += decoder.decode(value.subarray(0, remaining), { stream: true });
-    remaining -= value.length;
-    if (remaining < 0) return text + "\n… Preview limited to 1 MiB. Download for the full file.";
-  }
-  return text + decoder.decode();
-}
-
 function ExpandedImage({
   src,
   originalSrc,
@@ -219,23 +212,15 @@ function Preview({
   src: string;
   trigger: Ref<HTMLButtonElement>;
 }) {
-  const [text, setText] = useState<string>();
+  const { text, notice } = useTextPreview(kind === "text" ? src : undefined);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (kind !== "text") return;
-    const controller = new AbortController();
-    void readText(src, controller.signal).then(setText, () => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-    return () => controller.abort();
-  }, [kind, src]);
   if (failed || (kind === "text" && !text))
     return (
       <p
         className="text-muted-foreground text-xs"
         style={{ minHeight: kind === "text" ? "calc(6lh + 1.5rem + 2px)" : undefined }}
       >
-        {failed ? "Preview unavailable" : text === "" ? "Empty file" : "Loading…"}
+        {failed ? "Preview unavailable" : notice}
       </p>
     );
   return (
@@ -289,6 +274,7 @@ function Preview({
             className="bg-background max-h-[calc(100vh-6rem)] w-[90vw] max-w-5xl overflow-auto overscroll-contain rounded-md p-5 text-sm whitespace-pre-wrap wrap-anywhere select-text"
           >
             {text}
+            {notice && `\n… ${notice}`}
           </pre>
         ) : kind === "video" ? (
           <video

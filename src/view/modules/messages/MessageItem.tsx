@@ -215,7 +215,7 @@ function MessageContent({
             (scrollFiles ? (
               <PreviewStrip
                 label={
-                  m.files.some((file) => file.kind === "text" || file.kind === "video")
+                  m.files.some((file) => file.kind && file.kind !== "gif")
                     ? "File previews"
                     : "Image previews"
                 }

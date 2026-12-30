@@ -2,10 +2,12 @@
 
 static NSEvent *titleBarPress;
 
-// A transparent macOS title bar still lets AppKit start a drag independently
-// of Electrobun. Decide from the initial press, before NSWindow handles it.
-void restrictWindowDrag(NSWindow *window) {
+void configureMainWindow(NSWindow *window) {
     dispatch_sync(dispatch_get_main_queue(), ^{
+        window.minSize = NSMakeSize(640, window.minSize.height);
+
+        // A transparent macOS title bar still lets AppKit start a drag independently
+        // of Electrobun. Decide from the initial press, before NSWindow handles it.
         __weak NSWindow *main = window;
         window.movable = NO;
         NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp;

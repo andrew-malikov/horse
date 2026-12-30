@@ -26,4 +26,4 @@ Format and lint with `vp` (`bun run fmt`, `bun run lint`), not prettier or eslin
 
 - use `jj` instead of `git`;
 - less is more, UI is dumb, logic should be separated from, see the deviation -- refactor;
-- use lowercase for commit/ changeset descriptions.
+- don't capitalize first letter in a commit/ changeset description.

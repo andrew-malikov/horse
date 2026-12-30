@@ -4,7 +4,8 @@ import type { AgentVisual } from "@domain/agent";
 import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
 import { Markdown } from "../messages/Markdown";
-import { Artifact, VisualFrame } from "./Artifact";
+import { VisualFrame } from "@view/components/VisualFrame";
+import { Artifact } from "./Artifact";
 import { DataView } from "./DataViews";
 import type { Panel } from "./openui";
 

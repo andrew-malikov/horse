@@ -20,6 +20,7 @@ import { type RefObject, useImperativeHandle, useContext, useRef, useState } fro
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
 import { Button } from "@view/components/ui/button";
+import { cn } from "@view/lib/tw";
 import {
   Dialog,
   DialogClose,
@@ -430,7 +431,7 @@ export function DownloadButton({
   download: ReturnType<typeof useDownload>;
 }) {
   return (
-    <div className="flex max-w-full flex-wrap items-center gap-1">
+    <div className={cn("flex min-w-0 max-w-full items-center gap-1", !iconOnly && "flex-wrap")}>
       <Button
         variant={iconOnly ? "ghost" : "outline"}
         size={iconOnly ? "icon-xs" : "xs"}
@@ -446,7 +447,11 @@ export function DownloadButton({
       {result && (
         <span
           role={result.error ? "alert" : "status"}
-          className="text-muted-foreground text-xs wrap-anywhere"
+          title={result.message}
+          className={cn(
+            "text-muted-foreground text-xs",
+            result.error ? "wrap-anywhere" : "truncate",
+          )}
         >
           {result.message}
         </span>

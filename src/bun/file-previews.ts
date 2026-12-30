@@ -66,7 +66,7 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
       const kind = originalPreview(name, mime_type);
       if ((!kind && !image) || closed) return;
       const type =
-        kind === "text"
+        kind === "text" || kind === "html"
           ? "text/plain"
           : kind === "gif"
             ? "image/gif"

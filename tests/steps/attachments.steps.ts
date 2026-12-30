@@ -228,3 +228,39 @@ Then(
 Then("I see the image {string} full size", async ({ page }, name: string) => {
   await expect(page.getByRole("dialog", { name }).getByRole("img", { name })).toBeVisible();
 });
+
+When("I attach an interactive HTML report", async ({ page }) => {
+  const chooser = await chooseFiles(page);
+  await chooser.setFiles({
+    name: "report.html",
+    mimeType: "text/html",
+    buffer: Buffer.from(`<span id="icon"></span><div id="chart"></div>
+      <script>
+        document.querySelector("#icon").outerHTML = '<svg width="16" height="16"><circle r="6" cx="8" cy="8"/></svg>';
+        const chart = document.querySelector("#chart");
+        chart.innerHTML = '<button data-month="February" style="height:48px">January</button>';
+        const bar = chart.querySelector("[data-month]");
+        bar.onclick = () => bar.textContent = bar.dataset.month;
+      </script>`),
+  });
+  await expect(activePane(page).getByRole("button", { name: "Remove report.html" })).toBeVisible();
+});
+
+const report = (page: Page) => page.getByRole("dialog", { name: "report.html" });
+const month = (page: Page) =>
+  report(page).frameLocator("iframe").frameLocator("iframe").getByRole("button");
+
+Then("I can inspect the source and return to the same report state", async ({ page }) => {
+  await activePane(page).getByRole("button", { name: "Peek at report.html" }).click();
+  await expect(month(page)).toHaveCSS("height", "48px");
+  await month(page).click();
+  await report(page).getByRole("button", { name: "View source" }).click();
+  await expect(report(page)).toContainText(">January</button>");
+  await report(page).getByRole("button", { name: "Show preview" }).click();
+  await expect(month(page)).toHaveText("February");
+});
+
+Then("Escape from the report returns me to its attachment", async ({ page }) => {
+  await month(page).press("Escape");
+  await expect(activePane(page).getByRole("button", { name: "Peek at report.html" })).toBeFocused();
+});
