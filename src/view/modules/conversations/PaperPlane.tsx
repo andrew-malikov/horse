@@ -1,16 +1,6 @@
 import { memo } from "react";
-import { scribble } from "@view/lib/scribble";
+import { scribbleLine } from "@view/lib/scribble";
 import { cn } from "@view/lib/tw";
-
-function line(y: number, widths: number[]) {
-  let x = 2;
-  let path = "";
-  for (const width of widths) {
-    path += scribble(x, y, width);
-    x += width + 11;
-  }
-  return path;
-}
 
 // The last word ends at x=108. Each trail then flies in a 240 × 140 box.
 const flights = [
@@ -91,14 +81,14 @@ export const PaperPlane = memo(function PaperPlane({
         >
           <path
             d={
-              line((above ? 48 : 16) + offset, flight.first) +
-              line((above ? 28 : 36) - offset, flight.second)
+              scribbleLine(2, (above ? 48 : 16) + offset, flight.first) +
+              scribbleLine(2, (above ? 28 : 36) - offset, flight.second)
             }
             opacity=".9"
           />
           <path
             className="[@container(height<154px)]:hidden"
-            d={line(above ? 8 : 56, flight.last)}
+            d={scribbleLine(2, above ? 8 : 56, flight.last)}
             opacity=".68"
           />
         </svg>

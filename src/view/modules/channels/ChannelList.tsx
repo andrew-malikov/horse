@@ -8,6 +8,7 @@ import {
 import { Bell, BellOff, ChevronRight, Ellipsis, Square, SquareCheck, Users } from "lucide-react";
 import { type DragEvent, useId, useMemo, useState } from "react";
 
+import { ListFade } from "../conversations/ListFade";
 import { ListFilter, useListFilter } from "../conversations/ListFilter";
 import { type Deck, recent } from "../conversations/deck";
 import type { Category, ListedChannel } from "@domain/thread";
@@ -183,7 +184,7 @@ export function ChannelList({
       )}
       {deck.loading && <ListSkeleton />}
       <div
-        className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+        className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
         ref={(node) => {
           if (node) node.scrollTop = layout.top;
         }}
@@ -215,6 +216,7 @@ export function ChannelList({
             }}
           />
         ))}
+        {shown?.some(({ channels }) => channels.length > 0) && <ListFade space={deck.space} />}
         {!deck.loading && shown?.length === 0 && (
           <p role="status" className="text-muted-foreground px-3 py-4 text-sm">
             {filtering ? "No matching channels" : "No channels"}
@@ -280,7 +282,7 @@ function ChannelCategory({
       role="group"
       aria-label={name}
       className={cn(
-        "p-0",
+        "shrink-0 p-0",
         gap === "before" &&
           "before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary",
         gap === "after" &&

@@ -1,4 +1,13 @@
-export function scribble(x: number, y: number, width: number) {
+export function scribbleLine(x: number, y: number, widths: number[]) {
+  let path = "";
+  for (const width of widths) {
+    path += scribble(x, y, width);
+    x += width + 11;
+  }
+  return path;
+}
+
+function scribble(x: number, y: number, width: number) {
   const end = x + width;
   let path = `M${x} ${y}`;
   while (x < end) {
