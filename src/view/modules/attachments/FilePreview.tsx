@@ -145,10 +145,10 @@ function VideoPreview({
       type="button"
       aria-label={`View ${name}`}
       className="relative max-w-full cursor-pointer overflow-hidden rounded-md border"
-      onClick={() => void playVideo(id).catch(() => setPoster(null))}
+      onClick={() => void playVideo({ id, name, poster }).catch(() => setPoster(null))}
     >
       <img
-        src={poster}
+        src={`data:image/jpeg;base64,${poster}`}
         alt=""
         style={{ maxHeight: mediaPreviewLimit }}
         className="max-w-full object-contain"

@@ -12,7 +12,7 @@ const macWindow =
     ? dlopen(join(dirname(process.execPath), "../Frameworks/HorseWindows.dylib"), {
         videoPoster: { args: ["cstring", "u32", "function"], returns: "void" },
         free: { args: ["ptr"], returns: "void" },
-        playVideo: { args: ["ptr", "cstring"], returns: "void" },
+        playVideo: { args: ["ptr", "cstring", "cstring", "ptr", "u32"], returns: "void" },
         startWindowDrag: { args: ["ptr"], returns: "void" },
         configureMainWindow: { args: ["ptr"], returns: "void" },
         setPipVisible: { args: ["ptr", "bool"], returns: "bool" },
@@ -23,7 +23,7 @@ let nextPoster = 0;
 const pending = new Map<number, (image: string | null) => void>();
 const posterReady = new JSCallback(
   (id: number, data: Pointer | null) => {
-    const image = data ? "data:image/jpeg;base64," + new CString(data).toString() : null;
+    const image = data ? new CString(data).toString() : null;
     if (data) macWindow!.free(data);
     pending.get(id)?.(image);
     pending.delete(id);
@@ -40,9 +40,16 @@ export function videoPoster(src: string) {
   return promise;
 }
 
-export function playVideo(main: BrowserWindow, src: string) {
+export function playVideo(main: BrowserWindow, src: string, name: string, poster: string) {
   if (!main.ptr || !macWindow) throw new Error("Native video unavailable");
-  macWindow.playVideo(main.ptr, Buffer.from(src + "\0"));
+  const jpeg = Buffer.from(poster, "base64");
+  macWindow.playVideo(
+    main.ptr,
+    Buffer.from(src + "\0"),
+    Buffer.from(name + "\0"),
+    jpeg,
+    jpeg.length,
+  );
 }
 
 export function startWindowDrag(main: BrowserWindow) {

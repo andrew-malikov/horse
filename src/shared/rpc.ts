@@ -158,7 +158,7 @@ export type HorseRPC = {
       emojiImage: { params: string; response: string | undefined };
       reactionEmojis: { params: string; response: CustomEmojiPreview[] };
       videoPoster: { params: string; response: string | null };
-      playVideo: { params: string; response: void };
+      playVideo: { params: { id: string; name: string; poster: string }; response: void };
       download: { params: FileDownload; response: string };
       notificationHistory: { params: HistoryRequest; response: NotificationHistory };
       listDrafts: { params: { owner: string }; response: DraftSummary[] };

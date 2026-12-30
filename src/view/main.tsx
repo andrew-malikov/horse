@@ -178,7 +178,7 @@ const app = (
       videoPoster: navigator.platform.startsWith("Mac")
         ? (id) => rpc.request.videoPoster(id)
         : undefined,
-      playVideo: (id) => rpc.request.playVideo(id),
+      playVideo: (params) => rpc.request.playVideo(params),
       download: (params) => rpc.request.download(params),
       notificationHistory: (params) => rpc.request.notificationHistory(params),
       listDrafts: (owner) => rpc.request.listDrafts({ owner }),
