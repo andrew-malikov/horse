@@ -3,8 +3,8 @@ import { Button } from "@view/components/ui/button";
 import { useRef, useState } from "react";
 import { AppActor } from "@view/app-machine";
 import { accountKey, preference, remember } from "@view/preferences";
-import { minPaneWidth, paneGap } from "../panes";
-import type { PanePosition } from "../PaneStrip";
+import { minPaneWidth, paneGap } from "./panes";
+import type { PanePosition } from "./PaneStrip";
 
 function readWidths(key: string): Record<string, number> {
   try {
@@ -17,11 +17,14 @@ function readWidths(key: string): Record<string, number> {
   }
 }
 
-export function useThreadWidths() {
-  const key = AppActor.useSelector(
-    ({ context: { me, settings } }) =>
-      "horse.threadWidths." + (me && accountKey(settings.server, me)),
+export function usePaneWidths(mailbox?: string) {
+  const owner = AppActor.useSelector(
+    ({ context: { me, settings } }) => me && accountKey(settings.server, me),
   );
+  // Retain existing thread preferences. Mattermost conversations are identified by post or channel ID.
+  const key = mailbox
+    ? "horse.mailWidths." + JSON.stringify([owner, mailbox])
+    : "horse.threadWidths." + owner;
   const [saved, setSaved] = useState(() => readWidths(key));
   const [preview, setPreview] = useState<{ id: string; width: number }>();
   function resize(id: string, width?: number) {
@@ -40,16 +43,18 @@ export function useThreadWidths() {
   };
 }
 
-export function ThreadWidthButton({
+export function PaneWidthButton({
   position: { auto, max },
+  kind,
   custom,
   resize,
 }: {
   position: PanePosition;
+  kind: string;
   custom: boolean;
   resize: (width?: number) => void;
 }) {
-  const label = custom ? "Restore automatic width" : "Widen thread";
+  const label = custom ? "Restore automatic width" : "Widen " + kind;
   return (
     <Button
       variant="ghost"
@@ -63,7 +68,7 @@ export function ThreadWidthButton({
   );
 }
 
-export function ThreadWidthHandle({
+export function PaneWidthHandle({
   position: { left, width, max },
   label,
   preview,
@@ -88,7 +93,7 @@ export function ThreadWidthHandle({
       tabIndex={0}
       title="Drag to resize · Double-click to reset"
       style={{ left: left + width, width: paneGap }}
-      className="absolute inset-y-0 z-10 flex cursor-col-resize touch-none items-center justify-center outline-none select-none after:h-8 after:w-0.5 after:rounded-full after:bg-muted-foreground/40 hover:after:bg-foreground focus-visible:after:bg-foreground active:after:bg-foreground"
+      className="absolute inset-y-0 z-10 flex cursor-col-resize touch-none items-center justify-center outline-none select-none before:absolute before:-inset-x-3 before:h-24 after:h-8 after:w-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity hover:after:opacity-100 focus-visible:after:opacity-100 active:after:opacity-100"
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
         drag.current = { x: event.clientX, width, pointer: event.pointerId };

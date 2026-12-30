@@ -251,7 +251,15 @@ export function MailView({
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         {inbox && active ? (
-          <PaneStrip as="section" deck={deck} label="Open emails" selectOnScroll>
+          <PaneStrip
+            key={inbox.email}
+            as="section"
+            deck={deck}
+            label="Open emails"
+            kindAt={() => "email"}
+            mailbox={inbox.email}
+            selectOnScroll
+          >
             {(position) => {
               const message = panes[position.index]!;
               const close = panes.length > 1 ? () => deck.close(position.index) : undefined;

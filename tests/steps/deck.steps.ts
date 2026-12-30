@@ -50,12 +50,15 @@ Then("the list stays in place while I reveal and rearrange distant channels", as
     list(page).getByRole("button", { name, exact: true }).click();
   await select("room49");
   const pane = activePane(page);
+  // The pane's rightmost edge now includes its resize grip.
   const rightEdge = () =>
-    pane.evaluate((el) =>
-      Math.round(
-        el.closest("main")!.getBoundingClientRect().right - el.getBoundingClientRect().right,
-      ),
-    );
+    pane
+      .locator("+ [role=separator]")
+      .evaluate((el) =>
+        Math.round(
+          el.closest("main")!.getBoundingClientRect().right - el.getBoundingClientRect().right,
+        ),
+      );
   await expect.poll(rightEdge).toBe(0);
   await page.setViewportSize({ width: 1270, height: 720 });
   await expect.poll(rightEdge).toBe(0);
@@ -110,37 +113,38 @@ Then("the meeting is waiting for admission", async ({ page }) => {
   await expect(list(page).getByText("Waiting to join…")).toBeVisible();
 });
 
-const threadDivider = (page: Page) =>
-  page.getByRole("separator", { name: "Resize thread 1", exact: true });
-async function threadWidths(page: Page) {
+const divider = (page: Page, kind: string) =>
+  page.getByRole("separator", { name: "Resize " + kind + " 1", exact: true });
+async function paneWidths(page: Page) {
   return page
-    .locator("main [data-pane]")
-    .evaluateAll((panes) => panes.map((pane) => pane.getBoundingClientRect().width));
+    .locator("[data-pane]:visible")
+    .evaluateAll((panes) => panes.slice(0, 2).map((pane) => pane.getBoundingClientRect().width));
 }
-When("I widen the first thread by dragging its divider", async ({ page }) => {
-  const divider = threadDivider(page);
-  await expect(divider).toBeVisible();
-  const [first, second] = await threadWidths(page);
-  const { x, y, width } = (await divider.boundingBox())!;
-  await page.mouse.move(x + width / 2, y + 50);
+When("I widen the first {word} by dragging its divider", async ({ page }, kind: string) => {
+  const grip = divider(page, kind);
+  await expect(grip).toBeVisible();
+  const [first, second] = await paneWidths(page);
+  const { x, y, height } = (await grip.boundingBox())!;
+  // Start just outside the gap, within reach of the grip.
+  await page.mouse.move(x - 6, y + height / 2);
   await page.mouse.down();
-  await page.mouse.move(x + width / 2 + 100, y + 50, { steps: 5 });
+  await page.mouse.move(x + 94, y + height / 2, { steps: 5 });
   await page.mouse.up();
-  await expect.poll(() => threadWidths(page)).toEqual([Math.round(first! + 100), second]);
+  await expect.poll(() => paneWidths(page)).toEqual([Math.round(first! + 100), second]);
 });
-Then("the first thread is still wider than its neighbor", async ({ page }) => {
+Then("the first pane is still wider than its neighbor", async ({ page }) => {
   await expect
     .poll(async () => {
-      const [first, second] = await threadWidths(page);
-      return first! - second!;
+      const [first, second] = await paneWidths(page);
+      return Math.round(first! - second!);
     })
-    .toBeCloseTo(100, 0);
+    .toBe(100);
 });
 Then("I can restore equal widths with a double-click", async ({ page }) => {
-  await threadDivider(page).dblclick();
+  await divider(page, "thread").dblclick();
   await expect
     .poll(async () => {
-      const [first, second] = await threadWidths(page);
+      const [first, second] = await paneWidths(page);
       return first! - second!;
     })
     .toBe(0);

@@ -21,6 +21,7 @@ import {
 } from "@view/components/ui/dropdown-menu";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
+import { PaneWidthButton, PaneWidthHandle, usePaneWidths } from "./PaneWidth";
 import { paneGap, paneGeometry, paneRange, type PaneDeck } from "./panes";
 
 export type PanePosition = {
@@ -31,6 +32,7 @@ export type PanePosition = {
   max: number;
   paired: boolean;
   wide: boolean;
+  widthButton?: ReactNode;
 };
 
 export function PaneStrip({
@@ -39,8 +41,8 @@ export function PaneStrip({
   label,
   besideChannel = false,
   companionId,
-  widths,
-  resizing,
+  kindAt,
+  mailbox,
   as: Container = "main",
   selectOnScroll = false,
   children,
@@ -51,23 +53,25 @@ export function PaneStrip({
   label: string;
   besideChannel?: boolean;
   companionId?: string;
-  widths?: Record<string, number>;
-  resizing?: boolean;
+  kindAt: (index: number) => string;
+  mailbox?: string;
   as?: "main" | "section";
   selectOnScroll?: boolean;
   children: (position: PanePosition) => ReactNode;
   empty?: ReactNode;
 }) {
   const { panes, index, layout, request } = deck;
+  const { widths, preview, setPreview, resize } = usePaneWidths(mailbox);
   const strip = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [range, setRange] = useState<ReturnType<typeof paneRange>>();
   const { edges, columns, pair, auto, max } = paneGeometry(panes, width, companionId, widths);
+  // Only multi-pane layouts need the trailing gap inside the strip for the final grip.
+  const margin = columns === 1 ? paneGap : 0;
+  const resizing = !!preview;
   const start = edges[index];
   const end = edges[index + 1];
   const channel = besideChannel && columns > 1 ? edges[index - 1] : undefined;
-  // Threads can use the outer gap as a handle.
-  const margin = widths ? 0 : paneGap;
   useLayoutEffect(() => {
     const node = strip.current!;
     const measure = () => {
@@ -122,30 +126,62 @@ export function PaneStrip({
       style={{ marginRight: margin }}
       className="relative flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain"
       onScrollEnd={(event) => {
-        if (!selectOnScroll) return;
-        const first = Math.round(event.currentTarget.scrollLeft / (auto + paneGap));
-        if (panes[first] && (index < first || index >= first + columns))
-          deck.select(panes[first].id, false);
+        if (!selectOnScroll || resizing) return;
+        const left = event.currentTarget.scrollLeft;
+        const middle = (i: number) => (edges[i]! + edges[i + 1]!) / 2;
+        if (middle(index) >= left && middle(index) < left + width) return;
+        const first = panes.findIndex((_, i) => middle(i) >= left);
+        if (first >= 0) deck.select(panes[first]!.id, false);
       }}
       onScroll={(event) => track(event.currentTarget)}
     >
       {!panes.length && empty}
       {width > 0 && panes.length > 0 && (
-        <div className="relative h-full shrink-0" style={{ width: edges[panes.length]! - margin }}>
+        <div
+          className="relative h-full shrink-0 overflow-x-clip"
+          style={{ width: edges[panes.length]! - margin }}
+        >
           {range &&
             panes.slice(range.first, range.end).map((pane, offset) => {
               const i = range.first + offset;
+              const kind = kindAt(i);
+              const position = {
+                index: i,
+                left: edges[i]!,
+                width: edges[i + 1]! - edges[i]! - paneGap,
+                auto,
+                max,
+                paired: i === pair,
+                wide: columns > 1,
+              };
+              const resizable = position.wide && !position.paired;
+              function change(value?: number) {
+                resize(pane.id, value);
+                deck.select(pane.id, false);
+              }
               return (
                 <Fragment key={pane.id}>
                   {children({
-                    index: i,
-                    left: edges[i]!,
-                    width: edges[i + 1]! - edges[i]! - paneGap,
-                    auto,
-                    max,
-                    paired: i === pair,
-                    wide: columns > 1,
+                    ...position,
+                    widthButton: resizable && (
+                      <PaneWidthButton
+                        kind={kind}
+                        position={position}
+                        custom={widths[pane.id] !== undefined}
+                        resize={change}
+                      />
+                    ),
                   })}
+                  {resizable && (
+                    <PaneWidthHandle
+                      position={position}
+                      label={"Resize " + kind + " " + (i + 1)}
+                      preview={(value) =>
+                        setPreview(value === undefined ? undefined : { id: pane.id, width: value })
+                      }
+                      resize={change}
+                    />
+                  )}
                 </Fragment>
               );
             })}
@@ -159,7 +195,7 @@ const paneDrag = "application/x-horse-pane";
 
 export function Pane({
   deck,
-  position: { index, left, paired, width },
+  position: { index, left, paired, width, widthButton },
   className,
   companion,
   attachment,
@@ -289,6 +325,7 @@ export function Pane({
             <span className="truncate">{preview ?? title}</span>
           </button>
           {controls}
+          {widthButton}
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button

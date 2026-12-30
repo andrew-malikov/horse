@@ -62,7 +62,7 @@ export function usePanes<T extends { id: string }, L extends PaneLayout<T>>(
 export type PaneDeck = ReturnType<typeof usePanes>;
 
 export const paneGap = 8;
-export const minPaneWidth = 260;
+export const minPaneWidth = 352;
 
 // Include the trailing gap in each step, including the last one.
 export function paneGeometry(
@@ -76,15 +76,16 @@ export function paneGeometry(
   const slots = panes.length + Number(pair >= 0);
   const columns = Math.min(
     Math.max(1, slots),
-    Math.max(pair >= 0 ? 2 : 1, Math.floor(width / 360)),
+    Math.max(pair >= 0 ? 2 : 1, Math.floor(width / (minPaneWidth + paneGap))),
   );
   const auto = width / columns - paneGap;
   const max = width - paneGap;
   const edges = [0];
   for (const [index, pane] of panes.entries()) {
     // Keep the full conversation visible on small windows and split an agent pair evenly.
-    const saved = columns > 1 && index !== pair ? widths?.[pane.id] : undefined;
-    const size = saved === undefined ? auto : Math.max(minPaneWidth, Math.min(max, saved));
+    const saved = widths?.[pane.id];
+    const size =
+      columns === 1 || index === pair ? auto : Math.max(minPaneWidth, Math.min(max, saved ?? auto));
     edges.push(edges[index]! + size + paneGap + (index === pair ? width / columns : 0));
   }
   return { edges, columns, pair, auto, max };

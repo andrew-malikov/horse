@@ -33,5 +33,24 @@ Feature: Work across chat spaces
     When I set the window width to 1500
     And I widen the first thread by dragging its divider
     And I reload the app
-    Then the first thread is still wider than its neighbor
+    Then the first pane is still wider than its neighbor
     And I can restore equal widths with a double-click
+
+  Scenario: Channel widths survive switching spaces
+    Given the app is open
+    When I set the window width to 1500
+    And I show the "Channels" list
+    And I widen the first channel by dragging its divider
+    And I show the "Guest" list
+    And I show the "Channels" list
+    Then the first pane is still wider than its neighbor
+
+  Scenario: Email widths survive switching modes
+    Given I am connected to ChatZone
+    When I set the window width to 1500
+    And I show the "Email" list
+    And I connect my work inbox
+    And I widen the first email by dragging its divider
+    And I show the "Spaces" list
+    And I show the "Email" list
+    Then the first pane is still wider than its neighbor
