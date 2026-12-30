@@ -27,3 +27,11 @@ Feature: Work across chat spaces
     And I connect to "Release planning"
     Then the meeting is waiting for admission
     And I am back in Chat without a Meeting mode
+
+  Scenario: A thread keeps its own width after a reload
+    Given the app is open
+    When I set the window width to 1500
+    And I widen the first thread by dragging its divider
+    And I reload the app
+    Then the first thread is still wider than its neighbor
+    And I can restore equal widths with a double-click

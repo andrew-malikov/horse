@@ -109,3 +109,39 @@ Then("I am back in Chat without a Meeting mode", async ({ page }) => {
 Then("the meeting is waiting for admission", async ({ page }) => {
   await expect(list(page).getByText("Waiting to join…")).toBeVisible();
 });
+
+const threadDivider = (page: Page) =>
+  page.getByRole("separator", { name: "Resize thread 1", exact: true });
+async function threadWidths(page: Page) {
+  return page
+    .locator("main [data-pane]")
+    .evaluateAll((panes) => panes.map((pane) => pane.getBoundingClientRect().width));
+}
+When("I widen the first thread by dragging its divider", async ({ page }) => {
+  const divider = threadDivider(page);
+  await expect(divider).toBeVisible();
+  const [first, second] = await threadWidths(page);
+  const { x, y, width } = (await divider.boundingBox())!;
+  await page.mouse.move(x + width / 2, y + 50);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 100, y + 50, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => threadWidths(page)).toEqual([Math.round(first! + 100), second]);
+});
+Then("the first thread is still wider than its neighbor", async ({ page }) => {
+  await expect
+    .poll(async () => {
+      const [first, second] = await threadWidths(page);
+      return first! - second!;
+    })
+    .toBeCloseTo(100, 0);
+});
+Then("I can restore equal widths with a double-click", async ({ page }) => {
+  await threadDivider(page).dblclick();
+  await expect
+    .poll(async () => {
+      const [first, second] = await threadWidths(page);
+      return first! - second!;
+    })
+    .toBe(0);
+});

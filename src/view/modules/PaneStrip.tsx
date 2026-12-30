@@ -1,7 +1,7 @@
 import { Ellipsis, GripVertical, type LucideIcon } from "lucide-react";
 import {
   Fragment,
-  useCallback,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -21,22 +21,17 @@ import {
 } from "@view/components/ui/dropdown-menu";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
-import type { PaneDeck } from "./panes";
-
-function reveal(first: number, index: number, columns: number) {
-  return Math.max(0, index + 1 - columns, Math.min(first, index));
-}
+import { paneGap, paneGeometry, paneRange, type PaneDeck } from "./panes";
 
 export type PanePosition = {
   index: number;
-  slot: number;
+  left: number;
+  width: number;
+  auto: number;
+  max: number;
   paired: boolean;
-  size: number;
   wide: boolean;
 };
-
-// The scroll step includes one gap. The last gap sits outside the viewport.
-const paneGap = 8;
 
 export function PaneStrip({
   deck,
@@ -44,6 +39,8 @@ export function PaneStrip({
   label,
   besideChannel = false,
   companionId,
+  widths,
+  resizing,
   as: Container = "main",
   selectOnScroll = false,
   children,
@@ -54,6 +51,8 @@ export function PaneStrip({
   label: string;
   besideChannel?: boolean;
   companionId?: string;
+  widths?: Record<string, number>;
+  resizing?: boolean;
   as?: "main" | "section";
   selectOnScroll?: boolean;
   children: (position: PanePosition) => ReactNode;
@@ -62,49 +61,33 @@ export function PaneStrip({
   const { panes, index, layout, request } = deck;
   const strip = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const [range, setRange] = useState<{ first: number; last: number }>();
-  const track = useCallback((left: number, paneWidth: number) => {
-    const first = Math.floor(left / paneWidth);
-    const last = Math.ceil(left / paneWidth);
-    setRange((prev) => (prev?.first === first && prev.last === last ? prev : { first, last }));
-  }, []);
-  // A companion occupies a display column, but moves and focuses with its owner.
-  const pair =
-    width - paneGap >= 648 && companionId ? panes.findIndex((p) => p.id === companionId) : -1;
-  const slots = panes.length + Number(pair >= 0);
-  const columns = Math.min(
-    Math.max(1, slots),
-    Math.max(pair >= 0 ? 2 : 1, Math.floor(width / 360)),
-  );
-  const activeSlot = index + Number(pair >= 0 && index > pair);
-  const size = width / columns;
+  const [range, setRange] = useState<ReturnType<typeof paneRange>>();
+  const { edges, columns, pair, auto, max } = paneGeometry(panes, width, companionId, widths);
+  const start = edges[index];
+  const end = edges[index + 1];
+  const channel = besideChannel && columns > 1 ? edges[index - 1] : undefined;
+  // Threads can use the outer gap as a handle.
+  const margin = widths ? 0 : paneGap;
   useLayoutEffect(() => {
     const node = strip.current!;
     const measure = () => {
-      if (node.clientWidth) setWidth(node.clientWidth + paneGap);
+      if (node.clientWidth) setWidth(node.clientWidth + margin);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [margin]);
   const activeId = panes[index]?.id;
-  const previousSize = useRef(size);
+
+  // Scrolling updates the anchor without asking the strip to reveal the active pane again.
+  const edgeAt = useEffectEvent((first: number) => edges[first]);
   const handled = useRef<typeof request>(undefined);
   useLayoutEffect(() => {
     const node = strip.current!;
-    if (!visible || !size) return;
-    if (index < 0) return track(node.scrollLeft, size);
-    // When widening a single reply pane, make room for the channel on its left.
-    const firstPane =
-      previousSize.current !== size && besideChannel && columns > 1
-        ? Math.min(layout.firstPane, index - 1)
-        : layout.firstPane;
-    previousSize.current = size;
-    const edge = activeSlot + Number(pair === index);
-    node.scrollLeft = Math.min(activeSlot, reveal(firstPane, edge, columns)) * size;
-    layout.scrollDeck(node.scrollLeft, size);
-    track(node.scrollLeft, size);
+    if (!visible || !width || resizing || start === undefined || end === undefined) return;
+    const left = (edgeAt(layout.firstPane) ?? start) + layout.inset;
+    node.scrollLeft = Math.max(end - width, Math.min(left, channel ?? start));
     if (request && request !== handled.current && request.id === activeId) {
       const frame = requestAnimationFrame(() => {
         node
@@ -114,62 +97,58 @@ export function PaneStrip({
       });
       return () => cancelAnimationFrame(frame);
     }
-  }, [
-    index,
-    activeSlot,
-    pair,
-    layout,
-    size,
-    columns,
-    visible,
-    request,
-    activeId,
-    besideChannel,
-    track,
-  ]);
+  }, [start, end, channel, layout, width, visible, resizing, request, activeId]);
 
   // Wait for the initial reveal before loading any off-screen content.
-  const firstSlot = Math.max(0, Math.min(range?.first ?? 0, slots - columns));
-  const first = firstSlot - Number(pair >= 0 && firstSlot > pair);
+  function track(node: HTMLElement) {
+    if (!node.clientWidth || !width) return;
+    const next = paneRange(edges, node.scrollLeft, width);
+    // Keep the captured divider mounted if the pointer crosses the viewport edge.
+    if (resizing && range) {
+      next.first = Math.min(next.first, range.first);
+      next.end = Math.max(next.end, range.end);
+    } else {
+      layout.scrollDeck(next.first, node.scrollLeft - Math.round(edges[next.first]!));
+    }
+    if (next.first !== range?.first || next.end !== range.end) setRange(next);
+  }
+  useLayoutEffect(() => {
+    if (visible) track(strip.current!);
+  });
   return (
     <Container
       ref={strip}
       aria-label={label}
-      style={{ marginRight: paneGap }}
+      style={{ marginRight: margin }}
       className="relative flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain"
-      onScrollEnd={() => {
+      onScrollEnd={(event) => {
         if (!selectOnScroll) return;
-        const start = layout.firstPane;
-        if (panes[start] && (index < start || index >= start + columns))
-          deck.select(panes[start].id, false);
+        const first = Math.round(event.currentTarget.scrollLeft / (auto + paneGap));
+        if (panes[first] && (index < first || index >= first + columns))
+          deck.select(panes[first].id, false);
       }}
-      onScroll={(event) => {
-        const node = event.currentTarget;
-        if (!node.clientWidth || !size) return;
-        layout.scrollDeck(node.scrollLeft, size);
-        track(node.scrollLeft, size);
-      }}
+      onScroll={(event) => track(event.currentTarget)}
     >
       {!panes.length && empty}
-      {size > 0 && panes.length > 0 && (
-        <div className="relative h-full shrink-0" style={{ width: size * slots - paneGap }}>
+      {width > 0 && panes.length > 0 && (
+        <div className="relative h-full shrink-0" style={{ width: edges[panes.length]! - margin }}>
           {range &&
-            panes
-              .slice(
-                first,
-                range.last + columns - Number(pair >= 0 && range.last + columns > pair + 1),
-              )
-              .map((pane, offset) => (
+            panes.slice(range.first, range.end).map((pane, offset) => {
+              const i = range.first + offset;
+              return (
                 <Fragment key={pane.id}>
                   {children({
-                    index: first + offset,
-                    slot: first + offset + Number(pair >= 0 && first + offset > pair),
-                    paired: first + offset === pair,
-                    size,
+                    index: i,
+                    left: edges[i]!,
+                    width: edges[i + 1]! - edges[i]! - paneGap,
+                    auto,
+                    max,
+                    paired: i === pair,
                     wide: columns > 1,
                   })}
                 </Fragment>
-              ))}
+              );
+            })}
         </div>
       )}
     </Container>
@@ -180,7 +159,7 @@ const paneDrag = "application/x-horse-pane";
 
 export function Pane({
   deck,
-  position: { index, slot, paired, size },
+  position: { index, left, paired, width },
   className,
   companion,
   attachment,
@@ -236,7 +215,7 @@ export function Pane({
         expanded && "[&>section]:invisible",
         over && "ring-primary ring-2 ring-inset",
       )}
-      style={{ width: size * (paired ? 2 : 1) - paneGap, left: slot * size }}
+      style={{ width, left }}
       onPointerDownCapture={(event) => {
         if (
           !active &&

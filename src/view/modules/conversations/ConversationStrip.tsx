@@ -11,6 +11,7 @@ import { useChannelActions } from "../channels/ChannelList";
 import { ChannelHeader } from "../channels/ChannelHeader";
 import { ChannelDetails } from "../channels/ChannelDetails";
 import { useThreadHeader } from "../threads/ThreadHeader";
+import { ThreadWidthButton, ThreadWidthHandle, useThreadWidths } from "./ThreadWidth";
 import { Conversation } from "./Conversation";
 
 import type { Deck } from "./deck";
@@ -19,6 +20,7 @@ import { Pane, PaneStrip, type PanePosition } from "../PaneStrip";
 
 export function ConversationStrip({ deck, visible }: { deck: Deck; visible: boolean }) {
   const { panes, index } = deck;
+  const { widths, preview, setPreview, resize } = useThreadWidths();
   const [agent, setAgent] = useState<string>();
   return (
     <ReadingPositions value={deck.layout.anchors}>
@@ -26,15 +28,51 @@ export function ConversationStrip({ deck, visible }: { deck: Deck; visible: bool
         deck={deck}
         visible={visible}
         companionId={agent}
+        widths={panes.some((p) => p.kind === "thread") ? widths : undefined}
+        resizing={!!preview}
         label="Conversations"
         besideChannel={panes[index]?.kind === "thread" && panes[index - 1]?.kind === "channel"}
         empty={
           <p className="text-muted-foreground m-auto text-sm">No conversations in this space.</p>
         }
       >
-        {(position) => (
-          <ChatPane deck={deck} position={position} agent={agent} setAgent={setAgent} />
-        )}
+        {(position) => {
+          const chat = panes[position.index]!;
+          const resizable = chat.kind === "thread" && position.wide && !position.paired;
+          function change(width?: number) {
+            resize(chat.id, width);
+            deck.select(chat.id, false);
+          }
+          return (
+            <>
+              <ChatPane
+                deck={deck}
+                position={position}
+                agent={agent}
+                setAgent={setAgent}
+                widthButton={
+                  resizable && (
+                    <ThreadWidthButton
+                      position={position}
+                      custom={widths[chat.id] !== undefined}
+                      resize={change}
+                    />
+                  )
+                }
+              />
+              {resizable && (
+                <ThreadWidthHandle
+                  position={position}
+                  label={"Resize thread " + (position.index + 1)}
+                  preview={(width) =>
+                    setPreview(width === undefined ? undefined : { id: chat.id, width })
+                  }
+                  resize={change}
+                />
+              )}
+            </>
+          );
+        }}
       </PaneStrip>
     </ReadingPositions>
   );
@@ -45,10 +83,12 @@ function ChatPane({
   position,
   agent,
   setAgent,
+  widthButton,
 }: {
   deck: Deck;
   position: PanePosition;
   agent?: string;
+  widthButton: React.ReactNode;
   setAgent: (id?: string) => void;
 }) {
   const { index, wide } = position;
@@ -142,7 +182,14 @@ function ChatPane({
       title={title}
       preview={preview}
       icon={chat.kind === "thread" ? MessageSquare : undefined}
-      controls={chat.kind === "thread" && thread.controls}
+      controls={
+        chat.kind === "thread" && (
+          <>
+            {thread.controls}
+            {widthButton}
+          </>
+        )
+      }
       description={
         chat.kind === "thread"
           ? thread.description

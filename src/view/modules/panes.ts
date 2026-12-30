@@ -4,13 +4,15 @@ export class PaneLayout<T> {
   panes: T[] = [];
   focus?: string;
   firstPane = 0;
+  inset = 0;
   top = 0;
   save(panes: T[], focus?: string) {
     this.panes = panes;
     this.focus = focus;
   }
-  scrollDeck(left: number, width: number) {
-    this.firstPane = Math.round(left / width);
+  scrollDeck(first: number, inset: number) {
+    this.firstPane = first;
+    this.inset = inset;
   }
   scrollList(top: number) {
     this.top = top;
@@ -58,3 +60,39 @@ export function usePanes<T extends { id: string }, L extends PaneLayout<T>>(
 }
 
 export type PaneDeck = ReturnType<typeof usePanes>;
+
+export const paneGap = 8;
+export const minPaneWidth = 260;
+
+// Include the trailing gap in each step, including the last one.
+export function paneGeometry(
+  panes: { id: string }[],
+  width: number,
+  companionId?: string,
+  widths?: Record<string, number>,
+) {
+  const pair =
+    width - paneGap >= 648 && companionId ? panes.findIndex((p) => p.id === companionId) : -1;
+  const slots = panes.length + Number(pair >= 0);
+  const columns = Math.min(
+    Math.max(1, slots),
+    Math.max(pair >= 0 ? 2 : 1, Math.floor(width / 360)),
+  );
+  const auto = width / columns - paneGap;
+  const max = width - paneGap;
+  const edges = [0];
+  for (const [index, pane] of panes.entries()) {
+    // Keep the full conversation visible on small windows and split an agent pair evenly.
+    const saved = columns > 1 && index !== pair ? widths?.[pane.id] : undefined;
+    const size = saved === undefined ? auto : Math.max(minPaneWidth, Math.min(max, saved));
+    edges.push(edges[index]! + size + paneGap + (index === pair ? width / columns : 0));
+  }
+  return { edges, columns, pair, auto, max };
+}
+
+export function paneRange(edges: number[], left: number, width: number) {
+  // Scroll offsets are rounded to pixels, even when equal columns have fractional widths.
+  const first = edges.findIndex((edge) => Math.round(edge) > left) - 1;
+  const end = edges.findIndex((edge) => Math.round(edge) >= left + width);
+  return { first: Math.max(0, first), end: end < 0 ? edges.length - 1 : end };
+}
