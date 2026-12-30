@@ -43,6 +43,10 @@ function fullName(user: User) {
   return [user.firstName, user.lastName].filter(Boolean).join(" ");
 }
 
+function guestName(user: User) {
+  return fullName(user) || user.login || user.email || "";
+}
+
 function responseOf(type?: string): CalendarDetails["response"] {
   switch (type) {
     case "Accept":
@@ -57,40 +61,43 @@ function responseOf(type?: string): CalendarDetails["response"] {
   }
 }
 
-function invitationDetails(event: Invitation, myEmail: string): CalendarDetails {
-  const { organizer, body } = event;
-  const isMe = (user?: User) => !!user?.email && user.email.toLowerCase() === myEmail.toLowerCase();
-  const organizerName = organizer && (fullName(organizer) || organizer.email || organizer.login);
+function invitationAttendees(event: Invitation, myEmail: string) {
+  const organizerEmail = event.organizer?.email?.toLowerCase();
+  const organizerLogin = event.organizer?.login;
   const seen = new Set<string>();
   const attendees: CalendarDetails["attendees"] = [];
   for (const user of [...(event.requiredAttendees ?? []), ...(event.optionalAttendees ?? [])]) {
-    const name = fullName(user) || user.login || user.email;
     const email = user.email?.toLowerCase();
-    const key = email || user.login;
     if (
-      !name ||
       user.responseType === "Organizer" ||
-      (user.login && user.login === organizer?.login) ||
-      (email && email === organizer?.email?.toLowerCase()) ||
-      (key && seen.has(key))
+      (user.login && user.login === organizerLogin) ||
+      (email && email === organizerEmail)
     )
       continue;
+    const name = guestName(user);
+    const key = email || user.login;
+    if (!name || (key && seen.has(key))) continue;
     if (key) seen.add(key);
     attendees.push({
       name,
       username: user.login,
       email: user.email,
-      self: isMe(user),
+      self: !!email && email === myEmail,
       response: responseOf(user.responseType),
     });
   }
+  return attendees;
+}
+
+function invitationDetails(event: Invitation, myEmail: string): CalendarDetails {
+  const { organizer, body } = event;
+  const email = myEmail.toLowerCase();
+  const organizerName = organizer && (fullName(organizer) || organizer.email || organizer.login);
+  const hosting = event.isFromMe || (!!email && organizer?.email?.toLowerCase() === email);
   return {
     organizer: organizerName ? { name: organizerName, username: organizer?.login } : undefined,
-    attendees,
-    response:
-      event.isFromMe || isMe(organizer) || event.isCancelled
-        ? undefined
-        : responseOf(event.responseType),
+    attendees: invitationAttendees(event, email),
+    response: hosting || event.isCancelled ? undefined : responseOf(event.responseType),
     recurring: event.isRecurring,
     description: body?.data ?? "",
     html: body?.type === "BODY_HTML",
@@ -162,7 +169,7 @@ export function calendar(
           ? [
               {
                 email: user.email,
-                name: fullName(user) || user.login || user.email,
+                name: guestName(user),
               },
             ]
           : [],

@@ -1,6 +1,6 @@
 import { pageMenu } from "./components/ui/context-menu";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type Ref, useEffect, useState } from "react";
 import { fromCallback, fromPromise } from "xstate";
 
 import { isChatZone } from "@domain/settings";
@@ -13,7 +13,7 @@ import { SidebarProvider, SidebarTrigger } from "./components/ui/sidebar";
 import { WindowDragSpace } from "./WindowDragSpace";
 import { BottomBar } from "./BottomBar";
 import { chime, enableAudio } from "./chime";
-import { pageName, type Page } from "./inbox";
+import { isConversation, pageName, type Page } from "./inbox";
 import { AppActor, appMachine, connectionError } from "./app-machine";
 import { type Backend, ConversationServices, fetchConversation } from "./backend";
 import { accountKey, lastPage, remember } from "./preferences";
@@ -25,7 +25,7 @@ import { CommandPalette } from "./modules/palette/CommandPalette";
 import { CustomStatusButton, ProfileMenu } from "./modules/profile/ProfileMenu";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
 import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
-import { useSignIn } from "./modules/settings/useSignIn";
+import { type SignIn, useSignIn } from "./modules/settings/useSignIn";
 import { CodeTheme, useCodeThemes } from "./modules/messages/CodeBlock";
 import { useTheme } from "./modules/settings/theme";
 import { Notifications } from "./NotificationCenter";
@@ -146,16 +146,11 @@ function ThemedLayout({ backend }: { backend: Backend }) {
   );
 }
 
-function isConversation(page: Page): page is Extract<Page, { kind: "thread" | "channel" }> {
-  return page.kind === "thread" || page.kind === "channel";
-}
-
 // A scroll anchor belongs to history. Only the scroller needs to follow it.
 function sameView(a: Page | null | undefined, b: Page | null | undefined) {
   return (
     a === b ||
-    (!!a &&
-      isConversation(a) &&
+    (isConversation(a) &&
       a.kind === b?.kind &&
       a.id === b.id &&
       a.name === b.name &&
@@ -171,9 +166,9 @@ function useWorkspacePage(insertion: DraftInsertion | null) {
   );
   const conversation = AppActor.useSelector(
     ({ context }) =>
-      context.page && !isConversation(context.page)
-        ? context.pageHistory.back.findLast(isConversation)
-        : context.page,
+      !context.page || isConversation(context.page)
+        ? context.page
+        : (context.pageHistory.back.findLast(isConversation) ?? null),
     sameView,
   );
   const conversationName = AppActor.useSelector(({ context }) =>
@@ -207,7 +202,7 @@ function useWorkspacePage(insertion: DraftInsertion | null) {
   return {
     page,
     account,
-    conversation: conversation && isConversation(conversation) ? conversation : null,
+    conversation,
     showConversation,
     draft,
     botChannel: page?.kind === "channel" ? page.id : channelId,
@@ -250,27 +245,7 @@ function Layout({ backend }: { backend: Backend }) {
       onContextMenuCapture={(event) => pageMenu(event, actor.getSnapshot().context.settings.server)}
       className="bg-sidebar relative h-screen flex-col"
       style={{ "--sidebar-width": "320px" } as CSSProperties}
-      onKeyDown={(event) => {
-        // macOS maps Ctrl+A to the start of the line.
-        if (
-          event.defaultPrevented ||
-          !event.ctrlKey ||
-          event.metaKey ||
-          event.altKey ||
-          event.shiftKey ||
-          event.nativeEvent.isComposing ||
-          event.key.toLowerCase() !== "a" ||
-          !navigator.platform.startsWith("Mac")
-        )
-          return;
-        const field = event.target;
-        if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
-          field.select();
-        } else if (field instanceof HTMLElement && field.isContentEditable) {
-          field.ownerDocument.getSelection()?.selectAllChildren(field);
-        } else return;
-        event.preventDefault();
-      }}
+      onKeyDown={selectAllOnMac}
       onClick={(event) => {
         if (
           event.defaultPrevented ||
@@ -294,57 +269,14 @@ function Layout({ backend }: { backend: Backend }) {
       <SavedPostsProvider backend={backend} account={account}>
         <MeetingProvider key={String(showConnectPrompt)} meetingRoom={meetingRoom}>
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            {/* Titlebar: macOS draws the window buttons over the left padding. */}
-            <header className="@container relative flex h-11 shrink-0 items-center pl-20 max-[550px]:pl-16 text-sm font-semibold select-none">
-              <div className="electrobun-webkit-app-region-drag absolute top-0 left-0 h-10 w-20 max-[550px]:w-16" />
-              {!showConnectPrompt && (
-                <div className="electrobun-webkit-app-region-no-drag mr-1.5 flex shrink-0 items-center max-[550px]:hidden *:w-7">
-                  <PageHistoryButtons />
-                </div>
-              )}
-              {!showConnectPrompt && <Modes />}
-              {meetingPage && (
-                <div
-                  role="group"
-                  aria-label="Meeting status"
-                  className="electrobun-webkit-app-region-no-drag ml-3 flex min-w-0 items-center border-l pl-3 max-[620px]:ml-1 max-[620px]:pl-1"
-                >
-                  <span className="max-w-64 truncate" title={page.name}>
-                    {page.name}
-                  </span>
-                  <MeetingHeaderStatus id={page.id} />
-                </div>
-              )}
-              {(showConversation || calendarPage) && !showConnectPrompt ? (
-                <div
-                  ref={setHeaderSlot}
-                  className="@container/spaces flex min-w-0 flex-1 items-center self-stretch"
-                />
-              ) : (
-                <WindowDragSpace start={backend.startWindowDrag} />
-              )}
-              <div className="electrobun-webkit-app-region-no-drag mr-2 ml-1 flex shrink-0 items-center gap-1">
-                {showMeetingSidebar && (
-                  <SidebarTrigger
-                    side="right"
-                    title="Toggle sidebar"
-                    className="text-muted-foreground size-8"
-                  />
-                )}
-                {account && (
-                  <TodayMeetings
-                    key={account}
-                    account={account}
-                    calendarEvents={backend.calendarEvents}
-                  />
-                )}
-                {!showConnectPrompt && <Notifications />}
-                <div className="group/profile flex items-center">
-                  <CustomStatusButton />
-                  <ProfileMenu signIn={signIn} />
-                </div>
-              </div>
-            </header>
+            <Titlebar
+              page={page}
+              account={account}
+              backend={backend}
+              signIn={signIn}
+              showConnectPrompt={showConnectPrompt}
+              slot={setHeaderSlot}
+            />
             <div className="relative flex min-h-0 flex-1">
               <div className="relative flex min-w-0 flex-1 flex-col">
                 {showConnectPrompt ? (
@@ -418,6 +350,97 @@ function Layout({ backend }: { backend: Backend }) {
         />
       </SavedPostsProvider>
     </SidebarProvider>
+  );
+}
+
+function selectAllOnMac(event: KeyboardEvent) {
+  // macOS maps Ctrl+A to the start of the line.
+  if (
+    event.defaultPrevented ||
+    !event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey ||
+    event.nativeEvent.isComposing ||
+    event.key.toLowerCase() !== "a" ||
+    !navigator.platform.startsWith("Mac")
+  )
+    return;
+  if (selectField(event.target)) event.preventDefault();
+}
+
+function selectField(field: EventTarget) {
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+    field.select();
+  } else if (field instanceof HTMLElement && field.isContentEditable) {
+    field.ownerDocument.getSelection()?.selectAllChildren(field);
+  } else return false;
+  return true;
+}
+
+function Titlebar({
+  page,
+  account,
+  backend,
+  signIn,
+  showConnectPrompt,
+  slot,
+}: {
+  page: Page | null;
+  account: string | null;
+  backend: Backend;
+  signIn: SignIn;
+  showConnectPrompt: boolean;
+  slot: Ref<HTMLDivElement>;
+}) {
+  // macOS draws the window buttons over the left padding.
+  return (
+    <header className="@container relative flex h-11 shrink-0 items-center pl-20 max-[550px]:pl-16 text-sm font-semibold select-none">
+      <div className="electrobun-webkit-app-region-drag absolute top-0 left-0 h-10 w-20 max-[550px]:w-16" />
+      {!showConnectPrompt && (
+        <div className="electrobun-webkit-app-region-no-drag mr-1.5 flex shrink-0 items-center max-[550px]:hidden *:w-7">
+          <PageHistoryButtons />
+        </div>
+      )}
+      {!showConnectPrompt && <Modes />}
+      {page?.kind === "meeting" && (
+        <div
+          role="group"
+          aria-label="Meeting status"
+          className="electrobun-webkit-app-region-no-drag ml-3 flex min-w-0 items-center border-l pl-3 max-[620px]:ml-1 max-[620px]:pl-1"
+        >
+          <span className="max-w-64 truncate" title={page.name}>
+            {page.name}
+          </span>
+          <MeetingHeaderStatus id={page.id} />
+        </div>
+      )}
+      {(!page || isConversation(page) || page.kind === "calendar") && !showConnectPrompt ? (
+        <div
+          ref={slot}
+          className="@container/spaces flex min-w-0 flex-1 items-center self-stretch"
+        />
+      ) : (
+        <WindowDragSpace start={backend.startWindowDrag} />
+      )}
+      <div className="electrobun-webkit-app-region-no-drag mr-2 ml-1 flex shrink-0 items-center gap-1">
+        {page?.kind === "meeting" && !showConnectPrompt && (
+          <SidebarTrigger
+            side="right"
+            title="Toggle sidebar"
+            className="text-muted-foreground size-8"
+          />
+        )}
+        {account && (
+          <TodayMeetings key={account} account={account} calendarEvents={backend.calendarEvents} />
+        )}
+        {!showConnectPrompt && <Notifications />}
+        <div className="group/profile flex items-center">
+          <CustomStatusButton />
+          <ProfileMenu signIn={signIn} />
+        </div>
+      </div>
+    </header>
   );
 }
 

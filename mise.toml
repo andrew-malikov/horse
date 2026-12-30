@@ -13,7 +13,8 @@ run = "bun run dev"
 [tasks.check]
 description = "Lint, format check, typecheck, unit and feature tests"
 depends = ["setup"]
-run = ["bun run check", "bunx playwright install --with-deps chromium", "bun run test:features"]
+# The host tests also use the pinned Chromium shell for sandboxed HTML previews.
+run = ["bunx playwright install --with-deps chromium", "bun run check", "bun run test:features"]
 
 [tasks.quality]
 description = "Report CRAP scores from unit and feature coverage"

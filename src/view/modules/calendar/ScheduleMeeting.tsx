@@ -1,12 +1,47 @@
 import { X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
-import type { CalendarRange, Guest } from "@domain/calendar";
+import type { CalendarRange, Guest, GuestSearch } from "@domain/calendar";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { DateTimePicker } from "@view/components/ui/date-time-picker";
 import { Input } from "@view/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@view/components/ui/popover";
+
+function useGuestSearch(
+  backend: Pick<Backend, "calendarGuests">,
+  { start, end, query }: GuestSearch,
+  guests: Guest[],
+) {
+  const [lookup, setLookup] = useState<GuestSearch & { people?: Guest[] }>();
+  useEffect(() => {
+    if (!query) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      const search = { start, end, query };
+      void backend.calendarGuests(search).then(
+        (people) => {
+          if (current) setLookup({ ...search, people });
+        },
+        () => {
+          if (current) setLookup(search);
+        },
+      );
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [backend, start, end, query]);
+
+  if (lookup?.query !== query || lookup.start !== start || lookup.end !== end)
+    return { suggestions: [], notice: "Searching…" };
+  if (!lookup.people) return { suggestions: [], notice: "Couldn’t look up guests. Try again." };
+  const suggestions = lookup.people.filter(
+    (match) => !guests.some((guest) => guest.email === match.email),
+  );
+  return { suggestions, notice: suggestions.length ? undefined : "No matching guests" };
+}
 
 export function ScheduleMeeting({
   backend,
@@ -31,41 +66,16 @@ export function ScheduleMeeting({
   const [end, setEnd] = useState(initial.end);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [query, setQuery] = useState("");
-  const [lookup, setLookup] = useState<{
-    term: string;
-    start: number;
-    end: number;
-    people?: Guest[];
-  }>();
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const valid = start < end;
   const term = query.trim();
 
-  useEffect(() => {
-    if (!term || !valid) return;
-    let current = true;
-    const timer = setTimeout(() => {
-      void backend.calendarGuests({ start, end, query: term }).then(
-        (people) => {
-          if (current) setLookup({ term, start, end, people });
-        },
-        () => {
-          if (current) setLookup({ term, start, end });
-        },
-      );
-    }, 250);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [backend, start, end, term, valid]);
-
-  const result =
-    lookup?.term === term && lookup.start === start && lookup.end === end ? lookup : undefined;
-  const suggestions = (result?.people ?? []).filter(
-    (match) => !guests.some((guest) => guest.email === match.email),
+  const { suggestions, notice } = useGuestSearch(
+    backend,
+    { start, end, query: valid ? term : "" },
+    guests,
   );
   const canSubmit = title.trim() && valid && !term && !saving;
 
@@ -196,15 +206,7 @@ export function ScheduleMeeting({
                       <span className="text-muted-foreground">{guest.email}</span>
                     </button>
                   ))}
-                  {!suggestions.length && (
-                    <p className="text-muted-foreground text-xs">
-                      {!result
-                        ? "Searching…"
-                        : result.people
-                          ? "No matching guests"
-                          : "Couldn’t look up guests. Try again."}
-                    </p>
-                  )}
+                  {notice && <p className="text-muted-foreground text-xs">{notice}</p>}
                 </div>
               )}
             </div>

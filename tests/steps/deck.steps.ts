@@ -149,3 +149,13 @@ Then("I can restore equal widths with a double-click", async ({ page }) => {
     })
     .toBe(0);
 });
+
+Then("I can widen the first thread with the keyboard and reset it with Enter", async ({ page }) => {
+  const grip = divider(page, "thread");
+  await expect(grip).toBeVisible();
+  const original = await paneWidths(page);
+  await grip.press("ArrowRight");
+  await expect.poll(async () => (await paneWidths(page))[0]).toBeGreaterThan(original[0]!);
+  await grip.press("Enter");
+  await expect.poll(() => paneWidths(page)).toEqual(original);
+});

@@ -1,5 +1,5 @@
 import { originalPreview } from "@domain/file";
-import type { Reply } from "@domain/thread";
+import type { Reply, UploadProgress } from "@domain/thread";
 import { Check, FileVideo, Files, LoaderCircle, Paperclip } from "lucide-react";
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
@@ -15,6 +15,24 @@ function amount(sent: number, total: number) {
   return `${current} of ${Number(size)} ${unit}`;
 }
 
+function uploadDetails(
+  progress: UploadProgress | undefined,
+  multiple: boolean,
+  scheduledAt?: number,
+) {
+  if (!progress) return { status: "Preparing upload…" };
+  if (progress === "posting") {
+    const action = scheduledAt ? "Scheduling" : "Posting";
+    return { percent: 100, status: `${multiple ? "Files" : "File"} uploaded · ${action} message…` };
+  }
+  const { sent, total, secondsLeft } = progress;
+  const percent = total ? Math.floor((100 * sent) / total) : undefined;
+  if (sent >= total) return { percent, status: "Waiting for server…" };
+  const eta =
+    secondsLeft && (secondsLeft >= 60 ? Math.ceil(secondsLeft / 60) + "m" : secondsLeft + "s");
+  return { percent, uploading: true, status: `Uploading · ${amount(sent, total)}`, eta };
+}
+
 export function UploadStatus({ reply }: { reply: Reply }) {
   const progress = AppActor.useSelector(({ context }) => context.pending?.progress);
   const files = reply.files;
@@ -23,14 +41,7 @@ export function UploadStatus({ reply }: { reply: Reply }) {
   const extension = name.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? "";
   const multiple = files.length > 1;
   const Icon = multiple ? Files : originalPreview(name) === "video" ? FileVideo : Paperclip;
-  const posting = progress === "posting";
-  const transfer = posting ? undefined : progress;
-  const percent = posting
-    ? 100
-    : transfer?.total
-      ? Math.floor((100 * transfer.sent) / transfer.total)
-      : undefined;
-  const eta = transfer?.secondsLeft;
+  const { percent, status, eta, uploading } = uploadDetails(progress, multiple, reply.scheduledAt);
   return (
     <div className="px-3 pt-3">
       <div className="bg-card/45 rounded-lg border px-3 py-2.5 text-xs tabular-nums">
@@ -46,7 +57,7 @@ export function UploadStatus({ reply }: { reply: Reply }) {
           {multiple && (
             <span className="text-muted-foreground shrink-0">+{files.length - 1} more</span>
           )}
-          {posting ? (
+          {progress === "posting" ? (
             <Check className="ml-auto size-4 shrink-0 text-emerald-500" />
           ) : (
             percent !== undefined && (
@@ -68,24 +79,8 @@ export function UploadStatus({ reply }: { reply: Reply }) {
           />
         </div>
         <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-2">
-          {transfer && transfer.sent < transfer.total ? (
-            <>
-              <span>Uploading · {amount(transfer.sent, transfer.total)}</span>
-              {eta && (
-                <span className="ml-auto">
-                  ~{eta >= 60 ? Math.ceil(eta / 60) + "m" : eta + "s"} left
-                </span>
-              )}
-            </>
-          ) : (
-            <span role="status">
-              {posting
-                ? `${multiple ? "Files" : "File"} uploaded · ${reply.scheduledAt ? "Scheduling" : "Posting"} message…`
-                : transfer
-                  ? "Waiting for server…"
-                  : "Preparing upload…"}
-            </span>
-          )}
+          <span role={uploading ? undefined : "status"}>{status}</span>
+          {eta && <span className="ml-auto">~{eta} left</span>}
         </div>
       </div>
     </div>

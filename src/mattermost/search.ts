@@ -1,5 +1,6 @@
 import type { Client4 } from "@mattermost/client";
 import type { Channel, ServerChannel } from "@mattermost/types/channels";
+import type { Post } from "@mattermost/types/posts";
 import type { UserProfile } from "@mattermost/types/users";
 import {
   searchQuery,
@@ -68,26 +69,50 @@ export async function suggestSearchValues(
     }));
 }
 
+function searchTerms(query: string, next?: SearchPage) {
+  const term = query.trim();
+  const { messagesOnly, channelFilter, scope, directoryTerm } = searchQuery(term);
+  const input = scope ? directoryTerm.replace(/^[@~]/, "").trim() : term;
+  if (!input) return;
+  const scoped = scope && (scope === ":user" ? "person" : "channel");
+  const only = next?.kind ?? scoped ?? (messagesOnly ? "message" : undefined);
+  return {
+    term,
+    channelFilter,
+    only,
+    personTerm: !only || only === "person" ? input.replace(/^@/, "").trim() : "",
+    channelTerm: !only || only === "channel" ? input.replace(/^~/, "").trim() : "",
+  };
+}
+
+function resolveChannels(term: string, active: ServerChannel[]) {
+  return withSearchChannelIds(term, (name) => {
+    if (!name) return [];
+    if (active.some(({ id }) => id === name)) return [name];
+    const needle = name.toLowerCase();
+    const matches = active.filter((channel) => channel.name.toLowerCase() === needle);
+    return (
+      matches.length
+        ? matches
+        : active.filter((channel) => channel.display_name.toLowerCase() === needle)
+    ).map(({ id }) => id);
+  });
+}
+
 async function fetchSearchResults(
   client: Client4,
   query: string,
   { joinedChannels, teamNames }: SearchSources,
   next?: SearchPage,
 ) {
-  const term = query.trim();
-  const { messagesOnly, channelFilter, scope, directoryTerm } = searchQuery(term);
-  const input = scope ? directoryTerm.replace(/^[@~]/, "").trim() : term;
-  if (!input) return;
+  const search = searchTerms(query, next);
+  if (!search) return;
+  const { only, term, channelFilter, personTerm, channelTerm } = search;
   const page = next?.page ?? 0;
-  const wants = (kind: SearchResult["kind"]) =>
-    next
-      ? next.kind === kind
-      : scope
-        ? kind === (scope === ":user" ? "person" : "channel")
-        : !messagesOnly || kind === "message";
-  const personTerm = input.replace(/^@/, "").trim();
-  const channelTerm = wants("channel") ? input.replace(/^~/, "").trim() : "";
-  const channelList = wants("channel") || wants("message") ? joinedChannels() : Promise.resolve([]);
+  const channelList =
+    only === "person"
+      ? Promise.resolve([])
+      : joinedChannels().then((joined) => joined.filter((channel) => !channel.delete_at));
   const directory = channelTerm
     ? Promise.allSettled(
         [...teamNames.keys()].map(async (team) => {
@@ -96,58 +121,38 @@ async function fetchSearchResults(
         }),
       )
     : Promise.resolve([]);
-  // User search accepts a bounded limit but no page or offset. Request one extra to detect more.
-  const limit = Math.min(100, (page + 1) * groupLimit + 1);
-  const postTerms =
-    wants("message") && channelFilter
-      ? channelList.then(
-          (joined) =>
-            withSearchChannelIds(term, (name) => {
-              const needle = name.toLowerCase();
-              if (!needle) return [];
-              const active = joined.filter((channel) => !channel.delete_at);
-              const exact = active.find(({ id }) => id === name);
-              if (exact) return [exact.id];
-              const matches = active.filter((channel) => channel.name.toLowerCase() === needle);
-              return (
-                matches.length
-                  ? matches
-                  : active.filter((channel) => channel.display_name.toLowerCase() === needle)
-              ).map(({ id }) => id);
-            }),
+  async function searchPosts() {
+    const terms = channelFilter
+      ? await channelList.then(
+          (joined) => resolveChannels(term, joined),
           () => term,
         )
-      : Promise.resolve(term);
-  const [posts, channels, people] = await Promise.allSettled([
-    wants("message")
-      ? postTerms.then((terms) =>
-          client.searchPostsWithParams("", {
-            terms,
-            per_page: messageLimit,
-            page,
-            // Mattermost expects seconds east of UTC.
-            time_zone_offset: -new Date().getTimezoneOffset() * 60,
-          }),
-        )
-      : null,
-    channelList,
-    wants("person") && personTerm ? client.searchUsers(personTerm, { limit }) : [],
-  ]);
-  const failures = [posts, channels, people].filter((result) => result.status === "rejected");
-  for (const { reason } of failures) log.error("mattermost", "search", { error: reason });
-  if (
-    (posts.status === "rejected" && (messagesOnly || !!next || failures.length === 3)) ||
-    ((next || scope) &&
-      ((wants("person") && people.status === "rejected") ||
-        (wants("channel") && channels.status === "rejected")))
-  ) {
-    throw new Error("Mattermost search failed.");
+      : term;
+    return client.searchPostsWithParams("", {
+      terms,
+      per_page: messageLimit,
+      page,
+      // Mattermost expects seconds east of UTC.
+      time_zone_offset: -new Date().getTimezoneOffset() * 60,
+    });
   }
+  // User search accepts a bounded limit but no page or offset. Request one extra to detect more.
+  const limit = Math.min(100, (page + 1) * groupLimit + 1);
+  const [posts, channels, people] = await Promise.allSettled([
+    !only || only === "message" ? searchPosts() : null,
+    channelList,
+    personTerm ? client.searchUsers(personTerm, { limit }) : [],
+  ]);
+  const results = { message: posts, channel: channels, person: people };
+  const failures = Object.values(results).filter((result) => result.status === "rejected");
+  for (const { reason } of failures) log.error("mattermost", "search", { error: reason });
+  if (only ? results[only].status === "rejected" : failures.length === 3)
+    throw new Error("Mattermost search failed.");
 
   return {
-    posts,
-    channels,
-    people,
+    list: posts.status === "fulfilled" ? posts.value : null,
+    channels: channels.status === "fulfilled" ? channels.value : undefined,
+    users: people.status === "fulfilled" ? (people.value ?? []) : [],
     channelTerm,
     directory,
     incomplete: failures.length > 0,
@@ -155,38 +160,17 @@ async function fetchSearchResults(
   };
 }
 
-export async function searchMattermost(
+async function searchProfiles(
   client: Client4,
-  query: string,
-  sources: SearchSources,
-  next?: SearchPage,
-): Promise<SearchResponse> {
-  const response = await fetchSearchResults(client, query, sources, next);
-  if (!response) return { results: [], incomplete: false };
-  const { person, teamNames } = sources;
-  const { posts, channels, people, channelTerm, directory, page } = response;
-  const more: SearchPage[] = [];
-  const activeChannels =
-    channels.status === "fulfilled" ? channels.value.filter(({ delete_at }) => !delete_at) : [];
-  const byChannel = new Map(activeChannels.map((channel) => [channel.id, channel]));
-  const list = posts.status === "fulfilled" ? posts.value : null;
-  if (list && list.order.length >= messageLimit) more.push({ kind: "message", page: page + 1 });
-  const matches = list
-    ? list.order
-        .map((id) => list.posts[id])
-        .filter((post) => post !== undefined)
-        .filter((post) => !post.delete_at && !post.type.startsWith("system_"))
-    : [];
-
-  const users = people.status === "fulfilled" ? (people.value ?? []) : [];
-  const offset = page * groupLimit;
-  if (users.length > offset + groupLimit) more.push({ kind: "person", page: page + 1 });
-  const peopleFound = users.slice(offset, offset + groupLimit);
-  const profiles = new Map(peopleFound.map((user) => [user.id, user]));
+  person: SearchSources["person"],
+  people: UserProfile[],
+  matches: Post[],
+) {
+  const profiles = new Map(people.map((user) => [user.id, user]));
   const authorIds = [...new Set(matches.map(({ user_id }) => user_id))].filter(
     (id) => id && !profiles.has(id),
   );
-  let incomplete = response.incomplete;
+  let incomplete = false;
   if (authorIds.length) {
     const authors = await client.getProfilesByIds(authorIds).catch((error) => {
       incomplete = true;
@@ -198,10 +182,60 @@ export async function searchMattermost(
   const shown = new Map(
     await Promise.all([...profiles].map(async ([id, user]) => [id, await person(user)] as const)),
   );
+  return { shown, incomplete };
+}
 
+function mergeChannels(
+  joined: ServerChannel[] | undefined,
+  term: string,
+  directory: PromiseSettledResult<Channel[]>[],
+) {
+  const byId = new Map(joined?.map((channel) => [channel.id, channel]));
+  // Without membership data we cannot safely offer a channel to join.
+  if (!joined || !term) return { byId, matches: [] };
+  const found = new Map<string, Channel>(matchingChannels(joined, term).map((c) => [c.id, c]));
+  for (const result of directory) {
+    if (result.status === "rejected") continue;
+    for (const channel of result.value) {
+      if (!byId.has(channel.id)) found.set(channel.id, channel);
+    }
+  }
+  return { byId, matches: [...found.values()] };
+}
+
+export async function searchMattermost(
+  client: Client4,
+  query: string,
+  sources: SearchSources,
+  next?: SearchPage,
+): Promise<SearchResponse> {
+  const response = await fetchSearchResults(client, query, sources, next);
+  if (!response) return { results: [], incomplete: false };
+  const { person, teamNames } = sources;
+  const { list, channels, users, channelTerm, directory, page } = response;
+  const more: SearchPage[] = [];
+  if (list && list.order.length >= messageLimit) more.push({ kind: "message", page: page + 1 });
+  const matches = list
+    ? list.order
+        .map((id) => list.posts[id])
+        .filter((post) => post !== undefined)
+        .filter((post) => !post.delete_at && !post.type.startsWith("system_"))
+    : [];
+
+  const offset = page * groupLimit;
+  function groupPage<T>(kind: "person" | "channel", items: T[]) {
+    if (items.length > offset + groupLimit) more.push({ kind, page: page + 1 });
+    return items.slice(offset, offset + groupLimit);
+  }
+  const peopleFound = groupPage("person", users);
+  const [profiles, publicLists] = await Promise.all([
+    searchProfiles(client, person, peopleFound, matches),
+    directory,
+  ]);
+  const { byId, matches: channelsFound } = mergeChannels(channels, channelTerm, publicLists);
   const results: SearchResult[] = matches.map((post) => {
-    const author = shown.get(post.user_id);
-    const channel = byChannel.get(post.channel_id);
+    const author = profiles.shown.get(post.user_id);
+    const channel = byId.get(post.channel_id);
     return {
       kind: "message",
       id: post.id,
@@ -213,29 +247,17 @@ export async function searchMattermost(
         channel && (channel.type === "D" ? "Direct message" : channel.display_name || channel.name),
     };
   });
-  const publicLists = await directory;
-  if (channelTerm) {
-    const found = new Map<string, Channel>(
-      matchingChannels(activeChannels, channelTerm).map((c) => [c.id, c]),
-    );
-    if (channels.status === "fulfilled")
-      for (const result of publicLists) {
-        if (result.status === "fulfilled")
-          for (const c of result.value) if (!byChannel.has(c.id)) found.set(c.id, c);
-      }
-    if (found.size > offset + groupLimit) more.push({ kind: "channel", page: page + 1 });
-    for (const c of [...found.values()].slice(offset, offset + groupLimit)) {
-      results.push({
-        kind: "channel",
-        id: c.id,
-        label: c.display_name || c.name,
-        detail: teamNames.get(c.team_id),
-        join: !byChannel.has(c.id),
-      });
-    }
+  for (const c of groupPage("channel", channelsFound)) {
+    results.push({
+      kind: "channel",
+      id: c.id,
+      label: c.display_name || c.name,
+      detail: teamNames.get(c.team_id),
+      join: !byId.has(c.id),
+    });
   }
   for (const { id, username } of peopleFound) {
-    const user = shown.get(id)!;
+    const user = profiles.shown.get(id)!;
     results.push({
       kind: "person",
       id,
@@ -248,6 +270,9 @@ export async function searchMattermost(
     results,
     more,
     limited: users.length >= 100,
-    incomplete: incomplete || publicLists.some((r) => r.status === "rejected"),
+    incomplete:
+      response.incomplete ||
+      profiles.incomplete ||
+      publicLists.some((r) => r.status === "rejected"),
   };
 }

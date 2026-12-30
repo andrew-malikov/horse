@@ -224,36 +224,34 @@ function ComposerStatus({
   disabled: boolean;
   submit: Submit;
 }) {
-  const { pendingFileReads, fileError, scheduledAt } = reply?.draft ?? emptyDraft;
-  const reading = pendingFileReads > 0;
+  const { draft = emptyDraft, sending, failure, saveError, retrySave } = reply ?? {};
+  const { pendingFileReads, scheduledAt } = draft;
+  const status =
+    pendingFileReads > 0 ? "Reading files…" : sending && !sending.uploadId ? "Sending…" : undefined;
+  const error = edit?.error ?? draft.fileError;
   return (
     <>
       {" "}
-      {(reading || (reply?.sending && !reply.sending.uploadId)) && (
+      {status && (
         <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
-          {reading ? "Reading files…" : "Sending…"}
+          {status}
         </p>
       )}
-      {reply?.failure && !reply.failure.uploadFailed && (
-        <SendFailure failure={reply.failure} disabled={disabled} onSend={submit} />
+      {failure && !failure.uploadFailed && (
+        <SendFailure failure={failure} disabled={disabled} onSend={submit} />
       )}
-      {fileError && (
+      {error && (
         <p role="alert" className="text-destructive px-4 pb-2 text-xs">
-          {fileError}
+          {error}
         </p>
       )}
-      {reply?.saveError && (
+      {saveError && (
         <div role="alert" className="text-destructive px-4 pb-2 text-xs">
-          {reply.saveError}
-          <Button variant="ghost" size="xs" onClick={reply.retrySave}>
+          {saveError}
+          <Button variant="ghost" size="xs" onClick={retrySave}>
             Retry saving
           </Button>
         </div>
-      )}
-      {edit?.error && (
-        <p role="alert" className="text-destructive px-4 pb-2 text-xs">
-          {edit.error}
-        </p>
       )}
       {scheduledAt !== undefined && (
         <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
@@ -314,6 +312,80 @@ type MessageInputProps = Pick<
 > &
   ({ reply: ReplyInput; edit?: undefined } | { edit: EditInput; reply?: undefined });
 
+function FilePicker({ attachFiles }: { attachFiles?: ReplyDraft["attachFiles"] }) {
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        aria-label="Attach files"
+        disabled={!attachFiles}
+        onClick={() => picker.current?.click()}
+      >
+        <Paperclip />
+      </Button>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          const picked = [...(e.currentTarget.files ?? [])];
+          // Picking the same file again then still counts as a change.
+          e.currentTarget.value = "";
+          void attachFiles?.(picked);
+        }}
+      />
+    </>
+  );
+}
+
+function ReplyFiles({ reply, disabled }: { reply: ReplyDraft; disabled: boolean }) {
+  if (reply.sending?.uploadId) return <UploadStatus reply={reply.sending} />;
+  const { files } = reply.draft;
+  if (!files.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2 px-3 pt-3">
+      {files.map((file, i) => (
+        // oxlint-disable-next-line no-array-index-key -- two picks of one file share everything else
+        <div key={i} className="relative max-w-full">
+          {file.data.startsWith("data:image/") ? (
+            <img
+              src={file.data}
+              alt={file.name}
+              className="size-16 rounded-md border object-cover"
+            />
+          ) : (
+            <span className="text-muted-foreground flex h-8 items-center gap-1 rounded-md border px-2 text-sm">
+              <Paperclip className="size-3.5" />
+              <span className="truncate" title={file.name}>
+                {file.name}
+              </span>
+            </span>
+          )}
+          <Button
+            variant="secondary"
+            size="icon-xs"
+            aria-label={`Remove ${file.name}`}
+            className="absolute -top-1.5 -right-1.5 size-5 rounded-full border"
+            disabled={disabled}
+            onClick={() =>
+              reply.updateDraft((current) => ({
+                ...current,
+                files: current.files.filter((_, j) => j !== i),
+              }))
+            }
+          >
+            <X />
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function MessageInput(props: MessageInputProps) {
   const {
     label,
@@ -326,8 +398,6 @@ function MessageInput(props: MessageInputProps) {
     edit,
   } = props;
   const { draft, original, submit, submitDisabled, onEditChange } = useSubmission(props);
-  const { files } = draft;
-  const picker = useRef<HTMLInputElement>(null);
   const [suggestionSlot, setSuggestionSlot] = useState<HTMLDivElement | null>(null);
   const attachFiles = allowFiles && !disabled ? reply?.attachFiles : undefined;
   return (
@@ -373,45 +443,7 @@ function MessageInput(props: MessageInputProps) {
       >
         {edit && <EditBanner edit={edit} />}
         <div ref={setSuggestionSlot} />
-        {reply?.sending?.uploadId && <UploadStatus reply={reply.sending} />}
-        {reply && !reply.sending?.uploadId && files.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-3 pt-3">
-            {files.map((file, i) => (
-              // oxlint-disable-next-line no-array-index-key -- two picks of one file share everything else
-              <div key={i} className="relative max-w-full">
-                {file.data.startsWith("data:image/") ? (
-                  <img
-                    src={file.data}
-                    alt={file.name}
-                    className="size-16 rounded-md border object-cover"
-                  />
-                ) : (
-                  <span className="text-muted-foreground flex h-8 items-center gap-1 rounded-md border px-2 text-sm">
-                    <Paperclip className="size-3.5" />
-                    <span className="truncate" title={file.name}>
-                      {file.name}
-                    </span>
-                  </span>
-                )}
-                <Button
-                  variant="secondary"
-                  size="icon-xs"
-                  aria-label={`Remove ${file.name}`}
-                  className="absolute -top-1.5 -right-1.5 size-5 rounded-full border"
-                  disabled={disabled}
-                  onClick={() =>
-                    reply.updateDraft((current) => ({
-                      ...current,
-                      files: current.files.filter((_, j) => j !== i),
-                    }))
-                  }
-                >
-                  <X />
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
+        {reply && <ReplyFiles reply={reply} disabled={disabled} />}
         {reply?.failure?.uploadFailed && (
           <SendFailure failure={reply.failure} disabled={submitDisabled} onSend={submit} />
         )}
@@ -449,57 +481,14 @@ function MessageInput(props: MessageInputProps) {
           }
           box={suggestionSlot}
           disabled={disabled}
-          attachments={
-            allowFiles &&
-            reply && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="rounded-full"
-                aria-label="Attach files"
-                disabled={disabled}
-                onClick={() => picker.current?.click()}
-              >
-                <Paperclip />
-              </Button>
-            )
-          }
+          attachments={allowFiles && reply && <FilePicker attachFiles={attachFiles} />}
         >
-          {reply && (
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              hidden
-              onChange={(e) => {
-                const picked = [...(e.currentTarget.files ?? [])];
-                // Picking the same file again then still counts as a change.
-                e.currentTarget.value = "";
-                void attachFiles?.(picked);
-              }}
-            />
-          )}
-          {reply && <TypingStatus id={reply.typingId} />}
-          <div className="ml-auto flex gap-1">
-            {reply && reply.canSchedule !== undefined && (
-              <DeliveryOptions
-                disabled={disabled}
-                canSchedule={reply.canSchedule}
-                threadReply={reply.threadReply}
-                canSubmit={!submitDisabled}
-                priority={draft.priority}
-                onPriority={(priority) =>
-                  reply.updateDraft((current) => ({ ...current, priority }))
-                }
-                onSchedule={(editor, at) => send(editor, submit, at)}
-              />
-            )}
-            {reply?.sending?.uploadId ? (
-              <UploadAction id={reply.sending.uploadId} />
-            ) : (
-              <SubmitButton disabled={submitDisabled} onSend={submit} editing={!!edit} />
-            )}
-          </div>
+          <SubmitActions
+            reply={reply}
+            disabled={disabled}
+            submitDisabled={submitDisabled}
+            submit={submit}
+          />
         </ComposerTools>
         <ComposerStatus reply={reply} edit={edit} disabled={submitDisabled} submit={submit} />
       </div>
@@ -508,9 +497,12 @@ function MessageInput(props: MessageInputProps) {
       <ChannelMentions box={suggestionSlot} />
       <SendOnEnter onSend={submit} />
       <Editable editable={!disabled} />
-      {reply && <RememberDraft revision={draft.revision} updateDraft={reply.updateDraft} />}
-      {reply && !disabled && <InsertDraft id={reply.typingId} />}
-      {edit && (
+      {reply ? (
+        <>
+          <RememberDraft revision={draft.revision} updateDraft={reply.updateDraft} />
+          {!disabled && <InsertDraft id={reply.typingId} />}
+        </>
+      ) : (
         <>
           <AutoFocusPlugin defaultSelection="rootEnd" />
           <OnChangePlugin
@@ -614,26 +606,50 @@ function SendFailure({
   );
 }
 
-function SubmitButton({
+function SubmitActions({
+  reply,
   disabled,
-  onSend,
-  editing,
+  submitDisabled,
+  submit,
 }: {
+  reply?: ReplyInput;
   disabled: boolean;
-  onSend: Submit;
-  editing: boolean;
+  submitDisabled: boolean;
+  submit: Submit;
 }) {
   const [editor] = useLexicalComposerContext();
+  const uploadId = reply?.sending?.uploadId;
+  const editing = !reply;
   return (
-    <Button
-      size={editing ? "sm" : "icon-sm"}
-      className="rounded-full"
-      aria-label={editing ? undefined : "Send"}
-      disabled={disabled}
-      onClick={() => send(editor, onSend)}
-    >
-      {editing ? "Save changes" : <ArrowUp />}
-    </Button>
+    <>
+      {reply && <TypingStatus id={reply.typingId} />}
+      <div className="ml-auto flex gap-1">
+        {reply && reply.canSchedule !== undefined && (
+          <DeliveryOptions
+            disabled={disabled}
+            canSchedule={reply.canSchedule}
+            threadReply={reply.threadReply}
+            canSubmit={!submitDisabled}
+            priority={reply.draft.priority}
+            onPriority={(priority) => reply.updateDraft((current) => ({ ...current, priority }))}
+            onSchedule={(source, at) => send(source, submit, at)}
+          />
+        )}
+        {uploadId ? (
+          <UploadAction id={uploadId} />
+        ) : (
+          <Button
+            size={editing ? "sm" : "icon-sm"}
+            className="rounded-full"
+            aria-label={editing ? undefined : "Send"}
+            disabled={submitDisabled}
+            onClick={() => send(editor, submit)}
+          >
+            {editing ? "Save changes" : <ArrowUp />}
+          </Button>
+        )}
+      </div>
+    </>
   );
 }
 

@@ -833,6 +833,23 @@ describe("appMachine with a live server", () => {
     expect(guest(actor.getSnapshot())).toEqual(["c", "a", "b", "d"]);
   });
 
+  it("removes deleted threads from the inbox and skips them when navigating back", async () => {
+    const actor = start(noReply);
+    await waitFor(actor, (s) => guest(s)?.length === 2);
+    actor.send({ type: "select", threadId: "b" });
+    actor.send({ type: "selectChannel", channelId: "chat" });
+    actor.send({ type: "synced", threads: [], removed: ["b"] });
+    expect(guest(actor.getSnapshot())).toEqual(["a"]);
+    actor.send({ type: "go", direction: "back" });
+    expect(actor.getSnapshot().context.page?.id).toBe("a");
+
+    actor.send({ type: "synced", threads: [], removed: ["a"] });
+    expect(actor.getSnapshot().context.page).toBeNull();
+    actor.send({ type: "go", direction: "forward" });
+    expect(actor.getSnapshot().context.page?.id).toBe("chat");
+    actor.stop();
+  });
+
   it("files the open thread away and opens the next one", async () => {
     // Arrange
     const actor = start(noReply);

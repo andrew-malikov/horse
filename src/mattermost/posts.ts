@@ -18,6 +18,16 @@ export const isSystemPost = (post: Post) => post.type.startsWith("system_");
 export const visiblePost = (post: Post) =>
   !isSystemPost(post) || (post.type !== "system_ephemeral" && !!postText(post).trim());
 
+function postMeeting(type: unknown, props: Post["props"]) {
+  if (type !== "meeting" && type !== "custom_jitsi" && type !== "custom_meetzone_call") return;
+  const meeting = parseMeetingLink(props.meeting_link) ?? parseMeetingLink(props.meeting_url);
+  if (!meeting) return;
+  const title = [props.meeting_topic, props.default_meeting_topic]
+    .find((value): value is string => typeof value === "string" && value.trim() !== "")
+    ?.trim();
+  return { ...meeting, title };
+}
+
 export function postReader(
   client: Client4,
   url: string,
@@ -65,11 +75,16 @@ export function postReader(
       }
     });
   const reactions = async (post: Post) => {
-    const list = post.metadata?.reactions ?? [];
+    const list = post.metadata?.reactions;
+    if (!list) return { reactions: {}, myReactions: undefined };
     const names = await Promise.all(list.map(({ user_id }) => username(user_id)));
     const users: Record<string, string[]> = {};
-    list.forEach(({ emoji_name }, i) => (users[emoji_name] ??= []).push(names[i]!));
-    return users;
+    const myReactions: string[] = [];
+    list.forEach(({ emoji_name, user_id }, i) => {
+      (users[emoji_name] ??= []).push(names[i]!);
+      if (user_id === userId) myReactions.push(emoji_name);
+    });
+    return { reactions: users, myReactions };
   };
   const quotedIn = new Map<string, Set<string>>();
   const linked = cached((id) => client.getPost(id));
@@ -125,14 +140,13 @@ export function postReader(
   };
   const toMessage = async (post: Post): Promise<Message> => {
     postLocations.set(post.id, [post.channel_id, post.root_id || post.id]);
+    const base = { id: post.id, channelId: post.channel_id, at: post.create_at };
     if (isSystemPost(post) && post.type !== "system_ephemeral") {
       return {
-        id: post.id,
-        channelId: post.channel_id,
+        ...base,
         user: "System",
         username: "",
         systemType: post.type,
-        at: post.create_at,
         text: postText(post),
       };
     }
@@ -142,35 +156,25 @@ export function postReader(
       reactions(post),
       quotes(postText(post), post),
     ]);
-    const type = post.props?.type || post.type;
-    const meeting =
-      type === "meeting" || type === "custom_jitsi" || type === "custom_meetzone_call"
-        ? (parseMeetingLink(post.props?.meeting_link) ?? parseMeetingLink(post.props?.meeting_url))
-        : undefined;
-    const title = [post.props?.meeting_topic, post.props?.default_meeting_topic]
-      .find((value): value is string => typeof value === "string" && value.trim() !== "")
-      ?.trim();
+    const props = post.props ?? {};
+    const type = props.type || post.type;
+    const meeting = postMeeting(type, props);
     return {
-      id: post.id,
-      channelId: post.channel_id,
+      ...base,
       user: fullName(author),
       authorId: author.is_bot ? undefined : author.id,
       username: author.username,
       customStatus: await statusOf(author).catch(() => undefined),
       avatar: avatar(post.user_id),
-      at: post.create_at,
       text: post.message,
       priority: post.metadata?.priority?.priority || undefined,
-      meeting: meeting && { ...meeting, title },
+      meeting,
       edited: post.edit_at > 0,
-      bot: post.props?.from_bot === "true" || post.props?.from_webhook === "true",
+      bot: props.from_bot === "true" || props.from_webhook === "true",
       attachments: meeting && type === "custom_meetzone_call" ? [] : postAttachments(post),
       emojis: icons,
       files: files(post),
-      reactions: reacted,
-      myReactions: post.metadata?.reactions
-        ?.filter(({ user_id }) => user_id === userId)
-        .map(({ emoji_name }) => emoji_name),
+      ...reacted,
       quotes: linkedQuotes,
     };
   };

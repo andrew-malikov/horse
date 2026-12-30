@@ -309,3 +309,19 @@ Then("{string} comes first when I reopen reactions on {string}", async ({ page }
   await expect(first).toHaveAccessibleName(name);
   await expect(first.locator("img")).toBeVisible();
 });
+
+Then(
+  "I can return to my only favorite from another column with the arrow keys",
+  async ({ page }) => {
+    const search = page.getByRole("combobox", { name: "Search emoji" });
+    const grid = page.getByRole("listbox", { name: "Emoji" });
+    await expect(grid.getByText("Favorites", { exact: true })).toBeVisible();
+    const options = grid.getByRole("option");
+    await search.press("ArrowDown");
+    await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+    await search.press("ArrowRight");
+    await expect(options.nth(2)).toHaveAttribute("aria-selected", "true");
+    await search.press("ArrowUp");
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  },
+);

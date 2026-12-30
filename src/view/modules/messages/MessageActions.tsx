@@ -59,7 +59,11 @@ export function usePostLink() {
   };
 }
 
-type MessageAction = MenuAction & { icon: typeof Reply; moveFocus?: boolean };
+type MessageAction = MenuAction & {
+  icon: typeof Reply;
+  iconClassName?: string;
+  moveFocus?: boolean;
+};
 
 export function usePostAction() {
   const { remember } = useEmojiUsage();
@@ -86,25 +90,37 @@ export function usePostAction() {
 
 type Action = ReturnType<typeof usePostAction>;
 
-function useMessageLink(message: Message) {
+function useMessageReplies(message: Message, onReply?: () => void) {
   const thread = useContext(ThreadEditor);
   const postLink = usePostLink();
   const link = !message.ephemeral && postLink(message.id, message.channelId);
-  const replyWithLink: MessageAction | undefined =
-    thread && link
-      ? {
-          label: "Reply with message link",
-          icon: Reply,
-          moveFocus: true,
-          run: () => {
-            const editor = thread.current;
-            if (!editor?.isEditable()) return;
-            editor.update(() => $prependLink(link), { discrete: true });
-            editor.focus();
-          },
-        }
-      : undefined;
-  return { link, replyWithLink };
+  const replies: MessageAction[] = [];
+  if (thread && link)
+    replies.push({
+      label: "Reply with message link",
+      icon: Reply,
+      moveFocus: true,
+      run: () => {
+        const editor = thread.current;
+        if (!editor?.isEditable()) return;
+        editor.update(() => $prependLink(link), { discrete: true });
+        editor.focus();
+      },
+    });
+  if (onReply) replies.push({ label: "Reply", icon: MessageSquare, moveFocus: true, run: onReply });
+  return { link, replies };
+}
+
+function useSaveAction(id: string): MessageAction {
+  const { ids, pending, change } = useSavedPosts();
+  const saved = ids?.has(id);
+  return {
+    label: saved ? "Unsave message" : "Save message",
+    icon: Bookmark,
+    iconClassName: saved ? "fill-current" : undefined,
+    disabled: !ids || pending,
+    run: () => void change([id], !saved),
+  };
 }
 
 export function MessageActions({
@@ -122,9 +138,7 @@ export function MessageActions({
   joined?: boolean;
   contextMenu: RefObject<MenuEntry[]>;
 }) {
-  const { ids, pending, change } = useSavedPosts();
-  const saved = ids?.has(message.id);
-  const saveLabel = saved ? "Unsave message" : "Save message";
+  const save = useSaveAction(message.id);
   const own = AppActor.useSelector(
     (snapshot) => !!message.username && snapshot.context.me?.username === message.username,
   );
@@ -134,33 +148,22 @@ export function MessageActions({
   const menu = useRef<HTMLButtonElement>(null);
   const movingFocus = useRef(false);
 
-  const { link, replyWithLink } = useMessageLink(message);
-  const primary: MessageAction[] = [];
-  if (replyWithLink) primary.push(replyWithLink);
-  if (onReply)
-    primary.push({
-      label: "Reply",
-      icon: MessageSquare,
-      moveFocus: true,
-      run: onReply,
-    });
-  primary.push({
-    label: "Add reaction",
-    icon: SmilePlus,
-    disabled: action.pending,
-    run: () => setReacting(true),
-  });
+  const { link, replies } = useMessageReplies(message, onReply);
+  const primary: MessageAction[] = [
+    ...replies,
+    {
+      label: "Add reaction",
+      icon: SmilePlus,
+      disabled: action.pending,
+      run: () => setReacting(true),
+    },
+  ];
   const common: MessageAction[] = [];
   const failed = () => setCopyFailed(true);
   if (link) common.push({ ...copyItem("Copy message link", link, failed), icon: Link2 });
   if (message.text)
     common.push({ ...copyItem("Copy raw Markdown", message.text, failed), icon: Copy });
-  common.push({
-    label: saveLabel,
-    icon: Bookmark,
-    disabled: !ids || pending,
-    run: () => void change([message.id], !saved),
-  });
+  common.push(save);
   const ownActions: MessageAction[] = own
     ? [
         {
@@ -173,6 +176,7 @@ export function MessageActions({
         {
           label: "Delete message",
           icon: Trash2,
+          iconClassName: "text-destructive",
           disabled: action.pending,
           run: () => setDeleting(true),
         },
@@ -184,33 +188,26 @@ export function MessageActions({
   );
   return (
     <>
-      {!joined && replyWithLink && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className={actionButton}
-          title={replyWithLink.label}
-          aria-label={replyWithLink.label}
-          onClick={replyWithLink.run}
-        >
-          <Reply />
-        </Button>
-      )}
-      {!joined && onReply && (
-        <Button
-          onClick={onReply}
-          variant="ghost"
-          size="icon-xs"
-          className={actionButton}
-          aria-label="Reply"
-          title="Reply"
-        >
-          <MessageSquare />
-        </Button>
-      )}
-      {!joined && Object.keys(message.reactions ?? {}).length === 0 && (
-        <AddReactionButton message={message} action={action} hoverOnly />
+      {!joined && (
+        <>
+          {replies.map(({ label, icon: Icon, run }) => (
+            <Button
+              key={label}
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className={actionButton}
+              title={label}
+              aria-label={label}
+              onClick={run}
+            >
+              <Icon />
+            </Button>
+          ))}
+          {Object.keys(message.reactions ?? {}).length === 0 && (
+            <AddReactionButton message={message} action={action} hoverOnly />
+          )}
+        </>
       )}
       <Popover open={reacting} onOpenChange={setReacting}>
         {copyFailed && (
@@ -248,7 +245,7 @@ export function MessageActions({
             }}
           >
             {[...(joined ? primary : []), ...common, ...ownActions].map(
-              ({ label, icon: Icon, disabled, run, moveFocus }) => (
+              ({ label, icon: Icon, iconClassName, disabled, run, moveFocus }) => (
                 <DropdownMenuItem
                   key={label}
                   title={label}
@@ -258,15 +255,7 @@ export function MessageActions({
                     run();
                   }}
                 >
-                  <Icon
-                    className={
-                      Icon === Bookmark && saved
-                        ? "fill-current"
-                        : Icon === Trash2
-                          ? "text-destructive"
-                          : undefined
-                    }
-                  />
+                  <Icon className={iconClassName} />
                   <span className="sr-only">{label}</span>
                 </DropdownMenuItem>
               ),

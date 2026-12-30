@@ -36,6 +36,11 @@ Feature: Work across chat spaces
     Then the first pane is still wider than its neighbor
     And I can restore equal widths with a double-click
 
+  Scenario: Resize a thread without a mouse
+    Given the app is open
+    When I set the window width to 1500
+    Then I can widen the first thread with the keyboard and reset it with Enter
+
   Scenario: Channel widths survive switching spaces
     Given the app is open
     When I set the window width to 1500

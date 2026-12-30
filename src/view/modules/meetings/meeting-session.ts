@@ -16,8 +16,10 @@ export type MeetingOptions = {
   };
 };
 
-export type MeetingEvent =
-  | { name: "switching" | "ready" | "joined" | "left" | "load-timeout" | "connection-failed" }
+export type MeetingEvent = { name: "left" | "load-timeout" | "connection-failed" } | MeetingUpdate;
+
+type MeetingUpdate =
+  | { name: "switching" | "ready" | "joined" }
   | {
       name: "participant-joined" | "participant-left" | "display-name-change";
       id: string;
@@ -51,6 +53,36 @@ export type MeetingSession = {
 function metric(value: unknown, max = Infinity) {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= max)
     return value;
+}
+
+function updatedSession(call: MeetingSession, event: MeetingUpdate): MeetingSession {
+  switch (event.name) {
+    case "switching":
+      return { ...call, phase: "connecting", participants: new Map(), connectionStats: undefined };
+    case "ready":
+      return call.phase === "connecting" ? { ...call, phase: "waiting" } : call;
+    case "joined":
+      return { ...call, phase: "joined" };
+    case "connection-stats":
+      return {
+        ...call,
+        connectionStats: {
+          quality: metric(event.quality, 100),
+          latencyMs: metric(event.latencyMs),
+          packetLossPercent: metric(event.packetLossPercent, 100),
+          downloadKbps: metric(event.downloadKbps),
+          uploadKbps: metric(event.uploadKbps),
+        },
+      };
+    default: {
+      const { id, name, displayName } = event;
+      const participants = new Map(call.participants);
+      if (name === "participant-left") participants.delete(id);
+      else if (name === "participant-joined" || participants.has(id))
+        participants.set(id, displayName || "Guest");
+      return { ...call, participants };
+    }
+  }
 }
 
 export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
@@ -166,46 +198,9 @@ export function useMeetingSessions(meetingRoom: Backend["meetingRoom"]) {
       case "connection-failed":
         fail(id, attempt, "Horse could not connect to MeetZone’s signaling server.");
         break;
-      case "switching":
-        update(id, attempt, (call) => ({
-          ...call,
-          phase: "connecting",
-          participants: new Map(),
-          connectionStats: undefined,
-        }));
-        break;
-      case "ready":
-        update(id, attempt, (call) =>
-          call.phase === "connecting" ? { ...call, phase: "waiting" } : call,
-        );
-        break;
-      case "joined":
-        update(id, attempt, (call) => ({ ...call, phase: "joined" }));
-        break;
-      case "connection-stats": {
-        const connectionStats = {
-          quality: metric(event.quality, 100),
-          latencyMs: metric(event.latencyMs),
-          packetLossPercent: metric(event.packetLossPercent, 100),
-          downloadKbps: metric(event.downloadKbps),
-          uploadKbps: metric(event.uploadKbps),
-        };
-        update(id, attempt, (call) => ({ ...call, connectionStats }));
-        break;
-      }
-      case "participant-joined":
-      case "participant-left":
-      case "display-name-change": {
-        const { id: participantId, name, displayName } = event;
-        update(id, attempt, (call) => {
-          const participants = new Map(call.participants);
-
-          if (name === "participant-left") participants.delete(participantId);
-          else if (name === "participant-joined" || participants.has(participantId))
-            participants.set(participantId, displayName || "Guest");
-          return { ...call, participants };
-        });
-        break;
+      default: {
+        const next = updatedSession(current, event);
+        if (next !== current) store(id, next);
       }
     }
   };

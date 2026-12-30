@@ -101,8 +101,7 @@ const channelLink =
 const threadLink = /^\/[\w-]+\/threads\/([a-z\d]{26,})\/?$/i;
 type ChatLink = { postId: string } | { team: string; name: string; direct: boolean };
 
-/** Recognizes navigation links to the workspace Horse is connected to. */
-export function parseChatLink(href: string, server: string): ChatLink | undefined {
+function workspaceUrl(href: string, server: string) {
   const workspace = URL.parse(server);
   if (!workspace || !/^https?:$/.test(workspace.protocol)) return undefined;
   const url = URL.parse(href.replace(/^mattermost:/i, workspace.protocol), workspace.origin);
@@ -114,7 +113,13 @@ export function parseChatLink(href: string, server: string): ChatLink | undefine
     url.password
   )
     return undefined;
+  return url;
+}
 
+/** Recognizes navigation links to the workspace Horse is connected to. */
+export function parseChatLink(href: string, server: string): ChatLink | undefined {
+  const url = workspaceUrl(href, server);
+  if (!url) return;
   const match = channelLink.exec(url.pathname);
   const postId =
     permalink.exec(url.pathname)?.[1] ?? threadLink.exec(url.pathname)?.[1] ?? match?.[4];

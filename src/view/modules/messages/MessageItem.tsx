@@ -1,5 +1,5 @@
 import { showContextMenu, type MenuEntry } from "@view/components/ui/context-menu";
-import type { Message } from "@domain/thread";
+import type { Message, Status } from "@domain/thread";
 import { standardEmoji } from "@shared/emoji";
 import { MessageSquare } from "lucide-react";
 import {
@@ -56,16 +56,15 @@ export function MessageItem({
   const presence = AppActor.useSelector((s) => (author ? s.context.presence[author] : undefined));
   const availability = presence === "dnd" ? "Do not disturb" : presence;
   const replies = replyCount !== undefined;
-  const count = replyCount ?? 0;
   const action = usePostAction();
   const contextMenu = useRef<MenuEntry[]>([]);
-  const joinedActions = grouped && onEdit && (
+  const actions = onEdit && (
     <MessageActions
       message={m}
       action={action}
       onEdit={onEdit}
       onReply={onReply}
-      joined
+      joined={grouped}
       contextMenu={contextMenu}
     />
   );
@@ -86,57 +85,63 @@ export function MessageItem({
     >
       <div className="group/message relative col-span-full grid grid-cols-subgrid">
         {grouped ? (
-          <div className="justify-self-center">{!inImageRow && joinedActions}</div>
-        ) : !m.username ? (
-          <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 text-xs" />
+          <div className="justify-self-center">{!inImageRow && actions}</div>
         ) : (
-          <QuickLook handle={m.username}>
-            {/* The name next to it opens the same card for keyboard and screen reader users. */}
-            <button
-              type="button"
-              aria-label={`Show user card for ${m.user}`}
-              tabIndex={-1}
-              title={availability}
-              className="group/portrait relative self-start"
-            >
-              <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 text-xs" />
-              {presence && (
-                <StatusDot
-                  status={presence}
-                  className={cn(
-                    "ring-background absolute -right-px -bottom-px size-1.5 ring-[1.5px]",
-                    "group-hover/portrait:opacity-100 group-has-[[data-author]:focus-visible]/message:opacity-100",
-                    "motion-safe:transition-[scale,opacity] motion-safe:duration-150 motion-safe:ease-[cubic-bezier(0.2,1.8,0.4,1)]",
-                    "motion-safe:group-hover/portrait:scale-125 motion-safe:group-has-[[data-author]:focus-visible]/message:scale-125",
-                    presence === "offline" ? "border opacity-0" : "opacity-60",
-                  )}
-                />
-              )}
-            </button>
-          </QuickLook>
+          <MessagePortrait message={m} presence={presence} availability={availability} />
         )}
         <div>
           {!grouped ? (
             <div className="text-muted-foreground flex min-h-6 items-center text-xs">
               <MessageAuthor message={m} availability={availability} />
-              {onEdit && (
-                <MessageActions
-                  contextMenu={contextMenu}
-                  onReply={onReply}
-                  message={m}
-                  action={action}
-                  onEdit={onEdit}
-                />
-              )}
+              {actions}
             </div>
           ) : (
-            inImageRow && <div className="flex min-h-6 justify-end">{joinedActions}</div>
+            inImageRow && <div className="flex min-h-6 justify-end">{actions}</div>
           )}
           <MessageContent message={m} action={action} showReactions={!replies} />
         </div>
       </div>
-      {replies && <ThreadSummary message={m} count={count} action={action} />}
+      {replies && <ThreadSummary message={m} count={replyCount} action={action} />}
     </li>
+  );
+}
+
+function MessagePortrait({
+  message: m,
+  presence,
+  availability,
+}: {
+  message: Message;
+  presence?: Status;
+  availability?: string;
+}) {
+  const avatar = <Avatar name={m.user} src={m.avatar} className="mt-0.5 size-8 text-xs" />;
+  if (!m.username) return avatar;
+  return (
+    <QuickLook handle={m.username}>
+      {/* The name next to it opens the same card for keyboard and screen reader users. */}
+      <button
+        type="button"
+        aria-label={`Show user card for ${m.user}`}
+        tabIndex={-1}
+        title={availability}
+        className="group/portrait relative self-start"
+      >
+        {avatar}
+        {presence && (
+          <StatusDot
+            status={presence}
+            className={cn(
+              "ring-background absolute -right-px -bottom-px size-1.5 ring-[1.5px]",
+              "group-hover/portrait:opacity-100 group-has-[[data-author]:focus-visible]/message:opacity-100",
+              "motion-safe:transition-[scale,opacity] motion-safe:duration-150 motion-safe:ease-[cubic-bezier(0.2,1.8,0.4,1)]",
+              "motion-safe:group-hover/portrait:scale-125 motion-safe:group-has-[[data-author]:focus-visible]/message:scale-125",
+              presence === "offline" ? "border opacity-0" : "opacity-60",
+            )}
+          />
+        )}
+      </button>
+    </QuickLook>
   );
 }
 
@@ -188,8 +193,6 @@ function MessageContent({
   action,
   showReactions,
 }: PostProps & { showReactions: boolean }) {
-  const files = m.files?.map((file) => <FilePreview key={file.id} file={file} />);
-  const scrollFiles = (m.files?.filter((file) => file.src !== undefined).length ?? 0) > 1;
   return (
     <>
       {" "}
@@ -210,21 +213,7 @@ function MessageContent({
             </div>
           )}
           <MessageAttachments message={m} action={action} />
-          {m.files &&
-            m.files.length > 0 &&
-            (scrollFiles ? (
-              <PreviewStrip
-                label={
-                  m.files.some((file) => file.kind && file.kind !== "gif")
-                    ? "File previews"
-                    : "Image previews"
-                }
-              >
-                {files}
-              </PreviewStrip>
-            ) : (
-              <div className="mt-2 flex flex-wrap items-start gap-2">{files}</div>
-            ))}
+          <MessageFiles files={m.files} />
         </MessageBody>
         {showReactions && <Reactions message={m} action={action} className="mt-1.5" />}
         {action.error && (
@@ -235,6 +224,18 @@ function MessageContent({
       </Bubble>
     </>
   );
+}
+
+function MessageFiles({ files }: { files: Message["files"] }) {
+  if (!files?.length) return null;
+  const previews = files.map((file) => <FilePreview key={file.id} file={file} />);
+  if (files.filter((file) => file.src !== undefined).length <= 1)
+    return <div className="mt-2 flex flex-wrap items-start gap-2">{previews}</div>;
+
+  const label = files.some((file) => file.kind && file.kind !== "gif")
+    ? "File previews"
+    : "Image previews";
+  return <PreviewStrip label={label}>{previews}</PreviewStrip>;
 }
 
 function ThreadSummary({ message: m, count, action }: PostProps & { count: number }) {

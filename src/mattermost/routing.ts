@@ -1,4 +1,5 @@
 import type { Client4 } from "@mattermost/client";
+import type { FetchPaginatedThreadOptions } from "@mattermost/types/client4";
 import type { Post } from "@mattermost/types/posts";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 import { guest, type Space } from "@domain/thread";
@@ -58,15 +59,10 @@ async function* unreadReplies(
 ) {
   if (!thread.reply_count || thread.last_reply_at <= since) return;
   const { id } = thread;
-  let before: Post | undefined;
+  let page: FetchPaginatedThreadOptions = { direction: "up", perPage: 30 };
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- each older page starts at the previous page's last reply
-    const { posts, has_next } = await client.getPaginatedPostThread(id, {
-      direction: "up",
-      perPage: 30,
-      fromPost: before?.id,
-      fromCreateAt: before?.create_at,
-    });
+    const { posts, has_next } = await client.getPaginatedPostThread(id, page);
     const replies = Object.values(posts)
       .filter((p) => p.id !== id && p.create_at > since)
       .sort((a, b) => b.create_at - a.create_at);
@@ -75,9 +71,14 @@ async function* unreadReplies(
       if (reply.user_id !== userId && !reply.delete_at) yield reply;
     }
     const last = replies.at(-1);
-    if (!has_next || !last || last.id === before?.id) break;
-    before = last;
+    if (!has_next || !last || last.id === page.fromPost) break;
+    page = { direction: "up", perPage: 30, fromPost: last.id, fromCreateAt: last.create_at };
   }
+}
+
+function latestUnread(thread: UserThreadWithPost, since: number, live?: Post) {
+  const latest = Math.max(thread.last_reply_at, thread.post.create_at);
+  if (live && live.create_at > since && live.create_at === latest) return live;
 }
 
 // Live notifications identify the addressed post. Catch-up only gives us a count,
@@ -99,26 +100,26 @@ export function mentionReader(client: Client4, me: { id: string; username: strin
     const groups = await groupNames();
     const match = (post: Post) => matchMention(post.message ?? "", me.username, groups);
     const since = Math.max(raw.last_viewed_at, reopenAfter ?? 0);
+    const reopening = reopenAfter !== undefined;
+    const latest = latestUnread(raw, since, live);
     let broadcast: ReturnType<typeof match>;
-    if (
-      live &&
-      live.create_at > since &&
-      live.create_at === Math.max(raw.last_reply_at, root.create_at)
-    ) {
-      const found = match(live);
-      if (reopenAfter === undefined || found?.targeted)
-        return found ?? { tags: [], text: live.message, targeted: false };
+    if (latest) {
+      const found = match(latest);
+      if (!reopening || found?.targeted)
+        return found ?? { tags: [], text: latest.message, targeted: false };
       broadcast = found;
     }
+
+    // A broadcast alone cannot reopen a thread. Keep looking for a direct or group mention.
     for await (const reply of unreadReplies(client, raw, since, me.id)) {
       const found = match(reply);
-      if (found && (reopenAfter === undefined || found.targeted)) return found;
+      if (!found) continue;
+      if (!reopening || found.targeted) return found;
       broadcast ??= found;
     }
-    const original =
-      root.create_at > since || (reopenAfter === undefined && !raw.reply_count)
-        ? match(root)
-        : undefined;
-    return broadcast ?? original ?? { tags: [], text: root.message ?? "", targeted: false };
+    if (broadcast) return broadcast;
+    const readRoot = root.create_at > since || (!reopening && !raw.reply_count);
+    const original = readRoot ? match(root) : undefined;
+    return original ?? { tags: [], text: root.message ?? "", targeted: false };
   };
 }

@@ -6,7 +6,7 @@ import {
   type MenuAction,
 } from "@view/components/ui/context-menu";
 import { Bell, BellOff, ChevronRight, Ellipsis, Square, SquareCheck, Users } from "lucide-react";
-import { type DragEvent, useId, useMemo, useState } from "react";
+import { type DragEvent, useId, useState } from "react";
 
 import { ListFade } from "../conversations/ListFade";
 import { ListFilter, useListFilter } from "../conversations/ListFilter";
@@ -35,19 +35,62 @@ import { cn } from "@view/lib/tw";
 import { AuthorStatus } from "../messages/AuthorStatus";
 import { ChannelAvatar } from "./ChannelAvatar";
 import { ChannelDetails } from "./ChannelDetails";
-import { arrangeChannels, moveChannel } from "./channel-order";
+import { moveChannel } from "./channel-order";
 
 const categoryDrag = "application/x-horse-category";
 const channelDrag = "application/x-horse-channel";
 const mentionLabel = (count: number) => `${count} unread ${count === 1 ? "mention" : "mentions"}`;
 
 type ChannelSelection = {
+  activeId?: string;
   select: (id: string) => void;
   ids: string[] | null;
   busy: boolean;
   actions: MenuAction[];
   toggle: (id: string, shift: boolean) => void;
 };
+
+function useChannelFilter(deck: Deck) {
+  const recentOnly = deck.space === recent.id;
+  const filter = useListFilter(deck.layout);
+  const preference = recentOnly ? "showRecentPeople" : "unmutedChannelsOnly";
+  const enabled = AppActor.useSelector((s) => s.context.settings[preference]);
+  const unmuted = !recentOnly && enabled;
+  const toggle = recentOnly
+    ? { icon: Users, label: "People in recents", title: enabled ? "Hide people" : "Show people" }
+    : {
+        icon: Bell,
+        label: "Unmuted channels only",
+        title: enabled ? "Show all channels" : "Show unmuted channels only",
+      };
+  const collapsed = AppActor.useSelector((s) => s.context.settings.collapsedChannelCategories);
+  const categories = recentOnly
+    ? [{ name: recent.name, channels: deck.recentList }]
+    : deck.categories;
+  const term = filter.query.trim().toLowerCase();
+  const filtering = !!term || unmuted;
+  const header = recentOnly ? "none" : term ? "label" : "toggle";
+  function matches(channel: ListedChannel) {
+    if (unmuted && channel.muted) return false;
+    return (
+      !term ||
+      [channel.name, channel.slug, channel.id].some((value) => value?.toLowerCase().includes(term))
+    );
+  }
+  const shown = categories?.flatMap(({ name, channels }) => {
+    const rows = filtering ? channels.filter(matches) : channels;
+    if (filtering && !rows.length) return [];
+    return [{ name, channels: rows, open: header !== "toggle" || !collapsed.includes(name) }];
+  });
+  return {
+    filter,
+    categories,
+    shown,
+    header,
+    filtering,
+    toggle: { ...toggle, preference, enabled },
+  } as const;
+}
 
 export function ChannelList({
   setChannelMuted,
@@ -56,57 +99,22 @@ export function ChannelList({
   deck: Deck;
 }) {
   const { layout } = deck;
-  const recentOnly = deck.space === recent.id;
-  const filter = useListFilter(layout);
-  const showRecentPeople = AppActor.useSelector((s) => s.context.settings.showRecentPeople);
+  const { filter, categories, shown, header, filtering, toggle } = useChannelFilter(deck);
   const activeId = AppActor.useSelector((s) =>
     s.context.page?.kind === "channel" ? s.context.page.id : undefined,
   );
   const { selection, select, toggleItem } = useSelection(activeId);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const unmuted = AppActor.useSelector(
-    (s) => !recentOnly && s.context.settings.unmutedChannelsOnly,
-  );
-  const collapsed = AppActor.useSelector((s) => s.context.settings.collapsedChannelCategories);
-  const source = AppActor.useSelector((s) => s.context.channels);
   const order = AppActor.useSelector((s) => s.context.settings.channelOrder);
-  const categories = useMemo(
-    () =>
-      recentOnly
-        ? [{ name: recent.name, channels: deck.recentList }]
-        : source && arrangeChannels(source, order),
-    [recentOnly, deck.recentList, source, order],
-  );
   const [pane, setPane] = useState<HTMLElement | null>(null);
   const [detailsId, setDetailsId] = useState<string>();
   const details =
     detailsId && categories?.flatMap((c) => c.channels).find((ch) => ch.id === detailsId);
   const { send } = AppActor.useActorRef();
 
-  const term = filter.query.trim().toLowerCase();
-  const filtering = !!term || unmuted;
-  const header = recentOnly ? "none" : term ? "label" : "toggle";
-  const shown = filtering
-    ? categories?.flatMap(({ name, channels }) => {
-        const matches = channels.filter(
-          (channel) =>
-            (!unmuted || !channel.muted) &&
-            [channel.name, channel.slug, channel.id].some((value) =>
-              value?.toLowerCase().includes(term),
-            ),
-        );
-        return matches.length ? [{ name, channels: matches }] : [];
-      })
-    : categories;
-
-  function visibleChannels() {
-    return shown?.flatMap(({ name, channels }) =>
-      header === "toggle" && collapsed.includes(name) ? [] : channels.map((channel) => channel.id),
-    );
-  }
-
   const picking: ChannelSelection = {
+    activeId,
     select: deck.select,
     ids: selection,
     actions: selection
@@ -118,7 +126,10 @@ export function ChannelList({
     busy,
     toggle: (id, shift) => {
       setFailed(false);
-      toggleItem(id, shift ? visibleChannels() : undefined);
+      const range = shift
+        ? shown?.flatMap(({ open, channels }) => (open ? channels.map((c) => c.id) : []))
+        : undefined;
+      toggleItem(id, range);
     },
   };
 
@@ -145,37 +156,22 @@ export function ChannelList({
   return (
     <nav
       ref={setPane}
-      aria-label={recentOnly ? "Recent" : "Channels"}
+      aria-label={deck.space === recent.id ? "Recent" : "Channels"}
       className="flex min-h-0 flex-1 flex-col [contain:paint]"
     >
       <ListFilter kind="channel" {...filter} selecting={!!selection}>
-        {recentOnly ? (
-          <Button
-            variant="workspace"
-            size="icon-sm"
-            aria-pressed={showRecentPeople}
-            aria-label="People in recents"
-            title={showRecentPeople ? "Hide people" : "Show people"}
-            onClick={() =>
-              send({ type: "preferences", preferences: { showRecentPeople: !showRecentPeople } })
-            }
-          >
-            <Users />
-          </Button>
-        ) : (
-          <Button
-            variant="workspace"
-            size="icon-sm"
-            aria-pressed={unmuted}
-            aria-label="Unmuted channels only"
-            title={unmuted ? "Show all channels" : "Show unmuted channels only"}
-            onClick={() =>
-              send({ type: "preferences", preferences: { unmutedChannelsOnly: !unmuted } })
-            }
-          >
-            <Bell />
-          </Button>
-        )}
+        <Button
+          variant="workspace"
+          size="icon-sm"
+          aria-pressed={toggle.enabled}
+          aria-label={toggle.label}
+          title={toggle.title}
+          onClick={() =>
+            send({ type: "preferences", preferences: { [toggle.preference]: !toggle.enabled } })
+          }
+        >
+          <toggle.icon />
+        </Button>
       </ListFilter>
       {selection && failed && (
         <p role="alert" className="px-3 pb-2 text-sm">
@@ -197,7 +193,7 @@ export function ChannelList({
             key={category.name}
             category={category}
             picking={picking}
-            filtering={filtering || recentOnly}
+            filtering={filtering || header === "none"}
             header={header}
             onDetails={setDetailsId}
             moveCategory={(name, gap) => {
@@ -235,7 +231,7 @@ export function ChannelList({
 }
 
 function ChannelCategory({
-  category: { name, channels },
+  category: { name, channels, open },
   picking,
   filtering,
   header,
@@ -243,7 +239,7 @@ function ChannelCategory({
   moveCategory,
   onMove,
 }: {
-  category: Category;
+  category: Category & { open: boolean };
   picking: ChannelSelection;
   moveCategory: (name: string, gap: number) => void;
   filtering: boolean;
@@ -274,7 +270,6 @@ function ChannelCategory({
     });
     setGap(next < 0 ? channels.length : next);
   }
-  const open = header !== "toggle" || !collapsed.includes(name);
   const mentions = open ? 0 : channels.reduce((total, channel) => total + channel.mentions, 0);
 
   return (
@@ -379,6 +374,13 @@ function ChannelCategory({
   );
 }
 
+function channelStatus({ mentions, muted, unread }: ListedChannel) {
+  if (mentions > 0)
+    return { label: (muted ? "Muted. " : "") + mentionLabel(mentions), className: "font-semibold" };
+  if (muted) return { label: "Muted. ", className: "text-muted-foreground" };
+  if (unread) return { label: "Unread", className: "font-semibold" };
+}
+
 function ChannelRow({
   channel,
   picking,
@@ -391,14 +393,11 @@ function ChannelRow({
   onDetails: () => void;
 }) {
   const id = useId();
-  const active = AppActor.useSelector(
-    ({ context: { page } }) => page?.kind === "channel" && page.id === channel.id,
-  );
+  const active = picking.activeId === channel.id;
   const { name, mentions, muted } = channel;
   const checked = picking.ids?.includes(channel.id);
   const Mark = checked ? SquareCheck : Square;
-  const unread = !!channel.unread && !muted;
-  const hasStatus = muted || mentions > 0 || unread;
+  const status = channelStatus(channel);
 
   const actions = useChannelActions();
   const items = checked ? picking.actions : actions(channel, onDetails);
@@ -415,7 +414,7 @@ function ChannelRow({
         aria-pressed={checked}
         disabled={picking.busy}
         aria-label={name}
-        aria-describedby={hasStatus ? id : undefined}
+        aria-describedby={status ? id : undefined}
         aria-current={active}
         onClick={(event) =>
           picking.ids || event.shiftKey
@@ -425,8 +424,7 @@ function ChannelRow({
         className={cn(
           "h-10 gap-2 @max-[12rem]:pl-1 @max-[12rem]:gap-1",
           !picking.ids && "pr-8",
-          muted && mentions === 0 && "text-muted-foreground",
-          (mentions > 0 || unread) && "font-semibold",
+          status?.className,
         )}
       >
         {picking.ids && <Mark aria-hidden="true" />}
@@ -442,10 +440,9 @@ function ChannelRow({
         {muted && <BellOff aria-hidden="true" className="text-muted-foreground" />}
         {mentions > 0 && <MentionBadge count={mentions} />}
       </SidebarMenuButton>
-      {hasStatus && (
+      {status && (
         <span id={id} className="sr-only">
-          {muted && "Muted. "}
-          {mentions > 0 ? mentionLabel(mentions) : unread && "Unread"}
+          {status.label}
         </span>
       )}
       {!picking.ids && (

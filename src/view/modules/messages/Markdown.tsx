@@ -254,17 +254,17 @@ function profileHandle(href: string | undefined, children: ReactNode) {
 const quoteLinePrefix = /^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)?$/;
 
 function quotePlacement(node: ExtraProps["node"], source: string, compact?: boolean) {
-  const { start, end } = node?.position ?? {};
+  if (node?.position?.start.offset === undefined) return { standalone: false, hasLabel: false };
+  const offset = node.position.start.offset;
+  const { start, end } = node.position;
   const standalone =
     !compact &&
-    start?.offset !== undefined &&
-    end?.offset !== undefined &&
-    quoteLinePrefix.test(source.slice(start.offset - start.column + 1, start.offset)) &&
+    end.offset !== undefined &&
+    quoteLinePrefix.test(source.slice(offset - start.column + 1, offset)) &&
     /^[^\S\r\n]*(?:\r|\n|$)/.test(source.slice(end.offset));
   const hasLabel =
-    start?.offset !== undefined &&
-    source[start.offset] === "[" &&
-    node?.children.some((child) => child.type !== "text" || child.value.trim());
+    source[offset] === "[" &&
+    node.children.some((child) => child.type !== "text" || child.value.trim());
   return { standalone, hasLabel };
 }
 
@@ -272,9 +272,9 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
   const links = useContext(QuoteLinks);
   const services = useContext(ConversationServices);
   const { href, children } = props;
+  const label = children === href ? undefined : children;
   const meeting = parseMeetingLink(href);
   if (meeting) {
-    const label = children === href ? undefined : children;
     const title = typeof label === "string" ? label.trim() || undefined : undefined;
     return <MeetingLink inline meeting={{ ...meeting, title }} label={label} />;
   }
@@ -292,14 +292,7 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
     />
   );
   if (services && href?.includes("/-/merge_requests/")) {
-    return (
-      <MergeRequestLink
-        key={href}
-        href={href}
-        fallback={link}
-        label={children === href ? undefined : children}
-      />
-    );
+    return <MergeRequestLink key={href} href={href} fallback={link} label={label} />;
   }
   if (!links || !href) return link;
   const quote = quoteForLink(links.quotes, href);
@@ -314,7 +307,7 @@ function MarkdownLink({ node, ...props }: ComponentProps<"a"> & ExtraProps) {
         initial={quote}
         standalone={standalone}
         channelId={links.channelId}
-        label={hasLabel && children !== href ? children : undefined}
+        label={hasLabel ? label : undefined}
       />
     );
   }
@@ -392,28 +385,23 @@ function QuoteContent({
   );
 }
 
-function QuoteLink({
-  href,
-  initial,
-  standalone,
-  channelId,
-  label,
-}: {
-  href: string;
-  initial: Quote;
-  standalone: boolean;
-  channelId?: string;
-  label?: ReactNode;
-}) {
+const quoteFeedback = {
+  Copied: <Check />,
+  "Copy failed": <X />,
+  "Thread still unavailable": (
+    <span aria-hidden="true" className="inline-block leading-none motion-safe:animate-feedback">
+      😢
+    </span>
+  ),
+  "Preview updated": <Copy />,
+};
+
+function useQuote(href: string, initial: Quote) {
   const retryQuote = useContext(ConversationServices)?.retryQuote;
   const [retried, setRetried] = useState<{ before: Quote; after: Quote }>();
   const quote = retried?.before === initial ? retried.after : initial;
-  const card = standalone && !quote.unavailable;
-  const hideChannel = card && channelId !== undefined && quote.channelId === channelId;
   const [retrying, setRetrying] = useState(false);
-  const [feedback, setFeedback] = useState<
-    "Copied" | "Copy failed" | "Thread still unavailable" | "Preview updated"
-  >();
+  const [feedback, setFeedback] = useState<keyof typeof quoteFeedback>();
   useEffect(() => {
     if (!feedback) return;
     const timeout = setTimeout(() => setFeedback(undefined), 1500);
@@ -429,8 +417,9 @@ function QuoteLink({
     }
   };
 
+  const canRetry = !!retryQuote && !retrying;
   const retry = async () => {
-    if (!retryQuote || retrying) return;
+    if (!canRetry) return;
     setRetrying(true);
     setFeedback(undefined);
     try {
@@ -444,6 +433,31 @@ function QuoteLink({
     }
   };
 
+  return { quote, copy, retry, retrying, canRetry, feedback };
+}
+
+function QuoteLink({
+  href,
+  initial,
+  standalone,
+  channelId,
+  label,
+}: {
+  href: string;
+  initial: Quote;
+  standalone: boolean;
+  channelId?: string;
+  label?: ReactNode;
+}) {
+  const { quote, copy, retry, retrying, canRetry, feedback } = useQuote(href, initial);
+  const card = standalone && !quote.unavailable;
+  const hideChannel = card && channelId !== undefined && quote.channelId === channelId;
+  const buttonClass = cn(
+    "min-w-0 shrink justify-start text-left leading-tight font-normal",
+    card
+      ? "grid h-auto min-h-16 flex-1 grid-cols-1 content-center gap-y-0.5 px-2.5 py-2"
+      : "h-full gap-1.5 rounded-e-none px-1.5 py-0 text-[0.875em] has-[>svg]:px-1.5",
+  );
   return (
     <span
       role="group"
@@ -453,35 +467,29 @@ function QuoteLink({
         card ? "relative my-0.5 w-full max-w-96" : "h-[1lh] max-w-[min(100%,24rem)]",
       )}
     >
-      <Button
-        asChild={!quote.unavailable}
-        type={quote.unavailable ? "button" : undefined}
-        aria-disabled={quote.unavailable && (retrying || !retryQuote) ? true : undefined}
-        title={quote.unavailable ? "Retry message preview" : undefined}
-        onClick={quote.unavailable ? retry : undefined}
-        variant="ghost"
-        className={cn(
-          "min-w-0 shrink justify-start text-left leading-tight font-normal",
-          card
-            ? "grid h-auto min-h-16 flex-1 grid-cols-1 content-center gap-y-0.5 px-2.5 py-2"
-            : "h-full gap-1.5 rounded-e-none px-1.5 py-0 text-[0.875em] has-[>svg]:px-1.5",
-        )}
-      >
-        {quote.unavailable ? (
-          <>
-            {retrying ? (
-              <LoaderCircle aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
-            ) : (
-              <TriangleAlert
-                aria-hidden="true"
-                className="size-3.5 text-amber-600 dark:text-amber-400"
-              />
-            )}
-            <span className="truncate">
-              {quote.unavailable === "forbidden" ? "no access to the thread" : "thread unavailable"}
-            </span>
-          </>
-        ) : (
+      {quote.unavailable ? (
+        <Button
+          type="button"
+          aria-disabled={!canRetry || undefined}
+          title="Retry message preview"
+          onClick={retry}
+          variant="ghost"
+          className={buttonClass}
+        >
+          {retrying ? (
+            <LoaderCircle aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
+          ) : (
+            <TriangleAlert
+              aria-hidden="true"
+              className="size-3.5 text-amber-600 dark:text-amber-400"
+            />
+          )}
+          <span className="truncate">
+            {quote.unavailable === "forbidden" ? "no access to the thread" : "thread unavailable"}
+          </span>
+        </Button>
+      ) : (
+        <Button asChild variant="ghost" className={buttonClass}>
           <a
             href={href}
             target="_blank"
@@ -490,8 +498,8 @@ function QuoteLink({
           >
             <QuoteContent quote={quote} card={card} hideChannel={hideChannel} label={label} />
           </a>
-        )}
-      </Button>
+        </Button>
+      )}
       <Button
         type="button"
         variant="ghost"
@@ -505,20 +513,7 @@ function QuoteLink({
         }
         onClick={copy}
       >
-        {feedback === "Thread still unavailable" ? (
-          <span
-            aria-hidden="true"
-            className="inline-block leading-none motion-safe:animate-feedback"
-          >
-            😢
-          </span>
-        ) : feedback === "Copied" ? (
-          <Check />
-        ) : feedback === "Copy failed" ? (
-          <X />
-        ) : (
-          <Copy />
-        )}
+        {feedback ? quoteFeedback[feedback] : <Copy />}
       </Button>
       <span role="status" className="sr-only">
         {feedback}
@@ -669,22 +664,35 @@ const searchExcerpt = (terms: readonly string[]) => () => (tree: HtmlRoot) => {
   );
 };
 
+// Serialization newlines next to tables and blockquotes aren't visible text.
+function isLayoutBreak(node: RootContent, index: number, siblings: RootContent[]) {
+  if (node.type !== "text" || node.value !== "\n") return false;
+  return [siblings[index - 1], siblings[index + 1]].some(
+    (neighbor) =>
+      neighbor?.type === "element" &&
+      (neighbor.tagName === "table" || neighbor.tagName === "blockquote"),
+  );
+}
+
 /** Clip the rendered text so Markdown formatting and emoji survive the cutoff. */
 const clipExcerpt = () => (tree: HtmlRoot) => {
   let remaining = 128;
   let truncated = false;
 
+  // A custom emoji counts as one grapheme, just like a native emoji.
+  function take() {
+    if (remaining === 0) {
+      truncated = true;
+      return false;
+    }
+    remaining--;
+    return true;
+  }
+
   const keep = (node: RootContent, index: number, siblings: RootContent[]): boolean => {
     if (truncated) return false;
     if (node.type === "element") {
-      if (node.properties.dataEmoji === true) {
-        if (remaining > 0) {
-          remaining--;
-          return true;
-        }
-        truncated = true;
-        return false;
-      }
+      if (node.properties.dataEmoji === true) return take();
       if (node.tagName === "blockquote") {
         // Drop serialization whitespace around the quoted paragraphs, keeping line breaks inside.
         node.children = node.children.filter(
@@ -702,23 +710,12 @@ const clipExcerpt = () => (tree: HtmlRoot) => {
       return node.children.length > 0;
     }
     if (node.type !== "text" && node.type !== "raw") return false;
-    if (
-      node.type === "text" &&
-      node.value === "\n" &&
-      [siblings[index - 1], siblings[index + 1]].some(
-        (neighbor) =>
-          neighbor?.type === "element" &&
-          (neighbor.tagName === "table" || neighbor.tagName === "blockquote"),
-      )
-    )
-      return false;
+    if (isLayoutBreak(node, index, siblings)) return false;
     for (const { index: offset } of graphemes.segment(node.value)) {
-      if (remaining === 0) {
+      if (!take()) {
         node.value = node.value.slice(0, offset);
-        truncated = true;
         break;
       }
-      remaining--;
     }
     return node.value.length > 0;
   };

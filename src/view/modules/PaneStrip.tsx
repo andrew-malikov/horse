@@ -337,7 +337,7 @@ export function Pane({
                 <Ellipsis />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="data-[state=closed]:animate-none!">
               <DropdownActions
                 items={items().filter(
                   (item): item is MenuAction => !!item && item !== "separator" && "run" in item,

@@ -40,6 +40,19 @@ export function useBotForm(backend: Backend, account: string | null, channelId?:
   return inline ? { prompt: form } : { modal: form };
 }
 
+function dialogSubmission(fields: DialogElement[], form?: HTMLFormElement) {
+  const submission: DialogAnswer["submission"] = Object.create(null);
+  if (!form) return { submission };
+  const data = new FormData(form);
+  for (const { name, type, optional, multiselect } of fields) {
+    const values = data.getAll(name).map(String);
+    if (!optional && type === "select" && !values[0])
+      return { errors: { [name]: "Select an option." } };
+    submission[name] = multiselect ? values : (values[0] ?? (type === "bool" ? "false" : ""));
+  }
+  return { submission };
+}
+
 function BotForm({
   request,
   submit,
@@ -58,20 +71,8 @@ function BotForm({
   async function send(cancelled: boolean, form?: HTMLFormElement) {
     if (pending) return;
     if (cancelled && !dialog.notify_on_cancel) return close();
-    const submission: DialogAnswer["submission"] = Object.create(null);
-    if (form) {
-      const data = new FormData(form);
-      for (const field of fields) {
-        const values = data.getAll(field.name).map(String);
-        if (!field.optional && field.type === "select" && !values[0]) {
-          setResult({ errors: { [field.name]: "Select an option." } });
-          return;
-        }
-        submission[field.name] = field.multiselect
-          ? values
-          : (values[0] ?? (field.type === "bool" ? "false" : ""));
-      }
-    }
+    const { submission, errors } = dialogSubmission(fields, form);
+    if (errors) return setResult({ errors });
     setPending(true);
     try {
       const response = await submit({ request, cancelled, submission });

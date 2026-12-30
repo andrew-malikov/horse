@@ -41,6 +41,11 @@ const searchScope = (token: string) => {
 export type SearchValueQuery = { kind: "channel" | "person"; term: string; byId?: boolean };
 export type SearchSuggestion = { value: string; label: string; detail?: string };
 
+export function searchValueKind(filter: SearchFilter): SearchValueQuery["kind"] | undefined {
+  if (filter === "in") return "channel";
+  if (filter === "from") return "person";
+}
+
 const filters = [...Object.keys(searchFilters), "channel"].join("|");
 const tokens = new RegExp(
   String.raw`-?"[^"]*(?:"|$)|-?(${filters}):\s*(?:"[^"]*(?:"|$)|[^\s"]*)|\S+`,
@@ -92,6 +97,12 @@ type SearchCompletion = { start: number; end: number; term: string } & (
   | { kind: "value"; filter: SearchFilter; complete: boolean }
 );
 
+function isCompleteValue(filter: SearchFilter, value: string, term: string) {
+  if (value.startsWith('"') && !value.endsWith('"')) return false;
+  if (searchValueKind(filter)) return term.replace(/^[@~]/, "") !== "";
+  return /^\d{4}-\d{1,2}-\d{1,2}$/.test(term);
+}
+
 /** The filter token under the caret, with the range a suggestion replaces. */
 export function searchCompletion(query: string, caret: number): SearchCompletion | undefined {
   for (const match of query.matchAll(tokens)) {
@@ -107,22 +118,19 @@ export function searchCompletion(query: string, caret: number): SearchCompletion
       const term = value.replace(/^"|"$/g, "").trim();
       const keyword = modifier.toLowerCase();
       const filter = keyword === "channel" ? "in" : (keyword as SearchFilter);
-      const validValue =
-        filter === "in" || filter === "from"
-          ? term.replace(/^[@~]/, "") !== ""
-          : /^\d{4}-\d{1,2}-\d{1,2}$/.test(term);
       return {
         kind: "value",
         filter,
         term,
-        complete: validValue && (!value.startsWith('"') || value.endsWith('"')),
+        complete: isCompleteValue(filter, value, term),
         start: valueStart,
         end,
       };
     }
 
-    const prefix = /^(-?):([a-z]*)$/i.exec(query.slice(start, caret));
-    if (prefix && /^-?:[a-z]*$/i.test(token) && !searchScope(query.slice(start, caret))) {
+    const typed = query.slice(start, caret);
+    const prefix = /^(-?):([a-z]*)$/i.exec(typed);
+    if (prefix && /^-?:[a-z]*$/i.test(token) && !searchScope(typed)) {
       return { kind: "keyword", term: prefix[2]!.toLowerCase(), prefix: prefix[1]!, start, end };
     }
   }

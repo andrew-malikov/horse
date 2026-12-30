@@ -1,7 +1,35 @@
 import { expect, it } from "vitest";
-import { pipFrames } from "./pip-frames";
+import { pipFrames, pipSource } from "./pip-frames";
 
 const source = { attempt: 0, speaker: "Alice", screen: false, videoMuted: false };
+
+it("shows a remote presentation but never captures our own desktop in PiP", () => {
+  const participants = new Map([
+    ["a", "Alice"],
+    ["b", "Bob"],
+  ]);
+  expect(pipSource(participants, "b", "a", null)).toEqual({
+    speaker: "b",
+    name: "Bob",
+    screen: true,
+  });
+  expect(pipSource(participants, null, "a", null)).toEqual({
+    speaker: "a",
+    name: "Alice",
+    screen: false,
+  });
+});
+
+it("falls back to a present speaker, including our camera, after someone leaves", () => {
+  const participants = new Map([
+    ["a", "Alice"],
+    ["b", "Bob"],
+  ]);
+  expect(pipSource(participants, undefined, "left", "b").speaker).toBe("b");
+  expect(pipSource(participants, undefined, null, "b").speaker).toBeNull();
+  expect(pipSource(participants, undefined, "left", undefined).speaker).toBe("a");
+  expect(pipSource(new Map(), undefined, "left", undefined).speaker).toBeNull();
+});
 
 it("ignores late frames without releasing the new meeting's capture", () => {
   const frames = pipFrames();

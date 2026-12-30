@@ -1,17 +1,8 @@
-import {
-  Mic,
-  MicOff,
-  Video,
-  VideoOff,
-  MonitorUp,
-  MonitorOff,
-  Maximize2,
-  PhoneOff,
-  X,
-} from "lucide-react";
+import { MonitorUp, MonitorOff, Maximize2, PhoneOff, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { pipFrames } from "./pip-frames";
+import { inputControls } from "./meeting-media";
+import { pipFrames, pipSource } from "./pip-frames";
 import { remember } from "@view/preferences";
 import { meetingPreviewSize } from "@domain/meeting";
 import type { ConferenceCall } from "../../../jitsi/conference";
@@ -25,7 +16,7 @@ type Preview = {
   speaker: string | null;
   name: string;
   screen: boolean;
-  comment?: string;
+  comment: string | undefined;
   reaction: string;
   audioMuted: boolean;
   audioDisabled: boolean;
@@ -33,6 +24,14 @@ type Preview = {
   videoDisabled: boolean;
   sharing: boolean;
 };
+
+function samePreview(previous: Preview, next: Preview) {
+  let key: keyof Preview;
+  for (key in next) {
+    if (previous[key] !== next[key]) return false;
+  }
+  return true;
+}
 
 // Keep media in the two views. The host only manages window visibility.
 export function usePipSource(
@@ -65,21 +64,9 @@ export function usePipSource(
     const publish = (force = false) => {
       const { dominantSpeaker, lastSpeaker, audioMuted, audioDisabled, videoMuted, videoDisabled } =
         activity.snapshot();
-      // Jitsi chooses a stable speaker. In rooms without that signal, hold the last voice through pauses.
-      const selected = [dominantSpeaker, lastSpeaker].find(
-        (id) => id === null || (id && participants.has(id)),
-      );
-      // Only the staged desktop is mounted. Skip our own to avoid capturing PiP recursively.
-      const presenter = screens.keys().next().value;
-      const speaker =
-        presenter ??
-        (selected === undefined ? (participants.keys().next().value ?? null) : selected);
-      const name = speaker === null ? "You" : (participants.get(speaker) ?? "Guest");
       const state: Preview = {
         attempt,
-        speaker,
-        name,
-        screen: presenter != null,
+        ...pipSource(participants, screens.keys().next().value, dominantSpeaker, lastSpeaker),
         ...overlays(since),
         audioMuted,
         audioDisabled,
@@ -87,21 +74,7 @@ export function usePipSource(
         videoDisabled,
         sharing: call.sharing,
       };
-      if (
-        !force &&
-        previous &&
-        previous.speaker === speaker &&
-        previous.name === name &&
-        previous.screen === state.screen &&
-        previous.comment === state.comment &&
-        previous.reaction === state.reaction &&
-        previous.audioMuted === audioMuted &&
-        previous.audioDisabled === audioDisabled &&
-        previous.videoMuted === videoMuted &&
-        previous.videoDisabled === videoDisabled &&
-        previous.sharing === state.sharing
-      )
-        return;
+      if (!force && previous && samePreview(previous, state)) return;
       channel.postMessage({ state });
       previous = state;
     };
@@ -270,24 +243,14 @@ export function MeetingPip({ onBack, onClose }: { onBack: () => void; onClose: (
             </strong>
             <div className="electrobun-webkit-app-region-no-drag flex shrink-0 overflow-hidden rounded-full bg-black/65">
               {[
-                {
-                  device: "audio",
-                  label: state.audioMuted ? "Unmute microphone" : "Mute microphone",
-                  Icon: state.audioMuted ? MicOff : Mic,
-                  disabled: state.audioDisabled,
-                },
-                {
-                  device: "video",
-                  label: state.videoMuted ? "Turn on camera" : "Turn off camera",
-                  Icon: state.videoMuted ? VideoOff : Video,
-                  disabled: state.videoDisabled,
-                },
+                ...inputControls(state),
                 {
                   device: "desktop",
                   label: state.sharing ? "Stop sharing" : "Share screen",
                   Icon: state.sharing ? MonitorOff : MonitorUp,
+                  disabled: false,
                 },
-                { device: "leave", label: "Leave meeting", Icon: PhoneOff },
+                { device: "leave", label: "Leave meeting", Icon: PhoneOff, disabled: false },
               ].map(({ device, label, Icon, disabled }) => {
                 return (
                   <button

@@ -3,7 +3,8 @@ import { ListFade } from "../conversations/ListFade";
 import { usePostLink } from "../messages/MessageActions";
 import { showContextMenu, copyItem, type MenuAction } from "@view/components/ui/context-menu";
 import { useSavedPosts } from "../saved/SavedPosts";
-import type { Thread, Place } from "@domain/thread";
+import type { Thread, Place, SpaceCounts } from "@domain/thread";
+import type { Lists } from "@view/inbox";
 import { Checkbox } from "@view/components/ui/checkbox";
 import { Pin, PinOff, Plus } from "lucide-react";
 import {
@@ -212,11 +213,11 @@ function SpaceName({
 }
 
 function LatestReply({ id, lastAt }: { id: string; lastAt: number }) {
-  const latest = AppActor.useSelector((s) => s.context.messages[id]?.at(-1));
-  const loaded =
-    latest && latest.id !== id && latest.at >= lastAt && !latest.ephemeral
-      ? latest.text.trim() || latest.attachments?.[0]?.text || "Attachment"
-      : undefined;
+  const loaded = AppActor.useSelector((s) => {
+    const latest = s.context.messages[id]?.at(-1);
+    if (!latest || latest.id === id || latest.at < lastAt || latest.ephemeral) return;
+    return latest.text.trim() || latest.attachments?.[0]?.text || "Attachment";
+  });
   const { latestReply } = useConversationServices();
   const row = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
@@ -245,19 +246,22 @@ function LatestReply({ id, lastAt }: { id: string; lastAt: number }) {
   );
 }
 
+function spaceTotal(space: string, list: Lists[string] | undefined, count: SpaceCounts[string]) {
+  if (list?.settled) return { total: count?.settled ?? 0, partial: false };
+  // Guest can have more pages than the count fetched at startup.
+  if (space === guest && list) {
+    const more = list.cursor !== undefined;
+    if (more || (list.listing === null && list.threads.length > 0))
+      return { total: list.threads.length, partial: more };
+  }
+  return { total: count?.open ?? 0, partial: count?.openPartial };
+}
+
 function SpaceCount({ space }: { space: string }) {
   const list = AppActor.useSelector((s) => s.context.lists[space]);
-  const settled = list?.settled;
   const count = AppActor.useSelector((s) => s.context.counts[space]);
   const unread = count?.unread ?? 0;
-  const guestPage =
-    space === guest &&
-    list &&
-    (list.cursor !== undefined || (list.listing === null && list.threads.length > 0))
-      ? list
-      : undefined;
-  const total = settled ? (count?.settled ?? 0) : (guestPage?.threads.length ?? count?.open ?? 0);
-  const partial = !settled && (guestPage ? guestPage.cursor !== undefined : count?.openPartial);
+  const { total, partial } = spaceTotal(space, list, count);
   return (
     <>
       <span className="shrink-0 text-xs font-normal tabular-nums">
@@ -394,6 +398,56 @@ export function SpaceTab({
   );
 }
 
+function ThreadPreview({ thread, checked }: { thread: Thread; checked?: boolean }) {
+  const Mark = checked ? SquareCheck : Square;
+  const { replies } = thread;
+  return (
+    <>
+      <div
+        className={cn(
+          "text-muted-foreground flex items-center gap-2 text-xs",
+          checked === undefined && "pr-6",
+        )}
+      >
+        {checked !== undefined && <Mark className="size-4 shrink-0" />}
+        <span className="text-sidebar-foreground/80 truncate">{thread.channel}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1 tabular-nums">
+          <MessageSquare className="size-3" />
+          {replies}
+          <span className="sr-only"> {replies === 1 ? "reply" : "replies"}</span>
+        </span>
+        <span className="shrink-0 tabular-nums @max-[13rem]:hidden">
+          {formatAge(thread.lastAt)}
+        </span>
+        {thread.unread && (
+          <span
+            role="img"
+            aria-label="Unread"
+            className="bg-primary size-2 shrink-0 rounded-full"
+          />
+        )}
+      </div>
+      <div className={cn("truncate", thread.unread ? "font-semibold" : "font-medium")}>
+        <MarkdownPreview text={thread.text} emojis={thread.emojis} />
+      </div>
+      {replies > 0 && <LatestReply key={thread.lastAt} id={thread.id} lastAt={thread.lastAt} />}
+      {!!thread.tags?.length && (
+        <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
+          {thread.tags.map((tag) => (
+            <span
+              key={tag}
+              title={tag}
+              className="truncate rounded bg-primary/10 px-1.5 text-primary"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ThreadList({
   deck,
   selection,
@@ -438,9 +492,7 @@ export function ThreadList({
           <SidebarMenu className="shrink-0">
             {threads.map((thread) => {
               const pinLabel = thread.pinned ? "Unpin thread" : "Pin thread";
-              const replies = thread.replies;
               const checked = selection?.includes(thread.id);
-              const Mark = checked ? SquareCheck : Square;
               return (
                 <SidebarMenuItem
                   key={thread.id}
@@ -473,51 +525,7 @@ export function ThreadList({
                     }
                     className="h-auto flex-col items-stretch gap-1 px-2 py-1.5"
                   >
-                    <div
-                      className={cn(
-                        "text-muted-foreground flex items-center gap-2 text-xs",
-                        !selection && "pr-6",
-                      )}
-                    >
-                      {selection && <Mark className="size-4 shrink-0" />}
-                      <span className="text-sidebar-foreground/80 truncate">{thread.channel}</span>
-                      <span className="ml-auto flex shrink-0 items-center gap-1 tabular-nums">
-                        <MessageSquare className="size-3" />
-                        {replies}
-                        <span className="sr-only"> {replies === 1 ? "reply" : "replies"}</span>
-                      </span>
-                      <span className="shrink-0 tabular-nums @max-[13rem]:hidden">
-                        {formatAge(thread.lastAt)}
-                      </span>
-                      {thread.unread && (
-                        <span
-                          role="img"
-                          aria-label="Unread"
-                          className="bg-primary size-2 shrink-0 rounded-full"
-                        />
-                      )}
-                    </div>
-                    <div
-                      className={cn("truncate", thread.unread ? "font-semibold" : "font-medium")}
-                    >
-                      <MarkdownPreview text={thread.text} emojis={thread.emojis} />
-                    </div>
-                    {replies > 0 && (
-                      <LatestReply key={thread.lastAt} id={thread.id} lastAt={thread.lastAt} />
-                    )}
-                    {!!thread.tags?.length && (
-                      <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                        {thread.tags?.map((tag) => (
-                          <span
-                            key={tag}
-                            title={tag}
-                            className="truncate rounded bg-primary/10 px-1.5 text-primary"
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <ThreadPreview thread={thread} checked={checked} />
                   </SidebarMenuButton>
                   {!selection && (
                     <SidebarMenuAction

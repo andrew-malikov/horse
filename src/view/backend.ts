@@ -236,24 +236,21 @@ export async function fetchConversation(
     if (page.cursor !== undefined && page.cursor === cursor)
       throw new Error("Mattermost returned the same page twice.");
     thread = page.thread ?? thread;
-    // A refresh can straddle a page boundary. Leave older posts for explicit pagination.
-    const boundary = through ? page.messages.findIndex((message) => message.id === through.id) : -1;
-    pages.push(
-      boundary < 0 || through?.cursor === undefined ? page.messages : page.messages.slice(boundary),
-    );
-    if (
-      through === undefined ||
-      boundary >= 0 ||
-      page.cursor === undefined ||
-      // The oldest loaded post may have been deleted.
-      (through && page.messages.some((message) => message.id !== id && message.at < through.at))
-    ) {
-      return {
-        messages: pages.reverse().flat(),
-        cursor: boundary >= 0 ? (through?.cursor ?? page.cursor) : page.cursor,
-        thread,
-      };
-    }
     cursor = page.cursor;
+    if (through) {
+      const boundary = page.messages.findIndex((message) => message.id === through.id);
+      if (boundary >= 0) {
+        // A refresh can straddle a page boundary. Preserve the old pagination cursor.
+        pages.push(through.cursor === undefined ? page.messages : page.messages.slice(boundary));
+        cursor = through.cursor ?? cursor;
+        break;
+      }
+    }
+    pages.push(page.messages);
+    if (through === undefined || cursor === undefined) break;
+    // A saved post may have been deleted. Ignore the thread root when looking past it.
+    if (through && page.messages.some((message) => message.id !== id && message.at < through.at))
+      break;
   }
+  return { messages: pages.reverse().flat(), cursor, thread };
 }

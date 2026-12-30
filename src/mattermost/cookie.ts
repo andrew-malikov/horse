@@ -18,6 +18,22 @@ export class GatewaySessionError extends Error {
 const refused = (response: Response) =>
   !response.ok && !response.headers.get("Content-Type")?.includes("json");
 
+async function sendRead(send: Fetch, input: string, options: RequestInit) {
+  try {
+    const response = await send(input, options);
+    if (![502, 503, 504].includes(response.status) || response.headers.has("Retry-After"))
+      return response;
+    await response.body?.cancel();
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    if (!["ECONNRESET", "ETIMEDOUT", "EPIPE", "ECONNREFUSED", "EAI_AGAIN"].includes(String(code)))
+      throw error;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  options.signal?.throwIfAborted();
+  return send(input, options);
+}
+
 /**
  * Sends the gateway's `__Secure-ETC` and `abt_data` cookies with the browser's User-Agent; the
  * gateway checks all three. A stale `__Secure-ETC` is answered with a 307 that issues a fresh one:
@@ -41,19 +57,7 @@ export function gatewaySession(
     const options = { ...init, headers: merged, redirect: "manual" as const };
     if (!["GET", "HEAD"].includes((init?.method ?? "GET").toUpperCase()))
       return send(input, options);
-    try {
-      const response = await send(input, options);
-      if (![502, 503, 504].includes(response.status) || response.headers.has("Retry-After"))
-        return response;
-      await response.body?.cancel();
-    } catch (error) {
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
-      if (!["ECONNRESET", "ETIMEDOUT", "EPIPE", "ECONNREFUSED", "EAI_AGAIN"].includes(String(code)))
-        throw error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    init?.signal?.throwIfAborted();
-    return send(input, options);
+    return sendRead(send, input, options);
   };
   let rotation: Promise<Response> | undefined;
   return {

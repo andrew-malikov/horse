@@ -35,6 +35,12 @@ export type Page =
 export type PageHistory = Record<"back" | "forward", readonly Page[]>;
 export const emptyPageHistory: PageHistory = { back: [], forward: [] };
 
+export function isConversation(
+  page: Page | null | undefined,
+): page is Extract<Page, { kind: "thread" | "channel" }> {
+  return page?.kind === "thread" || page?.kind === "channel";
+}
+
 /** The open thread, from whichever list holds it. */
 export function selectedThread({ lists, page }: { lists: Lists; page: Page | null }) {
   if (page?.kind !== "thread") return;
@@ -110,9 +116,33 @@ export function fileThread(
   thread: Thread,
   manual = false,
 ) {
-  let { page } = context;
-  const lists = { ...context.lists };
-  for (const [space, list] of Object.entries(lists) as [string, List][]) {
+  const { id, replies, space, settled, text } = thread;
+  const { lists, page } = updateLists(context.lists, context.page, thread, manual);
+  const changes = {
+    lists,
+    ...visitPage(context, page),
+    ...(context.page && !page && { emptySpace: context.page.space }),
+  };
+  const open = context.page?.kind === "thread" && context.page.id === id;
+  if (!open && !context.threadDetails[id] && !context.fetching[id]) return changes;
+  return {
+    ...changes,
+    threadDetails: {
+      ...context.threadDetails,
+      [id]: {
+        replies,
+        lastViewedAt: thread.lastViewedAt,
+        rootAuthorId: thread.rootAuthorId,
+        rootText: text,
+        place: { space, settled, keepOpen: thread.keepOpen, pinned: thread.pinned },
+      },
+    },
+  };
+}
+
+function updateLists(current: Lists, page: Page | null, thread: Thread, manual: boolean) {
+  const lists = { ...current };
+  for (const [space, list] of Object.entries(current)) {
     if (space === thread.space && thread.settled === list.settled) {
       lists[space] = { ...list, threads: upsert(list.threads, thread) };
       continue;
@@ -127,26 +157,7 @@ export function fileThread(
     }
     lists[space] = { ...list, threads };
   }
-  const { id, replies, space, settled, text } = thread;
-  return {
-    lists,
-    ...visitPage(context, page),
-    ...(context.page && !page && { emptySpace: context.page.space }),
-    ...((context.threadDetails[id] ||
-      context.fetching[id] ||
-      (context.page?.kind === "thread" && context.page.id === id)) && {
-      threadDetails: {
-        ...context.threadDetails,
-        [id]: {
-          replies,
-          lastViewedAt: thread.lastViewedAt,
-          rootAuthorId: thread.rootAuthorId,
-          rootText: text,
-          place: { space, settled, keepOpen: thread.keepOpen, pinned: thread.pinned },
-        },
-      },
-    }),
-  };
+  return { lists, page };
 }
 
 export const newestFirst = (a: Thread, b: Thread) =>

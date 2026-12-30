@@ -1,4 +1,10 @@
-import { MergeRequestApprovals, MergeRequests, Users } from "@gitbeaker/rest";
+import {
+  MergeRequestApprovals,
+  type MergeRequestDiffSchema,
+  type MergeRequestLevelMergeRequestApprovalSchema,
+  MergeRequests,
+  Users,
+} from "@gitbeaker/rest";
 import type { MRApproval, MRPreview } from "@domain/gitlab";
 import { parseMR, type MergeRequest } from "@domain/reviews";
 
@@ -20,6 +26,32 @@ export async function mergeRequestTitle(server: string, mr: MergeRequest, token:
   return (await details(options(server, token), mr)).data.title;
 }
 
+async function approvedByMe(
+  config: ReturnType<typeof options>,
+  approval: MergeRequestLevelMergeRequestApprovalSchema,
+) {
+  const { user_has_approved, approved_by } = approval;
+  if (typeof user_has_approved === "boolean") return user_has_approved;
+  if (!approved_by) return undefined;
+  if (!approved_by.length) return false;
+  const me = await new Users(config).showCurrentUser().catch(() => undefined);
+  return me && approved_by.some(({ user }) => user.id === me.id);
+}
+
+function lineCounts(diffs: MergeRequestDiffSchema[] | undefined, fileCount: number) {
+  if (!diffs || diffs.length !== fileCount) return;
+  let added = 0;
+  let removed = 0;
+  for (const { diff, collapsed, too_large } of diffs) {
+    if (!diff || collapsed || too_large) return;
+    for (const line of diff.split("\n")) {
+      if (line.startsWith("+")) added++;
+      if (line.startsWith("-")) removed++;
+    }
+  }
+  return { added, removed };
+}
+
 export async function previewMR(server: string, href: string, token: string): Promise<MRPreview> {
   const mr = parseMR(server, href);
   if (!mr) throw new Error("Invalid GitLab merge request URL.");
@@ -27,49 +59,24 @@ export async function previewMR(server: string, href: string, token: string): Pr
   const { requests, data } = await details(config, mr);
   const iid = Number(mr.iid);
   const files = data.changes_count || undefined;
+  const fileCount = Number(files);
   // Don't download large patches just to decorate a chat link.
   const [approval, diffs] = await Promise.all([
     new MergeRequestApprovals(config)
       .showConfiguration(mr.project, { mergerequestIId: iid })
       .catch(() => undefined),
-    files && Number(files) <= 100
+    fileCount <= 100
       ? requests.allDiffs(mr.project, iid, { perPage: 100, maxPages: 1 }).catch(() => undefined)
       : undefined,
   ]);
-  let approvedByMe;
-  if (token && data.state === "opened" && approval) {
-    if (typeof approval.user_has_approved === "boolean") {
-      approvedByMe = approval.user_has_approved;
-    } else if (approval.approved_by?.length) {
-      const me = await new Users(config).showCurrentUser().catch(() => undefined);
-      if (me) approvedByMe = approval.approved_by.some(({ user }) => user.id === me.id);
-    } else if (approval.approved_by) {
-      approvedByMe = false;
-    }
-  }
-  let lines;
-  if (
-    diffs &&
-    diffs.length === Number(files) &&
-    diffs.every((d) => d.diff && !d.collapsed && !d.too_large)
-  ) {
-    let added = 0,
-      removed = 0;
-    for (const { diff } of diffs) {
-      for (const line of diff.split("\n")) {
-        if (line.startsWith("+")) added++;
-        if (line.startsWith("-")) removed++;
-      }
-    }
-    lines = { added, removed };
-  }
+  const canApprove = token && data.state === "opened";
   return {
     title: data.title,
     state: data.state,
-    approvedByMe,
-    approvalSha: token && data.state === "opened" ? data.sha : undefined,
+    approvedByMe: canApprove && approval ? await approvedByMe(config, approval) : undefined,
+    approvalSha: canApprove ? data.sha : undefined,
     files,
-    lines,
+    lines: lineCounts(diffs, fileCount),
     pipeline: (data.head_pipeline ?? data.pipeline)?.status,
     approvals: approval?.approved_by?.length,
   };

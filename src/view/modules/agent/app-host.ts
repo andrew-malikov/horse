@@ -45,6 +45,32 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+type Params = Record<string, unknown>;
+
+function parseAction(
+  method: "tools/call" | "ui/message",
+  params: Params,
+  tools: string[],
+): Action | string {
+  if (method === "tools/call") {
+    const args = params.arguments ?? {};
+    if (typeof params.name !== "string" || !tools.includes(params.name) || !record(args))
+      return "Tool unavailable";
+    return { name: params.name, arguments: args };
+  }
+  const blocks = Array.isArray(params.content) ? params.content : [params.content];
+  if (
+    params.role !== "user" ||
+    !blocks.every((b) => record(b) && b.type === "text" && typeof b.text === "string")
+  )
+    return "Only user text is supported";
+  const message = blocks
+    .map((b) => b.text)
+    .join("\n")
+    .trim();
+  return message ? { message } : "Empty message";
+}
+
 export function appHost(app: AppView, host: Host) {
   let phase: "sandbox" | "loading" | "initializing" | "ready" | "closed" = "sandbox";
   let fullscreen = false;
@@ -58,104 +84,82 @@ export function appHost(app: AppView, host: Host) {
     theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
     platform: "desktop",
   });
+  function notification(method: string, params: Params) {
+    if (phase === "sandbox" && method === "ui/notifications/sandbox-proxy-ready") {
+      phase = "loading";
+      notify("ui/notifications/sandbox-resource-ready", {
+        html: app.html,
+        csp: {},
+        permissions: {},
+      });
+    } else if (phase === "initializing" && method === "ui/notifications/initialized") {
+      phase = "ready";
+      notify("ui/notifications/tool-input", { arguments: app.input });
+      notify("ui/notifications/tool-result", app.result);
+    } else if (phase === "ready" && method === "ui/notifications/size-changed") {
+      const { height } = params;
+      if (typeof height === "number" && Number.isFinite(height))
+        host.resize(Math.max(80, Math.min(1600, Math.ceil(height))));
+    }
+  }
+
+  function initialize(params: Params) {
+    phase = "initializing";
+    const modes = record(params.appCapabilities)
+      ? params.appCapabilities.availableDisplayModes
+      : undefined;
+    fullscreen = modes === undefined || (Array.isArray(modes) && modes.includes("fullscreen"));
+    host.allowFullscreen(fullscreen);
+    return {
+      protocolVersion: "2026-01-26",
+      hostInfo: { name: "Horse", version: "0.0.0" },
+      hostCapabilities: {
+        sandbox: { permissions: {}, csp: {} },
+        message: { text: {} },
+        ...(app.tools.length && { serverTools: {} }),
+      },
+      hostContext: context(),
+    };
+  }
+
+  async function request(id: string | number, method: string, params: Params) {
+    const reply = (result: unknown) => host.post({ jsonrpc: "2.0", id, result });
+    const error = (code: number, message: string) =>
+      host.post({ jsonrpc: "2.0", id, error: { code, message } });
+    if (phase === "loading" && method === "ui/initialize") return reply(initialize(params));
+    if (phase !== "ready") return;
+    if (method === "ping") return reply({});
+    if (method === "ui/request-display-mode") {
+      const mode = params.mode;
+      const allowed = mode === "inline" || (mode === "fullscreen" && fullscreen);
+      return reply({ mode: allowed ? await host.display(mode) : host.mode() });
+    }
+    if (method !== "tools/call" && method !== "ui/message")
+      return error(-32601, "Unsupported method");
+    if (busy) return error(-32000, "Another request is in progress");
+    const action = parseAction(method, params, app.tools);
+    if (typeof action === "string") return error(-32602, action);
+    busy = true;
+    try {
+      const json = JSON.stringify(action);
+      if (json.length > 64000) return error(-32602, "Request too large");
+      const result = await host.act(JSON.parse(json));
+      if (result === undefined) return error(-32000, "Request declined or unavailable");
+      reply(result);
+    } catch {
+      error(-32000, "Request failed");
+    } finally {
+      busy = false;
+    }
+  }
+
   return {
     async receive(data: unknown) {
       if (!record(data) || data.jsonrpc !== "2.0" || typeof data.method !== "string") return;
       const { id, method } = data;
       const params = record(data.params) ? data.params : {};
-      const reply = (result: unknown) => host.post({ jsonrpc: "2.0", id, result });
-      const error = (code: number, message: string) =>
-        host.post({ jsonrpc: "2.0", id, error: { code, message } });
-      if (phase === "sandbox" && method === "ui/notifications/sandbox-proxy-ready") {
-        phase = "loading";
-        notify("ui/notifications/sandbox-resource-ready", {
-          html: app.html,
-          csp: {},
-          permissions: {},
-        });
-        return;
-      }
-      if (id === undefined) {
-        if (phase === "initializing" && method === "ui/notifications/initialized") {
-          phase = "ready";
-          notify("ui/notifications/tool-input", { arguments: app.input });
-          notify("ui/notifications/tool-result", app.result);
-        } else if (
-          phase === "ready" &&
-          method === "ui/notifications/size-changed" &&
-          typeof params.height === "number" &&
-          Number.isFinite(params.height)
-        ) {
-          host.resize(Math.max(80, Math.min(1600, Math.ceil(params.height))));
-        }
-        return;
-      }
-      if (typeof id !== "string" && typeof id !== "number") return;
-      if (phase === "loading" && method === "ui/initialize") {
-        phase = "initializing";
-        const modes = record(params.appCapabilities)
-          ? params.appCapabilities.availableDisplayModes
-          : undefined;
-        fullscreen = modes === undefined || (Array.isArray(modes) && modes.includes("fullscreen"));
-        host.allowFullscreen(fullscreen);
-        reply({
-          protocolVersion: "2026-01-26",
-          hostInfo: { name: "Horse", version: "0.0.0" },
-          hostCapabilities: {
-            sandbox: { permissions: {}, csp: {} },
-            message: { text: {} },
-            ...(app.tools.length && { serverTools: {} }),
-          },
-          hostContext: context(),
-        });
-        return;
-      }
-      if (phase !== "ready") return;
-      if (method === "ping") return reply({});
-      if (method === "ui/request-display-mode") {
-        const mode = params.mode;
-        return reply({
-          mode:
-            mode === "inline" || (mode === "fullscreen" && fullscreen)
-              ? await host.display(mode)
-              : host.mode(),
-        });
-      }
-      if (method !== "tools/call" && method !== "ui/message")
-        return error(-32601, "Unsupported method");
-      if (busy) return error(-32000, "Another request is in progress");
-      let action: Action;
-      if (method === "tools/call") {
-        const args = params.arguments ?? {};
-        if (typeof params.name !== "string" || !app.tools.includes(params.name) || !record(args))
-          return error(-32602, "Tool unavailable");
-        action = { name: params.name, arguments: args };
-      } else {
-        const blocks = Array.isArray(params.content) ? params.content : [params.content];
-        if (
-          params.role !== "user" ||
-          !blocks.every((b) => record(b) && b.type === "text" && typeof b.text === "string")
-        )
-          return error(-32602, "Only user text is supported");
-        const message = blocks
-          .map((b) => b.text)
-          .join("\n")
-          .trim();
-        if (!message) return error(-32602, "Empty message");
-        action = { message };
-      }
-      busy = true;
-      try {
-        const json = JSON.stringify(action);
-        if (json.length > 64000) return error(-32602, "Request too large");
-        const result = await host.act(JSON.parse(json));
-        if (result === undefined) return error(-32000, "Request declined or unavailable");
-        reply(result);
-      } catch {
-        error(-32000, "Request failed");
-      } finally {
-        busy = false;
-      }
+      if (id === undefined || phase === "sandbox") return notification(method, params);
+      if (typeof id === "string" || typeof id === "number") return request(id, method, params);
     },
     changed() {
       if (phase === "ready") notify("ui/notifications/host-context-changed", context());

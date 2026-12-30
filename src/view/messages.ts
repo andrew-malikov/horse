@@ -1,5 +1,5 @@
 import type { Message, MessagePage, ThreadDetails } from "@domain/thread";
-import type { Page } from "./inbox";
+import { isConversation, type Page } from "./inbox";
 
 export type Fetch = {
   refresh: boolean;
@@ -70,6 +70,32 @@ export type MessageRequest =
   | { type: "older"; id: string }
   | { type: "refreshMessages"; id: string; retry?: boolean };
 
+export function missingLinkedReply(page: Page, messages: readonly Message[]) {
+  const { link } = page;
+  return (
+    link?.kind === "thread" && link.id === page.id && !messages.some((m) => m.id === link.messageId)
+  );
+}
+
+// Restore a visit through its scroll anchor. A refresh instead replaces the
+// range already in memory, stopping before the next page of older messages.
+function historyBoundary(context: HistoryContext, id: string, refresh: boolean) {
+  const { page } = context;
+  const loaded = context.messages[id];
+  if (!loaded) {
+    if (isConversation(page) && page.id === id && page.anchor?.at !== undefined)
+      return { id: page.anchor.messageId, at: page.anchor.at };
+    return;
+  }
+  if (!refresh) return;
+  const cursor = context.older[id];
+  if (cursor === undefined) return null;
+  const oldest = loaded.find(
+    (message) => !message.ephemeral && (context.channelHistory[id] || message.id !== id),
+  );
+  if (oldest) return { id: oldest.id, at: oldest.at, cursor };
+}
+
 export function requestMessages(context: HistoryContext, event: MessageRequest) {
   const { id } = event;
   const refresh = event.type === "refreshMessages";
@@ -91,21 +117,6 @@ export function requestMessages(context: HistoryContext, event: MessageRequest) 
   }
   if (refresh && event.retry && !loaded && id !== context.page?.id) return;
   if (!refresh && loaded && cursor === undefined) return;
-  const channel = !!context.channelHistory[id];
-  let through;
-  const { page } = context;
-  if (
-    !loaded &&
-    page?.id === id &&
-    (page.kind === "channel" || page.kind === "thread") &&
-    page.anchor?.at !== undefined
-  ) {
-    through = { id: page.anchor.messageId, at: page.anchor.at };
-  } else if (refresh && loaded) {
-    const oldest = loaded.find((message) => !message.ephemeral && (channel || message.id !== id));
-    if (cursor === undefined) through = null;
-    else if (oldest) through = { id: oldest.id, at: oldest.at, cursor };
-  }
   return {
     fetching: {
       ...context.fetching,
@@ -118,9 +129,9 @@ export function requestMessages(context: HistoryContext, event: MessageRequest) 
     },
     input: {
       id,
-      channel,
+      channel: !!context.channelHistory[id],
       cursor: refresh ? undefined : cursor,
-      through,
+      through: historyBoundary(context, id, refresh),
     },
   };
 }

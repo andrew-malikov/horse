@@ -22,7 +22,7 @@ import { registerHtmlTools } from "./agent-html";
 import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "./mcp";
 import { reviewRequest, type Reviews } from "@domain/reviews";
 import { setMRApproval, mergeRequestTitle, previewMR } from "./gitlab";
-import { isConfigured } from "@domain/settings";
+import { isConfigured, type ModelChoice, type Provider } from "@domain/settings";
 import { connections } from "./connection";
 import type { Question, Reply, ReplyResult } from "@domain/thread";
 import { installApplicationMenu } from "./menu";
@@ -123,15 +123,41 @@ function closeChats() {
   return closing;
 }
 
-async function ask(question: Question) {
+function requireProvider(provider: Provider) {
+  if (!store.providerEnabled(provider))
+    throw new Error("Provider disabled in Settings → Providers");
+}
+
+function chatRuntime({ provider, model, effort }: ModelChoice) {
+  return { ...store.routing(provider), aiModel: model, aiEffort: effort };
+}
+
+function startChatRun({ messageId, chat }: Question) {
   if (shutdown !== "running") throw new Error("Stopped");
+  requireProvider(chat.provider);
+  if (runs.has(messageId)) throw new Error("This chat is already running.");
+  const controller = new AbortController();
+  runs.set(messageId, controller);
+  return controller;
+}
+
+async function nameChat(
+  { messageId, chat, text }: Question,
+  answer: string,
+  save: (messageId: string, title: string) => void,
+) {
+  const model = store.titleModelFor(chat);
+  if (!model) return;
+  const title = await chatTitle(classify, chatRuntime(model), text, answer);
+  if (!title || shutdown !== "running") return;
+  save(messageId, title);
+  rpc.send.chatTitle({ id: messageId, title });
+}
+
+async function ask(question: Question) {
   const startedAt = Date.now();
   const { messageId, chat } = question;
-  if (!store.providerEnabled(chat.provider))
-    throw new Error("Provider disabled in Settings → Providers");
-  const controller = new AbortController();
-  if (runs.has(messageId)) throw new Error("This chat is already running.");
-  runs.set(messageId, controller);
+  const controller = startChatRun(question);
   try {
     const connection = await mattermost();
     controller.signal.throwIfAborted();
@@ -141,7 +167,7 @@ async function ask(question: Question) {
       const input = await agentPrompt(q, history, connection.messages, controller.signal);
       return chats.answer(
         { owner: connection.owner, chatId: messageId, threadId: chat.threadId },
-        { ...store.routing(chat.provider), aiModel: chat.model, aiEffort: chat.effort },
+        chatRuntime(chat),
         input,
         {
           signal: controller.signal,
@@ -151,20 +177,10 @@ async function ask(question: Question) {
         },
       );
     });
-    const choice = store.titleModel();
-    if (first && choice !== "off" && !controller.signal.aborted) {
-      const { provider, model, effort } = choice === "chat" ? chat : choice;
-      if (store.providerEnabled(provider)) {
-        const runtime = { ...store.routing(provider), aiModel: model, aiEffort: effort };
-        void chatTitle(classify, runtime, question.text, reply.answer)
-          .then((title) => {
-            if (!title || shutdown !== "running") return;
-            connection.setChatTitle(messageId, title);
-            rpc.send.chatTitle({ id: messageId, title });
-          })
-          .catch(() => log.info("agent", "Could not generate chat title"));
-      }
-    }
+    if (first && !controller.signal.aborted)
+      void nameChat(question, reply.answer, connection.setChatTitle).catch(() =>
+        log.info("agent", "Could not generate chat title"),
+      );
     return reply;
   } finally {
     if (runs.get(messageId) === controller) runs.delete(messageId);
@@ -224,8 +240,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       installAdapter,
       routingOptions: ({ model, provider }) => {
         const runtime = store.routing(provider);
-        if (!store.providerEnabled(runtime.aiProvider))
-          throw new Error("Provider disabled in Settings → Providers");
+        requireProvider(runtime.aiProvider);
         return routingOptions({ ...runtime, aiModel: model });
       },
       settings: async () => ({

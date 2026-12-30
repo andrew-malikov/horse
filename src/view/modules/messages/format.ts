@@ -53,19 +53,19 @@ export function systemSummary(first: Message, count: number) {
 
 export type MessageRow = { posts: Message[]; imageOnly: boolean; grouped: boolean };
 
+function isSingleImage({ text, meeting, attachments, files }: Message) {
+  if (files?.length !== 1 || text.trim() || meeting || attachments?.length) return false;
+  const [file] = files;
+  return file?.src !== undefined && (!file.kind || file.kind === "gif");
+}
+
 /** Consecutive system events or single-image posts can share a row while keeping their own message controls. */
 export function messageRows(messages: readonly Message[], firstUnread?: string) {
   const rows: MessageRow[] = [];
   let previous: Message | undefined;
   for (const message of messages) {
     const grouped = message.id !== firstUnread && continues(previous, message);
-    const imageOnly =
-      !message.text.trim() &&
-      !message.meeting &&
-      !message.attachments?.length &&
-      message.files?.length === 1 &&
-      message.files[0]?.src !== undefined &&
-      (!message.files[0].kind || message.files[0].kind === "gif");
+    const imageOnly = isSingleImage(message);
     const row = rows.at(-1);
     if (
       row &&
@@ -100,32 +100,38 @@ function textHeight(text: string) {
   return lines * lineHeight;
 }
 
-export function estimateRowHeight({ posts, grouped }: MessageRow) {
+// Files and grouped images share a horizontal strip, sized by its tallest preview.
+function fileStripHeight(posts: Message[]) {
+  let preview = 0;
+  for (const post of posts) {
+    for (const file of post.files ?? []) {
+      if (!file.src || file.kind === "html") continue;
+      const height = file.kind === "text" ? 120 : (file.dimensions?.height ?? mediaPreviewLimit);
+      preview = Math.max(preview, height);
+    }
+  }
+  return 36 + Math.min(preview, mediaPreviewLimit);
+}
+
+function bodyHeight(posts: Message[]) {
   const m = posts[0]!;
-  if (m.systemType) return 34;
-  const header = grouped ? 2 : 38;
-  const footer = m.replies || Object.keys(m.reactions ?? {}).length ? 30 : 0;
   let body = textHeight(m.text);
   for (const card of m.attachments ?? []) {
     body += 32 + textHeight(card.text) + (card.actions?.length ? 40 : 0);
   }
   if (m.meeting) body += 40;
   if (m.quotes?.length) body += 64;
-  if (m.files?.length) {
-    // Files and grouped images share a horizontal strip.
-    let preview = 0;
-    for (const post of posts) {
-      for (const file of post.files ?? []) {
-        if (!file.src || file.kind === "html") continue;
-        const height = file.kind === "text" ? 120 : (file.dimensions?.height ?? mediaPreviewLimit);
-        preview = Math.max(preview, Math.min(height, mediaPreviewLimit));
-      }
-    }
-    body += 36 + preview;
-  }
+  if (m.files?.length) body += fileStripHeight(posts);
+  return body > messageBodyLimit ? messageBodyLimit + 28 : body;
+}
+
+export function estimateRowHeight({ posts, grouped }: MessageRow) {
+  const m = posts[0]!;
+  if (m.systemType) return 34;
+  const footer = m.replies || Object.keys(m.reactions ?? {}).length ? 30 : 0;
+  const body = bodyHeight(posts);
   // Even a one-line continuation has a 24px actions button.
-  const collapsed = body > messageBodyLimit ? messageBodyLimit + 28 : body;
-  return header + (grouped ? Math.max(24, collapsed) : collapsed) + footer;
+  return (grouped ? 2 + Math.max(24, body) : 38 + body) + footer;
 }
 
 /** When something set for a while ends: the time today, the weekday within a week, else the date. */

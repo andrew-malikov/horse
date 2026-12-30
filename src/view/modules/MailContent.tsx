@@ -53,14 +53,15 @@ function link(href: string, children: ReactNode, key: number) {
 }
 
 // Only take pixel limits from the sender. Keep the image's intrinsic aspect ratio.
-function imageLimit(value: string) {
+function imageLimit(image: HTMLImageElement, dimension: "width" | "height") {
+  const value = image.style[dimension] || image.getAttribute(dimension) || "";
   const pixels = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(value.trim())?.[1];
   return pixels ? Number(pixels) : undefined;
 }
 
 function imageSize(image: HTMLImageElement) {
-  const width = imageLimit(image.style.width || image.getAttribute("width") || "");
-  const height = imageLimit(image.style.height || image.getAttribute("height") || "");
+  const width = imageLimit(image, "width");
+  const height = imageLimit(image, "height");
   const cell = image.closest("td");
   // Notification templates often put a full-resolution avatar beside the author's name.
   const icon =
@@ -89,6 +90,45 @@ function renderAnchor(node: Element, href: string, children: ReactNode[], key: n
   );
   if (!visible && node.querySelector("img")) return null;
   return link(href, visible ? children : href, key);
+}
+
+function skipElement(node: Element) {
+  const tag = node.localName;
+  if (["script", "style", "title", "iframe", "object", "svg", "math", "noscript"].includes(tag))
+    return true;
+  // Empty spacer rows otherwise accumulate a full line of text at every nesting level.
+  return (
+    tag === "tr" && !node.textContent.trim() && !node.querySelector("img,hr,table,a,th,[rowspan]")
+  );
+}
+
+function renderMarkup(node: Element, href: string | undefined, children: ReactNode[], key: number) {
+  const tag = node.localName;
+  if (node instanceof HTMLTableCellElement) {
+    return createElement(tag, { key, colSpan: node.colSpan, rowSpan: node.rowSpan }, children);
+  }
+  if (node instanceof HTMLTableElement) {
+    if (isDataTable(node)) {
+      return (
+        <div key={key} className="my-2 max-w-[100cqi] overflow-x-auto rounded-md border">
+          <table className="w-full text-left text-sm wrap-break-word [&_:is(th,td)]:min-w-28 [&_:is(th,td)]:border [&_:is(th,td)]:px-3 [&_:is(th,td)]:py-2 [&_:is(th,td)]:align-top [&_th]:bg-muted [&_th]:text-left [&_th]:font-semibold">
+            {children}
+          </table>
+        </div>
+      );
+    }
+    return (
+      <table key={key} className="[&>tbody>tr>td+td]:ps-2 [&>tbody>tr+tr>td]:pt-1">
+        {children}
+      </table>
+    );
+  }
+  if (href && /^(https?:\/\/|mailto:)/i.test(href)) {
+    return renderAnchor(node, href, children, key);
+  }
+  if (!formatting.has(tag)) return children;
+  if (tag === "br" || tag === "hr") return createElement(tag, { key });
+  return createElement(tag, { key }, children);
 }
 
 function renderBody({ content, html, images }: MailBody, allowImages?: () => void) {
@@ -143,19 +183,19 @@ function renderBody({ content, html, images }: MailBody, allowImages?: () => voi
     );
   }
 
+  function renderTextNode(node: Node) {
+    const text = node.textContent ?? "";
+    const parent = node.parentElement;
+    if (!text.trim() && parent?.matches("table,thead,tbody,tfoot,tr")) return null;
+    return parent?.closest("a") ? text : renderText(text);
+  }
+
   const template = document.createElement("template");
   template.innerHTML = content;
   function render(node: Node, key: number): ReactNode {
-    if (node.nodeType === Node.TEXT_NODE) {
-      const text = node.textContent ?? "";
-      if (!text.trim() && node.parentElement?.matches("table,thead,tbody,tfoot,tr")) return null;
-      return node.parentElement?.closest("a") ? text : renderText(text);
-    }
-    if (!(node instanceof Element)) return null;
-    const tag = node.localName;
-    if (["script", "style", "title", "iframe", "object", "svg", "math", "noscript"].includes(tag))
-      return null;
-    const href = tag === "a" ? node.getAttribute("href")?.trim() : undefined;
+    if (node.nodeType === Node.TEXT_NODE) return renderTextNode(node);
+    if (!(node instanceof Element) || skipElement(node)) return null;
+    const href = node.localName === "a" ? node.getAttribute("href")?.trim() : undefined;
     if (href) {
       const meeting = meetingLink(href, key, node.textContent.trim());
       if (meeting !== undefined) return meeting;
@@ -163,40 +203,9 @@ function renderBody({ content, html, images }: MailBody, allowImages?: () => voi
     const boundary = node.matches("br,hr,p,div,li,td,th,blockquote,pre,img,h1,h2,h3,h4,h5,h6");
     if (boundary) previousRoom = undefined;
     if (node instanceof HTMLImageElement) return renderImage(node, key);
-    // Empty spacer rows otherwise accumulate a full line of text at every nesting level.
-    if (
-      tag === "tr" &&
-      !node.textContent.trim() &&
-      !node.querySelector("img,hr,table,a,th,[rowspan]")
-    )
-      return null;
     const children = Array.from(node.childNodes, render);
     if (boundary) previousRoom = undefined;
-    if (node instanceof HTMLTableCellElement) {
-      return createElement(tag, { key, colSpan: node.colSpan, rowSpan: node.rowSpan }, children);
-    }
-    if (node instanceof HTMLTableElement) {
-      if (isDataTable(node)) {
-        return (
-          <div key={key} className="my-2 max-w-[100cqi] overflow-x-auto rounded-md border">
-            <table className="w-full text-left text-sm wrap-break-word [&_:is(th,td)]:min-w-28 [&_:is(th,td)]:border [&_:is(th,td)]:px-3 [&_:is(th,td)]:py-2 [&_:is(th,td)]:align-top [&_th]:bg-muted [&_th]:text-left [&_th]:font-semibold">
-              {children}
-            </table>
-          </div>
-        );
-      }
-      return (
-        <table key={key} className="[&>tbody>tr>td+td]:ps-2 [&>tbody>tr+tr>td]:pt-1">
-          {children}
-        </table>
-      );
-    }
-    if (href && /^(https?:\/\/|mailto:)/i.test(href)) {
-      return renderAnchor(node, href, children, key);
-    }
-    if (!formatting.has(tag)) return children;
-    if (tag === "br" || tag === "hr") return createElement(tag, { key });
-    return createElement(tag, { key }, children);
+    return renderMarkup(node, href, children, key);
   }
   const nodes = Array.from(template.content.childNodes, render);
   return (

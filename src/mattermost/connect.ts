@@ -4,7 +4,7 @@ import { filePreviews } from "../bun/file-previews";
 import { typingUsers } from "./typing";
 import { ClientError } from "@mattermost/client";
 import type { ChannelMembership, ServerChannel } from "@mattermost/types/channels";
-import { PostPriority, type Post } from "@mattermost/types/posts";
+import { PostPriority, type Post, type PostList } from "@mattermost/types/posts";
 import type { Reaction } from "@mattermost/types/reactions";
 import type { UserThreadWithPost } from "@mattermost/types/threads";
 import { CustomStatusDuration, type UserProfile, type UserStatus } from "@mattermost/types/users";
@@ -60,6 +60,38 @@ import { userPresence } from "./presence";
 import { directory, fullName, userProfiles, userStatus } from "./directory";
 
 const pageSize = 30;
+
+const isDirect = (type?: string) => type === "D" || type === "G";
+const conversationId = (post: Post) => post.root_id || post.channel_id;
+const chronological = ({ order, posts }: PostList) =>
+  order.map((id) => posts[id]!).sort((a, b) => a.create_at - b.create_at);
+
+function threadDetails(root: Post, filed?: Filed): MessagePage["thread"] {
+  return {
+    lastViewedAt: filed ? (JSON.parse(filed.data) as UserThreadWithPost).last_viewed_at : undefined,
+    replies: root.reply_count,
+    rootAuthorId: root.user_id,
+    rootText: postText(root),
+    place: filed && {
+      space: filed.space,
+      settled: filed.settled,
+      keepOpen: filed.keepOpen,
+      pinned: filed.pinned,
+    },
+  };
+}
+
+function postMetadata(priority: Reply["priority"]) {
+  if (!priority) return;
+  return {
+    priority: { priority: priority === "urgent" ? PostPriority.URGENT : PostPriority.IMPORTANT },
+    embeds: [],
+    emojis: [],
+    files: [],
+    images: {},
+  };
+}
+
 // Collapsed threads count top-level posts separately. Older servers only send totals.
 function channelActivity(
   item: ServerChannel,
@@ -180,7 +212,7 @@ export async function connectMattermost(
   const store = database.account(
     owner,
     (snapshot, unmatched, reopenAfter) => {
-      const enabled = unmatched && database.routing().aiRouting;
+      const enabled = unmatched && snapshot.space === guest && database.routing().aiRouting;
       pending = pending
         .then(() => handleMention(snapshot, enabled, reopenAfter))
         .catch((error) => log.error("mattermost", "mention routing", { error }));
@@ -285,14 +317,14 @@ export async function connectMattermost(
   };
   const toChannel = async (c: ServerChannel): Promise<Channel> => {
     const shown = await describe(c);
-    const isDirect = c.type === "D" || c.type === "G";
-    if (isDirect) direct.add(c.id);
+    const directMessage = isDirect(c.type);
+    if (directMessage) direct.add(c.id);
     return {
       id: c.id,
       name: shown.channel,
       avatar: shown.avatar,
       lastAt: c.last_post_at,
-      direct: isDirect,
+      direct: directMessage,
     };
   };
 
@@ -402,26 +434,28 @@ export async function connectMattermost(
     const row = store.thread(id);
     if (closed || !row) return;
     const latest: UserThreadWithPost = JSON.parse(row.data);
-    const reopen = reopenAfter !== undefined && targeted && row.settled;
-    if (reopen) store.place(id, { space: row.space, settled: false });
+    const reopened =
+      reopenAfter !== undefined && targeted && row.settled
+        ? store.place(id, { space: row.space, settled: false })
+        : undefined;
+    // A newer mention owns the tags and routing, but this one can still reopen the thread.
     if (latest.unread_mentions > raw.unread_mentions) {
-      if (reopen) await publishThread(latest, store.thread(id)!);
+      if (reopened) await publishThread(latest, reopened);
       return;
     }
     store.tag(id, tags);
-    if (reopen || tags.length || row.tags?.length) {
-      await publishThread(latest, store.thread(id)!);
-    }
-    if (enabled && initial.space === guest && (!initial.settled || reopen)) {
-      const report = routingReporter(raw);
-      report({ status: "queued" });
-      routing = routing
-        .then(() => routeMention(raw, text, report))
-        .catch((error) => {
-          report({ status: "failed" });
-          log.error("mattermost", "AI routing", { error });
-        });
-    }
+    if (reopened || tags.length || row.tags?.length) await publishThread(latest, store.thread(id)!);
+    if (enabled && (!initial.settled || reopened)) queueRouting(raw, text);
+  }
+  function queueRouting(raw: UserThreadWithPost, text: string) {
+    const report = routingReporter(raw);
+    report({ status: "queued" });
+    routing = routing
+      .then(() => routeMention(raw, text, report))
+      .catch((error) => {
+        report({ status: "failed" });
+        log.error("mattermost", "AI routing", { error });
+      });
   }
   async function routeMention(
     raw: UserThreadWithPost,
@@ -537,6 +571,17 @@ export async function connectMattermost(
   store.autoSettle();
   void syncMutes();
   const delivering = new Map<string, symbol>();
+  async function updateRoot(root: Post, row: Filed, source: "edit" | "page") {
+    const raw: UserThreadWithPost = JSON.parse(row.data);
+    const edited = root.edit_at > (raw.post.edit_at ?? 0);
+    // An edit event can carry a stale reply count. Only refresh it from the thread page.
+    const replies = source === "page" ? root.reply_count : raw.reply_count;
+    if (!edited && replies === raw.reply_count) return;
+    remember(root.id);
+    if (edited) raw.post = root;
+    raw.reply_count = replies;
+    await publishThread(raw, store.saveThread(stored(raw)));
+  }
   const postChanged = async (post: Post, deleted: boolean) => {
     if (closed) return;
     delivering.delete(post.id);
@@ -553,14 +598,7 @@ export async function connectMattermost(
       updates.queueSync();
     } else if (!post.root_id) {
       const row = store.thread(post.id);
-      if (row) {
-        const raw: UserThreadWithPost = JSON.parse(row.data);
-        if (post.edit_at > (raw.post.edit_at ?? 0)) {
-          remember(post.id);
-          raw.post = post;
-          await publishThread(raw, store.saveThread(stored(raw)));
-        }
-      }
+      if (row) await updateRoot(post, row, "edit");
     }
   };
 
@@ -581,7 +619,7 @@ export async function connectMattermost(
         text: postText(post).trim().slice(0, 240) || "Attachment",
         at: post.create_at,
         senderId: post.user_id,
-        conversationId: post.root_id || post.channel_id,
+        conversationId: conversationId(post),
         postId: post.id,
       });
   }
@@ -595,33 +633,33 @@ export async function connectMattermost(
     delivering.set(post.id, delivery);
     try {
       const shown = await toMessage(post);
-      if (!closed && delivering.get(post.id) === delivery)
-        onMessage(post.root_id || post.channel_id, shown);
+      if (!closed && delivering.get(post.id) === delivery) onMessage(conversationId(post), shown);
     } finally {
       if (delivering.get(post.id) === delivery) delivering.delete(post.id);
     }
   }
 
-  async function posted(data: Record<string, string>) {
-    const post: Post = JSON.parse(data.post!);
-    typing.stop(post.root_id || post.channel_id, post.user_id);
-    const directMessage = data.channel_type === "D" || data.channel_type === "G";
-
-    const fromOther = post.user_id !== me.id;
-    const mentioned =
-      !directMessage && data.mentions && (JSON.parse(data.mentions) as string[]).includes(me.id);
-    if (mentioned && fromOther) {
+  function addressedToMe(post: Post, data: Record<string, string>) {
+    if (isDirect(data.channel_type)) return "direct";
+    if (!data.mentions || !(JSON.parse(data.mentions) as string[]).includes(me.id)) return;
+    if (post.user_id !== me.id) {
       addressedPosts.set(post.root_id || post.id, post);
       if (addressedPosts.size > 100) addressedPosts.delete(addressedPosts.keys().next().value!);
     }
+    return "mention";
+  }
 
+  async function posted(data: Record<string, string>) {
+    const post: Post = JSON.parse(data.post!);
+    typing.stop(conversationId(post), post.user_id);
+    const addressed = addressedToMe(post, data);
     const authored = post.user_id && !isSystemPost(post);
     if (authored) store.recordChannelInteraction(post.channel_id, post.create_at);
     updates.channelsChanged();
     if (!visiblePost(post)) return;
     const followed = !!post.root_id && !!store.thread(post.root_id);
-    const kind = directMessage ? "direct" : mentioned ? "mention" : followed ? "reply" : undefined;
-    if (authored && fromOther && kind)
+    const kind = addressed ?? (followed ? "reply" : undefined);
+    if (authored && post.user_id !== me.id && kind)
       void notify(post, kind, data.sender_name).catch((error) =>
         log.debug("mattermost", "notification", { error }),
       );
@@ -669,7 +707,8 @@ export async function connectMattermost(
   let contacts = new Set<string>();
   let authors: string[] = [];
   const presence = onPresence && userPresence(client, onPresence);
-  function userUpdated(raw: unknown) {
+  function userUpdated({ user: raw }: Record<string, unknown>) {
+    if (!raw) return;
     const user: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (user && typeof user === "object" && "id" in user && typeof user.id === "string") {
       userById.invalidate(user.id);
@@ -677,6 +716,40 @@ export async function connectMattermost(
       if (contacts.has(user.id)) updates.channelsChanged();
     }
   }
+
+  function reactionsChanged(id: string) {
+    const locations = postLocations.get(id);
+    if (locations) onPostsChanged(locations);
+  }
+  function reactionEvent(data: Record<string, string>) {
+    const { post_id }: Reaction = JSON.parse(data.reaction!);
+    reactionsChanged(post_id);
+  }
+
+  const events = new Map<
+    string,
+    (data: Record<string, string>, channelId?: string) => void | Promise<void>
+  >([
+    ["status_change", (data) => presence?.update(data.user_id, data.status)],
+    ["user_updated", userUpdated],
+    ["typing", startedTyping],
+    ["open_dialog", dialogs.received],
+    [
+      "ephemeral_message",
+      async (data) => {
+        const post: Post = JSON.parse(data.post!);
+        const shown = await toMessage(post);
+        if (!closed) onMessage(conversationId(post), { ...shown, ephemeral: true });
+      },
+    ],
+    ["posted", posted],
+    ["post_edited", (data) => postChanged(JSON.parse(data.post!), false)],
+    ["post_deleted", (data) => postChanged(JSON.parse(data.post!), true)],
+    ["reaction_added", reactionEvent],
+    ["reaction_removed", reactionEvent],
+    ["thread_updated", threadUpdated],
+    ["thread_read_changed", threadRead],
+  ]);
 
   const updates = liveUpdates(url, token, {
     connect: (socketUrl) => openSocket(socketUrl, session.headers()),
@@ -703,31 +776,9 @@ export async function connectMattermost(
     },
     onChannelsChanged,
     async onEvent(event, data, broadcastChannel) {
-      if (event === "status_change") {
-        presence?.update(data.user_id, data.status);
-      } else if (event === "user_updated" && data.user) {
-        userUpdated(data.user);
-      } else if (event === "typing") {
-        await startedTyping(data, broadcastChannel);
-      } else if (event === "open_dialog") {
-        dialogs.received(data);
-      } else if (event === "ephemeral_message") {
-        const post: Post = JSON.parse(data.post!);
-        const shown = await toMessage(post);
-        if (!closed) onMessage(post.root_id || post.channel_id, { ...shown, ephemeral: true });
-      } else if (event === "posted") {
-        await posted(data);
-      } else if (event === "post_edited" || event === "post_deleted") {
-        await postChanged(JSON.parse(data.post!), event === "post_deleted");
-      } else if (event === "reaction_added" || event === "reaction_removed") {
-        const { post_id }: Reaction = JSON.parse(data.reaction!);
-        const locations = postLocations.get(post_id);
-        if (locations) onPostsChanged(locations);
-      } else if (event === "thread_updated") {
-        await threadUpdated(data);
-      } else if (event === "thread_read_changed") {
-        await threadRead(data);
-      } else if (
+      const handler = events.get(event);
+      if (handler) return handler(data, broadcastChannel);
+      if (
         [
           "user_added",
           "user_removed",
@@ -965,10 +1016,7 @@ export async function connectMattermost(
         const joined = await myChannels();
         found = user
           ? joined.find((c) => c.type === "D" && otherUser(c.name) === user.id)
-          : joined.find(
-              (c) =>
-                (c.type === "D" || c.type === "G") && (c.id === link.name || c.name === link.name),
-            );
+          : joined.find((c) => isDirect(c.type) && (c.id === link.name || c.name === link.name));
       } else {
         found = await client.getChannelByNameAndTeamName(link.team, link.name);
       }
@@ -1185,10 +1233,10 @@ export async function connectMattermost(
     posts: async (channelId: string, cursor?: string): Promise<MessagePage> => {
       direct.add(channelId);
       // Collapsed threads: top-level posts only, each with its reply count.
-      const { posts, order } = cursor
+      const result = cursor
         ? await client.getPostsBefore(channelId, cursor, 0, pageSize, false, true)
         : await client.getPosts(channelId, 0, pageSize, false, true);
-      const page = order.map((id) => posts[id]!).sort((a, b) => a.create_at - b.create_at);
+      const page = chronological(result);
       for (const post of page) shownRoots.add(post.id);
       return {
         messages: await Promise.all(
@@ -1208,7 +1256,7 @@ export async function connectMattermost(
               return Object.assign(message, { replies: post.reply_count, participants });
             }),
         ),
-        cursor: order.length === pageSize ? page[0]!.id : undefined,
+        cursor: page.length === pageSize ? page[0]!.id : undefined,
       };
     },
     trackAuthors: (ids: string[]) => {
@@ -1247,42 +1295,20 @@ export async function connectMattermost(
       if (root && !cursor && !closed) {
         channels.set(threadId, root.channel_id);
         const row = store.thread(threadId);
-        if (row && row.data === before?.data) {
-          const raw: UserThreadWithPost = JSON.parse(row.data);
-          const edited = root.edit_at > (raw.post.edit_at ?? 0);
-          if (edited || root.reply_count !== raw.reply_count) {
-            remember(threadId);
-            if (edited) raw.post = root;
-            raw.reply_count = root.reply_count;
-            await publishThread(raw, store.saveThread(stored(raw)));
-          }
-        }
+        // Keep a live update that arrived while the page was loading.
+        if (row && row.data === before?.data) await updateRoot(root, row, "page");
       }
-      const page = order.map((id) => posts[id]!).sort((a, b) => a.create_at - b.create_at);
-      const oldest = order.findLast((id) => id !== threadId);
       // Mattermost repeats the root on every page. Only show it beside its actual first reply.
-      const more = has_next && oldest;
+      const oldest = has_next && order.findLast((id) => id !== threadId);
       const messages = await Promise.all(
-        page.filter((post) => !(more && post.id === threadId) && visiblePost(post)).map(toMessage),
+        chronological(result)
+          .filter((post) => !(oldest && post.id === threadId) && visiblePost(post))
+          .map(toMessage),
       );
-      const filed = root && store.thread(threadId);
       return {
         messages,
-        thread: root && {
-          lastViewedAt: filed
-            ? (JSON.parse(filed.data) as UserThreadWithPost).last_viewed_at
-            : undefined,
-          replies: root.reply_count,
-          rootAuthorId: root.user_id,
-          rootText: postText(root),
-          place: filed && {
-            space: filed.space,
-            settled: filed.settled,
-            keepOpen: filed.keepOpen,
-            pinned: filed.pinned,
-          },
-        },
-        cursor: more ? JSON.stringify({ id: oldest, at: posts[oldest]!.create_at }) : undefined,
+        thread: root && threadDetails(root, store.thread(threadId)),
+        cursor: oldest ? JSON.stringify({ id: oldest, at: posts[oldest]!.create_at }) : undefined,
       };
     },
     ...schedules(
@@ -1340,8 +1366,7 @@ export async function connectMattermost(
         case "react": {
           const react = action.active ? client.addReaction : client.removeReaction;
           await react(me.id, action.id, action.emoji);
-          const locations = postLocations.get(action.id);
-          if (!closed && locations) onPostsChanged(locations);
+          if (!closed) reactionsChanged(action.id);
           break;
         }
       }
@@ -1373,29 +1398,24 @@ export async function connectMattermost(
       transfer?.signal.throwIfAborted();
       transfer?.progress("posting");
       const file_ids = uploaded.map(({ id }) => id);
-      const importance = priority && {
-        priority: priority === "urgent" ? PostPriority.URGENT : PostPriority.IMPORTANT,
-      };
-      const metadata = importance
-        ? { priority: importance, embeds: [], emojis: [], files: [], images: {} }
-        : undefined;
+      const metadata = postMetadata(priority);
       const post = { channel_id, root_id: top ? "" : threadId, message: text, file_ids, metadata };
-      if (scheduledAt !== undefined) {
-        if (chatZoneScheduler) {
-          await chatZoneScheduler.create(post, scheduledAt, priority);
-          return null;
-        }
+      if (scheduledAt === undefined) {
+        // The websocket echo of this post reaches the view too; it skips messages it already has.
+        const sent = await client.createPost(post);
+        return sentMessage(sent, uploaded);
+      }
+      if (chatZoneScheduler) {
+        await chatZoneScheduler.create(post, scheduledAt, priority);
+      } else {
         const { data } = await client.createScheduledPost(
-          { ...post, priority: importance, scheduled_at: scheduledAt },
+          { ...post, priority: metadata?.priority, scheduled_at: scheduledAt },
           updates.connectionId,
         );
         if (!data?.id)
           throw new Error("Scheduling not confirmed. Check Scheduled before retrying.");
-        return null;
       }
-      // The websocket echo of this post reaches the view too; it skips messages it already has.
-      const sent = await client.createPost(post);
-      return sentMessage(sent, uploaded);
+      return null;
     },
     users: async (term: string, id: string): Promise<MentionUser[]> => {
       // As Mattermost's own box asks: those in the channel, then everyone else.

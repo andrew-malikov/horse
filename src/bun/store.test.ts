@@ -549,7 +549,14 @@ it("restores the last 1000 routing decisions per account in completion order", (
   const route = { threadId: "t", title: "Shift", at: 1, status: "none" } as const;
   const other = { ...route, id: "other", status: "rule", space: "imbox" } as const;
   database.account("other").recordRouting(other);
-  for (let id = 1; id <= 1002; id++) account.recordRouting({ ...route, id: String(id) });
+  // Fill the history in one disk transaction, then cross the limit through the store.
+  using seed = new Database(path);
+  const insert = seed.prepare("insert into routing_history (owner, event) values ('me', ?)");
+  seed.transaction(() => {
+    for (let id = 1; id <= 1000; id++) insert.run(JSON.stringify({ ...route, id: String(id) }));
+  })();
+  account.recordRouting({ ...route, id: "1001" });
+  account.recordRouting({ ...route, id: "1002" });
 
   const reopened = openStore(path);
   const history = reopened.account("me").routingHistory();
@@ -705,6 +712,7 @@ it("retains an omitted GitLab token only for the same normalized server", async 
 
 it("disabling a provider pauses its routing without losing the independent title choice", async () => {
   const db = localStore();
+  expect(db.titleModelFor(chat)).toEqual(chat);
   const titleModel = { provider: "claude", model: "sonnet", effort: "low" } as const;
   db.setPreferences({
     aiRouting: true,
@@ -714,8 +722,12 @@ it("disabling a provider pauses its routing without losing the independent title
   });
   expect(db.routing().aiRouting).toBe(false);
   expect(db.providerEnabled("claude")).toBe(true);
+  expect(db.titleModelFor(chat)).toEqual(titleModel);
+  db.setPreferences({ disabledProviders: ["claude"] });
+  expect(db.titleModelFor(chat)).toBeUndefined();
   expect((await db.settings()).titleModel).toEqual(titleModel);
   db.setPreferences({ disabledProviders: [], titleModel: "off" });
   expect(db.routing().aiRouting).toBe(true);
-  expect(db.titleModel()).toBe("off");
+  expect(db.titleModelFor(chat)).toBeUndefined();
+  expect((await db.settings()).titleModel).toBe("off");
 });

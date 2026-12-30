@@ -50,6 +50,7 @@ Feature: Read and interact with messages
     And I pick the custom reaction "ship_it" for "deploy-fix"
     Then "deploy-fix" shows the custom reaction "ship_it"
     And "ship_it" comes first when I reopen reactions on "deploy-fix"
+    And I can return to my only favorite from another column with the arrow keys
 
   Scenario: Editing and deleting my own post in a direct message
     Given a direct message has 40 earlier messages

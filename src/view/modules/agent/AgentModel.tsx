@@ -9,7 +9,7 @@ import {
   SignalLow,
   WandSparkles,
 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import {
   hasProvider,
   type ModelChoice,
@@ -39,24 +39,8 @@ const menu =
 const row =
   "rounded-md px-2.5 py-1.5 text-[13px] data-[current=true]:bg-muted data-[current=true]:font-medium";
 
-export function AgentModel({
-  settings,
-  config,
-  change,
-  switchProvider,
-  configure,
-  layout = "composer",
-}: {
-  settings: Settings;
-  config: ModelChoice;
-  change: (choice: ModelChoice) => void;
-  switchProvider: (provider: Provider) => void;
-  configure?: () => void;
-  layout?: "composer" | "settings";
-}) {
-  const { provider, model, effort } = config;
+function useModelOptions({ provider, model }: ModelChoice, available: boolean) {
   const { routingOptions } = useConversationServices();
-  const available = hasProvider(settings, provider);
   const [options, setOptions] = useState<RoutingOptions>();
   const [failure, setFailure] = useState("");
   useEffect(() => {
@@ -77,40 +61,89 @@ export function AgentModel({
   const models = options?.models ?? [];
   const efforts = options?.efforts ?? [];
   const selected = models.find((m) => m.value === model);
-  const effortIndex = efforts.findIndex((e) => e.value === effort);
-  const Icon = effort ? (levels[effortIndex] ?? Signal) : WandSparkles;
-  const effortName = efforts[effortIndex]?.name || effort || "Auto";
-  const inSettings = layout === "settings";
-  const side = inSettings ? "bottom" : "top";
+  return {
+    models,
+    efforts,
+    name: selected?.name || model,
+    missing: model && !selected,
+    status: options ? "" : failure || "Loading models…",
+  };
+}
+
+function ChoiceTrigger({
+  inSettings,
+  label,
+  title,
+  icon,
+  children,
+  className,
+}: {
+  inSettings: boolean;
+  label: "Provider and model" | "Reasoning effort";
+  title: string;
+  icon: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   const trigger = cn(
     "min-w-0 gap-1.5 text-foreground/85 data-[state=open]:bg-accent hover:bg-foreground/5",
     inSettings
       ? "h-auto min-h-8 justify-start py-1 text-[13px] has-[>svg]:px-2.5"
       : "h-7 shrink rounded-lg",
   );
-  const label = inSettings ? "mr-auto text-left wrap-anywhere whitespace-normal" : "truncate";
+  const text = inSettings ? "mr-auto text-left wrap-anywhere whitespace-normal" : "truncate";
+  return (
+    <DropdownMenuTrigger asChild>
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-label={label}
+        title={title}
+        className={cn(trigger, className)}
+      >
+        {icon}
+        <span className={text}>{children}</span>
+        <ChevronDown className="text-muted-foreground" />
+      </Button>
+    </DropdownMenuTrigger>
+  );
+}
+
+export function AgentModel({
+  settings,
+  config,
+  change,
+  switchProvider,
+  configure,
+  layout = "composer",
+}: {
+  settings: Settings;
+  config: ModelChoice;
+  change: (choice: ModelChoice) => void;
+  switchProvider: (provider: Provider) => void;
+  configure?: () => void;
+  layout?: "composer" | "settings";
+}) {
+  const { provider, model } = config;
+  const available = hasProvider(settings, provider);
+  const { models, efforts, name, missing, status } = useModelOptions(config, available);
+  const inSettings = layout === "settings";
   return (
     <>
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="xs"
-            aria-label="Provider and model"
-            title={names[provider] + " · " + (model || "Default model")}
-            className={cn(trigger, inSettings && "flex-1")}
-          >
-            {!inSettings && <Bot className="size-3.5 text-muted-foreground" />}
-            <span className={label}>
-              {inSettings && <span className="text-muted-foreground">{names[provider]} / </span>}
-              {selected?.name || model || (inSettings ? "Default" : names[provider])}
-            </span>
-            <ChevronDown className="text-muted-foreground" />
-          </Button>
-        </DropdownMenuTrigger>
+        <ChoiceTrigger
+          inSettings={inSettings}
+          label="Provider and model"
+          className={inSettings ? "flex-1" : undefined}
+          title={names[provider] + " · " + (model || "Default model")}
+          icon={!inSettings && <Bot className="size-3.5 text-muted-foreground" />}
+        >
+          {inSettings && <span className="text-muted-foreground">{names[provider]} / </span>}
+          {name || (inSettings ? "Default" : names[provider])}
+        </ChoiceTrigger>
         <DropdownMenuContent
           align="start"
-          side={side}
+          side={inSettings ? "bottom" : "top"}
           collisionPadding={8}
           className={cn(menu, "w-64 max-w-[calc(100vw-1rem)]")}
         >
@@ -134,10 +167,10 @@ export function AgentModel({
             <>
               <DropdownMenuLabel className="px-2.5">Model</DropdownMenuLabel>
               <div className="min-h-0 overflow-y-auto overscroll-contain">
-                {model && !selected && (
+                {missing && (
                   <DropdownMenuItem disabled className={row}>
                     <span className="truncate">{model}</span>
-                    {options && "Unavailable"}
+                    {!status && "Unavailable"}
                   </DropdownMenuItem>
                 )}
                 {[{ name: "Provider default", value: "" }, ...models].map((m) => (
@@ -156,10 +189,8 @@ export function AgentModel({
                     )}
                   </DropdownMenuItem>
                 ))}
-                {!options && (
-                  <div className="p-2 text-xs text-muted-foreground wrap-anywhere">
-                    {failure || "Loading models…"}
-                  </div>
+                {status && (
+                  <div className="p-2 text-xs text-muted-foreground wrap-anywhere">{status}</div>
                 )}
               </div>
             </>
@@ -182,51 +213,66 @@ export function AgentModel({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {available && (efforts.length > 0 || effort) && (
-        <DropdownMenu modal={false}>
-          {inSettings && (
-            <div className="mx-2 h-px bg-border @xs:mx-0 @xs:my-1.5 @xs:h-auto @xs:w-px" />
-          )}
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="xs"
-              aria-label="Reasoning effort"
-              title={effortName}
-              className={cn(trigger, inSettings ? "@xs:w-31" : "max-w-[42%]")}
-            >
-              <Icon className="size-3.5 text-muted-foreground" />
-              <span className={label}>{effortName}</span>
-              <ChevronDown className="text-muted-foreground" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            side={side}
-            collisionPadding={8}
-            className={cn(menu, "w-48 overflow-y-auto")}
-          >
-            <DropdownMenuLabel>Reasoning effort</DropdownMenuLabel>
-            {[{ name: "Auto", value: "" }, ...efforts].map((e, i) => {
-              const Level = i ? (levels[i - 1] ?? Signal) : WandSparkles;
-              return (
-                <DropdownMenuItem
-                  key={e.value}
-                  data-current={effort === e.value}
-                  className={row}
-                  onSelect={() => change({ ...config, effort: e.value })}
-                >
-                  <Level className="size-3.5" />
-                  <span className="truncate">{e.name}</span>
-                  {effort === e.value && (
-                    <Check className="ml-auto size-3.5 text-workspace-focus" />
-                  )}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
+      {available && (
+        <EffortMenu config={config} change={change} efforts={efforts} inSettings={inSettings} />
       )}
     </>
+  );
+}
+
+function EffortMenu({
+  config,
+  change,
+  efforts,
+  inSettings,
+}: {
+  config: ModelChoice;
+  change: (choice: ModelChoice) => void;
+  efforts: RoutingOptions["efforts"];
+  inSettings: boolean;
+}) {
+  const { effort } = config;
+  if (!efforts.length && !effort) return null;
+  const effortIndex = efforts.findIndex((e) => e.value === effort);
+  const Icon = effort ? (levels[effortIndex] ?? Signal) : WandSparkles;
+  const effortName = efforts[effortIndex]?.name || effort || "Auto";
+  return (
+    <DropdownMenu modal={false}>
+      {inSettings && (
+        <div className="mx-2 h-px bg-border @xs:mx-0 @xs:my-1.5 @xs:h-auto @xs:w-px" />
+      )}
+      <ChoiceTrigger
+        inSettings={inSettings}
+        label="Reasoning effort"
+        className={inSettings ? "@xs:w-31" : "max-w-[42%]"}
+        title={effortName}
+        icon={<Icon className="size-3.5 text-muted-foreground" />}
+      >
+        {effortName}
+      </ChoiceTrigger>
+      <DropdownMenuContent
+        align="start"
+        side={inSettings ? "bottom" : "top"}
+        collisionPadding={8}
+        className={cn(menu, "w-48 overflow-y-auto")}
+      >
+        <DropdownMenuLabel>Reasoning effort</DropdownMenuLabel>
+        {[{ name: "Auto", value: "" }, ...efforts].map((e, i) => {
+          const Level = i ? (levels[i - 1] ?? Signal) : WandSparkles;
+          return (
+            <DropdownMenuItem
+              key={e.value}
+              data-current={effort === e.value}
+              className={row}
+              onSelect={() => change({ ...config, effort: e.value })}
+            >
+              <Level className="size-3.5" />
+              <span className="truncate">{e.name}</span>
+              {effort === e.value && <Check className="ml-auto size-3.5 text-workspace-focus" />}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

@@ -46,6 +46,7 @@ import {
   type PageHistory,
   atLatest,
   fileThread,
+  isConversation,
   listing,
   newestFirst,
   pageName,
@@ -59,6 +60,7 @@ import {
   type MessageRequest,
   requestMessages,
   loadedMessages,
+  missingLinkedReply,
   receive,
   trimHistory,
 } from "./messages";
@@ -239,14 +241,13 @@ const appSetup = setup({
     open: enqueueActions(({ context, enqueue }) => {
       const page = context.page;
       if (page?.kind !== "thread") return;
-      const { id: threadId, link } = page;
+      const threadId = page.id;
       const messages = context.messages[threadId];
-      const seekingReply =
-        link?.kind === "thread" &&
-        link.id === threadId &&
-        context.older[threadId] !== undefined &&
-        !messages?.some((message) => message.id === link.messageId);
-      if (!messages || seekingReply) enqueue.raise({ type: "older", id: threadId });
+      if (
+        !messages ||
+        (context.older[threadId] !== undefined && missingLinkedReply(page, messages))
+      )
+        enqueue.raise({ type: "older", id: threadId });
       else if (atLatest(page) && selectedThread(context)?.unread)
         enqueue.raise({ type: "readThread", threadId });
     }),
@@ -377,7 +378,7 @@ const openPage = appSetup.enqueueActions(({ context, enqueue }) => {
   const page = context.page;
   if (!page) return;
   enqueue.stopChild("resolveDestination");
-  if (page.kind !== "thread" && page.kind !== "channel") return;
+  if (!isConversation(page)) return;
   const { id, link } = page;
   const messages = context.messages[id];
   if (page.kind === "channel") {
@@ -474,9 +475,7 @@ export const appMachine = appSetup.createMachine({
         context.page?.kind === "meeting",
       actions: enqueueActions(({ context, enqueue }) => {
         const back = context.pageHistory.back;
-        const index = back.findLastIndex(
-          (page) => page.kind === "thread" || page.kind === "channel",
-        );
+        const index = back.findLastIndex(isConversation);
         if (index < 0) enqueue.assign({ page: null });
         else {
           enqueue.assign({
@@ -661,7 +660,7 @@ export const appMachine = appSetup.createMachine({
     },
     position: {
       actions: enqueueActions(({ context: { page, messages }, event: { id, anchor }, enqueue }) => {
-        if (!page || page.id !== id || (page.kind !== "thread" && page.kind !== "channel")) return;
+        if (!isConversation(page) || page.id !== id) return;
         if (!anchor && atLatest(page)) return;
         if (anchor) {
           const at = messages[id]?.find((m) => m.id === anchor.messageId)?.at;
@@ -804,19 +803,16 @@ export const appMachine = appSetup.createMachine({
         enqueue.assign(changes);
         enqueue.assign(({ context: updated }) => trimHistory(updated));
         if (fetch.invalidated) enqueue.raise({ type: "refreshMessages", id });
-        else if (!loaded && id === context.page?.id && context.page.kind === "channel")
+        const page = context.page?.id === id ? context.page : null;
+        if (!fetch.invalidated && !loaded && page?.kind === "channel")
           enqueue.raise({ type: "viewChannel", channelId: id });
-        if (id === context.page?.id && context.page.kind === "thread") {
-          const { link } = context.page;
+        if (page?.kind === "thread") {
           if (
-            link?.kind === "thread" &&
-            link.id === id &&
             !fetch.invalidated &&
             event.output.cursor === undefined &&
-            !messages.some((message) => message.id === link.messageId)
-          ) {
+            missingLinkedReply(page, messages)
+          )
             enqueue.assign({ error: "The linked message is unavailable." });
-          }
           enqueue("open");
         }
         if (fetch.loadOlder) enqueue.raise({ type: "older", id });
@@ -979,7 +975,7 @@ export const appMachine = appSetup.createMachine({
           me?.status !== "dnd" &&
           !(
             focused &&
-            (page?.kind === "thread" || page?.kind === "channel") &&
+            isConversation(page) &&
             atLatest(page) &&
             (page.id === notification.conversationId || page.id === notification.postId)
           )
@@ -997,16 +993,12 @@ export const appMachine = appSetup.createMachine({
     },
     resume: {
       actions: enqueueActions(({ context: { page, me }, enqueue }) => {
-        if (me && (page?.kind === "channel" || page?.kind === "thread"))
-          enqueue.raise({ type: "refreshMessages", id: page.id });
+        if (me && isConversation(page)) enqueue.raise({ type: "refreshMessages", id: page.id });
       }),
     },
     postsChanged: {
       actions: enqueueActions(({ context, event, enqueue }) => {
-        const open =
-          context.page?.kind === "channel" || context.page?.kind === "thread"
-            ? context.page.id
-            : undefined;
+        const open = isConversation(context.page) ? context.page.id : undefined;
         const ids =
           event.ids ??
           new Set([open, ...Object.keys(context.messages), ...Object.keys(context.fetching)]);
@@ -1072,8 +1064,7 @@ export const appMachine = appSetup.createMachine({
     },
     ask: {
       guard: ({ context, event }) =>
-        context.page !== null &&
-        (context.page.kind === "thread" || context.page.kind === "channel") &&
+        isConversation(context.page) &&
         event.text.trim() !== "" &&
         !isPending(context.asks[event.messageId]),
       actions: enqueueActions(({ context, event, enqueue }) => {
@@ -1212,8 +1203,7 @@ export const appMachine = appSetup.createMachine({
             reply: {
               // Files alone make a post too.
               guard: ({ context, event }) =>
-                context.page !== null &&
-                (context.page.kind === "thread" || context.page.kind === "channel") &&
+                isConversation(context.page) &&
                 (event.scheduledAt === undefined || context.canSchedule) &&
                 (event.text.trim() !== "" || (event.files?.length ?? 0) > 0),
               target: "sending",

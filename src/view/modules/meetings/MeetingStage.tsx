@@ -15,7 +15,6 @@ import {
   Focus,
   Pin,
   MessageSquare,
-  Mic,
   MicOff,
   MonitorUp,
   MonitorOff,
@@ -23,7 +22,6 @@ import {
   Smile,
   UserRound,
   Users,
-  Video,
   VideoOff,
   X,
   AudioLines,
@@ -34,6 +32,7 @@ import {
   ChevronDown,
   Volume2,
 } from "lucide-react";
+import type { Profile } from "@domain/thread";
 import type { MeetingRoom } from "@domain/meeting";
 import { reactions, type ConferenceCall, type Track } from "../../../jitsi/conference";
 import { useConversationServices } from "@view/backend";
@@ -44,7 +43,7 @@ import { Button } from "@view/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { cn } from "@view/lib/tw";
 import { MeetingDevices } from "./MeetingSetup";
-import { useDeviceSelection } from "./meeting-media";
+import { inputControls, useDeviceSelection } from "./meeting-media";
 import { AppActor } from "@view/app-machine";
 import { QuickLook } from "../messages/QuickLook";
 import { Avatar } from "../messages/Avatar";
@@ -59,7 +58,7 @@ import {
   MeetingChat,
   Elapsed,
 } from "./MeetingPanels";
-import { useCall } from "./meeting-call";
+import { remoteParticipant, useCall } from "./meeting-call";
 import { usePipSource } from "./MeetingPip";
 import type { MeetingSession, MeetingEvent } from "./meeting-session";
 
@@ -73,7 +72,7 @@ function Media({
 }: {
   videos?: Map<string | null, HTMLVideoElement>;
   participant?: string | null;
-  resize?: (el: HTMLVideoElement) => void;
+  resize?: (track: Track, el: HTMLVideoElement) => void;
   track: Track;
   volume?: number;
   output?: string;
@@ -102,7 +101,7 @@ function Media({
   }, [volume, output, video]);
   return (
     <video
-      onResize={(e) => resize?.(e.currentTarget)}
+      onResize={(e) => resize?.(track, e.currentTarget)}
       autoPlay
       playsInline
       muted={video}
@@ -246,35 +245,25 @@ function CallControls({
   activity: MeetingSession["activity"];
   devices: ReturnType<typeof useDeviceSelection>;
 }) {
-  const { audioMuted, videoMuted, audioDisabled, videoDisabled, volume } = useSyncExternalStore(
-    activity.subscribe,
-    activity.snapshot,
-  );
+  const state = useSyncExternalStore(activity.subscribe, activity.snapshot);
+  const { audioMuted, videoMuted, audioDisabled, videoDisabled, volume } = state;
   const { selected, select } = devices;
   return (
     <>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        className={audioMuted ? mutedButton : callButton}
-        disabled={audioDisabled}
-        title={audioMuted ? "Unmute microphone" : "Mute microphone"}
-        aria-label={audioMuted ? "Unmute microphone" : "Mute microphone"}
-        onClick={() => activity.toggleMedia("audio")}
-      >
-        {audioMuted ? <MicOff /> : <Mic />}
-      </Button>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        className={videoMuted ? mutedButton : callButton}
-        disabled={videoDisabled}
-        title={videoMuted ? "Turn on camera" : "Turn off camera"}
-        aria-label={videoMuted ? "Turn on camera" : "Turn off camera"}
-        onClick={() => activity.toggleMedia("video")}
-      >
-        {videoMuted ? <VideoOff /> : <Video />}
-      </Button>
+      {inputControls(state).map(({ device, label, muted, disabled, Icon }) => (
+        <Button
+          key={device}
+          size="icon-sm"
+          variant="ghost"
+          className={muted ? mutedButton : callButton}
+          disabled={disabled}
+          title={label}
+          aria-label={label}
+          onClick={() => activity.toggleMedia(device)}
+        >
+          <Icon />
+        </Button>
+      ))}
       <Popover>
         <PopoverTrigger asChild>
           <Button
@@ -359,33 +348,47 @@ function CallControls({
   );
 }
 
-function meetingLayout(
-  call: ConferenceCall,
-  participants: MeetingSession["participants"],
+function meetingPeople(call: ConferenceCall, session: MeetingSession, me: Profile | null) {
+  const local = {
+    id: null,
+    name: "You",
+    username: me?.username,
+    avatar: me?.avatar,
+    display: me?.name || "You",
+    stats: session.connectionStats,
+  };
+  const guests = Array.from(session.participants, ([id, name]) => ({
+    ...remoteParticipant(call, id, name),
+    display: name,
+    stats: call.remoteStats.get(id),
+  }));
+  return [local, ...guests].map((person) => {
+    const tracks = call.tracks(person.id);
+    const audio = tracks.filter((t) => !t.isVideoTrack());
+    return Object.assign(person, {
+      tracks,
+      audio,
+      raised: call.hand(person.id),
+      camera: tracks.find(
+        (t) => t.isVideoTrack() && t.getVideoType() !== "desktop" && !t.isMuted(),
+      ),
+      muted: !audio.some((t) => !t.isMuted()),
+      screen: tracks.find((t) => t.getVideoType() === "desktop" && !t.isMuted()),
+    });
+  });
+}
+
+type Person = ReturnType<typeof meetingPeople>[number];
+
+function stageLayout(
+  people: Person[],
   active: string | null | undefined,
   pin: string | null | undefined,
   speaker: boolean,
   focus: boolean,
 ) {
-  const people = [
-    { id: null, name: "You" },
-    ...Array.from(participants, ([id, name]) => ({ id, name })),
-  ].map((p) => {
-    const tracks = call.tracks(p.id);
-    return {
-      id: p.id,
-      name: p.name,
-      tracks,
-      raised: call.hand(p.id),
-      camera: tracks.find(
-        (t) => t.isVideoTrack() && t.getVideoType() !== "desktop" && !t.isMuted(),
-      ),
-      muted: !tracks.some((t) => !t.isVideoTrack() && !t.isMuted()),
-      screen: tracks.find((t) => t.getVideoType() === "desktop" && !t.isMuted()),
-    };
-  });
   const shared = people.find((person) => person.screen);
-  const priority = (p: (typeof people)[number]) =>
+  const priority = (p: Person) =>
     p.id === active ? 0 : p.raised ? 1 : !p.muted ? 2 : p.camera ? 3 : 4;
   const ordered = focus ? people.toSorted((a, b) => priority(a) - priority(b)) : people;
   const focused =
@@ -395,7 +398,7 @@ function meetingLayout(
       : undefined);
   const stage = shared ?? (focus || people.length > 1 ? focused : undefined);
   const grid = shared ? ordered : ordered.filter((p) => p !== stage);
-  return { people, stage, grid, shared, alone: people.length === 1 && !shared };
+  return { stage, grid, shared, alone: people.length === 1 && !shared };
 }
 
 function MeetingAvatar({ name, src }: { name: string; src?: string }) {
@@ -431,26 +434,37 @@ function MeetingAvatar({ name, src }: { name: string; src?: string }) {
   );
 }
 
+function useParticipantAudio() {
+  const [gains, setGains] = useState<Record<string, number>>({});
+  const [silenced, setSilenced] = useState<Record<string, boolean>>({});
+  return {
+    silenced,
+    gain: (id: string) => (silenced[id] ? 0 : (gains[id] ?? 1)),
+    toggle(id: string) {
+      setSilenced((current) => ({ ...current, [id]: !current[id] }));
+    },
+    setVolume(id: string, value: number) {
+      setSilenced((current) => ({ ...current, [id]: value === 0 }));
+      if (value) setGains((current) => ({ ...current, [id]: value / 100 }));
+    },
+  };
+}
+
 function ParticipantList({
   call,
   people,
   href,
   search,
   setSearch,
-  silenced,
-  gains,
-  onVolume,
+  audio,
 }: {
   call: ConferenceCall;
-  people: ReturnType<typeof meetingLayout>["people"];
+  people: Person[];
   href: string;
   search: string;
   setSearch: (value: string) => void;
-  silenced: Record<string, boolean>;
-  gains: Record<string, number>;
-  onVolume: (id: string, value: number) => void;
+  audio: ReturnType<typeof useParticipantAudio>;
 }) {
-  const me = AppActor.useSelector((s) => s.context.me);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-2 pb-2">
       <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
@@ -478,19 +492,15 @@ function ParticipantList({
           .filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
           .map((p) => (
             <div key={p.id ?? "me"} className="flex items-center gap-2 rounded-md p-2 text-sm">
-              <ParticipantAvatar
-                name={p.name}
-                handle={p.id === null ? me?.username : call.usernames.get(p.id)}
-                src={p.id === null ? me?.avatar : call.avatars.get(p.id)}
-              />
+              <ParticipantAvatar name={p.name} handle={p.username} src={p.avatar} />
               <span title={p.name} className="flex-1 truncate">
                 {p.name}
               </span>
               {p.id && (
                 <ParticipantVolume
                   name={p.name}
-                  value={silenced[p.id] ? 0 : Math.round((gains[p.id] ?? 1) * 100)}
-                  onChange={(value) => onVolume(p.id!, value)}
+                  value={Math.round(audio.gain(p.id) * 100)}
+                  onChange={(value) => audio.setVolume(p.id!, value)}
                 />
               )}
               {!p.camera && <VideoOff className="size-4" />}
@@ -615,6 +625,119 @@ function ParticipantAvatar({ name, handle, src }: { name: string; handle?: strin
     avatar
   );
 }
+
+function ParticipantTile({
+  person,
+  screen,
+  active,
+  pinned,
+  onPin,
+  audio,
+  children,
+}: {
+  person: Person;
+  screen: boolean;
+  active: boolean;
+  pinned?: boolean;
+  onPin: () => void;
+  audio: ReturnType<typeof useParticipantAudio>;
+  children: ReactNode;
+}) {
+  const { id, name, raised, muted } = person;
+  return (
+    <div className="relative size-full">
+      <button
+        type="button"
+        aria-pressed={pinned}
+        title={screen ? "Shared screen" : name}
+        onClick={onPin}
+        className={cn(
+          "relative grid size-full place-items-center overflow-hidden rounded-2xl",
+          active &&
+            !screen &&
+            "after:absolute after:inset-0 after:rounded-[inherit] after:inset-ring-2 after:inset-ring-blue-400",
+          (screen || person.camera) && "bg-black",
+        )}
+      >
+        {children}
+        <span className="absolute bottom-2 left-2 flex max-w-[calc(100%-3.5rem)] items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs text-white">
+          {pinned && <Pin className="size-3.5" />}
+          {raised && <Hand className="size-3.5 text-amber-300" />}
+          {muted && !screen && <MicOff className="size-3.5" />}
+          <span className="truncate">
+            {name}
+            {screen ? " · Screen" : ""}
+          </span>
+        </span>
+      </button>
+      {!screen && (
+        <>
+          <MeetingConnectionInfo participant={name} stats={person.stats} />
+          {id && (
+            <ParticipantMute
+              name={name}
+              muted={!!audio.silenced[id]}
+              toggle={() => audio.toggle(id)}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function WaitingRoom({
+  call,
+  person,
+  href,
+  setError,
+}: {
+  call: ConferenceCall;
+  person: Person;
+  href: string;
+  setError: (error: string) => void;
+}) {
+  const main = call.rooms.find((candidate) => candidate.main);
+  return (
+    <div
+      data-waiting
+      className="relative flex flex-1 flex-col items-center justify-center gap-4 pb-8 text-white [container-type:size] @max-[460px]:pb-16
+              bg-[radial-gradient(ellipse_at_83%_14%,#6086a94d,transparent_58%),radial-gradient(ellipse_at_5%_80%,#3a547766,transparent_62%),radial-gradient(ellipse_at_50%_40%,#47668a_0%,#243b58_55%,#111e31_100%)]"
+    >
+      <span className="absolute top-3 left-3 flex items-center gap-1.5 rounded-lg bg-black/25 px-2.5 py-1.5 text-xs font-medium">
+        {person.raised && <Hand className="size-3.5 text-amber-300" />}
+        {person.muted && <MicOff className="size-3.5" />}
+        You
+      </span>
+      <Avatar
+        name={person.display}
+        src={person.avatar}
+        accent
+        className="aspect-square h-auto w-[clamp(44px,20cqmin,106px)] text-[clamp(16px,7cqmin,36px)] shadow-[0_8px_28px_-6px_#07162750,0_0_0_1px_#ffffff16] [&_span]:bg-white/10 [&_span]:text-white"
+      />
+      <p className="max-w-[90%] truncate text-center text-[17px] font-semibold tracking-tight">
+        {main ? "You’re alone in " + call.currentRoom.name : "Invite someone to join you"}
+      </p>
+      {main ? (
+        <Button
+          className="bg-white text-slate-900 hover:bg-white/90"
+          onClick={() =>
+            void call.switchRoom(main.jid).catch(() => setError("Couldn’t switch rooms."))
+          }
+        >
+          Return to Main
+        </Button>
+      ) : (
+        <div className="flex items-center rounded-[10px] bg-[#f7f8fb] text-[#192332] shadow-[0_1px_2px_#07162724,0_4px_16px_#07162712] [&>button]:bg-transparent [&>button]:text-[13px] [&>button]:text-inherit [&>button:hover]:bg-[#19233212]">
+          <MeetingLink href={href} />
+          <span className="h-4 border-l border-[#19233230]" />
+          <Invitations href={href} onStage />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MeetingStage({
   onLeave,
   requests,
@@ -638,15 +761,14 @@ export function MeetingStage({
 }) {
   const state = useCall(session, room, !!sidebar, onEvent);
   const { call, error, setError, panel, setPanel, reaction, messages, send } = state;
-  const { activity, participants, options } = session;
+  const { activity, options } = session;
   const { volume, dominantSpeaker, lastSpeaker, unread } = useSyncExternalStore(
     activity.subscribe,
     activity.snapshot,
   );
   const devices = useDeviceSelection(options.devices);
   const [ratios, setRatios] = useState(() => new Map<Track, number>());
-  const [gains, setGains] = useState<Record<string, number>>({});
-  const [silenced, setSilenced] = useState<Record<string, boolean>>({});
+  const audio = useParticipantAudio();
   const [speaker, setSpeaker] = useState(false);
   const [pin, setPin] = useState<string | null>();
   const [search, setSearch] = useState("");
@@ -674,16 +796,10 @@ export function MeetingStage({
     );
   const focus = panel === "focus";
   const active = dominantSpeaker === undefined ? lastSpeaker : dominantSpeaker;
-  const { people, stage, grid, shared, alone } = meetingLayout(
-    call,
-    participants,
-    active,
-    pin,
-    speaker,
-    focus,
-  );
-  const waiting = alone && !people[0]?.camera && !focus;
-  const main = call.rooms.find((candidate) => candidate.main);
+  const people = meetingPeople(call, session, me);
+  const { stage, grid, shared, alone } = stageLayout(people, active, pin, speaker, focus);
+  const local = people[0]!;
+  const waiting = alone && !local.camera && !focus;
   const selectPanel = (next: typeof panel) => {
     if (focus) setPin(undefined);
     setPanel(focus && next === "focus" ? "chat" : next);
@@ -700,79 +816,49 @@ export function MeetingStage({
       setBusy(false);
     }
   };
-  const tile = (person: (typeof people)[number], screen?: Track) => {
-    const { id, name, camera, raised, muted } = person;
+  const resize = (video: Track, el: HTMLVideoElement) => {
+    if (!el.videoWidth || !el.videoHeight) return;
+    const ratio = el.videoWidth / el.videoHeight;
+    setRatios((current) => {
+      if (current.get(video) === ratio) return current;
+      const next = new Map<Track, number>();
+      for (const peer of people)
+        for (const track of peer.tracks)
+          if (current.has(track)) next.set(track, current.get(track)!);
+      return next.set(video, ratio);
+    });
+  };
+  const tile = (person: Person, screen?: Track) => {
+    const { id, camera, display, avatar } = person;
     const video = screen ?? camera;
-    const display = id === null ? me?.name || name : name;
-    const avatar = id === null ? me?.avatar : call.avatars.get(id);
+    const pinned = shared ? undefined : pin === id;
     return {
       key: screen ? "screen" : (id ?? "local"),
       ratio: video && ratios.get(video),
       content: (
-        <div className="relative size-full">
-          <button
-            type="button"
-            aria-pressed={shared ? undefined : pin === id}
-            title={screen ? "Shared screen" : name}
-            onClick={() => {
-              if (!shared) {
-                setPin(pin === id ? undefined : id);
-                if (!focus) setSpeaker(false);
-              }
-            }}
-            className={cn(
-              "relative grid size-full place-items-center overflow-hidden rounded-2xl",
-              active === id &&
-                !screen &&
-                "after:absolute after:inset-0 after:rounded-[inherit] after:inset-ring-2 after:inset-ring-blue-400",
-              video && "bg-black",
-            )}
-          >
-            {video ? (
-              <Media
-                track={video}
-                videos={screen ? screens : cameras}
-                participant={id}
-                resize={(el) => {
-                  if (!el.videoWidth || !el.videoHeight) return;
-                  const ratio = el.videoWidth / el.videoHeight;
-                  setRatios((current) => {
-                    if (current.get(video) === ratio) return current;
-                    const next = new Map<Track, number>();
-                    for (const peer of people)
-                      for (const track of peer.tracks)
-                        if (current.has(track)) next.set(track, current.get(track)!);
-                    return next.set(video, ratio);
-                  });
-                }}
-              />
-            ) : (
-              <MeetingAvatar key={avatar} name={display} src={avatar} />
-            )}
-            <span className="absolute bottom-2 left-2 flex max-w-[calc(100%-3.5rem)] items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs text-white">
-              {!shared && pin === id && <Pin className="size-3.5" />}
-              {raised && <Hand className="size-3.5 text-amber-300" />}
-              {muted && !screen && <MicOff className="size-3.5" />}
-              <span className="truncate">
-                {name}
-                {screen ? " · Screen" : ""}
-              </span>
-            </span>
-          </button>
-          {!screen && (
-            <MeetingConnectionInfo
-              participant={name}
-              stats={id === null ? session.connectionStats : call.remoteStats.get(id)}
+        <ParticipantTile
+          person={person}
+          screen={!!screen}
+          active={active === id}
+          pinned={pinned}
+          onPin={() => {
+            if (pinned === undefined) return;
+            setPin(pinned ? undefined : id);
+            if (!focus) setSpeaker(false);
+          }}
+          audio={audio}
+        >
+          {video ? (
+            <Media
+              track={video}
+              videos={screen ? screens : cameras}
+              participant={id}
+              resize={resize}
             />
+          ) : (
+            <MeetingAvatar key={avatar} name={display} src={avatar} />
           )}
-          {id && !screen && (
-            <ParticipantMute
-              name={name}
-              muted={!!silenced[id]}
-              toggle={() => setSilenced((current) => ({ ...current, [id]: !current[id] }))}
-            />
-          )}
-        </div>
+        </ParticipantTile>
       ),
     };
   };
@@ -832,58 +918,21 @@ export function MeetingStage({
           </DialogContent>
         </Dialog>
       )}
-      {people.flatMap(({ id, tracks }) =>
+      {people.flatMap(({ id, audio: tracks }) =>
         id
-          ? tracks
-              .filter((t) => !t.isVideoTrack())
-              .map((track) => (
-                <Media
-                  key={id + track.getId()}
-                  track={track}
-                  volume={silenced[id] ? 0 : (volume / 100) * (gains[id] ?? 1)}
-                  output={devices.selected.audioOutput}
-                />
-              ))
+          ? tracks.map((track) => (
+              <Media
+                key={id + track.getId()}
+                track={track}
+                volume={(volume / 100) * audio.gain(id)}
+                output={devices.selected.audioOutput}
+              />
+            ))
           : [],
       )}
       <div className="relative flex min-h-0 flex-1">
         {waiting ? (
-          <div
-            data-waiting
-            className="relative flex flex-1 flex-col items-center justify-center gap-4 pb-8 text-white [container-type:size] @max-[460px]:pb-16
-              bg-[radial-gradient(ellipse_at_83%_14%,#6086a94d,transparent_58%),radial-gradient(ellipse_at_5%_80%,#3a547766,transparent_62%),radial-gradient(ellipse_at_50%_40%,#47668a_0%,#243b58_55%,#111e31_100%)]"
-          >
-            <span className="absolute top-3 left-3 flex items-center gap-1.5 rounded-lg bg-black/25 px-2.5 py-1.5 text-xs font-medium">
-              {call.hand(null) && <Hand className="size-3.5 text-amber-300" />}
-              {people[0]?.muted && <MicOff className="size-3.5" />}
-              You
-            </span>
-            <Avatar
-              name={me?.name || "You"}
-              src={me?.avatar}
-              accent
-              className="aspect-square h-auto w-[clamp(44px,20cqmin,106px)] text-[clamp(16px,7cqmin,36px)] shadow-[0_8px_28px_-6px_#07162750,0_0_0_1px_#ffffff16] [&_span]:bg-white/10 [&_span]:text-white"
-            />
-            <p className="max-w-[90%] truncate text-center text-[17px] font-semibold tracking-tight">
-              {main ? "You’re alone in " + call.currentRoom.name : "Invite someone to join you"}
-            </p>
-            {main ? (
-              <Button
-                className="bg-white text-slate-900 hover:bg-white/90"
-                onClick={() =>
-                  void call.switchRoom(main.jid).catch(() => setError("Couldn’t switch rooms."))
-                }
-              >
-                Return to Main
-              </Button>
-            ) : (
-              <div className="flex items-center rounded-[10px] bg-[#f7f8fb] text-[#192332] shadow-[0_1px_2px_#07162724,0_4px_16px_#07162712] [&>button]:bg-transparent [&>button]:text-[13px] [&>button]:text-inherit [&>button:hover]:bg-[#19233212]">
-                <MeetingLink href={href} />
-                <span className="h-4 border-l border-[#19233230]" />
-                <Invitations href={href} onStage />
-              </div>
-            )}
-          </div>
+          <WaitingRoom call={call} person={local} href={href} setError={setError} />
         ) : (
           <div className="flex min-w-0 flex-1 flex-col gap-2 p-2 pb-21 @max-[460px]:pb-26">
             {stage && <MeetingGallery items={[tile(stage, shared?.screen)]} />}
@@ -958,7 +1007,7 @@ export function MeetingStage({
               </Control>
             </div>
             {!footer && <div className="flex flex-wrap justify-center gap-1 py-1">{actions}</div>}
-            {focus && (
+            {focus ? (
               <aside
                 aria-label="Participant videos"
                 className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
@@ -987,8 +1036,7 @@ export function MeetingStage({
                   );
                 })}
               </aside>
-            )}
-            {!focus && (
+            ) : (
               <aside
                 aria-label={panel === "chat" ? room.chat?.name || "Meeting chat" : "Participants"}
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -1000,12 +1048,7 @@ export function MeetingStage({
                     href={href}
                     search={search}
                     setSearch={setSearch}
-                    silenced={silenced}
-                    gains={gains}
-                    onVolume={(id, value) => {
-                      setSilenced((current) => ({ ...current, [id]: value === 0 }));
-                      if (value) setGains((current) => ({ ...current, [id]: value / 100 }));
-                    }}
+                    audio={audio}
                   />
                 ) : (
                   <MeetingChat

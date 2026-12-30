@@ -724,15 +724,21 @@ Then("only {string} appears in picture-in-picture", async ({ page }, title: stri
   }
 });
 
-Then("I can share and stop sharing from the floating camera preview", async ({ page }) => {
-  await expect(callActions(page).getByRole("button", { name: "Share screen" })).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new Event("fixture-alone")));
+async function openFloatingMeeting(page: Page) {
   const popup = page.waitForEvent("popup");
   await page.evaluate(() => {
     window.open("/#pip");
   });
   const pip = await popup;
+  await pip.waitForLoadState();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+  return pip;
+}
+
+Then("I can share and stop sharing from the floating camera preview", async ({ page }) => {
+  await expect(callActions(page).getByRole("button", { name: "Share screen" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-alone")));
+  const pip = await openFloatingMeeting(page);
   await expect(pip.getByText("You", { exact: true })).toBeVisible();
   await pip.getByRole("button", { name: "Share screen" }).click();
   await expect(meetingPage(page).getByText("You · Screen")).toBeVisible();
@@ -773,12 +779,7 @@ Then("I can share and stop sharing from the floating camera preview", async ({ p
 Then(
   "the floating meeting shows a shared screen, chat and reactions before returning to the speaker",
   async ({ page }) => {
-    const popup = page.waitForEvent("popup");
-    await page.evaluate(() => {
-      window.open("/#pip");
-    });
-    const pip = await popup;
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("horse:pip", { detail: true })));
+    const pip = await openFloatingMeeting(page);
     await expect(pip.locator("canvas")).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("fixture-speaker")));
     await expect(pip.getByText("Bob Smith")).toBeVisible();

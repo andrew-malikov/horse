@@ -1,6 +1,7 @@
 import { Checkbox } from "@view/components/ui/checkbox";
 import { ChevronRight, CircleCheck, CircleAlert, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { Provider } from "@domain/settings";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
@@ -48,15 +49,24 @@ export function Providers({
   const [progress, setProgress] = useState("");
   const busy = !!progress;
   const [error, setError] = useState("");
-  const { name, adapter, login } = providers[provider];
+  const { name, adapter } = providers[provider];
+  const refreshAdapters = useCallback(async () => {
+    const { adapters } = await backend.settings();
+    send({ type: "adapters", adapters });
+    return adapters;
+  }, [backend, send]);
+
+  useEffect(() => {
+    void refreshAdapters().catch(() => setError("Couldn’t check adapters."));
+  }, [refreshAdapters]);
+
   const check = async (install = false) => {
     setProgress(install ? (installed ? "Updating…" : "Installing…") : "Checking…");
     setError("");
     setChecked("");
     try {
       if (install) await backend.installAdapter?.(provider);
-      const { adapters } = await backend.settings();
-      send({ type: "adapters", adapters });
+      const adapters = await refreshAdapters();
       if (enabled && adapters?.[provider] && backend.routingOptions) {
         setProgress("Opening session…");
         await backend.routingOptions("", provider);
@@ -68,12 +78,7 @@ export function Providers({
       setProgress("");
     }
   };
-  useEffect(() => {
-    void backend.settings().then(
-      (s) => send({ type: "adapters", adapters: s.adapters }),
-      () => setError("Couldn’t check adapters."),
-    );
-  }, [backend, send]);
+
   return (
     <div className="text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -121,21 +126,11 @@ export function Providers({
           <div className="space-y-1">
             <h3 className="font-medium">{adapter}</h3>
             <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              {busy ? (
-                progress
-              ) : installed === undefined ? (
-                "Status unknown"
-              ) : installed ? (
-                <>
-                  <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                  {checked === runtime ? "Session connected" : "Installed"}
-                </>
-              ) : (
-                <>
-                  <CircleAlert className="size-3.5 text-amber-600 dark:text-amber-400" />
-                  Not installed
-                </>
-              )}
+              <AdapterStatus
+                progress={progress}
+                installed={installed}
+                connected={checked === runtime}
+              />
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -171,78 +166,111 @@ export function Providers({
             </p>
           )}
         </div>
-        <div className="space-y-2 px-4 py-3">
-          <h3 className="font-medium">Set up {name}</h3>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Install the adapter above, sign in with the {name} CLI, then check the connection.
-            Choose where to use {name} in Settings → Models.
-          </p>
-          {provider === "codex" && (settings.codexHome?.trim() || settings.codexPath?.trim()) ? (
-            <p className="text-xs text-muted-foreground">
-              Sign in from Terminal using the binary and CODEX_HOME configured below.
-            </p>
-          ) : (
-            <>
-              <p className="text-xs text-muted-foreground">Run in Terminal</p>
-              <Command value={login} label="Copy sign-in command" />
-            </>
-          )}
-        </div>
-        <details key={provider} className="group px-4 py-3 text-xs text-muted-foreground">
-          <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-foreground">
-            <ChevronRight className="size-3.5 group-open:rotate-90" />
-            Manual installation
-          </summary>
-          <div className="mt-2 space-y-2">
-            {backend.installAdapter && (
-              <p>Horse uses Bun. To install with npm instead, run this in Terminal.</p>
-            )}
-            <Command
-              value={"npm install -g @agentclientprotocol/" + adapter}
-              label="Copy installation command"
-            />
-          </div>
-        </details>
+        <ProviderSetup provider={provider} canInstall={!!backend.installAdapter} />
       </section>
       {provider === "codex" && (
         <section className="mt-6">
           <h3 className="mb-2 font-medium">Codex runtime</h3>
           <div className="divide-y divide-border/60 rounded-xl border px-4">
-            <Row
-              id="codex-path"
-              title="Binary path"
-              description="Leave blank to use the bundled executable."
-            >
-              <Input
-                id="codex-path"
-                className="h-8 w-full font-mono text-xs md:text-xs @lg:w-60"
-                spellCheck={false}
-                placeholder="Adapter default"
-                value={settings.codexPath ?? ""}
-                onChange={(e) =>
-                  send({ type: "preferences", preferences: { codexPath: e.target.value } })
-                }
-              />
-            </Row>
-            <Row
-              id="codex-home"
-              title="CODEX_HOME"
-              description="Where Codex stores settings and sign-in data."
-            >
-              <Input
-                id="codex-home"
-                className="h-8 w-full font-mono text-xs md:text-xs @lg:w-60"
-                spellCheck={false}
-                placeholder="~/.codex"
-                value={settings.codexHome ?? ""}
-                onChange={(e) =>
-                  send({ type: "preferences", preferences: { codexHome: e.target.value } })
-                }
-              />
-            </Row>
+            {runtimeFields.map(({ id, field, title, description, placeholder }) => (
+              <Row key={id} id={id} title={title} description={description}>
+                <Input
+                  id={id}
+                  className="h-8 w-full font-mono text-xs md:text-xs @lg:w-60"
+                  spellCheck={false}
+                  placeholder={placeholder}
+                  value={settings[field] ?? ""}
+                  onChange={(e) =>
+                    send({ type: "preferences", preferences: { [field]: e.target.value } })
+                  }
+                />
+              </Row>
+            ))}
           </div>
         </section>
       )}
     </div>
+  );
+}
+
+const runtimeFields = [
+  {
+    id: "codex-path",
+    field: "codexPath",
+    title: "Binary path",
+    description: "Leave blank to use the bundled executable.",
+    placeholder: "Adapter default",
+  },
+  {
+    id: "codex-home",
+    field: "codexHome",
+    title: "CODEX_HOME",
+    description: "Where Codex stores settings and sign-in data.",
+    placeholder: "~/.codex",
+  },
+] as const;
+
+function AdapterStatus({
+  progress,
+  installed,
+  connected,
+}: {
+  progress: string;
+  installed?: boolean;
+  connected: boolean;
+}) {
+  if (progress) return progress;
+  if (installed === undefined) return "Status unknown";
+  if (!installed)
+    return (
+      <>
+        <CircleAlert className="size-3.5 text-amber-600 dark:text-amber-400" />
+        Not installed
+      </>
+    );
+  return (
+    <>
+      <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+      {connected ? "Session connected" : "Installed"}
+    </>
+  );
+}
+
+function ProviderSetup({ provider, canInstall }: { provider: Provider; canInstall: boolean }) {
+  const settings = AppActor.useSelector((s) => s.context.settings);
+  const { name, adapter, login } = providers[provider];
+  return (
+    <>
+      <div className="space-y-2 px-4 py-3">
+        <h3 className="font-medium">Set up {name}</h3>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Install the adapter above, sign in with the {name} CLI, then check the connection. Choose
+          where to use {name} in Settings → Models.
+        </p>
+        {provider === "codex" && (settings.codexHome?.trim() || settings.codexPath?.trim()) ? (
+          <p className="text-xs text-muted-foreground">
+            Sign in from Terminal using the binary and CODEX_HOME configured below.
+          </p>
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground">Run in Terminal</p>
+            <Command value={login} label="Copy sign-in command" />
+          </>
+        )}
+      </div>
+      <details key={provider} className="group px-4 py-3 text-xs text-muted-foreground">
+        <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-foreground">
+          <ChevronRight className="size-3.5 group-open:rotate-90" />
+          Manual installation
+        </summary>
+        <div className="mt-2 space-y-2">
+          {canInstall && <p>Horse uses Bun. To install with npm instead, run this in Terminal.</p>}
+          <Command
+            value={"npm install -g @agentclientprotocol/" + adapter}
+            label="Copy installation command"
+          />
+        </div>
+      </details>
+    </>
   );
 }

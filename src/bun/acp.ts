@@ -9,6 +9,7 @@ import type { RoutingOptions } from "@domain/settings";
 import {
   type SessionConfigOption,
   type SessionUpdate,
+  type ToolCallUpdate,
   type AgentApp,
   type ClientContext,
   type ClientConnection,
@@ -61,7 +62,11 @@ function expandHome(path: string) {
 
 type Runtime = Parameters<Classify>[0];
 
-function select(options: SessionConfigOption[], category: "model" | "thought_level") {
+function routingChoice(
+  options: SessionConfigOption[],
+  category: "model" | "thought_level",
+  requested?: string,
+) {
   const option =
     options.find((o) => o.category === category) ??
     options.find((o) =>
@@ -69,13 +74,12 @@ function select(options: SessionConfigOption[], category: "model" | "thought_lev
         ? o.id === "model"
         : ["effort", "reasoning_effort", "reasoningEffort", "thought_level"].includes(o.id),
     );
-  if (option?.type !== "select") return;
-  return {
-    id: option.id,
-    choices: option.options
-      .flatMap((item) => ("options" in item ? item.options : [item]))
-      .map(({ value, name }) => ({ value, name })),
-  };
+  if (option?.type !== "select") return { choices: [] };
+  const choices = option.options
+    .flatMap((item) => ("options" in item ? item.options : [item]))
+    .map(({ value, name }) => ({ value, name }));
+  const id = choices.some(({ value }) => value === requested) ? option.id : undefined;
+  return { id, choices };
 }
 
 async function configureRouting(
@@ -84,22 +88,19 @@ async function configureRouting(
   prompting: boolean,
   set: (id: string, value: string) => Promise<SessionConfigOption[]>,
 ): Promise<RoutingOptions> {
-  const model = select(options, "model");
-  const models = model?.choices ?? [];
+  const { id: modelId, choices: models } = routingChoice(options, "model", aiModel);
   if (aiModel) {
-    if (!model || !models.some((choice) => choice.value === aiModel)) {
+    if (modelId === undefined) {
       if (prompting) throw new Error("Routing model unavailable: " + aiModel);
       return { models, efforts: [] };
     }
     // Changing models can replace both the effort control and its allowed values.
-    options = await set(model.id, aiModel);
+    options = await set(modelId, aiModel);
   }
-  const effort = select(options, "thought_level");
-  const efforts = effort?.choices ?? [];
+  const { id: effortId, choices: efforts } = routingChoice(options, "thought_level", aiEffort);
   if (prompting && aiEffort) {
-    if (!effort || !efforts.some((choice) => choice.value === aiEffort))
-      throw new Error("Routing effort unavailable: " + aiEffort);
-    await set(effort.id, aiEffort);
+    if (effortId === undefined) throw new Error("Routing effort unavailable: " + aiEffort);
+    await set(effortId, aiEffort);
   }
   return { models, efforts };
 }
@@ -137,7 +138,19 @@ type ChatRun = {
   images?: ChatImages;
 };
 
-function chatStep(update: SessionUpdate): AgentStep | undefined {
+function toolStep({ name, title, toolCallId, status }: ToolCallUpdate, app?: string): AgentStep {
+  if (name === "mcp__horse_images__view_attachment" || title?.includes("view_attachment"))
+    title = "View attachment";
+  return {
+    kind: "tool",
+    id: toolCallId,
+    ...(title && { title }),
+    ...(status && { status }),
+    ...(app && { app }),
+  };
+}
+
+function chatStep(update: SessionUpdate, app?: string): AgentStep | undefined {
   switch (update.sessionUpdate) {
     case "agent_message_chunk":
     case "agent_thought_chunk":
@@ -148,19 +161,8 @@ function chatStep(update: SessionUpdate): AgentStep | undefined {
         text: update.content.text,
       };
     case "tool_call":
-    case "tool_call_update": {
-      const title =
-        update.name === "mcp__horse_images__view_attachment" ||
-        update.title?.includes("view_attachment")
-          ? "View attachment"
-          : update.title;
-      return {
-        kind: "tool",
-        id: update.toolCallId,
-        ...(title && { title }),
-        ...(update.status && { status: update.status }),
-      };
-    }
+    case "tool_call_update":
+      return toolStep(update, app);
   }
 }
 
@@ -354,9 +356,7 @@ function openChat(chat: Chat, runtime: Runtime, hooks: ChatHooks, remove: () => 
     })
     .onNotification("session/update", ({ params }) => {
       if (!active || active.signal.aborted || params.sessionId !== sessionId) return;
-      const app = apps.observe(params.update);
-      const step = chatStep(params.update);
-      if (step?.kind === "tool" && app) step.app = app;
+      const step = chatStep(params.update, apps.observe(params.update));
       if (step) active.record(step);
     });
   let adapter: Adapter | undefined;

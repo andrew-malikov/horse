@@ -68,34 +68,34 @@ const HighlightedCode = memo(function HighlightedCode({
   );
 });
 
+function codeFence(node: ExtraProps["node"]) {
+  const code = node?.children[0];
+  if (code?.type !== "element") return {};
+  if (code.children.every((child) => child.type === "text" && !child.value.trim())) return null;
+  const classes = code.properties.className as string[] | undefined;
+  const language = classes?.find((name) => name.startsWith("language-"))?.slice("language-".length);
+  const source = code.children.length === 1 ? code.children[0] : undefined;
+  return { language, source: source?.type === "text" ? source.value : undefined };
+}
+
 /** A fenced code block: its language, a soft-wrap toggle and a copy button. */
 export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps) {
   const theme = useContext(CodeTheme);
   const pre = useRef<HTMLPreElement>(null);
   const [wrap, setWrap] = useState(false);
-  const code = node?.children[0];
-  if (
-    code?.type === "element" &&
-    code.children.every((child) => child.type === "text" && !child.value.trim())
-  )
-    return null;
-  const language =
-    code?.type === "element"
-      ? (code.properties.className as string[] | undefined)
-          ?.find((name) => name.startsWith("language-"))
-          ?.slice("language-".length)
-      : undefined;
-
-  const source =
-    code?.type === "element" && code.children.length === 1 ? code.children[0] : undefined;
+  const fence = codeFence(node);
+  if (!fence) return null;
+  const { language, source } = fence;
+  const copyText = () => pre.current?.textContent ?? "";
+  const toggleWrap = () => setWrap(!wrap);
 
   return (
     <div
       className="bg-muted rounded-md"
       onContextMenu={(event) =>
         showContextMenu(event, [
-          copyItem("Copy code", () => pre.current?.textContent ?? ""),
-          { label: wrap ? "Disable soft wrap" : "Enable soft wrap", run: () => setWrap(!wrap) },
+          copyItem("Copy code", copyText),
+          { label: wrap ? "Disable soft wrap" : "Enable soft wrap", run: toggleWrap },
         ])
       }
     >
@@ -107,11 +107,11 @@ export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps
           aria-label="Soft wrap"
           aria-pressed={wrap}
           className={cn(wrap && "text-foreground")}
-          onClick={() => setWrap(!wrap)}
+          onClick={toggleWrap}
         >
           <WrapText />
         </Button>
-        <CopyButton size="icon-xs" label="Copy code" value={() => pre.current?.textContent ?? ""} />
+        <CopyButton size="icon-xs" label="Copy code" value={copyText} />
       </div>
       <pre
         ref={pre}
@@ -124,8 +124,8 @@ export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps
             : "overflow-x-auto [overflow-wrap:normal]",
         )}
       >
-        {language && source?.type === "text" ? (
-          <HighlightedCode source={source.value} language={language} />
+        {language && source !== undefined ? (
+          <HighlightedCode source={source} language={language} />
         ) : (
           children
         )}

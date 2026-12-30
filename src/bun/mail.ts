@@ -61,14 +61,47 @@ const body = z.object({
     .length(1),
 });
 
+type Operation = "FindItem" | "GetItem" | "GetAttachment" | "UpdateItem";
+
+async function readResponse(operation: Operation, response: Response) {
+  if (response.status === 401 || response.status === 403)
+    throw new Error("Exchange rejected the sign-in. Check your email, code and password.");
+  if (!response.ok) throw new Error(`Exchange returned HTTP ${response.status}.`);
+  const message = parser.parse(await response.text()).Envelope?.Body?.[operation + "Response"]
+    ?.ResponseMessages?.[operation + "ResponseMessage"];
+  if (operation === "GetAttachment" && Array.isArray(message)) return message;
+  if (message?.ResponseCode !== "NoError")
+    throw new Error("Exchange could not load this mail. Try refreshing the inbox.");
+  return message;
+}
+
+const inlineImageType = /^image\/(png|jpeg|gif|webp)$/i;
+
+function inlineAttachments(files: z.infer<typeof file>[], html: string) {
+  const requested = new Map<string, string>();
+  let remaining = 5 * 1024 * 1024;
+  for (const entry of files) {
+    const cid = entry.ContentId?.replace(/^<|>$/g, "");
+    if (
+      !cid ||
+      !html.includes("cid:" + cid) ||
+      !entry.Size ||
+      entry.Size > remaining ||
+      !inlineImageType.test(entry.ContentType ?? "")
+    )
+      continue;
+    requested.set(entry.AttachmentId["@_Id"], cid);
+    remaining -= entry.Size;
+    if (requested.size === 12) break;
+  }
+  return requested;
+}
+
 export function exchange(
   login: MailLogin,
   request: (url: string, options: RequestInit) => Promise<Response> = fetch,
 ) {
-  async function call(
-    operation: "FindItem" | "GetItem" | "GetAttachment" | "UpdateItem",
-    content: string,
-  ) {
+  async function call(operation: Operation, content: string) {
     const signal = AbortSignal.timeout(20000);
     const send = () =>
       request("https://mailsec.o3t.ru/EWS/Exchange.asmx", {
@@ -92,33 +125,10 @@ export function exchange(
       await Bun.sleep(500);
       response = await send();
     }
-    if (response.status === 401 || response.status === 403)
-      throw new Error("Exchange rejected the sign-in. Check your email, code and password.");
-    if (!response.ok) throw new Error(`Exchange returned HTTP ${response.status}.`);
-    const message = parser.parse(await response.text()).Envelope?.Body?.[operation + "Response"]
-      ?.ResponseMessages?.[operation + "ResponseMessage"];
-    if (operation === "GetAttachment" && Array.isArray(message)) return message;
-    if (message?.ResponseCode !== "NoError")
-      throw new Error("Exchange could not load this mail. Try refreshing the inbox.");
-    return message;
+    return readResponse(operation, response);
   }
   async function inlineImages(files: z.infer<typeof file>[], html: string) {
-    const requested = new Map<string, string>();
-    let remaining = 5 * 1024 * 1024;
-    for (const entry of files) {
-      const cid = entry.ContentId?.replace(/^<|>$/g, "");
-      if (
-        !cid ||
-        !html.includes("cid:" + cid) ||
-        !entry.Size ||
-        entry.Size > remaining ||
-        !/^image\/(png|jpeg|gif|webp)$/i.test(entry.ContentType ?? "")
-      )
-        continue;
-      requested.set(entry.AttachmentId["@_Id"], cid);
-      remaining -= entry.Size;
-      if (requested.size === 12) break;
-    }
+    const requested = inlineAttachments(files, html);
     if (!requested.size) return;
     const ids = [...requested.keys()]
       .map((id) => `<t:AttachmentId Id="${Bun.escapeHTML(id)}"/>`)
@@ -131,7 +141,7 @@ export function exchange(
     for (const response of [result].flat()) {
       for (const entry of z.array(file).parse(response.Attachments?.FileAttachment ?? [])) {
         const cid = requested.get(entry.AttachmentId["@_Id"]);
-        if (cid && entry.Content && /^image\/(png|jpeg|gif|webp)$/i.test(entry.ContentType ?? ""))
+        if (cid && entry.Content && inlineImageType.test(entry.ContentType ?? ""))
           images[cid] = `data:${entry.ContentType};base64,${entry.Content}`;
       }
     }

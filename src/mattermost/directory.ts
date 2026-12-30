@@ -88,6 +88,47 @@ export function directory(
     return data.groups?.find((group) => group.name.toLowerCase() === name.toLowerCase());
   }
 
+  async function findGroup(name: string): Promise<DirectoryGroup | undefined> {
+    if (chatZone) {
+      const group = await directoryGroup(name).catch(() => undefined);
+      if (group) return group;
+    }
+    const groups = await client.searchGroups({
+      q: name,
+      filter_allow_reference: true,
+      include_member_count: true,
+    });
+    return groups.find((candidate) => candidate.name.toLowerCase() === name);
+  }
+
+  async function groupProfile(group: DirectoryGroup): Promise<MentionTarget> {
+    const { managed_by } = group;
+    const props = group.props ?? {};
+    const main = props.team_group;
+    const [team, members] = await Promise.all([
+      main ? directoryGroup(main).catch(() => undefined) : undefined,
+      client.getProfilesInGroup(group.id, 0, 100).catch((error) => {
+        log.error("mattermost", "group members", { error });
+        return undefined;
+      }),
+    ]);
+    const link = props.link ? URL.parse(props.link) : null;
+    return {
+      handle: group.name,
+      name: group.display_name || group.name,
+      description: group.description,
+      mainGroup: main ? { handle: main, name: team?.display_name } : undefined,
+      managedBy:
+        props.managed_by_display_name ||
+        (managed_by && managed_by.charAt(0).toUpperCase() + managed_by.slice(1)),
+      managementUrl: link?.protocol === "https:" ? link.href : undefined,
+      owners: props.team_owners,
+      hierarchy: props.hierarchy,
+      memberCount: group.member_count ?? members?.length ?? 0,
+      members: members && (await Promise.all(members.map(toMentionUser))),
+    };
+  }
+
   return async (handle: string): Promise<MentionTarget> => {
     const name = handle.toLowerCase();
     const user = await client.getUserByUsername(name).catch((error: unknown) => {
@@ -102,40 +143,8 @@ export function directory(
       return { ...(await toProfile(user, status, false)), onVacation: vacation };
     }
 
-    let group = chatZone ? await directoryGroup(name).catch(() => undefined) : undefined;
-    if (!group) {
-      const groups = await client.searchGroups({
-        q: name,
-        filter_allow_reference: true,
-        include_member_count: true,
-      });
-      group = groups.find((candidate) => candidate.name.toLowerCase() === name);
-    }
+    const group = await findGroup(name);
     if (!group) throw new Error(`Mention not found: @${handle}`);
-
-    const { props, managed_by } = group;
-    const main = props?.team_group;
-    const [team, members] = await Promise.all([
-      main ? directoryGroup(main).catch(() => undefined) : undefined,
-      client.getProfilesInGroup(group.id, 0, 100).catch((error) => {
-        log.error("mattermost", "group members", { error });
-        return undefined;
-      }),
-    ]);
-    const link = props?.link && URL.parse(props.link);
-    return {
-      handle: group.name,
-      name: group.display_name || group.name,
-      description: group.description,
-      mainGroup: main ? { handle: main, name: team?.display_name } : undefined,
-      managedBy:
-        props?.managed_by_display_name ||
-        (managed_by && managed_by.charAt(0).toUpperCase() + managed_by.slice(1)),
-      managementUrl: link && link.protocol === "https:" ? link.href : undefined,
-      owners: props?.team_owners,
-      hierarchy: props?.hierarchy,
-      memberCount: group.member_count ?? members?.length ?? 0,
-      members: members && (await Promise.all(members.map(toMentionUser))),
-    };
+    return groupProfile(group);
   };
 }

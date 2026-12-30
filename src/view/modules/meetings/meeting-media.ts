@@ -1,8 +1,33 @@
+import { Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { inputError } from "../../../jitsi/input-error";
 import { preference, remember } from "@view/preferences";
 import type { MeetingOptions } from "./meeting-session";
+
+export function inputControls(state: {
+  audioMuted: boolean;
+  audioDisabled: boolean;
+  videoMuted: boolean;
+  videoDisabled: boolean;
+}) {
+  return [
+    {
+      device: "audio" as const,
+      label: state.audioMuted ? "Unmute microphone" : "Mute microphone",
+      Icon: state.audioMuted ? MicOff : Mic,
+      muted: state.audioMuted,
+      disabled: state.audioDisabled,
+    },
+    {
+      device: "video" as const,
+      label: state.videoMuted ? "Turn on camera" : "Turn off camera",
+      Icon: state.videoMuted ? VideoOff : Video,
+      muted: state.videoMuted,
+      disabled: state.videoDisabled,
+    },
+  ];
+}
 
 type Devices = MeetingOptions["devices"];
 

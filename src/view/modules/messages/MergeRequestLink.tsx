@@ -33,7 +33,7 @@ function Preview({ href, label, mr }: LinkProps & { mr: MergeRequest }) {
   const { root, info, loading, failed, approval, refresh, approve } = usePreview(href);
   const copyButton = useCopyButton(href);
   const title = info?.title ?? href;
-  const signs = info?.lines && changeSigns(info.lines);
+  const pending = approval === "pending";
 
   return (
     <Popover>
@@ -43,19 +43,7 @@ function Preview({ href, label, mr }: LinkProps & { mr: MergeRequest }) {
         title={title}
         className="inline-flex h-[1lh] max-w-full items-center gap-1 rounded-md border bg-card px-1.5 align-top text-card-foreground hover:bg-accent data-[state=open]:bg-accent"
       >
-        <StateIcon state={info?.state} />
-        <span className="max-w-[36ch] truncate font-medium">{label || info?.title || mr.repo}</span>
-        {signs && (
-          <span
-            className="shrink-0 font-mono text-xs font-bold"
-            aria-label={`${info.lines?.added} additions, ${info.lines?.removed} deletions`}
-          >
-            <span className="text-green-700 dark:text-green-400">{signs.plus}</span>
-            <span className="text-red-700 dark:text-red-400">{signs.minus}</span>
-          </span>
-        )}
-        <Pipeline status={info?.pipeline} />
-        {failed && <TriangleAlert aria-label="Preview unavailable" className="size-3 shrink-0" />}
+        <PreviewLabel info={info} label={label} repo={mr.repo} failed={failed} />
       </PopoverTrigger>
       <PopoverContent
         aria-label="GitLab merge request"
@@ -75,7 +63,7 @@ function Preview({ href, label, mr }: LinkProps & { mr: MergeRequest }) {
             type="button"
             aria-label={loading ? "Loading MR preview" : "Refresh MR preview"}
             title="Refresh MR preview"
-            disabled={loading || approval === "pending"}
+            disabled={loading || pending}
             onClick={refresh}
           >
             <RefreshCw className={loading ? "motion-safe:animate-spin" : undefined} />
@@ -98,7 +86,7 @@ function Preview({ href, label, mr }: LinkProps & { mr: MergeRequest }) {
               info={info}
               mr={mr}
               disabled={loading || failed}
-              pending={approval === "pending"}
+              pending={pending}
               approve={approve}
             />
           </>
@@ -111,6 +99,38 @@ function Preview({ href, label, mr }: LinkProps & { mr: MergeRequest }) {
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function PreviewLabel({
+  info,
+  label,
+  repo,
+  failed,
+}: {
+  info?: MRPreview;
+  label: ReactNode;
+  repo: string;
+  failed: boolean;
+}) {
+  const lines = info?.lines;
+  const signs = lines && changeSigns(lines);
+  return (
+    <>
+      <StateIcon state={info?.state} />
+      <span className="max-w-[36ch] truncate font-medium">{label || info?.title || repo}</span>
+      {signs && (
+        <span
+          className="shrink-0 font-mono text-xs font-bold"
+          aria-label={`${lines.added} additions, ${lines.removed} deletions`}
+        >
+          <span className={green}>{signs.plus}</span>
+          <span className={red}>{signs.minus}</span>
+        </span>
+      )}
+      <Pipeline status={info?.pipeline} />
+      {failed && <TriangleAlert aria-label="Preview unavailable" className="size-3 shrink-0" />}
+    </>
   );
 }
 
@@ -286,6 +306,8 @@ function Changes({
 }) {
   const { approvalSha: sha, approvedByMe: approved } = info;
   if (!info.files && !info.lines && !sha) return null;
+  const label = approved ? "Rethink" : "Blindprove";
+  const progress = approved ? "Unapproving…" : "Approving…";
   return (
     <div className="flex flex-wrap items-center gap-2 border-t pt-2.5 text-xs tabular-nums">
       {info.files && (
@@ -300,8 +322,8 @@ function Changes({
       )}
       {info.lines && (
         <>
-          <span className="text-green-700 dark:text-green-400">+{info.lines.added}</span>
-          <span className="text-red-700 dark:text-red-400">−{info.lines.removed}</span>
+          <span className={green}>+{info.lines.added}</span>
+          <span className={red}>−{info.lines.removed}</span>
         </>
       )}
       {sha && (
@@ -312,13 +334,7 @@ function Changes({
           disabled={disabled || pending}
           onClick={() => void approve(sha)}
         >
-          {pending
-            ? approved
-              ? "Unapproving…"
-              : "Approving…"
-            : approved
-              ? "Rethink"
-              : "Blindprove"}
+          {pending ? progress : label}
         </Button>
       )}
     </div>

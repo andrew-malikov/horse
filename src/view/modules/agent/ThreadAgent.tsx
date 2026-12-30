@@ -25,6 +25,7 @@ import { cn } from "@view/lib/tw";
 import { Avatar } from "../messages/Avatar";
 import { $appendDraft } from "../composer/PreparedDraft";
 import { splitReply } from "@domain/agent";
+import type { Ask } from "@domain/thread";
 import { hasProvider } from "@domain/settings";
 import { defaults, useChats, ProviderSettings } from "./chats";
 import { AgentActivity } from "./AgentActivity";
@@ -62,6 +63,12 @@ export function ThreadAgentButton({
   );
 }
 
+const layouts = {
+  expanded: "absolute inset-0 z-20",
+  side: "col-start-2 row-start-1 row-span-2 border-l",
+  dock: "@container-size mt-auto h-[min(68%,34rem)] max-h-[min(80%,100%-8rem)] min-h-[min(60%,14rem)] shrink-0 border-t",
+};
+
 type Props = {
   threadId: string;
   paired: boolean;
@@ -80,26 +87,22 @@ export function ThreadAgent({
   editor,
   onSource,
 }: Props) {
-  const { current, turns, tabs, asks, patch, select, add, ask, settings } = useChats(threadId);
+  const chats = useChats(threadId);
+  const { current, turns, patch, ask, settings } = chats;
   const { stopAgent } = useConversationServices();
   const configure = useContext(ProviderSettings);
   const me = AppActor.useSelector((s) => s.context.me);
   const pending = isPending(turns);
   const installed = hasProvider(settings, current.config.provider);
   const [warning, warn] = useState("");
-  const docked = !paired && !expanded;
+  const layout = expanded ? "expanded" : paired ? "side" : "dock";
+  const docked = layout === "dock";
   const panel = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(() => Number(preference(heightKey)) || undefined);
   const input = useRef<HTMLTextAreaElement>(null);
   const history = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const last = turns.at(-1);
-  const partial = pending && last?.work ? splitReply(last.work.steps).answer : "";
-  const label = (id: string) =>
-    asks[id]?.[0]?.title ||
-    asks[id]?.[0]?.question ||
-    tabs.find((t) => t.id === id)?.draft.trim() ||
-    "New chat";
   useLayoutEffect(() => {
     input.current?.focus({ preventScroll: true });
     const tab = history.current?.parentElement?.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -129,25 +132,23 @@ export function ThreadAgent({
     target.update(() => $appendDraft(text), { discrete: true });
     requestAnimationFrame(() => target.focus());
   }
-  function submit(text?: string) {
-    if (!installed || pending) return;
-    follow.current = true;
-    ask(text);
-  }
+  const send =
+    installed && !pending
+      ? (text?: string) => {
+          follow.current = true;
+          ask(text);
+        }
+      : undefined;
   return (
     <aside
       ref={panel}
       style={docked ? { height } : undefined}
       aria-label="Private thread chat"
       data-slot="thread-chat"
-      data-layout={expanded ? "expanded" : paired ? "side" : "dock"}
+      data-layout={layout}
       className={cn(
         "bg-(--agent-surface) @container flex min-h-0 min-w-0 flex-col text-sm",
-        expanded
-          ? "absolute inset-0 z-20"
-          : paired
-            ? "col-start-2 row-start-1 row-span-2 border-l"
-            : "@container-size mt-auto h-[min(68%,34rem)] max-h-[min(80%,100%-8rem)] min-h-[min(60%,14rem)] shrink-0 border-t",
+        layouts[layout],
       )}
       onKeyDown={(e) => {
         if (
@@ -183,57 +184,7 @@ export function ThreadAgent({
         />
       )}
       <div className="flex h-11 shrink-0 items-center gap-0.5 px-2 text-muted-foreground">
-        <div className="relative flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]">
-          {tabs.map((tab) => (
-            <Button
-              key={tab.id}
-              title={label(tab.id)}
-              size="xs"
-              variant="ghost"
-              aria-pressed={tab.id === current.id}
-              className="h-7 max-w-[9rem] aria-pressed:bg-secondary aria-pressed:text-foreground @max-[24rem]:max-w-24"
-              onClick={() => select(tab.id)}
-            >
-              {isPending(asks[tab.id]) && (
-                <span className="bg-workspace-focus size-1.5 shrink-0 rounded-full motion-safe:animate-pulse" />
-              )}
-              <span className="truncate">{label(tab.id)}</span>
-            </Button>
-          ))}
-        </div>
-        <Button
-          aria-label="New private chat"
-          title="New private chat"
-          variant="ghost"
-          size="icon-xs"
-          onClick={add}
-        >
-          <Plus />
-        </Button>
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              aria-label="All thread chats"
-              title="All thread chats"
-              className="ml-auto"
-              size="icon-xs"
-              variant="ghost"
-            >
-              <History />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="max-h-72 w-64 overflow-auto">
-            {tabs.map((tab) => (
-              <DropdownMenuItem key={tab.id} onSelect={() => select(tab.id)}>
-                <span className="truncate">{label(tab.id)}</span>
-                <small className="ml-auto text-muted-foreground">
-                  {names[tab.config.provider]}
-                </small>
-                {current.id === tab.id && <Check />}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <ChatTabs {...chats} />
         <Button
           aria-label={expanded ? "Restore chat" : "Expand chat"}
           variant="ghost"
@@ -281,7 +232,7 @@ export function ThreadAgent({
                       size="sm"
                       variant="secondary"
                       className="justify-between font-normal"
-                      onClick={() => submit(text)}
+                      onClick={() => send?.(text)}
                     >
                       {text}
                       <ArrowUp className="size-3 text-muted-foreground" />
@@ -314,37 +265,21 @@ export function ThreadAgent({
                       work={turn.work}
                       chatId={current.id}
                       appOnly={turn.answer === "" && !turn.visuals?.length}
-                      send={!pending && installed ? submit : undefined}
+                      send={send}
                     />
                   )}
                   {turn.visuals?.map((visual, index) => (
                     // oxlint-disable-next-line react/no-array-index-key -- Immutable publication order, including duplicate titles.
                     <RichPanel key={index} panel={{ kind: "Visual", ...visual }} />
                   ))}
-                  {turn.answer !== undefined || (turn === last && partial) ? (
-                    <Suspense fallback={null}>
-                      <AgentAnswer
-                        streaming={turn.answer === undefined}
-                        text={turn.answer ?? partial}
-                        send={!pending && installed ? submit : undefined}
-                        threadId={threadId}
-                        insert={insert}
-                        onSource={onSource}
-                      />
-                    </Suspense>
-                  ) : turn.error ? (
-                    <div role="alert" className="break-words text-xs text-destructive">
-                      {turn.error}
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        disabled={pending || !installed}
-                        onClick={() => submit(turn.question)}
-                      >
-                        Retry
-                      </Button>
-                    </div>
-                  ) : null}
+                  <TurnAnswer
+                    turn={turn}
+                    pending={pending && turn === last}
+                    send={send}
+                    threadId={threadId}
+                    insert={insert}
+                    onSource={onSource}
+                  />
                 </div>
               </div>
             </div>
@@ -376,7 +311,7 @@ export function ThreadAgent({
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              submit();
+              send?.();
             }
           }}
         />
@@ -394,12 +329,116 @@ export function ThreadAgent({
             size="icon-sm"
             disabled={pending ? !stopAgent : !installed || !current.draft.trim()}
             aria-label={pending ? "Stop agent" : "Send privately"}
-            onClick={() => (pending ? stopAgent?.(current.id) : submit())}
+            onClick={() => (pending ? stopAgent?.(current.id) : send?.())}
           >
             {pending ? <Square className="size-3" fill="currentColor" /> : <ArrowUp />}
           </Button>
         </div>
       </div>
     </aside>
+  );
+}
+
+function ChatTabs({ tabs, asks, current, select, add }: ReturnType<typeof useChats>) {
+  const items = tabs.map(({ id, draft, config }) => {
+    const first = asks[id]?.[0];
+    return {
+      id,
+      label: first?.title || first?.question || draft.trim() || "New chat",
+      provider: config.provider,
+    };
+  });
+  return (
+    <>
+      <div className="relative flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]">
+        {items.map((tab) => (
+          <Button
+            key={tab.id}
+            title={tab.label}
+            size="xs"
+            variant="ghost"
+            aria-pressed={tab.id === current.id}
+            className="h-7 max-w-[9rem] aria-pressed:bg-secondary aria-pressed:text-foreground @max-[24rem]:max-w-24"
+            onClick={() => select(tab.id)}
+          >
+            {isPending(asks[tab.id]) && (
+              <span className="bg-workspace-focus size-1.5 shrink-0 rounded-full motion-safe:animate-pulse" />
+            )}
+            <span className="truncate">{tab.label}</span>
+          </Button>
+        ))}
+      </div>
+      <Button
+        aria-label="New private chat"
+        title="New private chat"
+        variant="ghost"
+        size="icon-xs"
+        onClick={add}
+      >
+        <Plus />
+      </Button>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label="All thread chats"
+            title="All thread chats"
+            className="ml-auto"
+            size="icon-xs"
+            variant="ghost"
+          >
+            <History />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="max-h-72 w-64 overflow-auto">
+          {items.map((tab) => (
+            <DropdownMenuItem key={tab.id} onSelect={() => select(tab.id)}>
+              <span className="truncate">{tab.label}</span>
+              <small className="ml-auto text-muted-foreground">{names[tab.provider]}</small>
+              {current.id === tab.id && <Check />}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
+}
+
+function TurnAnswer({
+  turn,
+  pending,
+  send,
+  threadId,
+  insert,
+  onSource,
+}: {
+  turn: Ask;
+  pending: boolean;
+  send?: (text: string) => void;
+  threadId: string;
+  insert: (text: string) => void;
+  onSource: (id: string) => void;
+}) {
+  const partial = pending && turn.work ? splitReply(turn.work.steps).answer : "";
+  if (turn.answer !== undefined || partial)
+    return (
+      <Suspense fallback={null}>
+        <AgentAnswer
+          streaming={turn.answer === undefined}
+          text={turn.answer ?? partial}
+          send={send}
+          threadId={threadId}
+          insert={insert}
+          onSource={onSource}
+        />
+      </Suspense>
+    );
+  if (!turn.error) return null;
+  return (
+    <div role="alert" className="break-words text-xs text-destructive">
+      {turn.error}
+      <Button variant="ghost" size="xs" disabled={!send} onClick={() => send?.(turn.question)}>
+        Retry
+      </Button>
+    </div>
   );
 }

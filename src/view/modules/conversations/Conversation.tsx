@@ -41,21 +41,7 @@ import { useFirstUnread } from "./useFirstUnread";
 import { BotPrompt } from "../bot/BotDialogs";
 import { padComposer, useHistoryScroller, useReadingPosition } from "./useHistoryScroller";
 
-/** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
-export function Conversation({
-  paneIndex,
-  id,
-  name,
-  link,
-  rootText,
-  active,
-  wide,
-  space,
-  threadEditor,
-  docked,
-  source,
-  onAskThread,
-}: {
+type ConversationProps = {
   paneIndex: number;
   threadEditor: React.RefObject<LexicalEditor | null>;
   docked: boolean;
@@ -68,8 +54,59 @@ export function Conversation({
   active: boolean;
   wide: boolean;
   space: string;
-}) {
+};
+
+function useReplySheet(
+  { id, name, space, active, wide, link, onAskThread }: ConversationProps,
+  messages: readonly Message[] | undefined,
+) {
   const { send } = AppActor.useActorRef();
+  const [pane, setPane] = useState<HTMLElement | null>(null);
+  const [thread, setThread] = useState<{
+    conversationId: string;
+    rootId: string;
+    link: ChatDestination | null;
+  } | null>(null);
+  const openRoot =
+    thread?.conversationId === id &&
+    thread.link === link &&
+    messages?.some((m) => m.id === thread.rootId)
+      ? thread.rootId
+      : undefined;
+  if (thread && (!openRoot || !active)) setThread(null);
+  const selectThread = useCallback(
+    (threadId: string) => send({ type: "select", threadId, name, space }),
+    [send, name, space],
+  );
+  // Widening a window with an open sheet should keep the reader in that thread.
+  useLayoutEffect(() => {
+    if (wide && active && openRoot) selectThread(openRoot);
+  }, [wide, active, openRoot, selectThread]);
+  const replies = useCallback(
+    (m: Message): ReplyControls | undefined =>
+      pane
+        ? {
+            pane,
+            askThread: () => {
+              selectThread(m.id);
+              onAskThread(m.id);
+            },
+            open: openRoot === m.id,
+            onOpen: (open) => {
+              if (wide && open) selectThread(m.id);
+              else setThread(open ? { conversationId: id, rootId: m.id, link } : null);
+            },
+          }
+        : undefined,
+    [pane, openRoot, wide, selectThread, id, link, onAskThread],
+  );
+
+  return { setPane, openRoot, replies };
+}
+
+/** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
+export function Conversation(props: ConversationProps) {
+  const { paneIndex, id, name, link, rootText, active, threadEditor, docked, source } = props;
   // Undefined while they load.
   const messages = AppActor.useSelector((s) => s.context.messages[id]);
   const loading = AppActor.useSelector((s) => !s.context.messages[id] && !!s.context.fetching[id]);
@@ -79,46 +116,11 @@ export function Conversation({
     () => (rootText === undefined ? undefined : (original ?? { text: rootText ?? "" })),
     [original, rootText],
   );
-  const [pane, setPane] = useState<HTMLElement | null>(null);
-  const [thread, setThread] = useState<{
-    conversationId: string;
-    rootId: string;
-    link: ChatDestination | null;
-  } | null>(null);
   const { edit, onEdit, scroller } = useMessageEdit(id, messages);
 
   const historyRef = useHistoryScroller(id, scroller, messages?.at(-1), root === undefined);
-  const openRoot =
-    thread?.conversationId === id &&
-    thread.link === link &&
-    messages?.some((m) => m.id === thread.rootId)
-      ? thread.rootId
-      : undefined;
-  if (thread && (!openRoot || !active)) setThread(null);
-  // Widening a window with an open sheet should keep the reader in that thread.
-  useLayoutEffect(() => {
-    if (wide && active && openRoot) send({ type: "select", threadId: openRoot, name, space });
-  }, [wide, active, openRoot, send, name, space]);
+  const { setPane, openRoot, replies } = useReplySheet(props, messages);
   useReadingPosition(id, link, messages, scroller, active);
-  const replies = useCallback(
-    (m: Message): ReplyControls | undefined =>
-      pane
-        ? {
-            pane,
-            askThread: () => {
-              send({ type: "select", threadId: m.id, name, space });
-              onAskThread(m.id);
-            },
-            open: openRoot === m.id,
-            onOpen: (open) => {
-              if (wide && open) send({ type: "select", threadId: m.id, name, space });
-              else setThread(open ? { conversationId: id, rootId: m.id, link } : null);
-            },
-          }
-        : undefined,
-    [pane, openRoot, wide, send, name, id, link, space, onAskThread],
-  );
-
   useEffect(() => {
     if (
       !source ||
@@ -500,52 +502,24 @@ function SystemMessages({ posts, className }: { posts: Message[]; className: str
 }
 
 function ConversationItem({ replies, ...props }: MessageItemProps & { replies?: ReplyControls }) {
-  const m = props.message;
-  const count = AppActor.useSelector(({ context }) =>
-    replies
-      ? Math.max(
-          m.replies ?? 0,
-          context.messages[m.id]?.filter((post) => post.id !== m.id).length ?? 0,
-        )
-      : 0,
-  );
   if (!replies) return <MessageItem {...props} />;
-  return <Replies item={props} count={count} {...replies} />;
+  return <Replies item={props} {...replies} />;
 }
 
 /** The reply button opens a sheet and loads the thread on demand. */
 function Replies({
   item,
-  count,
   pane,
   open,
   onOpen,
   askThread,
-}: ReplyControls & { item: MessageItemProps; count: number }) {
+}: ReplyControls & { item: MessageItemProps }) {
   const root = item.message;
-  // The thread's messages, root post included, once loaded.
-  const thread = AppActor.useSelector((s) => s.context.messages[root.id]);
-  const details = AppActor.useSelector((s) => open && s.context.threadDetails[root.id]);
-  const earlier = AppActor.useSelector((s) => s.context.older[root.id] !== undefined);
-  const focused = AppActor.useSelector((s) => s.context.focused);
-  const fetching = AppActor.useSelector((s) => s.context.fetching[root.id] !== undefined);
-  const unread = AppActor.useSelector((s) => {
-    if (!open) return false;
-    for (const list of Object.values(s.context.lists)) {
-      const summary = list.threads.find((candidate) => candidate.id === root.id);
-      if (summary) return summary.unread;
-    }
-    return undefined;
-  });
   const { send } = AppActor.useActorRef();
-  const { edit, onEdit, scroller } = useMessageEdit(open ? root.id : undefined, thread);
-  const threadEditor = useRef<LexicalEditor | null>(null);
-  const historyRef = useHistoryScroller(open ? root.id : undefined, scroller, thread?.at(-1));
-  useEffect(() => {
-    if (open && thread && focused && !fetching && unread !== false)
-      send({ type: "readThread", threadId: root.id });
-  }, [open, thread, root.id, send, focused, fetching, unread]);
-  const replies = thread?.filter((m) => m.id !== root.id) ?? [];
+  const thread = AppActor.useSelector((s) => s.context.messages[root.id]);
+  const fetching = AppActor.useSelector((s) => s.context.fetching[root.id] !== undefined);
+  const replies = thread?.filter((message) => message.id !== root.id) ?? [];
+  const count = Math.max(root.replies ?? 0, replies.length);
   function changeOpen(next: boolean) {
     if (next && !thread && !fetching) send({ type: "older", id: root.id });
     onOpen(next);
@@ -558,100 +532,143 @@ function Replies({
         onReply={count ? undefined : () => changeOpen(true)}
       />
       {open && (
-        <ThreadEditor value={thread?.length && !edit ? threadEditor : null}>
-          <SheetContent
-            container={pane}
-            side="bottom"
-            showCloseButton={false}
-            aria-describedby={undefined}
-            onEscapeKeyDown={(event) => {
-              if (
-                event.isComposing ||
-                (event.target instanceof Element &&
-                  event.target.closest(
-                    '[data-slot="edit-composer"], [data-slot="bot-prompt"], [data-slot="reply-composer"]:has([role="listbox"])',
-                  ))
-              ) {
-                event.preventDefault();
-              }
-            }}
-            onFocusOutside={(event) => event.preventDefault()}
-            onPointerDownOutside={(event) => {
-              if (!pane.contains(event.target as Node)) event.preventDefault();
-            }}
-            className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007]"
-          >
-            <SheetHeader className="flex-row items-center justify-between px-5 py-2">
-              <SheetTitle className="mr-auto">Thread</SheetTitle>
-              <ThreadAgentButton open={false} paired={false} onClick={askThread} />
-              {details && <ThreadSpace threadId={root.id} place={details.place} />}
-              <SheetClose asChild>
-                <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
-                  <X />
-                </Button>
-              </SheetClose>
-            </SheetHeader>
-            <div
-              data-history
-              ref={historyRef}
-              className="isolate flex min-h-0 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
-            >
-              <div className="shrink-0 overflow-x-clip px-5 py-4">
-                <ul aria-label="Original message">
-                  <MessageItem message={root} grouped={false} onEdit={() => onEdit(root)} />
-                </ul>
-                {earlier && (
-                  // Styled like the toggle above, as it extends the same list.
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    className="mt-4 ml-10.5 self-start rounded-full"
-                    onClick={() => send({ type: "older", id: root.id })}
-                  >
-                    {count > replies.length && `${count - replies.length} `}earlier{" "}
-                    {count - replies.length === 1 ? "reply" : "replies"}
-                    <ChevronUp />
-                  </Button>
-                )}
-                {!thread &&
-                  (fetching ? (
-                    <MessageSkeleton thread className="px-0" />
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="mt-4"
-                      onClick={() => send({ type: "older", id: root.id })}
-                    >
-                      Retry loading replies
-                    </Button>
-                  ))}
-                <MessageList
-                  id={root.id}
-                  messages={replies}
-                  editing={edit?.message.id}
-                  label={`Replies to ${root.user}`}
-                  className="mt-4"
-                  onEdit={onEdit}
-                />
-              </div>
-            </div>
-            {((thread && thread.length > 0) || edit) && (
-              <div
-                className="pointer-events-none absolute inset-x-0 bottom-0 [&>*]:pointer-events-auto"
-                ref={padComposer}
-              >
-                <ReplyComposer
-                  id={root.id}
-                  inThread
-                  edit={edit}
-                  destination={`Thread · ${root.user} · ${root.text || root.files?.[0]?.name || "Original message"}`}
-                />
-              </div>
-            )}
-          </SheetContent>
-        </ThreadEditor>
+        <ReplySheet
+          root={root}
+          pane={pane}
+          askThread={askThread}
+          thread={thread}
+          replies={replies}
+          earlierCount={count - replies.length}
+          fetching={fetching}
+        />
       )}
     </Sheet>
+  );
+}
+
+function ReplySheet({
+  root,
+  pane,
+  askThread,
+  thread,
+  replies,
+  earlierCount,
+  fetching,
+}: Pick<ReplyControls, "pane" | "askThread"> & {
+  root: Message;
+  thread: readonly Message[] | undefined;
+  replies: readonly Message[];
+  earlierCount: number;
+  fetching: boolean;
+}) {
+  const details = AppActor.useSelector((s) => s.context.threadDetails[root.id]);
+  const earlier = AppActor.useSelector((s) => s.context.older[root.id] !== undefined);
+  const focused = AppActor.useSelector((s) => s.context.focused);
+  const unread = AppActor.useSelector((s) => {
+    for (const list of Object.values(s.context.lists)) {
+      const summary = list.threads.find((candidate) => candidate.id === root.id);
+      if (summary) return summary.unread;
+    }
+    return undefined;
+  });
+  const { send } = AppActor.useActorRef();
+  const { edit, onEdit, scroller } = useMessageEdit(root.id, thread);
+  const threadEditor = useRef<LexicalEditor | null>(null);
+  const historyRef = useHistoryScroller(root.id, scroller, thread?.at(-1));
+  useEffect(() => {
+    if (thread && focused && !fetching && unread !== false)
+      send({ type: "readThread", threadId: root.id });
+  }, [thread, root.id, send, focused, fetching, unread]);
+  const loaded = !!thread?.length;
+  const load = () => send({ type: "older", id: root.id });
+  return (
+    <ThreadEditor value={loaded && !edit ? threadEditor : null}>
+      <SheetContent
+        container={pane}
+        side="bottom"
+        showCloseButton={false}
+        aria-describedby={undefined}
+        onEscapeKeyDown={(event) => {
+          if (
+            event.isComposing ||
+            (event.target instanceof Element &&
+              event.target.closest(
+                '[data-slot="edit-composer"], [data-slot="bot-prompt"], [data-slot="reply-composer"]:has([role="listbox"])',
+              ))
+          ) {
+            event.preventDefault();
+          }
+        }}
+        onFocusOutside={(event) => event.preventDefault()}
+        onPointerDownOutside={(event) => {
+          if (!pane.contains(event.target as Node)) event.preventDefault();
+        }}
+        className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007]"
+      >
+        <SheetHeader className="flex-row items-center justify-between px-5 py-2">
+          <SheetTitle className="mr-auto">Thread</SheetTitle>
+          <ThreadAgentButton open={false} paired={false} onClick={askThread} />
+          {details && <ThreadSpace threadId={root.id} place={details.place} />}
+          <SheetClose asChild>
+            <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
+              <X />
+            </Button>
+          </SheetClose>
+        </SheetHeader>
+        <div
+          data-history
+          ref={historyRef}
+          className="isolate flex min-h-0 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
+        >
+          <div className="shrink-0 overflow-x-clip px-5 py-4">
+            <ul aria-label="Original message">
+              <MessageItem message={root} grouped={false} onEdit={() => onEdit(root)} />
+            </ul>
+            {earlier && (
+              // Styled like the toggle above, as it extends the same list.
+              <Button
+                variant="secondary"
+                size="xs"
+                className="mt-4 ml-10.5 self-start rounded-full"
+                onClick={load}
+              >
+                {earlierCount > 0 && `${earlierCount} `}earlier{" "}
+                {earlierCount === 1 ? "reply" : "replies"}
+                <ChevronUp />
+              </Button>
+            )}
+            {!thread &&
+              (fetching ? (
+                <MessageSkeleton thread className="px-0" />
+              ) : (
+                <Button variant="secondary" size="sm" className="mt-4" onClick={load}>
+                  Retry loading replies
+                </Button>
+              ))}
+            <MessageList
+              id={root.id}
+              messages={replies}
+              editing={edit?.message.id}
+              label={`Replies to ${root.user}`}
+              className="mt-4"
+              onEdit={onEdit}
+            />
+          </div>
+        </div>
+        {(loaded || edit) && (
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 [&>*]:pointer-events-auto"
+            ref={padComposer}
+          >
+            <ReplyComposer
+              id={root.id}
+              inThread
+              edit={edit}
+              destination={`Thread · ${root.user} · ${root.text || root.files?.[0]?.name || "Original message"}`}
+            />
+          </div>
+        )}
+      </SheetContent>
+    </ThreadEditor>
   );
 }

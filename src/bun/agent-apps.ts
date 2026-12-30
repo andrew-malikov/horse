@@ -1,5 +1,5 @@
 /* oxlint-disable no-underscore-dangle -- ACP and MCP both specify _meta on the wire. */
-import type { SessionUpdate } from "@agentclientprotocol/sdk";
+import type { SessionUpdate, ToolCallUpdate } from "@agentclientprotocol/sdk";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { AppCall, AppRef, AppView } from "@shared/agent-app";
 import { z } from "zod";
@@ -171,11 +171,86 @@ function toolResult(raw: unknown) {
   });
 }
 
+type ToolInput = { name?: string; input: Record<string, unknown> };
+
+function mergeInput(update: ToolCallUpdate, previous?: ToolInput): ToolInput | undefined {
+  if (!previous && !update._meta?.is_mcp_tool_call && !update.name?.startsWith("mcp__")) return;
+  return {
+    name: update.name ?? previous?.name,
+    input: object.safeParse(update.rawInput).data ?? previous?.input ?? {},
+  };
+}
+
+function matchCall(event: NativeCall, { name, input }: ToolInput, rawOutput: unknown) {
+  if ("threadId" in event) {
+    if (event.server !== input.server || event.tool !== input.tool) return;
+    return {
+      input: object.safeParse(input.arguments).data ?? {},
+      output: object.safeParse(rawOutput).data?.result,
+    };
+  }
+  if (event.name === name) return { input, output: event.result ?? rawOutput };
+}
+
 export function createAgentApps({ chatId, owner }: { chatId: string; owner: string }) {
   let transport: ReturnType<typeof appTransport>;
-  const inputs = new Map<string, { name?: string; input: Record<string, unknown> }>();
+  const inputs = new Map<string, ToolInput>();
   const native = new Map<string, { event: NativeCall; request: Request }>();
   const ids = new Set<string>();
+
+  function register(
+    event: NativeCall,
+    request: Request,
+    input: Record<string, unknown>,
+    output: unknown,
+  ) {
+    const id = crypto.randomUUID();
+    let view: Promise<AppView | undefined> | undefined;
+    async function load() {
+      const source = await binding(event, request);
+      if (!source?.uri?.startsWith("ui://")) return;
+      const html = documentFor(await source.read(), source.uri);
+      if (!html || !ids.has(id)) return;
+      return {
+        server: source.server,
+        tool: source.tool,
+        html,
+        input,
+        result: toolResult(output),
+        tools: await toolsFor(source).catch(() => []),
+      };
+    }
+    ids.add(id);
+    active.set(id, {
+      owner,
+      chatId,
+      open: () =>
+        (view ??= load()
+          .catch(() => undefined)
+          .then((app) => {
+            if (!app) {
+              ids.delete(id);
+              active.delete(id);
+            }
+            return app;
+          })),
+      async call({ name, arguments: args }) {
+        const app = await view;
+        if (!app?.tools.includes(name)) return;
+        const source = await binding(event, request);
+        if (
+          source?.server !== app.server ||
+          source.tool !== app.tool ||
+          !(await toolsFor(source)).includes(name) ||
+          !ids.has(id)
+        )
+          return;
+        return source.call(name, args);
+      },
+    });
+    return id;
+  }
+
   return {
     environment(provider: "codex" | "claude", executable: string, env: NodeJS.ProcessEnv) {
       try {
@@ -191,71 +266,17 @@ export function createAgentApps({ chatId, owner }: { chatId: string; owner: stri
       if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update")
         return;
       const key = update.toolCallId;
-      const previous = inputs.get(key);
-      if (previous || update._meta?.is_mcp_tool_call || update.name?.startsWith("mcp__")) {
-        const input = object.safeParse(update.rawInput).data ?? previous?.input ?? {};
-        inputs.set(key, { name: update.name ?? previous?.name, input });
+      const received = mergeInput(update, inputs.get(key));
+      if (update.status !== "completed" && update.status !== "failed") {
+        if (received) inputs.set(key, received);
+        return;
       }
-      if (update.status !== "completed" && update.status !== "failed") return;
-      const received = inputs.get(key);
       const pair = native.get(key);
       inputs.delete(key);
       native.delete(key);
       if (!pair || !received || update.status === "failed") return;
-      const raw = received.input;
-      const { event, request } = pair;
-      const codex = "threadId" in event;
-      if (codex && (event.server !== raw.server || event.tool !== raw.tool)) return;
-      if (!codex && event.name !== received.name) return;
-      const input = codex ? (object.safeParse(raw.arguments).data ?? {}) : raw;
-      const output = codex
-        ? object.safeParse(update.rawOutput).data?.result
-        : (event.result ?? update.rawOutput);
-      const id = crypto.randomUUID();
-      let view: Promise<AppView | undefined> | undefined;
-      async function load() {
-        const source = await binding(event, request);
-        if (!source?.uri?.startsWith("ui://")) return;
-        const html = documentFor(await source.read(), source.uri);
-        if (!html || !ids.has(id)) return;
-        return {
-          server: source.server,
-          tool: source.tool,
-          html,
-          input,
-          result: toolResult(output),
-          tools: await toolsFor(source).catch(() => []),
-        };
-      }
-      ids.add(id);
-      active.set(id, {
-        owner,
-        chatId,
-        open: () =>
-          (view ??= load()
-            .catch(() => undefined)
-            .then((app) => {
-              if (!app) {
-                ids.delete(id);
-                active.delete(id);
-              }
-              return app;
-            })),
-        async call({ name, arguments: args }) {
-          const app = await view;
-          if (!app?.tools.includes(name)) return;
-          const source = await binding(event, request);
-          if (
-            source?.server !== app.server ||
-            source.tool !== app.tool ||
-            !(await toolsFor(source)).includes(name) ||
-            !ids.has(id)
-          )
-            return;
-          return source.call(name, args);
-        },
-      });
-      return id;
+      const call = matchCall(pair.event, received, update.rawOutput);
+      if (call) return register(pair.event, pair.request, call.input, call.output);
     },
     close() {
       for (const id of ids) active.delete(id);

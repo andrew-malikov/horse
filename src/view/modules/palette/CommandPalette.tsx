@@ -45,42 +45,56 @@ type Page =
   | null;
 
 function pageDetails(page: Page, canSearch: boolean) {
-  if (
-    !canSearch &&
-    (page === "Scheduled" || page === "Saved" || page === "Drafts" || page === "search")
-  )
-    return { page: "commands" as const, shouldFilter: true };
-  switch (page) {
-    case "Scheduled":
-    case "Saved":
-    case "Drafts":
-      return {
-        page,
-        title: page,
-        description: "Search or select items. Escape returns to commands.",
-        shouldFilter: false,
-      };
-    case "reviews":
-      return { page, title: "Send MR to review", shouldFilter: false };
-    case "search":
-      return {
-        page,
-        title: "Search Mattermost",
-        description:
-          "Search messages, channels, and people. Type a colon for filters. Escape returns to commands.",
-        shouldFilter: false,
-      };
-    case null:
-    case "commands":
-      return { page, shouldFilter: true };
-    default:
-      return {
-        page,
-        title: "Move thread",
-        description: "Choose a destination space.",
-        shouldFilter: true,
-      };
-  }
+  if (!page || page === "commands") return { page, shouldFilter: true };
+  if (typeof page === "object")
+    return {
+      page,
+      title: "Move thread",
+      description: "Choose a destination space.",
+      shouldFilter: true,
+    };
+  if (page === "reviews") return { page, title: "Send MR to review", shouldFilter: false };
+  if (!canSearch) return { page: "commands" as const, shouldFilter: true };
+  if (page === "search")
+    return {
+      page,
+      title: "Search Mattermost",
+      description:
+        "Search messages, channels, and people. Type a colon for filters. Escape returns to commands.",
+      shouldFilter: false,
+    };
+  return {
+    page,
+    title: page,
+    description: "Search or select items. Escape returns to commands.",
+    shouldFilter: false,
+  };
+}
+
+function useThreadCommands(close: () => void, move: (threadId: string) => void) {
+  const thread = AppActor.useSelector((s) => selectedThread(s.context));
+  const spaces = AppActor.useSelector((s) => s.context.spaces);
+  const { send } = AppActor.useActorRef();
+  if (!thread) return [];
+
+  const commands = [
+    {
+      key: "S",
+      label: thread.settled ? "Unsettle" : "Settle",
+      Icon: thread.settled ? ArchiveRestore : Archive,
+      run: () => {
+        close();
+        send({
+          type: "place",
+          threadId: thread.id,
+          place: { space: thread.space, settled: !thread.settled },
+        });
+      },
+    },
+  ];
+  if (spaces.some((space) => space.id !== thread.space))
+    commands.push({ key: "M", label: "Move", Icon: FolderInput, run: () => move(thread.id) });
+  return commands;
 }
 
 /** Opens on a double Shift press. */
@@ -95,8 +109,6 @@ export function CommandPalette({
 }) {
   const [page, setPage] = useState<Page>(null);
   const [command, setCommand] = useState("");
-  const thread = AppActor.useSelector((s) => selectedThread(s.context));
-  const spaces = AppActor.useSelector((s) => s.context.spaces);
   const server = AppActor.useSelector((s) => s.context.settings.gitlabServer);
   const canManageScheduled = AppActor.useSelector(
     (s) => s.context.canSchedule && !isChatZone(s.context.settings.server),
@@ -104,7 +116,6 @@ export function CommandPalette({
   const canSearch = AppActor.useSelector((s) => s.context.me !== null && s.matches("ready"));
   const { send } = AppActor.useActorRef();
   const { page: activePage, ...details } = pageDetails(page, canSearch);
-  const canMove = thread && spaces.some((space) => space.id !== thread.space);
 
   useEffect(() => {
     let pressed = doublePress(400);
@@ -127,9 +138,9 @@ export function CommandPalette({
     setPage(null);
     setCommand("");
   };
-  const run = (action?: () => void) => () => {
+  const run = (action: () => void) => () => {
     close();
-    action?.();
+    action();
   };
   const openSettings = run(onSettings);
   const showSettings = useEffectEvent(openSettings);
@@ -143,20 +154,139 @@ export function CommandPalette({
     [backend],
   );
 
-  const settleLabel = thread?.settled ? "Unsettle" : "Settle";
-  const settle =
-    thread &&
-    run(() =>
-      send({
-        type: "place",
-        threadId: thread.id,
-        place: { space: thread.space, settled: !thread.settled },
-      }),
+  const threadCommands = useThreadCommands(close, (threadId) => setPage({ threadId }));
+
+  function renderCommands() {
+    const typed = command.trim();
+    const [shortcutPrefix, shiftedPrefix] = navigator.platform.startsWith("Mac")
+      ? ["⌘", "⌘⇧"]
+      : ["Ctrl+", "Ctrl+Shift+"];
+
+    return (
+      <>
+        <CommandInput
+          placeholder="Type a command…"
+          value={command}
+          onValueChange={(value) => {
+            setCommand(value);
+            if (canSearch && server && parseMR(server, value.trim())) setPage("reviews");
+          }}
+          onKeyDown={(event) => {
+            if (
+              canSearch &&
+              typed &&
+              event.key === "Tab" &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              setPage("search");
+            }
+          }}
+          autoFocus
+        />
+        <CommandList className="max-h-[min(65vh,32rem)]">
+          <CommandEmpty>No results.</CommandEmpty>
+          {page === "commands" && !typed && canSearch && (
+            <FrequentThreads frequentThreads={backend.frequentThreads} onOpen={close} />
+          )}
+          {threadCommands.length > 0 && (
+            <CommandGroup heading="Thread">
+              {threadCommands.map(({ label, key, Icon, run: execute }) => (
+                <CommandItem
+                  key={key}
+                  value={label}
+                  aria-keyshortcuts={`Meta+Shift+${key} Control+Shift+${key}`}
+                  onSelect={execute}
+                >
+                  <Icon />
+                  {label}
+                  <CommandShortcut aria-hidden>
+                    {shiftedPrefix}
+                    {key}
+                  </CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          <CommandGroup heading="Workflows">
+            <CommandItem onSelect={close}>
+              <Rocket />
+              Deploy
+            </CommandItem>
+            {canSearch && (
+              <CommandItem
+                keywords={["GitLab", "merge request", "presets"]}
+                onSelect={() => {
+                  setCommand("");
+                  setPage("reviews");
+                }}
+              >
+                <GitPullRequest />
+                Send MR to review
+              </CommandItem>
+            )}
+          </CommandGroup>
+          {canSearch && (
+            <CommandGroup heading="Threads">
+              <CommandItem onSelect={() => setPage("Saved")}>
+                <Bookmark />
+                Saved
+              </CommandItem>
+              <CommandItem onSelect={() => setPage("Drafts")}>
+                <FilePenLine />
+                Drafts
+              </CommandItem>
+              {canManageScheduled && (
+                <CommandItem onSelect={() => setPage("Scheduled")}>
+                  <Clock />
+                  Scheduled
+                </CommandItem>
+              )}
+              <CommandItem
+                keywords={["discover", "join"]}
+                onSelect={() => {
+                  setCommand(":channel ");
+                  setPage("search");
+                }}
+              >
+                <Search />
+                Find channels
+              </CommandItem>
+            </CommandGroup>
+          )}
+          <CommandGroup heading="Horse">
+            <CommandItem
+              value="Settings"
+              aria-keyshortcuts="Meta+, Control+,"
+              onSelect={openSettings}
+            >
+              <Settings />
+              Settings
+              <CommandShortcut aria-hidden>{shortcutPrefix},</CommandShortcut>
+            </CommandItem>
+          </CommandGroup>
+        </CommandList>
+        {canSearch && (
+          <div className="border-t p-1">
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full justify-start"
+              onClick={() => setPage("search")}
+            >
+              <Search />
+              Search Mattermost
+              {typed && <CommandShortcut aria-hidden>Tab</CommandShortcut>}
+            </Button>
+          </div>
+        )}
+      </>
     );
-  const move = canMove ? () => setPage({ threadId: thread.id }) : undefined;
-  const [shortcutPrefix, shiftedPrefix] = navigator.platform.startsWith("Mac")
-    ? ["⌘", "⌘⇧"]
-    : ["Ctrl+", "Ctrl+Shift+"];
+  }
 
   return (
     <CommandDialog
@@ -176,9 +306,12 @@ export function CommandPalette({
                 (!event.metaKey && !event.ctrlKey)
               )
                 return;
-              const key = event.key.toLowerCase();
-              const actions = event.shiftKey ? { s: settle, m: move } : { ",": openSettings };
-              const action = Object.entries(actions).find(([shortcut]) => shortcut === key)?.[1];
+              const action = event.shiftKey
+                ? threadCommands.find(({ key }) => key.toLowerCase() === event.key.toLowerCase())
+                    ?.run
+                : event.key === ","
+                  ? openSettings
+                  : undefined;
               if (!action) return;
               event.preventDefault();
               action();
@@ -226,133 +359,7 @@ export function CommandPalette({
       ) : activePage && typeof activePage === "object" ? (
         <MoveThread threadId={activePage.threadId} close={close} />
       ) : (
-        <>
-          <CommandInput
-            placeholder="Type a command…"
-            value={command}
-            onValueChange={(value) => {
-              setCommand(value);
-              if (canSearch && server && parseMR(server, value.trim())) setPage("reviews");
-            }}
-            onKeyDown={(event) => {
-              if (
-                canSearch &&
-                command.trim() &&
-                event.key === "Tab" &&
-                !event.shiftKey &&
-                !event.altKey &&
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                setPage("search");
-              }
-            }}
-            autoFocus
-          />
-          <CommandList className="max-h-[min(65vh,32rem)]">
-            <CommandEmpty>No results.</CommandEmpty>
-            {page === "commands" && !command.trim() && canSearch && (
-              <FrequentThreads frequentThreads={backend.frequentThreads} onOpen={close} />
-            )}
-            {thread && (
-              <CommandGroup heading="Thread">
-                <CommandItem
-                  value={settleLabel}
-                  aria-keyshortcuts="Meta+Shift+S Control+Shift+S"
-                  onSelect={settle}
-                >
-                  {thread.settled ? <ArchiveRestore /> : <Archive />}
-                  {settleLabel}
-                  <CommandShortcut aria-hidden>{shiftedPrefix}S</CommandShortcut>
-                </CommandItem>
-                {move && (
-                  <CommandItem
-                    value="Move"
-                    aria-keyshortcuts="Meta+Shift+M Control+Shift+M"
-                    onSelect={move}
-                  >
-                    <FolderInput />
-                    Move
-                    <CommandShortcut aria-hidden>{shiftedPrefix}M</CommandShortcut>
-                  </CommandItem>
-                )}
-              </CommandGroup>
-            )}
-            <CommandGroup heading="Workflows">
-              <CommandItem onSelect={run()}>
-                <Rocket />
-                Deploy
-              </CommandItem>
-              {canSearch && (
-                <CommandItem
-                  keywords={["GitLab", "merge request", "presets"]}
-                  onSelect={() => {
-                    setCommand("");
-                    setPage("reviews");
-                  }}
-                >
-                  <GitPullRequest />
-                  Send MR to review
-                </CommandItem>
-              )}
-            </CommandGroup>
-            {canSearch && (
-              <CommandGroup heading="Threads">
-                <CommandItem onSelect={() => setPage("Saved")}>
-                  <Bookmark />
-                  Saved
-                </CommandItem>
-                <CommandItem onSelect={() => setPage("Drafts")}>
-                  <FilePenLine />
-                  Drafts
-                </CommandItem>
-                {canManageScheduled && (
-                  <CommandItem onSelect={() => setPage("Scheduled")}>
-                    <Clock />
-                    Scheduled
-                  </CommandItem>
-                )}
-                <CommandItem
-                  keywords={["discover", "join"]}
-                  onSelect={() => {
-                    setCommand(":channel ");
-                    setPage("search");
-                  }}
-                >
-                  <Search />
-                  Find channels
-                </CommandItem>
-              </CommandGroup>
-            )}
-            <CommandGroup heading="Horse">
-              <CommandItem
-                value="Settings"
-                aria-keyshortcuts="Meta+, Control+,"
-                onSelect={openSettings}
-              >
-                <Settings />
-                Settings
-                <CommandShortcut aria-hidden>{shortcutPrefix},</CommandShortcut>
-              </CommandItem>
-            </CommandGroup>
-          </CommandList>
-          {canSearch && (
-            <div className="border-t p-1">
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={() => setPage("search")}
-              >
-                <Search />
-                Search Mattermost
-                {command.trim() && <CommandShortcut aria-hidden>Tab</CommandShortcut>}
-              </Button>
-            </div>
-          )}
-        </>
+        renderCommands()
       )}
     </CommandDialog>
   );

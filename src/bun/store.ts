@@ -11,6 +11,7 @@ import { Database } from "bun:sqlite";
 
 import {
   defaultAutoSettleDays,
+  type ModelChoice,
   type Connection,
   type Preferences,
   type Provider,
@@ -125,7 +126,12 @@ export function openStore(path: string, secrets = Bun.secrets) {
   return {
     routing,
     providerEnabled: (id: Provider) => !disabledProviders().includes(id),
-    titleModel,
+    titleModelFor(chat: ModelChoice) {
+      const choice = titleModel();
+      if (choice === "off") return;
+      const model = choice === "chat" ? chat : choice;
+      if (!disabledProviders().includes(model.provider)) return model;
+    },
     reviewPresets: (owner: string): ReviewPreset[] => JSON.parse(get("reviews:" + owner) ?? "[]"),
     saveReviews: (owner: string, presets: ReviewPreset[]) =>
       set("reviews:" + owner, JSON.stringify(presets)),
@@ -348,21 +354,19 @@ function accountStore(
       .map(({ spaceId, channels }) => ({ spaceId, channelIds: JSON.parse(channels) }));
   };
 
+  const previousActivity = db.query<
+    { count: number; last_at: number; space: string },
+    [string, string]
+  >(
+    "select space, last_at, coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
+  );
   const writeThread = ({ id, lastAt, data, mention, activityChannel }: Stored) => {
     const previous =
-      (mention ?? activityChannel) !== undefined
-        ? db
-            .query<{ count: number; last_at: number; space: string }, [string, string]>(
-              "select space, last_at, coalesce(json_extract(data,'$.unread_mentions'),0) as count from threads where owner=? and id=?",
-            )
-            .get(owner, id)
-        : undefined;
-    const fresh = !!mention && JSON.parse(data).unread_mentions > (previous?.count ?? 0);
-    const channelId = fresh
-      ? mention.channelId
-      : lastAt > (previous?.last_at ?? 0)
-        ? activityChannel
-        : undefined;
+      mention || activityChannel !== undefined ? previousActivity.get(owner, id) : undefined;
+    const { space = guest, count = 0, last_at: previousAt } = previous ?? {};
+    const fresh = !!mention && JSON.parse(data).unread_mentions > count;
+    const advanced = lastAt > (previousAt ?? 0);
+    const channelId = fresh ? mention.channelId : advanced ? activityChannel : undefined;
     const destination = channelId
       ? spaceRules().find((rule) => rule.channelIds.includes(channelId))?.spaceId
       : undefined;
@@ -388,16 +392,11 @@ function accountStore(
       id,
       row,
       notify() {
-        if (destination && destination !== guest && (!previous || previous.space === guest))
-          onRule?.(row);
+        if (space === guest && destination && destination !== guest) onRule?.(row);
         // Backfill tags on older caches without routing an already-seen mention.
-        if (mention && (fresh || !row.tags)) {
-          const reopenAfter =
-            fresh && row.settled && previous && lastAt > previous.last_at
-              ? previous.last_at
-              : undefined;
-          onMention?.(row, fresh && !destination, reopenAfter);
-        }
+        if (!mention || (!fresh && row.tags)) return;
+        const reopenAfter = fresh && row.settled && advanced ? previousAt : undefined;
+        onMention?.(row, fresh && !destination, reopenAfter);
       },
     };
   };
@@ -423,54 +422,84 @@ function accountStore(
       [owner, teamId, before, at, synced],
     );
 
+  // Guest is complete down to the newest unfinished team. Fetch unseen teams first.
+  type NextTeam = { teamId: string; at: number; before?: string; synced?: number };
+  function nextTeam(teamIds: readonly string[]): NextTeam | undefined {
+    let next: NextTeam | undefined;
+    for (const teamId of teamIds) {
+      const page = horizon(teamId);
+      if (!page) return { teamId, at: Number.MAX_SAFE_INTEGER };
+      if (page.before === null || (next && next.at >= page.at)) continue;
+      next = { teamId, at: page.at, before: page.before, synced: page.synced };
+    }
+    return next;
+  }
+
+  async function loadOlder(team: NextTeam, older: Older) {
+    const synced = team.synced ?? Date.now();
+    const page = await older(team.teamId, team.before);
+    const routed = saveThreads(page.threads);
+    setHorizon(team.teamId, {
+      before: page.before,
+      at: Math.min(team.at, ...page.threads.map((t) => t.lastAt)),
+      synced,
+    });
+    // Older Guest pages can also populate spaces the view has already listed.
+    for (const [id, row] of routed) {
+      if (row.space === guest) routed.delete(id);
+    }
+    return routed;
+  }
+
   const named = (name: string) => {
     if (name.trim() === "") throw new Error("A space needs a name");
     return name.trim();
   };
+  // The deleted space's threads go to Guest, settled ones staying settled.
+  const deleteSpace = db.transaction((id: string) => {
+    db.run("update threads set space = ? where owner = ? and space = ?", [guest, owner, id]);
+    db.run("delete from space_rules where owner = ? and space_id = ?", [owner, id]);
+    db.run("delete from spaces where owner = ? and id = ?", [owner, id]);
+  });
+
+  const spaceDetails = ({
+    description,
+    aiEnabled,
+    tags,
+  }: Pick<Space, "description" | "aiEnabled" | "tags">) => [
+    description?.trim() ?? "",
+    Number(!!aiEnabled),
+    tags ? JSON.stringify(tags) : null,
+  ];
+
   /** Applies the change, if any, and answers with every space in order. */
   const spaces = (change?: SpaceChange) => {
-    if ((change?.type === "rename" || change?.type === "delete") && change.id === guest)
-      throw new Error("Guest stays as it is");
-    if (change?.type === "add")
-      db.run(
-        "insert into spaces (owner, id, name, description, aiEnabled, tags, position) values (?, ?, ?, ?, ?, ?, (select coalesce(min(position), 0) - 1 from spaces where owner = ?1))",
-        [
-          owner,
-          crypto.randomUUID(),
-          named(change.name),
-          change.description?.trim() ?? "",
-          Number(!!change.aiEnabled),
-          change.tags ? JSON.stringify(change.tags) : null,
-        ],
-      );
-    if (change?.type === "describe" && change.id !== guest)
-      db.run(
-        "update spaces set description=?,aiEnabled=?,tags=coalesce(?,tags) where owner=? and id=?",
-        [
-          change.description.trim(),
-          Number(change.aiEnabled),
-          change.tags ? JSON.stringify(change.tags) : null,
-          owner,
-          change.id,
-        ],
-      );
-    if (change?.type === "rename")
-      db.run("update spaces set name = ? where owner = ? and id = ?", [
-        named(change.name),
-        owner,
-        change.id,
-      ]);
-    // The deleted space's threads go to the guest space, settled ones staying settled.
-    if (change?.type === "delete")
-      db.transaction(() => {
-        db.run("update threads set space = ? where owner = ? and space = ?", [
-          guest,
-          owner,
-          change.id,
-        ]);
-        db.run("delete from space_rules where owner = ? and space_id = ?", [owner, change.id]);
-        db.run("delete from spaces where owner = ? and id = ?", [owner, change.id]);
-      })();
+    switch (change?.type) {
+      case "add":
+        db.run(
+          "insert into spaces (owner, id, name, description, aiEnabled, tags, position) values (?, ?, ?, ?, ?, ?, (select coalesce(min(position), 0) - 1 from spaces where owner = ?1))",
+          [owner, crypto.randomUUID(), named(change.name), ...spaceDetails(change)],
+        );
+        break;
+      case "describe":
+        if (change.id === guest) break;
+        db.run(
+          "update spaces set description=?,aiEnabled=?,tags=coalesce(?,tags) where owner=? and id=?",
+          [...spaceDetails(change), owner, change.id],
+        );
+        break;
+      case "rename":
+      case "delete":
+        if (change.id === guest) throw new Error("Guest stays as it is");
+        if (change.type === "delete") deleteSpace(change.id);
+        else
+          db.run("update spaces set name = ? where owner = ? and id = ?", [
+            named(change.name),
+            owner,
+            change.id,
+          ]);
+        break;
+    }
     const listed = db
       .query<Omit<Space, "tags"> & { tags: string | null }, [string]>(
         "select id, name, description, aiEnabled, tags from spaces where owner = ? order by position, rowid",
@@ -733,21 +762,9 @@ function accountStore(
       const after: { pinned?: number; at: number; id: string } = cursor
         ? JSON.parse(cursor)
         : { at: Number.MAX_SAFE_INTEGER, id: "" };
+      const teams = space === guest && !settled ? teamIds : [];
       for (;;) {
-        // Teams with older threads on the server; one never paged has none stored yet.
-        const open =
-          space === "guest" && !settled
-            ? teamIds
-                .map((teamId) => ({ teamId, horizon: horizon(teamId) }))
-                .filter((team) => team.horizon?.before !== null)
-            : [];
-        // Stored threads are complete down to the newest horizon; below it a team may have more.
-        const edge = open.reduce<(typeof open)[number] | undefined>(
-          (top, team) =>
-            !top || (team.horizon?.at ?? Infinity) > (top.horizon?.at ?? Infinity) ? team : top,
-          undefined,
-        );
-        const floor = edge ? (edge.horizon?.at ?? Number.MAX_SAFE_INTEGER) : 0;
+        const edge = nextTeam(teams);
         const rows = db
           .query<
             Row & { id: string; last_at: number },
@@ -757,32 +774,28 @@ function accountStore(
              where owner = ? and space = ? and settled = ? and (pinned or last_at >= ?) and (pinned, last_at, id) < (?, ?, ?)
              order by pinned desc, last_at desc, id desc limit ?`,
           )
-          .all(owner, space, settled ? 1 : 0, floor, after.pinned ?? 2, after.at, after.id, limit);
-        const last = rows.at(-1);
-        if (rows.length === limit || !edge)
+          .all(
+            owner,
+            space,
+            Number(settled),
+            edge?.at ?? 0,
+            after.pinned ?? 2,
+            after.at,
+            after.id,
+            limit,
+          );
+        const full = rows.length === limit;
+        if (full || !edge) {
+          const last = full && rows.at(-1);
           return {
             threads: rows.map(filed),
-            cursor:
-              rows.length === limit && last
-                ? JSON.stringify({ pinned: last.pinned, at: last.last_at, id: last.id })
-                : undefined,
+            cursor: last
+              ? JSON.stringify({ pinned: last.pinned, at: last.last_at, id: last.id })
+              : undefined,
           };
-        const synced = edge.horizon?.synced ?? Date.now();
-        // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
-        const page = await older(edge.teamId, edge.horizon?.before ?? undefined);
-        // Older Guest pages can also populate spaces the view has already listed.
-        const routed = saveThreads(page.threads);
-        for (const [id, row] of routed) {
-          if (row.space === guest) routed.delete(id);
         }
-        setHorizon(edge.teamId, {
-          before: page.before,
-          at: Math.min(
-            edge.horizon?.at ?? Number.MAX_SAFE_INTEGER,
-            ...page.threads.map((t) => t.lastAt),
-          ),
-          synced,
-        });
+        // oxlint-disable-next-line no-await-in-loop -- each page starts where the last one ended
+        const routed = await loadOlder(edge, older);
         // oxlint-disable-next-line no-await-in-loop -- publish each stored page even if the next fails
         if (routed.size && onRouted) await onRouted(routed);
       }

@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import { AppActor } from "@view/app-machine";
-import type { Anchor } from "@view/inbox";
+import type { Anchor, Page } from "@view/inbox";
 
 export const ReadingPositions = createContext<Map<string, Anchor | null> | null>(null);
 
@@ -92,6 +92,46 @@ export function useHistoryScroller(
   );
 }
 
+function visitAnchor(page: Page | null, id: string, fallback?: Anchor | null) {
+  if (page?.id !== id || (page.kind !== "channel" && page.kind !== "thread")) return fallback;
+  // A fresh permalink takes precedence over a previous visit, even without a saved anchor.
+  return page.anchor !== undefined || page.link ? page.anchor : fallback;
+}
+
+// Draft loading can temporarily shrink the bottom padding so the saved
+// offset is unreachable. Follow the anchor as the editor settles, until the reader moves.
+function restoreAnchor(
+  list: HTMLElement,
+  saved: HTMLElement,
+  offset: number,
+  remember: () => void,
+) {
+  let restoredTop: number;
+  let height: number;
+  function restore() {
+    list.scrollBy(0, saved.getBoundingClientRect().top - list.getBoundingClientRect().top - offset);
+    restoredTop = list.scrollTop;
+    height = list.scrollHeight;
+  }
+  restore();
+  const stopResize = onResize(list, () => {
+    if (!saved.isConnected) return stop();
+    restore();
+    remember();
+  });
+  function onScroll() {
+    // Changing padding can clamp scrollTop without a user scroll.
+    if (list.scrollTop !== restoredTop && (list.scrollTop >= -1 || list.scrollHeight === height))
+      stop();
+  }
+  function stop() {
+    stopResize();
+    list.removeEventListener("scroll", onScroll);
+  }
+  list.addEventListener("scroll", onScroll);
+  return stop;
+}
+
 /** History belongs to a visit, since two links can point into the same thread. */
 export function useReadingPosition(
   id: string,
@@ -107,11 +147,8 @@ export function useReadingPosition(
   useLayoutEffect(() => {
     const list = scroller.current;
     if (!list || !ready) return;
-    const page = actor.getSnapshot().context.page;
-    const visit =
-      active && page?.id === id && (page.kind === "channel" || page.kind === "thread")
-        ? page
-        : undefined;
+    const page = active ? actor.getSnapshot().context.page : null;
+    const initial = visitAnchor(page, id, positions?.get(id));
     let mounted = true;
     const record = (anchor: Anchor | null) => {
       positions?.set(id, anchor);
@@ -137,51 +174,19 @@ export function useReadingPosition(
         break;
       }
     };
-    const anchor = visit?.anchor !== undefined || visit?.link ? visit.anchor : positions?.get(id);
-    const saved = anchor && find(anchor.messageId);
+    const saved = initial && find(initial.messageId);
     const target = active && link?.kind === "thread" && find(link.messageId);
-    // Draft loading can temporarily shrink the bottom padding so the saved
-    // offset is unreachable. Restore it as the editor settles, until the reader moves.
-    let restoredTop: number;
-    let height: number;
-    let stopRestoring: (() => void) | undefined;
-    if (saved) {
-      const restore = () =>
-        list.scrollBy(
-          0,
-          saved.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.offset,
-        );
-      restore();
-      restoredTop = list.scrollTop;
-      height = list.scrollHeight;
-      stopRestoring = onResize(list, () => {
-        if (!saved.isConnected) {
-          stopRestoring?.();
-          return;
-        }
-        restore();
-        restoredTop = list.scrollTop;
-        height = list.scrollHeight;
-        remember();
-      });
-    } else if (target) {
-      target.scrollIntoView({ block: "center", inline: "nearest" });
-    } else list.scrollTo(0, 0);
+    const stopRestoring = saved ? restoreAnchor(list, saved, initial.offset, remember) : undefined;
+    if (!saved) {
+      if (target) target.scrollIntoView({ block: "center", inline: "nearest" });
+      else list.scrollTo(0, 0);
+    }
     if (target) target.focus({ preventScroll: true });
     if (saved || target) remember();
     // Update read eligibility immediately. Measure the exact anchor once scrolling
     // settles, or before a link can navigate away mid-scroll.
     let latest = list.scrollTop >= -1;
     const onScroll = () => {
-      // Changing padding can clamp scrollTop without a user scroll.
-      if (
-        stopRestoring &&
-        list.scrollTop !== restoredTop &&
-        (list.scrollTop >= -1 || list.scrollHeight === height)
-      ) {
-        stopRestoring();
-        stopRestoring = undefined;
-      }
       const pinned = list.scrollTop >= -1;
       if (pinned === latest) return;
       latest = pinned;

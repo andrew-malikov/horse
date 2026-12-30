@@ -52,31 +52,22 @@ export function CustomStatusForm({
   );
   const [availability, setAvailability] = useState<Status>();
   const { remember: rememberEmoji } = useEmojiUsage();
-  const key = "horse.statusPresets." + account;
-  const [presets, setPresets] = useState(() => statusPresets(key));
-  const savePresets = (next: StatusPreset[]) => {
-    setPresets(next);
-    remember(key, JSON.stringify(next));
-  };
   const draft = { emoji: icon.emoji || "speech_balloon", text: text.trim() };
-  const until = duration === "custom" ? time : duration === "keep" ? current?.until : undefined;
+
   // Presets store a reusable interval, while Save keeps the exact time chosen.
-  const minutesAt = (at: number) =>
-    until !== undefined
-      ? Math.ceil((until - at) / 60_000)
-      : duration === "never"
-        ? undefined
-        : Number(duration);
-  const minutes = minutesAt(now);
-  const invalidTime = until !== undefined && until <= now;
+  function timingAt(at: number) {
+    const until = duration === "custom" ? time : duration === "keep" ? current?.until : undefined;
+    if (until !== undefined) {
+      return { until, minutes: Math.ceil((until - at) / 60_000), invalidTime: until <= at };
+    }
+    const minutes = duration === "never" ? undefined : Number(duration);
+    return { until: minutes && at + minutes * 60_000, minutes, invalidTime: false };
+  }
+
+  const { minutes, invalidTime } = timingAt(now);
   const valid = !!(draft.text || icon.emoji) && !invalidTime;
-  const duplicate = presets.some(
-    (p) =>
-      p.emoji === draft.emoji &&
-      p.text === draft.text &&
-      p.minutes === minutes &&
-      p.availability === availability,
-  );
+  const preset = { ...draft, emojiSrc: icon.emojiSrc, minutes, availability };
+
   function apply(status?: CustomStatus, presence?: Status) {
     send({ type: "setCustomStatus", status, availability: presence });
     onClose();
@@ -88,8 +79,9 @@ export function CustomStatusForm({
         event.preventDefault();
         if (!valid || picking) return;
         const at = Date.now();
-        if (until !== undefined && until <= at) return setNow(at);
-        apply({ ...draft, until: until ?? (minutes && at + minutes * 60_000) }, availability);
+        const timing = timingAt(at);
+        if (timing.invalidTime) return setNow(at);
+        apply({ ...draft, until: timing.until }, availability);
       }}
     >
       <div className="border-input bg-muted/50 has-[input:focus]:border-ring flex items-center rounded-lg border p-0.5 transition-colors">
@@ -222,82 +214,116 @@ export function CustomStatusForm({
           Save
         </Button>
       </div>
-      <div className="mt-1 border-t pt-2">
-        <div className="text-muted-foreground flex items-center justify-between">
-          {presets.length > 0 && <h3 className="pl-1.5 text-xs font-medium">Presets</h3>}
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            className="gap-1.5 disabled:opacity-75 [&_svg]:size-3.5"
-            disabled={!valid || duplicate}
-            onClick={() => {
-              const at = Date.now();
-              setNow(at);
-              if (until !== undefined && until <= at) return;
-              savePresets([
-                ...presets,
-                { ...draft, emojiSrc: icon.emojiSrc, minutes: minutesAt(at), availability },
-              ]);
-            }}
-          >
-            {duplicate ? (
-              <>
-                <BookmarkCheck /> Preset saved
-              </>
-            ) : (
-              <>
-                <BookmarkPlus /> Save as preset
-              </>
-            )}
-          </Button>
-        </div>
-        <div className="max-h-40 overflow-y-auto not-empty:mt-1">
-          {presets.map((preset, index) => (
-            <div
-              className="flex items-center"
-              key={JSON.stringify([preset.emoji, preset.text, preset.minutes, preset.availability])}
-            >
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="min-w-0 flex-1 justify-start gap-2 px-1.5 font-normal focus-visible:ring-inset"
-                aria-label={`Use ${preset.text || preset.emoji} preset${preset.availability ? " · " + availabilityLabels[preset.availability] : ""}`}
-                onClick={() =>
-                  apply(
-                    {
-                      emoji: preset.emoji,
-                      text: preset.text,
-                      until: preset.minutes && Date.now() + preset.minutes * 60_000,
-                    },
-                    preset.availability ?? availability,
-                  )
-                }
-              >
-                <CustomStatusEmoji {...preset} />
-                <span className="truncate" title={preset.text}>
-                  {preset.text}
-                </span>
-                <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 text-xs tabular-nums">
-                  {preset.availability && availabilityLabels[preset.availability]}
-                  {preset.minutes && <span>{presetDuration(preset.minutes)}</span>}
-                </span>
-              </Button>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className="text-muted-foreground hover:text-destructive focus-visible:ring-inset"
-                aria-label={`Remove ${preset.text || preset.emoji} preset`}
-                onClick={() => savePresets(presets.toSpliced(index, 1))}
-              >
-                <X className="size-3.5" />
-              </Button>
-            </div>
-          ))}
-        </div>
-      </div>
+      <Presets
+        account={account}
+        draft={preset}
+        valid={valid}
+        preparePreset={() => {
+          const at = Date.now();
+          setNow(at);
+          const timing = timingAt(at);
+          if (!timing.invalidTime) return { ...preset, minutes: timing.minutes };
+        }}
+        onApply={(saved) =>
+          apply(
+            {
+              emoji: saved.emoji,
+              text: saved.text,
+              until: saved.minutes && Date.now() + saved.minutes * 60_000,
+            },
+            saved.availability ?? availability,
+          )
+        }
+      />
     </form>
+  );
+}
+
+function presetKey({ emoji, text, minutes, availability }: StatusPreset) {
+  return JSON.stringify([emoji, text, minutes, availability]);
+}
+
+function Presets({
+  account,
+  draft,
+  valid,
+  preparePreset,
+  onApply,
+}: {
+  account: string;
+  draft: StatusPreset;
+  valid: boolean;
+  preparePreset: () => StatusPreset | undefined;
+  onApply: (preset: StatusPreset) => void;
+}) {
+  const key = "horse.statusPresets." + account;
+  const [presets, setPresets] = useState(() => statusPresets(key));
+  const savePresets = (next: StatusPreset[]) => {
+    setPresets(next);
+    remember(key, JSON.stringify(next));
+  };
+  const draftKey = presetKey(draft);
+  const duplicate = presets.some((preset) => presetKey(preset) === draftKey);
+
+  return (
+    <div className="mt-1 border-t pt-2">
+      <div className="text-muted-foreground flex items-center justify-between">
+        {presets.length > 0 && <h3 className="pl-1.5 text-xs font-medium">Presets</h3>}
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          className="gap-1.5 disabled:opacity-75 [&_svg]:size-3.5"
+          disabled={!valid || duplicate}
+          onClick={() => {
+            const preset = preparePreset();
+            if (preset) savePresets([...presets, preset]);
+          }}
+        >
+          {duplicate ? (
+            <>
+              <BookmarkCheck /> Preset saved
+            </>
+          ) : (
+            <>
+              <BookmarkPlus /> Save as preset
+            </>
+          )}
+        </Button>
+      </div>
+      <div className="max-h-40 overflow-y-auto not-empty:mt-1">
+        {presets.map((preset, index) => (
+          <div className="flex items-center" key={presetKey(preset)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="min-w-0 flex-1 justify-start gap-2 px-1.5 font-normal focus-visible:ring-inset"
+              aria-label={`Use ${preset.text || preset.emoji} preset${preset.availability ? " · " + availabilityLabels[preset.availability] : ""}`}
+              onClick={() => onApply(preset)}
+            >
+              <CustomStatusEmoji {...preset} />
+              <span className="truncate" title={preset.text}>
+                {preset.text}
+              </span>
+              <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 text-xs tabular-nums">
+                {preset.availability && availabilityLabels[preset.availability]}
+                {preset.minutes && <span>{presetDuration(preset.minutes)}</span>}
+              </span>
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="text-muted-foreground hover:text-destructive focus-visible:ring-inset"
+              aria-label={`Remove ${preset.text || preset.emoji} preset`}
+              onClick={() => savePresets(presets.toSpliced(index, 1))}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

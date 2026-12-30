@@ -85,6 +85,22 @@ function normalizePreset(
   };
 }
 
+function reviewDraft(
+  { template, mentions, channelId }: ReviewPreset,
+  mr: MergeRequest,
+  title: string,
+) {
+  const handles = mentions.map((name) => "@" + name).join(" ");
+  const values = { ...mr, handles, title };
+  const placed = template.includes("{{handles}}");
+  const message = handles && !placed ? "{{handles}} " + template : template;
+  const body = message.replace(
+    /\{\{(title|repo|url|handles)\}\}/g,
+    (_, key: "title" | "repo" | "url" | "handles") => values[key],
+  );
+  return { channelId, text: placed && !handles ? body.trim() : body };
+}
+
 export async function reviewRequest(
   request: ReviewRequest,
   presets: ReviewPreset[],
@@ -99,24 +115,16 @@ export async function reviewRequest(
   if (request.action === "prepare") {
     const mr = parseMR(server, request.url);
     if (!mr) throw new Error("Paste a merge request link from your configured GitLab server.");
-    const { template, mentions, channelId } = existing!;
-    const handles = mentions.map((name) => "@" + name).join(" ");
-    const values = { ...mr, handles, title: template.includes("{{title}}") ? await title(mr) : "" };
-    const placed = template.includes("{{handles}}");
-    const message = handles && !placed ? "{{handles}} " + template : template;
-    const body = message.replace(
-      /\{\{(title|repo|url|handles)\}\}/g,
-      (_, key: "title" | "repo" | "url" | "handles") => values[key],
-    );
-    return {
-      presets,
-      draft: { channelId, text: placed && !handles ? body.trim() : body },
-    };
+    const preset = existing!;
+    const subject = preset.template.includes("{{title}}") ? await title(mr) : "";
+    return { presets, draft: reviewDraft(preset, mr, subject) };
   }
-  let next = presets.filter((p) => p.id !== id);
+  let next: ReviewPreset[];
   if (request.action === "save") {
     const preset = normalizePreset(request.preset);
     next = existing ? presets.map((p) => (p.id === id ? preset : p)) : [...presets, preset];
+  } else {
+    next = presets.filter((p) => p.id !== id);
   }
   save(next);
   return { presets: next };

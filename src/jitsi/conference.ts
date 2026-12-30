@@ -132,6 +132,15 @@ export class ConferenceCall {
   usernames = new Map<string, string>();
   avatars = new Map<string, string>();
   remoteStats = new Map<string, ConnectionStats>();
+  private detachRoom() {
+    clearTimeout(this.timeout);
+    clearTimeout(this.quiet);
+    clearTimeout(this.meter);
+    this.meter = undefined;
+    this.peak = 0;
+    this.detach?.();
+    this.removeSummaryListener?.();
+  }
   async switchRoom(jid: string) {
     const target = this.rooms.find((room) => room.jid === jid);
     const previous = this.conference;
@@ -139,8 +148,7 @@ export class ConferenceCall {
     const { activity } = this.session;
     this.joined = false;
     this.conference = undefined;
-    this.detach?.();
-    this.removeSummaryListener?.();
+    this.detachRoom();
     this.events.notify({ name: "switching" });
     this.timeout = setTimeout(() => this.events.notify({ name: "load-timeout" }), 25000);
     this.rooms = [
@@ -158,10 +166,6 @@ export class ConferenceCall {
     this.sharing = false;
     this.recordingId = undefined;
     this.queued = [];
-    clearTimeout(this.quiet);
-    clearTimeout(this.meter);
-    this.meter = undefined;
-    this.peak = 0;
     activity.resetSpeaker();
     if (!this.room.chat) activity.setUnread(0);
     // Never carry screen sharing into another room.
@@ -478,6 +482,34 @@ export class ConferenceCall {
     }
   }
 
+  private async createTrack(sdk: Jitsi, device: Device, onActivationRequired?: () => void) {
+    if (device === "desktop") {
+      const stream = await this.pickScreen(onActivationRequired);
+      if (!stream) return;
+      const track = desktopTrack(sdk, stream);
+      if (!track) throw new Error();
+      return track;
+    }
+    const tracks = await sdk.createLocalTracks({
+      devices: [device],
+      micDeviceId: this.devices.audioInput,
+      cameraDeviceId: this.devices.videoInput,
+    });
+    if (!Array.isArray(tracks) || !tracks[0]) throw new Error();
+    return tracks[0];
+  }
+
+  private async unpublish(call: Conference, device: Device, track: LocalTrack) {
+    this.local.delete(device);
+    if (device === "desktop") return stopSharing(track);
+    track.getTrack()?.stop();
+    try {
+      await call.removeTrack(track);
+    } finally {
+      await track.dispose();
+    }
+  }
+
   private async publish(call: Conference, device: Device, next: LocalTrack, sdk: Jitsi) {
     if (this.closed) {
       await next.dispose();
@@ -509,33 +541,11 @@ export class ConferenceCall {
     if (device !== "desktop") activity.setMedia(device, !previous, true);
     let next: LocalTrack | undefined;
     try {
-      if (previous) {
-        this.local.delete(device);
-        if (device === "desktop") return await stopSharing(previous);
-        previous.getTrack()?.stop();
-        try {
-          await call.removeTrack(previous);
-        } finally {
-          await previous.dispose();
-        }
-      } else {
-        const sdk = await loadJitsi();
-        if (this.closed) return;
-        if (device === "desktop") {
-          const stream = await this.pickScreen(onActivationRequired);
-          if (!stream) return;
-          next = desktopTrack(sdk, stream);
-        } else {
-          const tracks = await sdk.createLocalTracks({
-            devices: [device],
-            micDeviceId: devices.audioInput,
-            cameraDeviceId: devices.videoInput,
-          });
-          if (Array.isArray(tracks)) next = tracks[0];
-        }
-        if (!next) throw new Error();
-        await this.publish(call, device, next, sdk);
-      }
+      if (previous) return await this.unpublish(call, device, previous);
+      const sdk = await loadJitsi();
+      if (this.closed) return;
+      next = await this.createTrack(sdk, device, onActivationRequired);
+      if (next) await this.publish(call, device, next, sdk);
     } catch (error) {
       if (next) {
         next.getTrack()?.stop();
@@ -596,11 +606,7 @@ export class ConferenceCall {
 
   private async shutdown() {
     this.closed = true;
-    clearTimeout(this.timeout);
-    clearTimeout(this.quiet);
-    clearTimeout(this.meter);
-    this.detach?.();
-    this.removeSummaryListener?.();
+    this.detachRoom();
     // End capture immediately even if a bridge negotiation is still in flight.
     for (const track of [...this.local.values(), ...this.publishing]) {
       track.getTrack()?.stop();

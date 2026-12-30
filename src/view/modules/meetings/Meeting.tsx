@@ -4,9 +4,6 @@ import {
   ChevronRight,
   Maximize2,
   MessageSquare,
-  Mic,
-  MicOff,
-  VideoOff,
   AudioLines,
   Volume2,
   VolumeX,
@@ -39,6 +36,7 @@ import { Button } from "@view/components/ui/button";
 import { MeetingLink as CopyMeetingLink, MeetingConnectionInfo } from "./MeetingPanels";
 import { cn } from "@view/lib/tw";
 
+import { inputControls } from "./meeting-media";
 import { pipPreference } from "./MeetingPip";
 import { MeetingStage } from "./MeetingStage";
 import {
@@ -51,7 +49,8 @@ import {
 import { MeetingSetup } from "./MeetingSetup";
 
 const MeetingOrigin = createContext<MeetingSourceInfo | undefined>(undefined);
-const meetingName = (meeting: Meeting) => meeting.title || "Chatzone Meet";
+const defaultMeetingName = "Chatzone Meet";
+const meetingName = (meeting: Meeting) => meeting.title || defaultMeetingName;
 
 export function MeetingSource({
   channel,
@@ -179,8 +178,8 @@ export function useJoinedMeeting() {
 }
 
 function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
-  const { volume, levels, audioMuted, videoMuted, audioDisabled, videoDisabled } =
-    useSyncExternalStore(activity.subscribe, activity.snapshot);
+  const state = useSyncExternalStore(activity.subscribe, activity.snapshot);
+  const { volume, levels } = state;
   const track = useRef<HTMLSpanElement>(null);
   const [bars, setBars] = useState(levels.length);
   useLayoutEffect(() => {
@@ -191,32 +190,22 @@ function MeetingControls({ activity }: Pick<MeetingSession, "activity">) {
     return () => observer.disconnect();
   }, [levels.length]);
   const sound = volume ? "Mute meeting sound" : "Restore meeting sound";
-  const mic = audioMuted ? "Unmute microphone" : "Mute microphone";
-  const camera = videoMuted ? "Turn on camera" : "Turn off camera";
   return (
     <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1 px-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        title={mic}
-        aria-label={mic}
-        disabled={audioDisabled}
-        onClick={() => activity.toggleMedia("audio")}
-      >
-        {audioMuted ? <MicOff /> : <Mic className="text-emerald-500" />}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        title={camera}
-        aria-label={camera}
-        disabled={videoDisabled}
-        onClick={() => activity.toggleMedia("video")}
-      >
-        {videoMuted ? <VideoOff /> : <Video className="text-emerald-500" />}
-      </Button>
+      {inputControls(state).map(({ device, label, muted, disabled, Icon }) => (
+        <Button
+          key={device}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          title={label}
+          aria-label={label}
+          disabled={disabled}
+          onClick={() => activity.toggleMedia(device)}
+        >
+          <Icon className={muted ? undefined : "text-emerald-500"} />
+        </Button>
+      ))}
       <Button
         type="button"
         variant="ghost"
@@ -337,17 +326,76 @@ function visibleParticipants(
   return visible;
 }
 
+function ParticipantSummary({
+  participants,
+  speaker,
+}: {
+  participants: MeetingSession["participants"];
+  speaker: string | null | undefined;
+}) {
+  const visible = visibleParticipants(participants, speaker);
+  const hidden = participants.size - visible.length;
+  return (
+    <ul aria-label="Participants" className="flex gap-1.5 overflow-hidden">
+      <li
+        className={cn(
+          "bg-background shrink-0 rounded-md border px-2 py-1",
+          speaker === null && "border-emerald-500",
+        )}
+      >
+        You
+      </li>
+      {visible.map((id) => (
+        <li
+          key={id}
+          className={cn(
+            "bg-background max-w-full truncate rounded-md border px-2 py-1",
+            speaker === id && "border-emerald-500",
+          )}
+        >
+          {participants.get(id)}
+        </li>
+      ))}
+      {hidden > 0 && (
+        <li
+          className="text-muted-foreground shrink-0 px-1 py-1"
+          aria-label={`${hidden} more participants`}
+        >
+          +{hidden}
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function PinMeeting({ id }: { id: string }) {
+  const selection = useContext(MeetingSelection);
+  if (!selection || selection.sessions.size < 2) return null;
+  const pinned = selection.pinnedId === id;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className={cn("size-8", pinned ? "text-primary" : "text-muted-foreground")}
+      aria-label="Pin meeting"
+      aria-pressed={pinned}
+      title={pinned ? "Pinned in picture-in-picture" : "Pin meeting in picture-in-picture"}
+      disabled={pinned}
+      onClick={() => selection.pin(id)}
+    >
+      <Pin className={pinned ? "fill-current" : undefined} />
+    </Button>
+  );
+}
+
 function MeetingSuggestion({ session }: { session: MeetingSession }) {
   const { send } = AppActor.useActorRef();
   const selection = useContext(MeetingSelection);
-  const { expanded } = session;
-  const { meeting, phase, participants, error, activity } = session;
+  const { meeting, phase, participants, error, activity, expanded } = session;
   const { speaker, unread } = useSyncExternalStore(activity.subscribe, activity.snapshot);
-  const visible = visibleParticipants(participants, speaker);
-  const hidden = participants.size - visible.length;
   const chatLabel = unread ? `Meeting chat · ${unread} unread` : "Meeting chat";
-  const name = meetingName(meeting);
-  const pinned = selection?.pinnedId === meeting.id;
+  const open = () => send({ type: "openMeeting", id: meeting.id, name: meetingName(meeting) });
   const hasDetails = phase === "joined" || phase === "failed";
   return (
     <section aria-label="Current meeting" className="workspace-pane">
@@ -375,7 +423,7 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
               aria-label={chatLabel}
               title={chatLabel}
               onClick={() => {
-                send({ type: "openMeeting", id: meeting.id, name });
+                open();
                 activity.openChat();
               }}
             >
@@ -386,22 +434,8 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
                 </span>
               )}
             </Button>
+            <PinMeeting id={meeting.id} />
           </>
-        )}
-        {phase === "joined" && selection && selection.sessions.size > 1 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={cn("size-8", pinned ? "text-primary" : "text-muted-foreground")}
-            aria-label="Pin meeting"
-            aria-pressed={pinned}
-            title={pinned ? "Pinned in picture-in-picture" : "Pin meeting in picture-in-picture"}
-            disabled={pinned}
-            onClick={() => selection.pin(meeting.id)}
-          >
-            <Pin className={pinned ? "fill-current" : undefined} />
-          </Button>
         )}
         <Button
           type="button"
@@ -410,9 +444,7 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
           className="text-muted-foreground size-8"
           aria-label="Open meeting"
           title="Open meeting"
-          onClick={() => {
-            send({ type: "openMeeting", id: meeting.id, name });
-          }}
+          onClick={open}
         >
           <Maximize2 aria-hidden="true" />
         </Button>
@@ -421,35 +453,7 @@ function MeetingSuggestion({ session }: { session: MeetingSession }) {
       {hasDetails && expanded && (
         <div className="max-h-36 space-y-2 overflow-y-auto px-4 pt-2 pb-3 text-xs">
           {phase === "joined" && (
-            <ul aria-label="Participants" className="flex gap-1.5 overflow-hidden">
-              <li
-                className={cn(
-                  "bg-background shrink-0 rounded-md border px-2 py-1",
-                  speaker === null && "border-emerald-500",
-                )}
-              >
-                You
-              </li>
-              {visible.map((id) => (
-                <li
-                  key={id}
-                  className={cn(
-                    "bg-background max-w-full truncate rounded-md border px-2 py-1",
-                    speaker === id && "border-emerald-500",
-                  )}
-                >
-                  {participants.get(id)}
-                </li>
-              ))}
-              {hidden > 0 && (
-                <li
-                  className="text-muted-foreground shrink-0 px-1 py-1"
-                  aria-label={`${hidden} more participants`}
-                >
-                  +{hidden}
-                </li>
-              )}
-            </ul>
+            <ParticipantSummary participants={participants} speaker={speaker} />
           )}
           {error && <p role="alert">{error}</p>}
           <RetryMeeting id={meeting.id} />
@@ -713,6 +717,8 @@ export function MeetingLink({
   inline?: boolean;
 }) {
   const { href, title } = meeting;
+  const iconLabel = compact ? "Join meeting" : undefined;
+  const height = inline && "h-full";
   return (
     <span
       className={
@@ -728,20 +734,13 @@ export function MeetingLink({
         asChild
         variant="ghost"
         size={compact ? "icon" : inline ? "xs" : "default"}
-        className={cn(
-          !compact && "min-w-0 shrink justify-start rounded-e-none",
-          inline && "h-full",
-        )}
+        className={cn(!compact && "min-w-0 shrink justify-start rounded-e-none", height)}
       >
-        <MeetingAnchor
-          meeting={meeting}
-          aria-label={compact ? "Join meeting" : undefined}
-          title={compact ? "Join meeting" : undefined}
-        >
+        <MeetingAnchor meeting={meeting} aria-label={iconLabel} title={iconLabel}>
           <Video aria-hidden="true" className="text-primary" />
           {!compact && (
             <>
-              <span className="truncate">{label ?? title ?? "Chatzone Meet"}</span>
+              <span className="truncate">{label ?? title ?? defaultMeetingName}</span>
               <ChevronRight aria-hidden="true" className="text-muted-foreground size-3.5" />
             </>
           )}
@@ -751,10 +750,7 @@ export function MeetingLink({
         label="Copy meeting link"
         value={href}
         size={inline ? "icon-xs" : "icon"}
-        className={cn(
-          compact ? "text-muted-foreground" : "rounded-s-none border-s",
-          inline && "h-full",
-        )}
+        className={cn(compact ? "text-muted-foreground" : "rounded-s-none border-s", height)}
       />
     </span>
   );
@@ -882,14 +878,14 @@ function PendingCard({
   collapsible: boolean;
 }) {
   const { id, href, title, source } = meeting;
+  const preview = source?.preview;
+  const caption = (collapsible ? (preview ?? title) : (title ?? preview)) ?? defaultMeetingName;
   const [expanded, setExpanded] = useState(false);
   return (
     <li
       className={cn(
-        "flex min-w-0 shrink-0 flex-col overflow-hidden",
-        inSidebar
-          ? "bg-card rounded-xl"
-          : "bg-card pointer-events-auto basis-[min(100%,16rem)] rounded-xl border shadow-xs",
+        "bg-card flex min-w-0 shrink-0 flex-col overflow-hidden rounded-xl",
+        !inSidebar && "pointer-events-auto basis-[min(100%,16rem)] border shadow-xs",
       )}
     >
       <div className="flex min-w-0 items-center p-1">
@@ -897,7 +893,7 @@ function PendingCard({
           <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-sm">
             <Video aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
             <p className="truncate text-xs font-semibold" title={title}>
-              {title ?? source?.preview ?? "Chatzone Meet"}
+              {caption}
             </p>
           </div>
         ) : (
@@ -915,9 +911,9 @@ function PendingCard({
               <span className="block truncate font-semibold">
                 <span className="text-muted-foreground">Prepare to join · </span>
                 {source && <span className="text-muted-foreground">{source.channel} · </span>}
-                {source?.preview ?? title ?? "Chatzone Meet"}
+                {caption}
               </span>
-              {source?.preview && title && (
+              {preview && title && (
                 <span className="text-muted-foreground block truncate">{title}</span>
               )}
             </span>

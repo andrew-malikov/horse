@@ -7,6 +7,24 @@ import { useEmojiSearch } from "./useEmojiSearch";
 
 const columns = 8;
 
+// Favorites occupy their own row even when it isn't full.
+function arrowTarget(key: string, index: number, favorites: number, input: HTMLInputElement) {
+  switch (key) {
+    case "ArrowUp":
+      if (favorites && index >= favorites && index < favorites + columns)
+        return Math.min(index - favorites, favorites - 1);
+      return index - columns;
+    case "ArrowDown":
+      return index + (index < favorites ? favorites : columns);
+    case "ArrowLeft":
+      if (input.selectionEnd === 0) return index - 1;
+      break;
+    case "ArrowRight":
+      if (input.selectionStart === input.value.length) return index + 1;
+      break;
+  }
+}
+
 export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
@@ -19,6 +37,7 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
     options.findIndex(({ name }) => name === selected),
   );
   const active = options[index]?.name;
+  const favoritesCount = query ? 0 : favorites.length;
   const optionId = (name: string) => `${listId}-${name}`;
 
   return (
@@ -45,6 +64,7 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
           }}
           onKeyDown={(event) => {
             if (
+              !active ||
               event.nativeEvent.isComposing ||
               event.altKey ||
               event.metaKey ||
@@ -52,27 +72,15 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
               event.ctrlKey
             )
               return;
-            if (event.key === "Enter" && active) {
+            if (event.key === "Enter") {
               event.preventDefault();
               onPick(active);
               return;
             }
-            const { selectionStart, selectionEnd, value } = event.currentTarget;
-            // Favorites occupy their own row even when it isn't full.
-            const favoritesCount = query ? 0 : favorites.length;
-            const firstRow = index >= favoritesCount && index < favoritesCount + columns;
-            const step = {
-              ArrowUp:
-                firstRow && favoritesCount
-                  ? Math.min(index - favoritesCount, favoritesCount - 1) - index
-                  : -columns,
-              ArrowDown: index < favoritesCount ? favoritesCount : columns,
-              ArrowLeft: selectionEnd === 0 ? -1 : 0,
-              ArrowRight: selectionStart === value.length ? 1 : 0,
-            }[event.key];
-            if (!step || !active) return;
+            const target = arrowTarget(event.key, index, favoritesCount, event.currentTarget);
+            if (target === undefined) return;
             event.preventDefault();
-            const next = options[Math.max(0, Math.min(index + step, options.length - 1))]!.name;
+            const next = options[Math.max(0, Math.min(target, options.length - 1))]!.name;
             setSelected(next);
             event.currentTarget.ownerDocument
               .getElementById(optionId(next))
@@ -82,12 +90,12 @@ export function ReactionPicker({ onPick }: { onPick: (name: string) => void }) {
       </div>
       <div ref={viewport} className="max-h-72 min-h-0 overflow-y-auto overscroll-contain">
         <div id={listId} role="listbox" aria-label="Emoji" className="grid grid-cols-8 p-1">
-          {!query && favorites.length > 0 && (
+          {favoritesCount > 0 && (
             <div className="col-span-full px-2 py-1 text-xs text-muted-foreground">Favorites</div>
           )}
           {options.map(({ name, emoji, src }, i) => (
             <Fragment key={name}>
-              {!query && favorites.length > 0 && i === favorites.length && (
+              {favoritesCount > 0 && i === favoritesCount && (
                 <div className="col-span-full mt-1 border-t px-2 py-1 text-xs text-muted-foreground">
                   Emoji
                 </div>

@@ -1,7 +1,7 @@
 import { showContextMenu, copyItem } from "@view/components/ui/context-menu";
 import type { MessageFile } from "@domain/file";
 import { ChevronDown, ChevronRight, Play, X } from "lucide-react";
-import { useEffect, useState, type Ref } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { Skeleton } from "@view/components/ui/skeleton";
 import { Button } from "@view/components/ui/button";
 import {
@@ -91,13 +91,15 @@ export function FilePreview({ file }: { file: MessageFile }) {
         {image && <CopyImage src={image} name={name} />}
         <DownloadButton download={download} file={file} iconOnly />
       </div>
-      {/* Keep the same footprint when a virtualized preview mounts again. */}
-      {open && kind === "video" && (
-        <div className="flex max-w-full items-start" style={{ minHeight: mediaPreviewLimit + 2 }}>
-          <VideoPreview trigger={setPreview} key={src} id={file.id} src={src} name={name} />
-        </div>
-      )}
-      {open && kind !== "video" && <Preview trigger={setPreview} key={src} {...file} src={src} />}
+      {open &&
+        (kind === "video" ? (
+          // Keep the same footprint when a virtualized preview mounts again.
+          <div className="flex max-w-full items-start" style={{ minHeight: mediaPreviewLimit + 2 }}>
+            <VideoPreview trigger={setPreview} key={src} id={file.id} src={src} name={name} />
+          </div>
+        ) : (
+          <Preview trigger={setPreview} key={src} {...file} src={src} />
+        ))}
     </div>
   );
 }
@@ -231,6 +233,88 @@ function Preview({
         {failed ? "Preview unavailable" : notice}
       </p>
     );
+  const onError = () => setFailed(true);
+  let thumbnail: ReactNode;
+  let expanded: ReactNode;
+  if (kind === "text") {
+    thumbnail = (
+      <span className="bg-muted/50 line-clamp-6 min-h-[calc(6lh+1.5rem)] w-96 max-w-full p-3 text-left font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+        {text?.slice(0, 1500)}
+      </span>
+    );
+    expanded = (
+      <pre
+        tabIndex={0}
+        className="bg-background max-h-[calc(100vh-6rem)] w-[90vw] max-w-5xl overflow-auto overscroll-contain rounded-md p-5 text-sm whitespace-pre-wrap wrap-anywhere select-text"
+      >
+        {text}
+        {notice && `\n… ${notice}`}
+      </pre>
+    );
+  } else if (kind === "video") {
+    thumbnail = (
+      <>
+        <video
+          muted
+          playsInline
+          preload="metadata"
+          src={src}
+          onError={onError}
+          style={{ maxHeight: mediaPreviewLimit }}
+          className="max-w-full bg-black"
+        />
+        <PlayIcon />
+      </>
+    );
+    expanded = (
+      <video
+        aria-label={name}
+        src={src}
+        controls
+        autoPlay
+        playsInline
+        onError={onError}
+        className="max-h-[calc(100vh-6rem)] w-[95vw] rounded-md bg-black"
+      />
+    );
+  } else {
+    thumbnail = (
+      <>
+        {!loaded && (
+          <div aria-hidden className="loading-placeholder absolute inset-0">
+            <Skeleton className="size-full" />
+          </div>
+        )}
+        <img
+          src={src}
+          alt={name}
+          loading="lazy"
+          onLoad={() => setLoaded(true)}
+          width={
+            dimensions &&
+            Math.round(dimensions.width * Math.min(1, mediaPreviewLimit / dimensions.height))
+          }
+          height={dimensions && Math.min(dimensions.height, mediaPreviewLimit)}
+          onError={onError}
+          style={{ maxHeight: mediaPreviewLimit }}
+          className="max-w-full object-contain"
+        />
+      </>
+    );
+    expanded = (
+      <>
+        <ExpandedImage
+          key={originalSrc}
+          src={src}
+          originalSrc={originalSrc}
+          name={name}
+          dimensions={dimensions}
+          kind={kind}
+        />
+        <CopyImage src={originalSrc ?? src} name={name} expanded />
+      </>
+    );
+  }
   return (
     <Dialog>
       <DialogTrigger
@@ -238,83 +322,14 @@ function Preview({
         aria-label={`View ${name}`}
         className="relative max-w-full cursor-zoom-in overflow-hidden rounded-md border"
       >
-        {kind === "text" ? (
-          <span className="bg-muted/50 line-clamp-6 min-h-[calc(6lh+1.5rem)] w-96 max-w-full p-3 text-left font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-            {text?.slice(0, 1500)}
-          </span>
-        ) : kind === "video" ? (
-          <>
-            <video
-              muted
-              playsInline
-              preload="metadata"
-              src={src}
-              onError={() => setFailed(true)}
-              style={{ maxHeight: mediaPreviewLimit }}
-              className="max-w-full bg-black"
-            />
-            <PlayIcon />
-          </>
-        ) : (
-          <>
-            {!loaded && (
-              <div aria-hidden className="loading-placeholder absolute inset-0">
-                <Skeleton className="size-full" />
-              </div>
-            )}
-            <img
-              src={src}
-              alt={name}
-              loading="lazy"
-              onLoad={() => setLoaded(true)}
-              width={
-                dimensions &&
-                Math.round(dimensions.width * Math.min(1, mediaPreviewLimit / dimensions.height))
-              }
-              height={dimensions && Math.min(dimensions.height, mediaPreviewLimit)}
-              onError={() => setFailed(true)}
-              style={{ maxHeight: mediaPreviewLimit }}
-              className="max-w-full object-contain"
-            />
-          </>
-        )}
+        {thumbnail}
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
         className="w-max max-w-[95vw] grid-cols-1 border-0 bg-transparent p-0 shadow-none sm:max-w-[95vw]"
       >
         <DialogTitle className="sr-only">{name}</DialogTitle>
-        {kind === "text" ? (
-          <pre
-            tabIndex={0}
-            className="bg-background max-h-[calc(100vh-6rem)] w-[90vw] max-w-5xl overflow-auto overscroll-contain rounded-md p-5 text-sm whitespace-pre-wrap wrap-anywhere select-text"
-          >
-            {text}
-            {notice && `\n… ${notice}`}
-          </pre>
-        ) : kind === "video" ? (
-          <video
-            aria-label={name}
-            src={src}
-            controls
-            autoPlay
-            playsInline
-            onError={() => setFailed(true)}
-            className="max-h-[calc(100vh-6rem)] w-[95vw] rounded-md bg-black"
-          />
-        ) : (
-          <ExpandedImage
-            key={originalSrc}
-            src={src}
-            originalSrc={originalSrc}
-            name={name}
-            dimensions={dimensions}
-            kind={kind}
-          />
-        )}
-        {kind !== "text" && kind !== "video" && (
-          <CopyImage src={originalSrc ?? src} name={name} expanded />
-        )}
+        {expanded}
         <DialogClose asChild>
           <Button
             variant="secondary"

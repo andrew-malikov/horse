@@ -1,12 +1,10 @@
 import { MessageSkeleton } from "./Loading";
-import { MessageSquare } from "lucide-react";
 import { ThreadAgent, ThreadAgentButton } from "../agent/ThreadAgent";
 import type { LexicalEditor } from "lexical";
 import { useRef, useState } from "react";
 
 import { AppActor } from "@view/app-machine";
-import { pageName, selectedThread } from "@view/inbox";
-import { MarkdownPreview } from "../messages/Markdown";
+import { pageName } from "@view/inbox";
 import { copyItem } from "@view/components/ui/context-menu";
 import { useChannelActions } from "../channels/ChannelList";
 import { ChannelHeader } from "../channels/ChannelHeader";
@@ -74,25 +72,7 @@ function ChatPane({
     setSource(undefined);
   }
 
-  const name = AppActor.useSelector((s) => pageName(s.context, chat)) ?? chat.name ?? chat.id;
-  const details = AppActor.useSelector(({ context }) =>
-    chat.kind === "thread" ? context.threadDetails[chat.id] : undefined,
-  );
-  const summary = AppActor.useSelector(({ context }) =>
-    selectedThread({ lists: context.lists, page: chat }),
-  );
-  const root = AppActor.useSelector(({ context }) =>
-    chat.kind === "thread" ? context.messages[chat.id]?.find((m) => m.id === chat.id) : undefined,
-  );
-  const rootText =
-    chat.kind === "thread" ? (details?.rootText ?? summary?.text ?? root?.text ?? null) : undefined;
-  const emojis = root?.emojis ?? summary?.emojis;
-  const title = rootText === undefined ? name : rootText || "Thread in " + name;
-  const preview = rootText ? (
-    <MarkdownPreview text={rootText} emojis={emojis} />
-  ) : chat.kind === "thread" ? (
-    "Thread"
-  ) : undefined;
+  const name = AppActor.useSelector((s) => pageName(s.context, chat)) ?? chat.id;
   const thread = useThreadHeader(chat, name);
   const channelActions = useChannelActions();
   const channel = AppActor.useSelector(({ context }) =>
@@ -103,6 +83,23 @@ function ChatPane({
   const description = channel?.header?.trim();
   const [detailsId, setDetailsId] = useState<string>();
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
+  const header = thread.heading
+    ? {
+        title: thread.heading.title,
+        preview: thread.heading.preview,
+        icon: thread.heading.icon,
+        controls: thread.controls,
+        description: thread.description,
+        actions: thread.items,
+      }
+    : {
+        title: name,
+        description: description && <ChannelHeader text={description} />,
+        actions: () => [
+          ...(channel ? channelActions(channel, () => setDetailsId(channel.id)) : []),
+          copyItem("Copy channel name", channel?.name ?? name),
+        ],
+      };
   return (
     <Pane
       deck={deck}
@@ -148,23 +145,7 @@ function ChatPane({
           />
         )
       }
-      title={title}
-      preview={preview}
-      icon={chat.kind === "thread" ? MessageSquare : undefined}
-      controls={chat.kind === "thread" && thread.controls}
-      description={
-        chat.kind === "thread"
-          ? thread.description
-          : description && <ChannelHeader text={description} />
-      }
-      actions={() =>
-        chat.kind === "thread"
-          ? thread.items()
-          : [
-              ...(channel ? channelActions(channel, () => setDetailsId(channel.id)) : []),
-              copyItem("Copy channel name", channel?.name ?? name),
-            ]
-      }
+      {...header}
     >
       {channel && detailsId === channel.id && pane && (
         <ChannelDetails
@@ -182,12 +163,12 @@ function ChatPane({
         onAskThread={setAgent}
         name={name}
         link={chat.link ?? null}
-        rootText={rootText}
+        rootText={thread.heading?.rootText}
         active={active}
         space={deck.space}
         wide={wide}
       />
-      {root && !open && <PaperPlane index={index} />}
+      {thread.root && !open && <PaperPlane index={index} />}
     </Pane>
   );
 }

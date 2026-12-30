@@ -54,7 +54,6 @@ export function Notifications() {
   const { send } = AppActor.useActorRef();
   const items = AppActor.useSelector((s) => s.context.notices);
   const muted = AppActor.useSelector((s) => s.context.settings.notificationsMuted);
-  const sounds = AppActor.useSelector((s) => s.context.settings.sounds);
   const openingMessage = useRef(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -63,10 +62,7 @@ export function Notifications() {
     return () => clearInterval(timer);
   }, [items.length, send]);
   const unread = AppActor.useSelector((s) => s.context.notificationsUnread) && !open && !muted;
-  const audible = sounds && !muted;
   const bellLabel = muted ? "Notifications, muted" : "Notifications";
-  const soundLabel = audible ? "Mute notification sounds" : "Unmute notification sounds";
-  const muteLabel = muted ? "Unmute all notifications" : "Mute all notifications";
   return (
     <Popover
       open={open}
@@ -99,42 +95,7 @@ export function Notifications() {
         aria-label="Notifications"
         className="w-[min(24rem,95vw)] overflow-hidden rounded-xl p-0"
       >
-        <div className="flex h-11 items-center gap-1 border-b px-4">
-          <h2 className="mr-auto text-sm font-semibold">Notifications</h2>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            className="text-muted-foreground"
-            title={soundLabel}
-            aria-label={soundLabel}
-            disabled={muted}
-            onClick={() => send({ type: "preferences", preferences: { sounds: !sounds } })}
-          >
-            {audible ? <Volume2 /> : <VolumeX />}
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            className="text-muted-foreground"
-            title={muteLabel}
-            aria-label={muteLabel}
-            onClick={() =>
-              send({ type: "preferences", preferences: { notificationsMuted: !muted } })
-            }
-          >
-            {muted ? <BellOff /> : <Bell />}
-          </Button>
-          {items.length > 0 && (
-            <Button
-              size="xs"
-              variant="ghost"
-              className="text-muted-foreground"
-              onClick={() => send({ type: "clearNotifications" })}
-            >
-              Clear all
-            </Button>
-          )}
-        </div>
+        <NotificationControls muted={muted} canClear={items.length > 0} />
         {!items.length && (
           <p className="text-muted-foreground px-4 py-8 text-center text-sm">
             No notifications yet
@@ -189,5 +150,49 @@ export function Notifications() {
         </ol>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function NotificationControls({ muted, canClear }: { muted: boolean; canClear: boolean }) {
+  const { send } = AppActor.useActorRef();
+  const sounds = AppActor.useSelector((s) => s.context.settings.sounds);
+  const audible = sounds && !muted;
+  const soundLabel = audible ? "Mute notification sounds" : "Unmute notification sounds";
+  const muteLabel = muted ? "Unmute all notifications" : "Mute all notifications";
+  return (
+    <div className="flex h-11 items-center gap-1 border-b px-4">
+      <h2 className="mr-auto text-sm font-semibold">Notifications</h2>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className="text-muted-foreground"
+        title={soundLabel}
+        aria-label={soundLabel}
+        disabled={muted}
+        onClick={() => send({ type: "preferences", preferences: { sounds: !sounds } })}
+      >
+        {audible ? <Volume2 /> : <VolumeX />}
+      </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className="text-muted-foreground"
+        title={muteLabel}
+        aria-label={muteLabel}
+        onClick={() => send({ type: "preferences", preferences: { notificationsMuted: !muted } })}
+      >
+        {muted ? <BellOff /> : <Bell />}
+      </Button>
+      {canClear && (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="text-muted-foreground"
+          onClick={() => send({ type: "clearNotifications" })}
+        >
+          Clear all
+        </Button>
+      )}
+    </div>
   );
 }

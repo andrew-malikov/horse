@@ -1,12 +1,52 @@
+import type { Message, Place, Thread, ThreadDetails } from "@domain/thread";
 import { settleInterval } from "@domain/settings";
-import { AlarmClockOff, Archive, ArchiveRestore, Clock } from "lucide-react";
+import { AlarmClockOff, Archive, ArchiveRestore, Clock, MessageSquare } from "lucide-react";
 import { copyItem, type MenuEntry } from "@view/components/ui/context-menu";
+import { MarkdownPreview } from "../messages/Markdown";
 import { usePostLink } from "../messages/MessageActions";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
 import { selectedThread, type Page } from "@view/inbox";
 import { ThreadBookmark, useSavedPosts } from "../saved/SavedPosts";
 import { ThreadSpace } from "../spaces/ThreadSpace";
+
+function usePlacementActions(id: string, place?: Place) {
+  const { send } = AppActor.useActorRef();
+  const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
+  const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
+  if (!place) return [];
+  const { space, settled, keepOpen } = place;
+  const settle = {
+    key: "settle",
+    icon: settled ? ArchiveRestore : Archive,
+    label: settled ? "Unsettle" : "Settle",
+    run: () => send({ type: "place", threadId: id, place: { space, settled: !settled } }),
+  };
+  if (!autoSettle) return [settle];
+  return [
+    {
+      key: "keepOpen",
+      icon: keepOpen ? AlarmClockOff : Clock,
+      label: keepOpen
+        ? `Allow auto-settling after ${interval}`
+        : "Disable auto-settling for this thread",
+      run: () =>
+        send({ type: "place", threadId: id, place: { space, settled, keepOpen: !keepOpen } }),
+    },
+    settle,
+  ];
+}
+
+function threadHeading(name: string, details?: ThreadDetails, selected?: Thread, root?: Message) {
+  const rootText = details?.rootText ?? selected?.text ?? root?.text ?? null;
+  const emojis = root?.emojis ?? selected?.emojis;
+  return {
+    rootText,
+    title: rootText || "Thread in " + name,
+    preview: rootText ? <MarkdownPreview text={rootText} emojis={emojis} /> : "Thread",
+    icon: MessageSquare,
+  };
+}
 
 export function useThreadHeader(chat: Page, name: string) {
   const { send } = AppActor.useActorRef();
@@ -15,6 +55,9 @@ export function useThreadHeader(chat: Page, name: string) {
     selectedThread({ lists: context.lists, page: chat }),
   );
   const details = AppActor.useSelector(({ context }) => context.threadDetails[id]);
+  const root = AppActor.useSelector(({ context }) =>
+    chat.kind === "thread" ? context.messages[id]?.find((m) => m.id === id) : undefined,
+  );
   const channelId = AppActor.useSelector(
     ({ context }) => context.messages[id]?.find((m) => m.channelId)?.channelId,
   );
@@ -22,8 +65,7 @@ export function useThreadHeader(chat: Page, name: string) {
   const replies = selected?.replies ?? details?.replies;
   const { ids, pending, change } = useSavedPosts();
   const postLink = usePostLink();
-  const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
-  const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
+  const placement = usePlacementActions(id, place);
   const openChannel = channelId
     ? () =>
         send({
@@ -32,23 +74,6 @@ export function useThreadHeader(chat: Page, name: string) {
           link: { kind: "channel", id: channelId, name },
         })
     : undefined;
-  const keepOpen = place &&
-    autoSettle && {
-      label: place.keepOpen
-        ? `Allow auto-settling after ${interval}`
-        : "Disable auto-settling for this thread",
-      run: () =>
-        send({
-          type: "place",
-          threadId: id,
-          place: { space: place.space, settled: place.settled, keepOpen: !place.keepOpen },
-        }),
-    };
-  const settle = place && {
-    label: place.settled ? "Unsettle" : "Settle",
-    run: () =>
-      send({ type: "place", threadId: id, place: { space: place.space, settled: !place.settled } }),
-  };
   function items(): MenuEntry[] {
     const link = postLink(id, channelId);
     const saved = ids?.has(id);
@@ -59,8 +84,7 @@ export function useThreadHeader(chat: Page, name: string) {
         disabled: !ids || pending,
         run: () => void change([id], !saved),
       },
-      keepOpen,
-      settle,
+      ...placement,
       "separator",
       link ? copyItem("Copy thread link", link) : undefined,
       copyItem("Copy channel name", name),
@@ -69,28 +93,18 @@ export function useThreadHeader(chat: Page, name: string) {
   const controls = (
     <div className="flex shrink-0 items-center @max-[34rem]:[&>button:not(:first-child)]:hidden">
       {(details || place) && <ThreadSpace threadId={id} place={place} />}
-      {keepOpen && (
+      {placement.map(({ key, label, run, icon: Icon }) => (
         <Button
+          key={key}
           variant="ghost"
           size="icon-sm"
-          aria-label={keepOpen.label}
-          title={keepOpen.label}
-          onClick={keepOpen.run}
+          aria-label={label}
+          title={label}
+          onClick={run}
         >
-          {place.keepOpen ? <AlarmClockOff /> : <Clock />}
+          <Icon />
         </Button>
-      )}
-      {settle && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={settle.label}
-          title={settle.label}
-          onClick={settle.run}
-        >
-          {place.settled ? <ArchiveRestore /> : <Archive />}
-        </Button>
-      )}
+      ))}
       <ThreadBookmark id={id} />
     </div>
   );
@@ -117,5 +131,6 @@ export function useThreadHeader(chat: Page, name: string) {
       )}
     </div>
   );
-  return { controls, description, items };
+  const heading = chat.kind === "thread" ? threadHeading(name, details, selected, root) : undefined;
+  return { controls, description, items, root, heading };
 }

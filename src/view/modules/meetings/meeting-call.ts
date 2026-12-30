@@ -9,6 +9,10 @@ import type { MeetingSession, MeetingEvent } from "./meeting-session";
 
 export type MeetingMessage = Message & { participantId?: string; breakoutId?: string };
 
+export function remoteParticipant(call: ConferenceCall | undefined, id: string, name: string) {
+  return { id, name, username: call?.usernames.get(id), avatar: call?.avatars.get(id) };
+}
+
 export function useCall(
   session: MeetingSession,
   room: MeetingRoom,
@@ -30,15 +34,16 @@ export function useCall(
   const me = AppActor.useSelector((s) => s.context.me);
   const append = useEffectEvent(
     (breakoutId: string | undefined, text: string, participant?: { id: string; name: string }) => {
+      const author = participant ? remoteParticipant(call, participant.id, participant.name) : me;
       const message: MeetingMessage = {
         breakoutId,
         participantId: participant?.id,
         id: crypto.randomUUID(),
         at: Date.now(),
         text,
-        user: participant?.name ?? me?.name ?? "You",
-        username: participant ? (call?.usernames.get(participant.id) ?? "") : (me?.username ?? ""),
-        avatar: participant ? call?.avatars.get(participant.id) : me?.avatar,
+        user: author?.name ?? "You",
+        username: author?.username ?? "",
+        avatar: author?.avatar,
       };
       setMessages((list) => [...list.slice(-99), message]);
       if (!reading && participant) activity.setUnread(activity.snapshot().unread + 1);

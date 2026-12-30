@@ -51,18 +51,40 @@ export function RichPanel({ panel, send }: { panel: Visual; send?: (answer: stri
           Full screen is unavailable. Expand the chat for more room.
         </p>
       )}
-      {panel.kind === "Artifact" && <Artifact html={panel.html} />}
-      {panel.kind === "Visual" && (
+      <PanelContent panel={panel} full={full} send={send} />
+    </section>
+  );
+}
+
+function PanelContent({
+  panel,
+  full,
+  send,
+}: {
+  panel: Visual;
+  full: boolean;
+  send?: (answer: string) => void;
+}) {
+  switch (panel.kind) {
+    case "Artifact":
+      return <Artifact html={panel.html} />;
+    case "Visual":
+      return (
         <VisualFrame
           html={panel.html}
           title={panel.title}
           height={full ? undefined : panel.height}
         />
-      )}
-      {(panel.kind === "Table" || panel.kind === "Chart") && <DataView data={panel} />}
-      {panel.kind === "Slides" && <Slides slides={panel.slides} full={full} />}
-      {panel.kind === "Form" && <AnswerForm fields={panel.fields} send={send} />}
-      {panel.kind === "Timeline" && (
+      );
+    case "Table":
+    case "Chart":
+      return <DataView data={panel} />;
+    case "Slides":
+      return <Slides slides={panel.slides} full={full} />;
+    case "Form":
+      return <AnswerForm fields={panel.fields} send={send} />;
+    case "Timeline":
+      return (
         <ol className="mx-5 mb-4 border-l">
           {panel.events.map(([when, description], i) => (
             // oxlint-disable-next-line react/no-array-index-key -- Events are fixed and dates can repeat.
@@ -73,8 +95,9 @@ export function RichPanel({ panel, send }: { panel: Visual; send?: (answer: stri
             </li>
           ))}
         </ol>
-      )}
-      {panel.kind === "Diagram" && (
+      );
+    case "Diagram":
+      return (
         <div className="flex items-start gap-3 overflow-x-auto px-3 pb-3">
           {panel.paths.map((path, i) => (
             // oxlint-disable-next-line react/no-array-index-key -- Paths never reorder.
@@ -91,9 +114,8 @@ export function RichPanel({ panel, send }: { panel: Visual; send?: (answer: stri
             </ol>
           ))}
         </div>
-      )}
-    </section>
-  );
+      );
+  }
 }
 
 function Slides({ slides, full }: { slides: [string, string][]; full: boolean }) {

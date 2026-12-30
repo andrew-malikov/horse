@@ -29,8 +29,27 @@ function draftText({ state, filenames }: DraftSummary) {
   }
 }
 
+const collections = {
+  Drafts: {
+    label: "drafts",
+    openLabel: "Open draft",
+    copyLabel: "Copy draft preview",
+    action: "Discard",
+    removeLabel: "Discard draft",
+    Remove: Trash2,
+  },
+  Saved: {
+    label: "saved messages",
+    openLabel: "Open message",
+    copyLabel: "Copy raw Markdown",
+    action: "Unsave",
+    removeLabel: "Unsave message",
+    Remove: BookmarkMinus,
+  },
+};
+
 type Props = {
-  kind: "Saved" | "Drafts";
+  kind: keyof typeof collections;
   backend: Backend;
   onOpen: () => void;
   onBack: () => void;
@@ -114,7 +133,9 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
   const { send } = AppActor.useActorRef();
   const channels = AppActor.useSelector((s) => s.context.channels);
   const lists = AppActor.useSelector((s) => s.context.lists);
-  const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId);
+  const sendingDraft = AppActor.useSelector((s) =>
+    drafts ? s.context.pending?.reply.threadId : undefined,
+  );
   const [query, setQuery] = useState("");
   const activeId = AppActor.useSelector(({ context: { page } }) =>
     page?.kind === "thread" || (drafts && page?.kind === "channel") ? page.id : undefined,
@@ -133,10 +154,13 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
   );
 
   const busy = drafts ? discarding : saved.pending || !saved.ids;
-  const action = drafts ? "Discard" : "Unsave";
-  const removeLabel = drafts ? "Discard draft" : "Unsave message";
-  const Remove = drafts ? Trash2 : BookmarkMinus;
-  const label = drafts ? "drafts" : "saved messages";
+  const { label, openLabel, copyLabel, action, removeLabel, Remove } = collections[kind];
+  const removeSelected = selection && {
+    label: `${action} (${selection.length})`,
+    disabled: busy || (!!sendingDraft && selection.includes(sendingDraft)),
+    run: () => void remove(selection),
+  };
+
   async function remove(ids: string[]) {
     if (!drafts) return saved.change(ids, false);
     setDiscarding(true);
@@ -200,7 +224,9 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
       )}
       <CommandList className="max-h-[min(55vh,24rem)] p-1">
         {rows.map(({ id, title, at, text, emojis }) => {
-          const disabled = busy || (drafts && sending === id);
+          const sending = sendingDraft === id;
+          const disabled = busy || sending;
+          const removeItem = { label: removeLabel, disabled, run: () => void remove([id]) };
           const checked = selection?.includes(id);
           const Check = checked ? SquareCheck : Square;
           return (
@@ -214,7 +240,7 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
                 const link = !drafts && postLink(id);
                 showContextMenu(event, [
                   !selection && {
-                    label: drafts ? "Open draft" : "Open message",
+                    label: openLabel,
                     run: () => open(id),
                   },
                   {
@@ -224,30 +250,22 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
                   },
                   "separator",
                   link ? copyItem("Copy message link", link) : undefined,
-                  text
-                    ? copyItem(drafts ? "Copy draft preview" : "Copy raw Markdown", text)
-                    : undefined,
+                  text ? copyItem(copyLabel, text) : undefined,
                   "separator",
-                  checked && selection
-                    ? {
-                        label: `${action} (${selection.length})`,
-                        disabled: busy || (drafts && !!sending && selection.includes(sending)),
-                        run: () => void remove(selection),
-                      }
-                    : !selection && { label: removeLabel, disabled, run: () => void remove([id]) },
+                  checked ? removeSelected : !selection && removeItem,
                 ]);
               }}
             >
               <CommandItem
                 value={id}
-                disabled={discarding || (!!selection && drafts && sending === id)}
+                disabled={discarding || (!!selection && sending)}
                 onClickCapture={(event) => {
                   // cmdk's onSelect drops the click modifiers.
-                  if (!event.shiftKey || discarding || (drafts && sending === id)) return;
+                  if (!event.shiftKey || discarding || sending) return;
                   event.stopPropagation();
                   toggleItem(
                     id,
-                    rows.filter((row) => !drafts || row.id !== sending).map((row) => row.id),
+                    rows.filter((row) => row.id !== sendingDraft).map((row) => row.id),
                   );
                 }}
                 onSelect={() => (selection ? toggleItem(id) : open(id))}
@@ -272,9 +290,9 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
                   size="icon-xs"
                   variant="ghost"
                   className="absolute top-1/2 right-1 -translate-y-1/2"
-                  aria-label={removeLabel}
-                  disabled={disabled}
-                  onClick={() => void remove([id])}
+                  aria-label={removeItem.label}
+                  disabled={removeItem.disabled}
+                  onClick={removeItem.run}
                 >
                   <Remove />
                 </Button>
@@ -285,7 +303,7 @@ function Rows({ kind, backend, owner, onOpen, onBack }: Props & { owner: string 
         <div role="status" className="text-muted-foreground text-center text-sm">
           {loading && <p className="p-3">Loading {label}…</p>}
           {status === "failed" && <p className="p-3">Could not load {label}.</p>}
-          {!loading && status === "loaded" && !rows.length && offset === undefined && (
+          {status === "loaded" && offset === undefined && !rows.length && (
             <p className="p-3">{term ? "No matches." : `No ${label}.`}</p>
           )}
         </div>

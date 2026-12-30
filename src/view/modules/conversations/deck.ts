@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useState } from "react";
-import { guest } from "@domain/thread";
+import type { Preferences } from "@domain/settings";
+import { guest, type Space } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
-import { recentChannels, selectedThread, type Anchor, type Page } from "@view/inbox";
+import { recentChannels, selectedThread, type Anchor, type Lists, type Page } from "@view/inbox";
 import { PaneLayout, reconcile, usePanes } from "../panes";
 import { arrangeChannels } from "../channels/channel-order";
 
@@ -19,6 +20,27 @@ class Layout extends PaneLayout<Chat> {
   }
 }
 
+function visibleTabs(spaces: Space[], lists: Lists, { hidden, hideEmpty }: Preferences) {
+  const visible = spaces.filter(({ id }) => {
+    if (hidden.includes(id)) return false;
+    const list = lists[id];
+    return !hideEmpty || !list || list.failed || list.listing || list.threads.length > 0;
+  });
+  return hidden.includes(recent.id) ? [channels, ...visible] : [recent, channels, ...visible];
+}
+
+function activeSpace(tabs: Space[], lists: Lists, current: Chat | null, emptySpace?: string) {
+  let requested = current?.space;
+  if (requested === undefined) {
+    if (!current) requested = emptySpace;
+    else if (current.kind === "channel") requested = channels.id;
+    else requested = selectedThread({ lists, page: current })?.space;
+  }
+  if (requested !== undefined && tabs.some((tab) => tab.id === requested)) return requested;
+  if (current?.kind === "thread" && tabs.some((tab) => tab.id === guest)) return guest;
+  return tabs[0]!.id;
+}
+
 export function useDeck(current: Chat | null) {
   const actor = AppActor.useActorRef();
   const loadingChannels = AppActor.useSelector(
@@ -26,46 +48,31 @@ export function useDeck(current: Chat | null) {
       !s.context.channels &&
       (!s.context.me || s.children.channels?.getSnapshot().status === "active"),
   );
-  const categories = AppActor.useSelector((s) => s.context.channels);
+  const source = AppActor.useSelector((s) => s.context.channels);
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const lists = AppActor.useSelector((s) => s.context.lists);
   const settings = AppActor.useSelector((s) => s.context.settings);
   const emptySpace = AppActor.useSelector((s) => s.context.emptySpace);
   const [layouts] = useState(() => new Map<string, Layout>());
-  const visible = spaces.filter(
-    ({ id }) =>
-      !settings.hidden.includes(id) &&
-      (!settings.hideEmpty ||
-        lists[id]?.failed ||
-        lists[id]?.listing ||
-        lists[id]?.threads.length !== 0),
-  );
-  const tabs = [...(settings.hidden.includes(recent.id) ? [] : [recent]), channels, ...visible];
-  const requested =
-    current?.space ??
-    (current?.kind === "channel"
-      ? channels.id
-      : current
-        ? selectedThread({ lists, page: current })?.space
-        : emptySpace);
-  const space =
-    tabs.find((s) => s.id === requested)?.id ??
-    (current?.kind === "thread" && visible.some((s) => s.id === guest) ? guest : tabs[0]!.id);
+  const tabs = visibleTabs(spaces, lists, settings);
+  const space = activeSpace(tabs, lists, current, emptySpace);
   const recentList = useMemo(
-    () => recentChannels(categories, settings.showRecentPeople),
-    [categories, settings.showRecentPeople],
+    () => recentChannels(source, settings.showRecentPeople),
+    [source, settings.showRecentPeople],
   );
-  const all = useMemo(
-    () => arrangeChannels(categories ?? [], settings.channelOrder).flatMap((c) => c.channels),
-    [categories, settings.channelOrder],
+  const categories = useMemo(
+    () => source && arrangeChannels(source, settings.channelOrder),
+    [source, settings.channelOrder],
   );
   function members(id: string): Chat[] {
-    if (isChannelSpace(id))
-      return (id === recent.id ? recentList : all).map((c) => ({
+    if (isChannelSpace(id)) {
+      const rows = id === recent.id ? recentList : (categories?.flatMap((c) => c.channels) ?? []);
+      return rows.map((c) => ({
         kind: "channel",
         id: c.id,
         name: (c.direct ? "@" : "~") + c.name,
       }));
+    }
     return (lists[id]?.threads ?? []).map((t) => ({
       kind: "thread",
       id: t.id,
@@ -120,6 +127,7 @@ export function useDeck(current: Chat | null) {
     ...usePanes(layout, panes, current?.id, (chat) => choose(space, chat)),
     switchSpace,
     recentList,
+    categories,
   };
 }
 export type Deck = ReturnType<typeof useDeck>;

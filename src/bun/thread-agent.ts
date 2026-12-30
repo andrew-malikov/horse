@@ -33,6 +33,15 @@ async function threadContext(
   let cursor: string | undefined;
   let root: string | undefined;
   let remaining = 100000;
+  function addPosts(messages: readonly Message[]) {
+    for (const m of messages.toReversed()) {
+      if (m.ephemeral || posts.has(m.id)) continue;
+      const post = excerpt(m, imageIds);
+      posts.set(m.id, post);
+      remaining -= JSON.stringify(post).length;
+      if (remaining <= 0) break;
+    }
+  }
   do {
     signal.throwIfAborted();
     // oxlint-disable-next-line no-await-in-loop -- Mattermost gives us the cursor for the next page
@@ -40,13 +49,7 @@ async function threadContext(
     root ??= page.thread?.rootText;
     if (!page.messages.length && !posts.size)
       throw new Error("This thread is no longer available.");
-    for (const m of [...page.messages].reverse()) {
-      if (m.ephemeral || posts.has(m.id)) continue;
-      const post = excerpt(m, imageIds);
-      posts.set(m.id, post);
-      remaining -= JSON.stringify(post).length;
-      if (remaining <= 0) break;
-    }
+    addPosts(page.messages);
     if (page.cursor && page.cursor === cursor)
       throw new Error("Could not load the rest of this thread.");
     cursor = page.cursor;
@@ -68,6 +71,21 @@ export async function agentPrompt(
   const context = await threadContext(q.chat.threadId, read, signal, imageIds);
   signal.throwIfAborted();
   const snapshot = JSON.stringify(context);
+  function threadData(previous: string | undefined, tools: boolean) {
+    // The posts array is last. An unchanged prefix means only replies were added.
+    const prefix = previous?.slice(0, -2);
+    const appended = prefix && snapshot.startsWith(prefix + ",");
+    const data = appended ? "[" + snapshot.slice(prefix.length + 1, -1) : snapshot;
+    if (!tools || data.length <= threadPageSize)
+      return (appended ? "New posts: " : "Thread: ") + data;
+
+    const excerpts = [context.root ?? context.posts[0]?.text, context.posts.at(-1)?.text];
+    return (
+      "Long thread. Use read_thread for the full context. Root and latest post excerpts: " +
+      JSON.stringify(excerpts.map((text) => text?.slice(0, 1200)))
+    );
+  }
+
   function prompt(previous?: string, tools = false) {
     if (previous === snapshot) return q.text;
     const parts: string[] = [];
@@ -87,25 +105,7 @@ export async function agentPrompt(
           ? "Inspect relevant images with view_attachment by imageId. Never guess."
           : "Images unavailable. Never guess their contents.",
       );
-    // The posts array is last. An unchanged prefix means only replies were added.
-    const prefix = previous?.slice(0, -2);
-    const added =
-      prefix && snapshot.startsWith(prefix + ",")
-        ? "[" + snapshot.slice(prefix.length + 1, -1)
-        : undefined;
-    const data = added ?? snapshot;
-    if (tools && data.length > threadPageSize) {
-      parts.push(
-        "Long thread. Use read_thread for the full context. Root and latest post excerpts: " +
-          JSON.stringify(
-            [context.root ?? context.posts[0]?.text, context.posts.at(-1)?.text].map((text) =>
-              text?.slice(0, 1200),
-            ),
-          ),
-      );
-    } else {
-      parts.push((added ? "New posts: " : "Thread: ") + data);
-    }
+    parts.push(threadData(previous, tools));
     parts.push("User request: " + q.text);
     return parts.join("\n");
   }

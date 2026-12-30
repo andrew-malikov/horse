@@ -5,6 +5,7 @@ import {
   searchFilters,
   searchQuery,
   searchScopes,
+  searchValueKind,
   type SearchResponse,
   type SearchPage,
   type SearchSuggestion,
@@ -38,15 +39,12 @@ type SearchServices = Pick<Backend, "search" | "searchValues">;
 function readInput(input: string, caret: number, query: Query) {
   const { scope, directoryTerm, terms } = searchQuery(query.term);
   const completion = searchCompletion(input, caret);
-  const editingFilter =
-    completion?.kind === "keyword" || (completion?.kind === "value" && !completion.complete);
-  const valueFilter = completion?.kind === "value" ? completion.filter : undefined;
-  const valueKind =
-    valueFilter === "in" ? "channel" : valueFilter === "from" ? "person" : undefined;
-  const valueRequest: SearchValueQuery | undefined =
-    valueKind && completion?.kind === "value"
-      ? { kind: valueKind, term: completion.term }
-      : undefined;
+  const editingFilter = completion && (completion.kind === "keyword" || !completion.complete);
+  let valueRequest: SearchValueQuery | undefined;
+  if (completion?.kind === "value") {
+    const kind = searchValueKind(completion.filter);
+    if (kind) valueRequest = { kind, term: completion.term };
+  }
   const mode = !query.term
     ? "empty"
     : editingFilter
@@ -264,74 +262,72 @@ export function completeSearchInput(
 }
 
 function searchSuggestions({ completion, valueRequest, loadedValues }: Context) {
-  const values = sameValueRequest(loadedValues?.request, valueRequest)
-    ? loadedValues?.options
-    : undefined;
-  let suggestions: SearchSuggestion[] = [];
-  let suggestionHeading: string | undefined;
-  if (completion?.kind === "keyword") {
-    suggestionHeading = "Search filters";
-    suggestions = keywordSuggestions.filter(
+  if (!completion) return { suggestions: [] };
+  if (completion.kind === "keyword") {
+    const suggestions = keywordSuggestions.filter(
       ({ value }) =>
         (!completion.prefix || !value.startsWith(":")) &&
         value.replace(/^:/, "").startsWith(completion.term),
     );
-  } else if (completion?.kind === "value") {
-    suggestionHeading =
-      valueRequest?.kind === "channel"
-        ? "Channel suggestions"
-        : valueRequest?.kind === "person"
-          ? "People suggestions"
-          : "Date suggestions";
-    suggestions = valueRequest ? (values ?? []) : dateSuggestions(completion.term);
-    if (
-      completion.complete &&
-      suggestions.some(({ value }) => value.toLowerCase() === completion.term.toLowerCase())
-    )
-      suggestions = [];
+    return {
+      suggestions,
+      suggestionHeading: "Search filters",
+      emptyStatus: "No matching filters.",
+    };
   }
 
-  let filterStatus: string | undefined;
-  if (valueRequest && values === undefined) filterStatus = "Loading suggestions…";
-  else if (values === null) filterStatus = "Suggestions couldn’t be loaded.";
-  else if (!suggestions.length) {
-    if (completion?.kind === "keyword") filterStatus = "No matching filters.";
-    else filterStatus = valueRequest ? "Enter a filter value." : "Enter a date as YYYY-MM-DD.";
+  let suggestionHeading = "Date suggestions";
+  let values: SearchSuggestion[];
+  if (valueRequest) {
+    suggestionHeading =
+      valueRequest.kind === "channel" ? "Channel suggestions" : "People suggestions";
+    if (!loadedValues || !sameValueRequest(loadedValues.request, valueRequest))
+      return { suggestions: [], suggestionHeading, emptyStatus: "Loading suggestions…" };
+    if (!loadedValues.options)
+      return { suggestions: [], suggestionHeading, emptyStatus: "Suggestions couldn’t be loaded." };
+    values = loadedValues.options;
+  } else {
+    values = dateSuggestions(completion.term);
   }
-  return { suggestions, suggestionHeading, filterStatus };
+  const term = completion.term.toLowerCase();
+  const exact = completion.complete && values.some(({ value }) => value.toLowerCase() === term);
+  return {
+    suggestions: exact ? [] : values,
+    suggestionHeading,
+    emptyStatus: valueRequest ? "Enter a filter value." : "Enter a date as YYYY-MM-DD.",
+  };
+}
+
+function resultStatus(
+  { page, pageError }: Context,
+  response: SearchResponse | "error" | undefined,
+  hasSuggestions: boolean,
+) {
+  if (response === "error") return "Mattermost search failed.";
+  if (pageError) return "Couldn’t load more. Select Show more to retry.";
+  if (page) return "Loading more…";
+  if (response?.incomplete) return "Some search results couldn’t be loaded.";
+  if (response?.limited) return "Server result limit reached. Refine your search.";
+  if (!hasSuggestions && !response?.more?.length && !response?.results.length) return "No results.";
 }
 
 export function searchView(snapshot: SnapshotFrom<typeof searchMachine>) {
   const { input, query, scope, terms, mode, settled } = snapshot.context;
-  const { suggestions, suggestionHeading, filterStatus } = searchSuggestions(snapshot.context);
+  const { suggestions, suggestionHeading, emptyStatus } = searchSuggestions(snapshot.context);
   const response = mode === "search" && settled?.query === query ? settled.response : undefined;
   const { results = [], more } = response && response !== "error" ? response : {};
-  const pending =
+  const hasSuggestions = suggestions.length > 0;
+  const busy =
+    !hasSuggestions &&
     !response &&
     (snapshot.matches({ search: "debouncing" }) || snapshot.matches({ search: "loading" }));
-  const busy = pending && !suggestions.length;
   let status: string | undefined;
   if (mode === "empty") status = "Type : to see search filters.";
-  else if (mode === "filter") status = filterStatus;
+  else if (mode === "filter") status = hasSuggestions ? undefined : emptyStatus;
   else if (mode === "directory")
     status = scope === ":user" ? "Type a name or username." : "Type a channel name.";
   else if (busy) status = "Searching…";
-  else if (response === "error") status = "Mattermost search failed.";
-  else if (snapshot.context.pageError) status = "Couldn’t load more. Select Show more to retry.";
-  else if (snapshot.context.page) status = "Loading more…";
-  else if (response?.incomplete) status = "Some search results couldn’t be loaded.";
-  else if (response?.limited) status = "Server result limit reached. Refine your search.";
-  else if (!pending && !more?.length && results.length === 0 && !suggestions.length)
-    status = "No results.";
+  else status = resultStatus(snapshot.context, response, hasSuggestions);
 
-  return {
-    more,
-    input,
-    terms,
-    results,
-    suggestions,
-    suggestionHeading,
-    status,
-    busy,
-  };
+  return { more, input, terms, results, suggestions, suggestionHeading, status, busy };
 }

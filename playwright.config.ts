@@ -8,6 +8,8 @@ export default defineConfig({
     outputDir: "tests/.features-gen",
   }),
   forbidOnly: !!process.env.CI,
+  // Instrumenting every page makes reloads and multi-window scenarios CPU-intensive.
+  workers: process.env.HORSE_QUALITY ? "25%" : undefined,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     // Same engine as the bundled CEF.

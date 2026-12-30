@@ -63,10 +63,19 @@ export function installApplicationMenu(send: (command: MenuCommand) => void) {
       : [{ submenu: [quitItem] }, { label: "Edit", submenu: clipboard }],
   );
   const quitPressed = doublePress(1000);
+  const actions = new Map<string, () => void>([
+    [
+      "quit",
+      () => {
+        if (quitPressed()) quit();
+      },
+    ],
+    ["logs", () => openPath(paths.userLogs)],
+    ["settings", () => send("settings")],
+    ["commands", () => send("commands")],
+  ]);
   ApplicationMenu.on("application-menu-clicked", (event) => {
     const { action } = (event as { data: { action: string } }).data;
-    if (action === "quit" && quitPressed()) quit();
-    if (action === "logs") openPath(paths.userLogs);
-    if (action === "settings" || action === "commands") send(action);
+    actions.get(action)?.();
   });
 }
