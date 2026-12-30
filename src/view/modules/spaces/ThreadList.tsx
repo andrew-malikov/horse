@@ -1,4 +1,5 @@
 import { ListSkeleton } from "../conversations/Loading";
+import { ThreadLandscape } from "./ThreadLandscape";
 import { usePostLink } from "../messages/MessageActions";
 import { showContextMenu, copyItem, type MenuAction } from "@view/components/ui/context-menu";
 import { useSavedPosts } from "../saved/SavedPosts";
@@ -421,7 +422,7 @@ export function ThreadList({
       {deck.loading && <ListSkeleton threads />}
       {list && (
         <div
-          className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+          className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
           ref={(node) => {
             if (node) node.scrollTop = layout.top;
           }}
@@ -434,7 +435,7 @@ export function ThreadList({
               {term ? "No matching threads" : "No threads"}
             </p>
           )}
-          <SidebarMenu>
+          <SidebarMenu className="shrink-0">
             {threads.map((thread) => {
               const pinLabel = thread.pinned ? "Unpin thread" : "Pin thread";
               const replies = thread.replies;
@@ -554,6 +555,7 @@ export function ThreadList({
                 : "More threads"}
             </Button>
           )}
+          {threads.length > 0 && <ThreadLandscape />}
         </div>
       )}
     </nav>
