@@ -1,4 +1,4 @@
-import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger, popoverCard } from "./components/ui/popover";
 import { Settings } from "lucide-react";
 import { AppActor, connectionError } from "./app-machine";
 import { Button } from "./components/ui/button";
@@ -40,25 +40,42 @@ function ConnectionStatus() {
     if (!s.context.me) return "Disconnected";
     return s.context.online ? "Connected" : "Reconnecting";
   });
+  const label = error && status === "Connected" ? "Connection issue" : status;
+  const color = error
+    ? "bg-amber-500"
+    : status === "Connected"
+      ? "bg-emerald-500"
+      : status === "Disconnected"
+        ? "bg-current"
+        : "bg-amber-500";
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className="hover:text-foreground">
+        <button
+          type="button"
+          aria-label={label}
+          className="hover:text-foreground focus-visible:ring-workspace-focus rounded-md outline-none focus-visible:ring-2"
+        >
           <span
             role="status"
             title={server || "Mattermost"}
             className="ml-1 flex items-center gap-1.5 pl-2 text-xs"
           >
-            <span
-              className={`size-1.5 rounded-full ${error ? "bg-amber-500" : status === "Connected" ? "bg-emerald-500" : status === "Disconnected" ? "bg-current" : "bg-amber-500"}`}
-            />
-            {error && status === "Connected" ? "Connection issue" : status}
+            <span className={`size-1.5 rounded-full ${color}`} />
+            {label}
           </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="space-y-1 text-sm">
-        <div>{server || "Mattermost"}</div>
-        <p className="text-muted-foreground wrap-anywhere">{error || status}</p>
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        className={`${popoverCard} w-fit min-w-48 p-4`}
+      >
+        <div className="max-w-64 font-semibold wrap-anywhere">{server || "Mattermost"}</div>
+        <p className="text-muted-foreground mt-1 flex max-w-64 items-center gap-2 text-xs wrap-anywhere">
+          <span className={`size-1.5 shrink-0 rounded-full ${color}`} />
+          {error || status}
+        </p>
       </PopoverContent>
     </Popover>
   );

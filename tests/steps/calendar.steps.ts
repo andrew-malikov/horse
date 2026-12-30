@@ -1,7 +1,6 @@
 import type { RSVP } from "@domain/calendar";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
-import { chooseTime } from "./date-time-picker";
 
 const { Given, When, Then } = createBdd();
 
@@ -197,8 +196,8 @@ Then(
   "the scheduling popover starts at {string} and ends at {string}",
   async ({ page }, start: string, end: string) => {
     const popover = page.getByRole("dialog", { name: "Schedule a meeting" });
-    await expect(popover.getByLabel("Starts")).toContainText(start);
-    await expect(popover.getByLabel("Ends")).toContainText(end);
+    await expect(popover.getByLabel("Starts")).toHaveValue(start);
+    await expect(popover.getByLabel("Ends")).toHaveValue(end);
   },
 );
 
@@ -376,16 +375,42 @@ When("I choose {string} on today's timeline with the keyboard", async ({ page },
     .press("Enter");
 });
 
+When(
+  "I move the proposed meeting half an hour later and extend it by a quarter hour",
+  async ({ page }) => {
+    const dialog = page.getByRole("dialog", { name: "Schedule a meeting" });
+    const proposal = dialog.getByRole("slider", { name: "Meeting start" });
+    await expect(proposal).toBeVisible();
+    const halfHour = (await proposal.boundingBox())!.height;
+    async function drag(target: Locator, distance: number) {
+      await target.hover();
+      await page.mouse.down();
+      const box = (await target.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + distance, { steps: 5 });
+      await page.mouse.up();
+    }
+    await drag(proposal, halfHour);
+    await drag(dialog.getByTitle("Drag to change duration"), halfHour / 2);
+  },
+);
+
+Then(
+  "the invitation for {string} runs from {string} to {string}",
+  async ({ page }, title: string, start: string, end: string) => {
+    await expect(page.getByRole("dialog", { name: title })).toContainText(start + " – " + end);
+  },
+);
+
 When("I move the meeting start to {string}", async ({ page }, time: string) => {
-  await chooseTime(page, "Starts", time);
+  await page.getByLabel("Starts", { exact: true }).fill(time);
 });
 
 When("I move the meeting end back one day", async ({ page }) => {
-  await page.getByRole("button", { name: /^Ends / }).click();
-  const picker = page.getByRole("dialog", { name: "Ends" });
-  await picker.getByRole("gridcell", { selected: true }).getByRole("button").press("ArrowLeft");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Meeting dates" }).click();
+  const end = page.getByLabel("End date");
+  const day = new Date(await end.inputValue());
+  day.setUTCDate(day.getUTCDate() - 1);
+  await end.fill(day.toISOString().slice(0, 10));
 });
 
 Then("the scheduler warns that the end precedes the start", async ({ page }) => {

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
-import { chooseTime } from "./date-time-picker";
+import { setTimeFields } from "./date-time-picker";
 
 const { Given, When, Then } = createBdd();
 
@@ -35,6 +35,9 @@ Then("my status is {string}", async ({ page }, name: string) => {
 
 When("I open my custom status with the keyboard", async ({ page }) => {
   await page.getByRole("button", { name: "Edit custom status" }).press("Enter");
+});
+
+Then("the status message has focus", async ({ page }) => {
   await expect(page.getByLabel("Status message")).toBeFocused();
 });
 
@@ -127,7 +130,7 @@ When("I choose a custom end time", async ({ page }) => {
 });
 
 Then("I cannot save a status that ends in the past", async ({ page }) => {
-  await chooseTime(page, "Clear at (local time)", "11:30");
+  await setTimeFields(page, "11:30");
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save as preset" })).toBeDisabled();
 });
@@ -135,7 +138,7 @@ Then("I cannot save a status that ends in the past", async ({ page }) => {
 When(
   "I save my custom status until {int}:{int}",
   async ({ page }, hour: number, minute: number) => {
-    await chooseTime(page, "Clear at (local time)", `${hour}:${minute}`);
+    await setTimeFields(page, `${hour}:${minute}`);
     await page.getByRole("button", { name: "Save", exact: true }).click();
   },
 );

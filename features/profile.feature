@@ -37,8 +37,16 @@ Feature: My profile from the titlebar
   Scenario: Keyboard access to custom status
     Given the app is open
     When I open my custom status with the keyboard
-    And I press Escape
+    Then the status message has focus
+    When I press Escape
     Then focus returns to "Edit custom status"
+
+  Scenario: Editing from the profile menu moves focus to the status message
+    Given the app is open
+    When I open my profile
+    And I choose "Edit custom status" in my profile
+    Then the status message has focus
+    And the status editor shows "On holiday"
 
   Scenario: Setting and editing a custom status leaves availability alone
     Given the app is open
@@ -142,5 +150,15 @@ Feature: My profile from the titlebar
     And I add a one-hour "Lunch" preset
     And I select "Do Not Disturb" for custom status availability
     And I use the "Lunch" preset at noon
+    And I open my profile
+    Then Do Not Disturb ends at 13:00
+
+  Scenario: A timed Do Not Disturb fits in the narrow profile menu
+    Given the app is open
+    And it is noon
+    When I set the window width to 320
+    And I open my profile
+    And I choose "Do Not Disturb" in my profile
+    And I choose "1 hour" in my profile
     And I open my profile
     Then Do Not Disturb ends at 13:00

@@ -1,3 +1,4 @@
+import "./meeting-tile.css";
 import { createPortal } from "react-dom";
 import {
   useCallback,
@@ -14,6 +15,7 @@ import {
   LayoutGrid,
   Focus,
   Pin,
+  Search,
   MessageSquare,
   MicOff,
   MonitorUp,
@@ -36,7 +38,7 @@ import type { Profile } from "@domain/thread";
 import type { MeetingRoom } from "@domain/meeting";
 import { reactions, type ConferenceCall, type Track } from "../../../jitsi/conference";
 import { useConversationServices } from "@view/backend";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@view/components/ui/dialog";
+import { useSidebar } from "@view/components/ui/sidebar";
 import { Input } from "@view/components/ui/input";
 import { Slider } from "@view/components/ui/slider";
 import { Button } from "@view/components/ui/button";
@@ -55,6 +57,7 @@ import {
   Invitations,
   BreakoutRooms,
   RoomPicker,
+  ShareScreenDialog,
   MeetingChat,
   Elapsed,
 } from "./MeetingPanels";
@@ -196,7 +199,7 @@ function ParticipantMute({
     <Button
       variant="ghost"
       size="icon-sm"
-      className="absolute right-2 bottom-2 rounded-full bg-black/50 text-white hover:bg-black/75 hover:text-white"
+      className="tile-control absolute right-2 bottom-2 rounded-full bg-black/50 text-white hover:bg-black/75 hover:text-white"
       aria-label={label}
       title={label}
       onClick={toggle}
@@ -466,23 +469,26 @@ function ParticipantList({
   audio: ReturnType<typeof useParticipantAudio>;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-2 pb-2">
-      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
-        <Input
-          aria-label="Search participants"
-          placeholder="Search participants"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="bg-muted shrink-0 rounded-lg focus-visible:ring-inset"
-        />
+    <div className="grid min-h-0 flex-1 auto-rows-max grid-cols-1 gap-2 overflow-auto px-2 pb-2 @min-[36rem]/panels:grid-cols-[1.25fr_1fr] @min-[36rem]/panels:gap-x-4">
+      <div className="col-span-full grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <label className="relative">
+          <Search className="text-muted-foreground pointer-events-none absolute left-2.5 top-2.5 size-4" />
+          <Input
+            aria-label="Search participants"
+            placeholder="Search participants"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="rounded-lg border-0 bg-foreground/6 pl-9 text-[13px] shadow-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workspace-focus md:text-[13px] dark:bg-foreground/6"
+          />
+        </label>
         <Invitations href={href} />
       </div>
       <details
         key={call.currentRoom.jid + Boolean(search.trim())}
         open
-        className="group/room bg-sidebar-accent/40 rounded-xl px-1 pb-1"
+        className="group/room min-w-0"
       >
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-2.5 text-sm font-semibold">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1.5 text-xs font-medium text-muted-foreground">
           <ChevronRight className="text-muted-foreground size-4 shrink-0 transition-transform group-open/room:rotate-90" />
           <span className="truncate">
             {call.currentRoom.name} ({people.length})
@@ -491,7 +497,10 @@ function ParticipantList({
         {people
           .filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
           .map((p) => (
-            <div key={p.id ?? "me"} className="flex items-center gap-2 rounded-md p-2 text-sm">
+            <div
+              key={p.id ?? "me"}
+              className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-[13px] font-medium hover:bg-foreground/5 [&_svg]:text-muted-foreground"
+            >
               <ParticipantAvatar name={p.name} handle={p.username} src={p.avatar} />
               <span title={p.name} className="flex-1 truncate">
                 {p.name}
@@ -504,12 +513,17 @@ function ParticipantList({
                 />
               )}
               {!p.camera && <VideoOff className="size-4" />}
-              {p.raised && <Hand className="size-4 text-amber-500" />}
+              {p.raised && <Hand className="size-4 text-amber-500!" />}
               {p.muted && <MicOff className="size-4" />}
             </div>
           ))}
       </details>
-      <BreakoutRooms call={call} />
+      {(call.rooms.length > 0 || call.canCreateRoom) && (
+        <div className="min-w-0">
+          <h3 className="text-muted-foreground px-2 py-1.5 text-xs font-medium">Breakout rooms</h3>
+          <BreakoutRooms call={call} />
+        </div>
+      )}
     </div>
   );
 }
@@ -614,7 +628,7 @@ function MeetingOptions({
 }
 
 function ParticipantAvatar({ name, handle, src }: { name: string; handle?: string; src?: string }) {
-  const avatar = <Avatar name={name} src={src} className="size-5 text-xs" />;
+  const avatar = <Avatar name={name} src={src} className="size-6 text-[10px]" />;
   return handle ? (
     <QuickLook handle={handle}>
       <button type="button" aria-label={`Show user card for ${name}`}>
@@ -645,7 +659,7 @@ function ParticipantTile({
 }) {
   const { id, name, raised, muted } = person;
   return (
-    <div className="relative size-full">
+    <div className={cn("relative size-full", !screen && "meeting-tile")}>
       <button
         type="button"
         aria-pressed={pinned}
@@ -660,7 +674,7 @@ function ParticipantTile({
         )}
       >
         {children}
-        <span className="absolute bottom-2 left-2 flex max-w-[calc(100%-3.5rem)] items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs text-white">
+        <span className="tile-name absolute bottom-2 left-2 flex max-w-[calc(100%-3.5rem)] items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs text-white">
           {pinned && <Pin className="size-3.5" />}
           {raised && <Hand className="size-3.5 text-amber-300" />}
           {muted && !screen && <MicOff className="size-3.5" />}
@@ -779,6 +793,7 @@ export function MeetingStage({
   const [cameras] = useState(() => new Map<string | null, HTMLVideoElement>());
   const [screens] = useState(() => new Map<string | null, HTMLVideoElement>());
   const { activateWindow } = useConversationServices();
+  const { toggleSidebar } = useSidebar();
   const [confirmShare, setConfirmShare] = useState(false);
   const requestShare = useCallback(() => {
     setConfirmShare(true);
@@ -898,26 +913,16 @@ export function MeetingStage({
           header,
         )}
       <GuestRequests requests={requests} call={call} meeting={session.meeting} />
-      {confirmShare && (
-        <Dialog open onOpenChange={setConfirmShare}>
-          <DialogContent className="sm:max-w-sm">
-            <DialogTitle>Share your screen</DialogTitle>
-            <DialogDescription>
-              Choose what to share with {session.meeting.title || "this meeting"} from the main
-              window.
-            </DialogDescription>
-            <Button
-              onClick={() => {
-                setConfirmShare(false);
-                if (!call.sharing) void call.toggle("desktop");
-              }}
-            >
-              <MonitorUp />
-              Choose screen
-            </Button>
-          </DialogContent>
-        </Dialog>
-      )}
+      <ShareScreenDialog
+        open={confirmShare}
+        onOpenChange={setConfirmShare}
+        meeting={session.meeting.title || "This meeting"}
+        room={call.currentRoom.name}
+        people={people}
+        onChoose={() => {
+          if (!call.sharing) void call.toggle("desktop");
+        }}
+      />
       {people.flatMap(({ id, audio: tracks }) =>
         id
           ? tracks.map((track) => (
@@ -1001,19 +1006,27 @@ export function MeetingStage({
                   {people.length}
                 </span>
               </Control>
-              <div className="flex-1" />
               <Control panel label="Focus mode" active={focus} click={() => selectPanel("focus")}>
                 <Focus />
               </Control>
+              <Button
+                variant="workspace"
+                size="icon-sm"
+                className="ml-auto"
+                aria-label="Close meeting panels"
+                onClick={toggleSidebar}
+              >
+                <X />
+              </Button>
             </div>
             {!footer && <div className="flex flex-wrap justify-center gap-1 py-1">{actions}</div>}
             {focus ? (
               <aside
                 aria-label="Participant videos"
-                className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
+                className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto px-2 pb-2 @min-[27rem]/panels:grid-cols-2 @min-[40rem]/panels:grid-cols-3"
               >
                 {alone && (
-                  <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-3 text-center text-sm">
+                  <div className="text-muted-foreground col-span-full flex flex-col items-center justify-center gap-3 text-center text-sm">
                     <UserPlus aria-hidden="true" className="size-8" strokeWidth={1.5} />
                     <p>You’re the only one here</p>
                     <MeetingLink href={href} />

@@ -10,7 +10,7 @@ const searchInput = (page: Page) => page.getByRole("combobox", { name: "Search M
 const commandInput = (page: Page) => page.getByPlaceholder("Type a command…");
 
 const frequentThreads = (page: Page) =>
-  page.getByRole("group", { name: "Most opened threads" }).getByRole("option");
+  page.getByRole("group", { name: "Frequent" }).getByRole("option");
 
 const filterSuggestion = (page: Page, label: string, group: string) =>
   page.getByRole("group", { name: group }).getByRole("option").filter({ hasText: label });
@@ -41,10 +41,13 @@ When("I reopen the thread containing {string}", ({ page }, text: string) =>
   frequentThreads(page).filter({ hasText: text }).click(),
 );
 
-When("I type {string} in the command palette and press Tab", async ({ page }, query: string) => {
-  await commandInput(page).fill(query);
-  await commandInput(page).press("Tab");
-});
+When(
+  "I type {string} in the command palette and press {word}",
+  async ({ page }, query: string, key: string) => {
+    await commandInput(page).fill(query);
+    await commandInput(page).press(key);
+  },
+);
 
 Then("the search input contains {string}", async ({ page }, query: string) => {
   await expect(searchInput(page)).toBeFocused();
@@ -179,7 +182,7 @@ Given("the first request for most opened threads fails", ({ page }) => {
 When("I retry most opened threads with the keyboard", async ({ page }) => {
   const retry = frequentThreads(page).filter({ hasText: "Retry" });
   await expect(retry).toBeVisible();
-  await commandInput(page).press("Home");
+  await commandInput(page).press("End");
   await expect(retry).toHaveAttribute("aria-selected", "true");
   await commandInput(page).press("Enter");
 });

@@ -486,7 +486,7 @@ export function Calendar({
 
 type CalendarBackend = Pick<
   Backend,
-  "calendarDetails" | "respondToEvent" | "calendarGuests" | "scheduleMeeting"
+  "calendarDetails" | "respondToEvent" | "calendarGuests" | "scheduleMeeting" | "calendarEvents"
 >;
 
 function useScheduling(backend: CalendarBackend, onScheduled: (day: Date) => void) {

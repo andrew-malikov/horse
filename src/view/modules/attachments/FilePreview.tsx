@@ -1,16 +1,10 @@
 import { showContextMenu, copyItem } from "@view/components/ui/context-menu";
 import type { MessageFile } from "@domain/file";
-import { ChevronDown, ChevronRight, Play, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Play } from "lucide-react";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { Skeleton } from "@view/components/ui/skeleton";
 import { Button } from "@view/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from "@view/components/ui/dialog";
+import { PreviewDialog, PreviewPanel, PreviewText, type PreviewFile } from "./PreviewDialog";
 import { useConversationServices } from "@view/backend";
 import { HtmlPeek } from "./HtmlPeek";
 import { useTextPreview } from "./useTextPreview";
@@ -35,7 +29,7 @@ function CopyImage({ src, name, expanded }: { src: string; name: string; expande
       size={expanded ? "icon" : "icon-xs"}
       className={
         expanded
-          ? "bg-secondary text-secondary-foreground absolute -top-10 right-10 size-8 rounded-full"
+          ? "size-8 text-muted-foreground focus-visible:ring-2 focus-visible:ring-workspace-focus"
           : undefined
       }
       value={() => new ClipboardItem({ "image/png": imagePng(src) })}
@@ -67,10 +61,11 @@ export function FilePreview({ file }: { file: MessageFile }) {
         <DownloadButton download={download} file={file} />
       </div>
     );
+  const attachment = { ...file, src };
   if (kind === "html")
     return (
       <div onContextMenu={show} className="flex max-w-full items-center gap-1">
-        <HtmlPeek key={src} name={name} src={src} trigger={setPreview} />
+        <HtmlPeek key={src} file={attachment} trigger={setPreview} />
         <DownloadButton download={download} file={file} iconOnly />
       </div>
     );
@@ -95,10 +90,10 @@ export function FilePreview({ file }: { file: MessageFile }) {
         (kind === "video" ? (
           // Keep the same footprint when a virtualized preview mounts again.
           <div className="flex max-w-full items-start" style={{ minHeight: mediaPreviewLimit + 2 }}>
-            <VideoPreview trigger={setPreview} key={src} id={file.id} src={src} name={name} />
+            <VideoPreview trigger={setPreview} key={src} file={attachment} />
           </div>
         ) : (
-          <Preview trigger={setPreview} key={src} {...file} src={src} />
+          <Preview trigger={setPreview} key={src} file={attachment} />
         ))}
     </div>
   );
@@ -113,17 +108,10 @@ function PlayIcon() {
   );
 }
 
-function VideoPreview({
-  id,
-  src,
-  name,
-  trigger,
-}: {
-  trigger: Ref<HTMLButtonElement>;
-  id: string;
-  src: string;
-  name: string;
-}) {
+type PreviewProps = { file: PreviewFile; trigger: Ref<HTMLButtonElement> };
+
+function VideoPreview({ file, trigger }: PreviewProps) {
+  const { id, name } = file;
   const { videoPoster, playVideo } = useConversationServices();
   const native = videoPoster && playVideo && /\.(mp4|mov|m4v)$/i.test(name);
   const [poster, setPoster] = useState<string | null>();
@@ -139,8 +127,7 @@ function VideoPreview({
       active = false;
     };
   }, [id, native, videoPoster]);
-  if (!native || poster === null)
-    return <Preview trigger={trigger} src={src} name={name} kind="video" />;
+  if (!native || poster === null) return <Preview trigger={trigger} file={file} />;
   if (!poster)
     return (
       <div className="loading-placeholder w-80 max-w-full" role="status">
@@ -176,7 +163,7 @@ function ExpandedImage({
 }: Pick<MessageFile, "src" | "originalSrc" | "name" | "dimensions" | "kind">) {
   const [ready, setReady] = useState(false);
   const pending = !!originalSrc && originalSrc !== src && !ready;
-  const className = "max-h-[calc(100vh-6rem)] max-w-full rounded-md object-contain";
+  const className = "max-h-[calc(100dvh-6rem)] max-w-full rounded-lg object-contain";
   return (
     <>
       {pending && (
@@ -186,7 +173,7 @@ function ExpandedImage({
           className={className}
           style={
             dimensions && {
-              width: `min(${dimensions.width}px, (100vh - 6rem) * ${dimensions.width / dimensions.height})`,
+              width: `min(${dimensions.width}px, (100dvh - 6rem) * ${dimensions.width / dimensions.height})`,
               aspectRatio: `${dimensions.width} / ${dimensions.height}`,
             }
           }
@@ -210,17 +197,8 @@ function ExpandedImage({
   );
 }
 
-function Preview({
-  trigger,
-  src,
-  name,
-  kind,
-  originalSrc,
-  dimensions,
-}: Pick<MessageFile, "kind" | "name" | "originalSrc" | "dimensions"> & {
-  src: string;
-  trigger: Ref<HTMLButtonElement>;
-}) {
+function Preview({ file, trigger }: PreviewProps) {
+  const { src, name, kind, originalSrc, dimensions } = file;
   const { text, notice } = useTextPreview(kind === "text" ? src : undefined);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -236,6 +214,7 @@ function Preview({
   const onError = () => setFailed(true);
   let thumbnail: ReactNode;
   let expanded: ReactNode;
+  let actions: ReactNode;
   if (kind === "text") {
     thumbnail = (
       <span className="bg-muted/50 line-clamp-6 min-h-[calc(6lh+1.5rem)] w-96 max-w-full p-3 text-left font-mono text-xs whitespace-pre-wrap wrap-anywhere">
@@ -243,13 +222,10 @@ function Preview({
       </span>
     );
     expanded = (
-      <pre
-        tabIndex={0}
-        className="bg-background max-h-[calc(100vh-6rem)] w-[90vw] max-w-5xl overflow-auto overscroll-contain rounded-md p-5 text-sm whitespace-pre-wrap wrap-anywhere select-text"
-      >
+      <PreviewText>
         {text}
         {notice && `\n… ${notice}`}
-      </pre>
+      </PreviewText>
     );
   } else if (kind === "video") {
     thumbnail = (
@@ -274,7 +250,7 @@ function Preview({
         autoPlay
         playsInline
         onError={onError}
-        className="max-h-[calc(100vh-6rem)] w-[95vw] rounded-md bg-black"
+        className="min-h-0 max-h-[calc(100dvh-6rem)] w-full bg-black object-contain"
       />
     );
   } else {
@@ -301,46 +277,25 @@ function Preview({
         />
       </>
     );
-    expanded = (
-      <>
-        <ExpandedImage
-          key={originalSrc}
-          src={src}
-          originalSrc={originalSrc}
-          name={name}
-          dimensions={dimensions}
-          kind={kind}
-        />
-        <CopyImage src={originalSrc ?? src} name={name} expanded />
-      </>
-    );
+    expanded = <ExpandedImage key={originalSrc} {...file} />;
+    actions = <CopyImage src={originalSrc ?? src} name={name} expanded />;
   }
   return (
-    <Dialog>
-      <DialogTrigger
-        ref={trigger}
-        aria-label={`View ${name}`}
-        className="relative max-w-full cursor-zoom-in overflow-hidden rounded-md border"
-      >
-        {thumbnail}
-      </DialogTrigger>
-      <DialogContent
-        showCloseButton={false}
-        className="w-max max-w-[95vw] grid-cols-1 border-0 bg-transparent p-0 shadow-none sm:max-w-[95vw]"
-      >
-        <DialogTitle className="sr-only">{name}</DialogTitle>
+    <PreviewDialog
+      trigger={
+        <button
+          type="button"
+          ref={trigger}
+          aria-label={`View ${name}`}
+          className="relative max-w-full cursor-zoom-in overflow-hidden rounded-md border"
+        >
+          {thumbnail}
+        </button>
+      }
+    >
+      <PreviewPanel file={file} actions={actions}>
         {expanded}
-        <DialogClose asChild>
-          <Button
-            variant="secondary"
-            size="icon-sm"
-            aria-label="Close"
-            className="absolute -top-10 right-0 rounded-full"
-          >
-            <X />
-          </Button>
-        </DialogClose>
-      </DialogContent>
-    </Dialog>
+      </PreviewPanel>
+    </PreviewDialog>
   );
 }

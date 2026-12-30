@@ -104,7 +104,7 @@ Feature: Navigate conversations and read message history
     When I set the window width to 1700
     Then the channel draft "Channel draft" is beside the thread containing "deploy-fix"
 
-  Scenario: Replies to a direct message open in a bottom sheet
+  Scenario: Replies to a direct message open in the channel pane
     Given the app is open
     When I set the window width to 900
     And I show the "Channels" list

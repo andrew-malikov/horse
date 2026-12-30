@@ -4,29 +4,24 @@ import { Checkbox } from "@view/components/ui/checkbox";
 import { Models } from "./Models";
 import { Providers } from "./Providers";
 import type { Backend } from "@view/backend";
-import {
-  SlidersHorizontal,
-  Minus,
-  Plus,
-  Bot,
-  Plug,
-  Bell,
-  MessagesSquare,
-  Bug,
-  Palette,
-  Server,
-  GitPullRequest,
-  X,
-} from "lucide-react";
+import { ChevronLeft, Minus, Plus } from "lucide-react";
 import { useContext, useState, type ReactNode } from "react";
-
+import { useIsMobile } from "@view/hooks/use-mobile";
+import {
+  SettingsIndex,
+  SettingsSidebar,
+  sections,
+  type SettingsSection,
+} from "./SettingsNavigation";
+import { ThemePicker } from "./ThemePicker";
+import "./settings.css";
 import { gitlabSettings } from "@domain/reviews";
-import { defaultAutoSettleDays, defaultUserAgent, type Theme } from "@domain/settings";
+import { defaultAutoSettleDays, defaultUserAgent } from "@domain/settings";
 import { chime } from "@view/chime";
 import { AppActor } from "@view/app-machine";
 import type { SignIn } from "./useSignIn";
 import { Button } from "@view/components/ui/button";
-import { Sheet, SheetClose, SheetContent, SheetTitle } from "@view/components/ui/sheet";
+import { Dialog, DialogContent, DialogTitle } from "@view/components/ui/dialog";
 import { Input } from "@view/components/ui/input";
 import {
   Select,
@@ -37,213 +32,224 @@ import {
 } from "@view/components/ui/select";
 import { cn } from "@view/lib/tw";
 
-const sections = [
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "threads", label: "Threads", icon: MessagesSquare },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "mattermost", label: "Mattermost", icon: Server },
-  { id: "gitlab", label: "GitLab", icon: GitPullRequest },
-  { id: "providers", label: "Providers", icon: Bot },
-  { id: "models", label: "Models", icon: SlidersHorizontal },
-  { id: "mcp", label: "MCP", icon: Plug },
-  { id: "advanced", label: "Advanced", icon: Bug },
-] as const;
-
-export type SettingsSection = (typeof sections)[number]["id"];
+export type SettingsPage = {
+  section?: SettingsSection;
+  fromCommand?: boolean;
+};
 
 export function SettingsDialog({
   backend,
   signIn,
-  section: sectionId,
-  onSection,
+  page,
+  onPage,
 }: {
   backend: Backend;
   signIn: SignIn;
-  /** The open section, or `null` when closed. */
-  section: SettingsSection | null;
-  onSection: (section: SettingsSection | null) => void;
+  page: SettingsPage | null;
+  onPage: (page: SettingsPage | null) => void;
+}) {
+  const narrow = useIsMobile(621);
+  const compact = narrow || !!page?.fromCommand;
+  const id = page?.section ?? (compact ? undefined : "appearance");
+  const section = sections.find((s) => s.id === id);
+  const select = (next?: SettingsSection) => onPage({ ...page, section: next });
+
+  return (
+    <Dialog
+      open={page !== null}
+      onOpenChange={(open) => {
+        if (!open) onPage(null);
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        onEscapeKeyDown={(event) => {
+          if (compact && section) {
+            event.preventDefault();
+            select();
+          }
+        }}
+        className={cn(
+          "command-dialog settings-dialog flex max-h-[calc(100dvh-2rem)] flex-row gap-0 overflow-hidden rounded-2xl border-0 bg-card p-0 text-[13px] shadow-2xl",
+          compact
+            ? "max-w-[min(35.5rem,calc(100%-1.25rem))] sm:max-w-[35.5rem]"
+            : "h-[30.5rem] sm:max-w-[min(47rem,calc(100%-3rem))]",
+          compact && !section && (narrow ? "h-[33rem]" : "h-[27rem]"),
+          compact && section && "max-h-[min(35rem,calc(100dvh-2rem))]",
+        )}
+      >
+        <DialogTitle className="sr-only">
+          {section ? "Settings / " + section.label : "Settings"}
+        </DialogTitle>
+        {!compact && section && <SettingsSidebar section={section.id} onSelect={select} />}
+        {section ? (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <header className="flex h-14 shrink-0 items-center gap-1 pr-12 pl-5">
+              <Button
+                key={section.id}
+                autoFocus={compact}
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  "-ml-2.5 gap-1 text-[13px] text-muted-foreground",
+                  !compact && "hidden",
+                )}
+                onClick={() => select()}
+              >
+                <ChevronLeft />
+                Settings
+              </Button>
+              <h2 className="text-[15px] font-semibold">{section.label}</h2>
+            </header>
+            <div
+              key={section.id}
+              className="@container min-h-0 overflow-y-auto overscroll-contain px-4 pb-6 sm:px-5"
+            >
+              <div className="flex flex-col gap-4 pt-2">
+                <Section
+                  id={section.id}
+                  backend={backend}
+                  signIn={signIn}
+                  onSelect={select}
+                  compact={compact}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <SettingsIndex onSelect={select} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Section({
+  id,
+  backend,
+  signIn,
+  onSelect,
+  compact,
+}: {
+  id: SettingsSection;
+  backend: Backend;
+  signIn: SignIn;
+  onSelect: (section: SettingsSection) => void;
+  compact: boolean;
 }) {
   const [manual, setManual] = useState(false);
   const selectedTheme = useContext(CodeTheme);
-  const themes = useCodeThemes(sectionId === "appearance");
+  const themes = useCodeThemes(id === "appearance");
   const settings = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
-  const [closingSection, setClosingSection] = useState<(typeof sections)[number]>(sections[0]);
-  const section = sections.find((s) => s.id === sectionId) ?? closingSection;
 
-  function renderSection() {
-    switch (section.id) {
-      case "appearance":
-        return (
-          <Card>
-            <Row id="theme" title="Theme" description="How Horse looks on this device.">
-              <Select
-                value={settings.theme}
-                onValueChange={(theme) =>
-                  send({ type: "preferences", preferences: { theme: theme as Theme } })
-                }
-              >
-                <SelectTrigger id="theme" className="w-40">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="system">System</SelectItem>
-                  <SelectItem value="light">Light</SelectItem>
-                  <SelectItem value="dark">Dark</SelectItem>
-                </SelectContent>
-              </Select>
-            </Row>
-            <Row
-              id="codeTheme"
-              title="Syntax highlighting"
-              description="Automatic follows the app theme."
-            >
-              <Select
-                value={selectedTheme?.id ?? "auto"}
-                onValueChange={(codeTheme) =>
-                  send({ type: "preferences", preferences: { codeTheme } })
-                }
-              >
-                <SelectTrigger id="codeTheme" className="w-40">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="auto">Automatic</SelectItem>
-                  {themes.map(
-                    (theme) =>
-                      theme.id && (
-                        <SelectItem key={theme.id} value={theme.id}>
-                          {theme.name}
-                        </SelectItem>
-                      ),
-                  )}
-                </SelectContent>
-              </Select>
-            </Row>
-            <CodePreview />
-          </Card>
-        );
-      case "threads":
-        return <ThreadSettings />;
-      case "notifications":
-        return (
-          <Card>
-            <Row
-              id="notificationsMuted"
-              title="Mute all notifications"
-              description="Stop new message, mail and meeting notifications. Your existing history stays available."
-            >
-              <Checkbox
-                id="notificationsMuted"
-                checked={settings.notificationsMuted}
-                onCheckedChange={(checked) =>
-                  send({
-                    type: "preferences",
-                    preferences: { notificationsMuted: checked === true },
-                  })
-                }
-              />
-            </Row>
-            <Row
-              id="sounds"
-              title="Message sounds"
-              description="Each sender has a distinct chime for direct messages, mentions and followed replies."
-            >
-              <Button variant="outline" size="sm" onClick={() => chime(crypto.randomUUID())}>
-                Preview
-              </Button>
-              <Checkbox
-                id="sounds"
-                disabled={settings.notificationsMuted}
-                checked={settings.sounds && !settings.notificationsMuted}
-                onCheckedChange={(checked) =>
-                  send({ type: "preferences", preferences: { sounds: checked === true } })
-                }
-              />
-            </Row>
-          </Card>
-        );
-      case "gitlab":
-        return <GitLab backend={backend} savedServer={settings.gitlabServer ?? ""} />;
-      case "providers":
-        return <Providers backend={backend} />;
-      case "models":
-        return <Models configure={() => onSection("providers")} />;
-      case "mcp":
-        return <AgentAccess />;
-      case "advanced":
-        return (
-          <Card>
-            <Row
-              id="debug"
-              title="Debug logging"
-              description="Also log every request and server event, to find out what went wrong."
-            >
-              <Checkbox
-                id="debug"
-                checked={settings.debug}
-                onCheckedChange={(checked) =>
-                  send({ type: "preferences", preferences: { debug: checked === true } })
-                }
-              />
-            </Row>
-          </Card>
-        );
-      case "mattermost":
-        return <Mattermost signIn={signIn} manual={manual} onToggle={() => setManual(!manual)} />;
-    }
-  }
-
-  return (
-    <Sheet
-      open={sectionId !== null}
-      onOpenChange={(open) => {
-        if (open) return;
-        setClosingSection(section);
-        onSection(null);
-      }}
-    >
-      <SheetContent
-        side="bottom"
-        showCloseButton={false}
-        aria-describedby={undefined}
-        className="mx-auto h-[80vh] max-w-4xl flex-row gap-0 overflow-hidden rounded-t-xl border-x"
-      >
-        <nav
-          aria-label="Settings sections"
-          className="bg-sidebar flex w-14 sm:w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2"
-        >
-          {sections.map(({ id, label, icon: Icon }) => (
-            <Button
-              key={id}
-              variant="ghost"
-              aria-current={id === section.id}
-              title={label}
-              className={cn("px-0 sm:justify-start sm:px-3", id === section.id && "bg-accent")}
-              onClick={() => onSection(id)}
-            >
-              <Icon />
-              <span className="sr-only sm:not-sr-only">{label}</span>
-            </Button>
-          ))}
-        </nav>
-        <SheetTitle className="sr-only">Settings / {section.label}</SheetTitle>
-        <div key={section.id} className="@container min-w-0 flex-1 overflow-y-auto px-4 sm:px-6">
-          <div className="flex flex-col gap-4 pt-3 pb-8">{renderSection()}</div>
-        </div>
-        <SheetClose asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="mt-3 mr-2 text-muted-foreground"
-            aria-label="Close"
+  switch (id) {
+    case "appearance":
+      return (
+        <Card>
+          <ThemePicker
+            value={settings.theme}
+            onChange={(theme) => send({ type: "preferences", preferences: { theme } })}
+          />
+          <Row
+            id="codeTheme"
+            title="Syntax highlighting"
+            description="Automatic follows the app theme."
           >
-            <X />
-          </Button>
-        </SheetClose>
-      </SheetContent>
-    </Sheet>
-  );
+            <Select
+              value={selectedTheme?.id ?? "auto"}
+              onValueChange={(codeTheme) =>
+                send({ type: "preferences", preferences: { codeTheme } })
+              }
+            >
+              <SelectTrigger id="codeTheme" className="w-full @sm:w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Automatic</SelectItem>
+                {themes.map(
+                  (theme) =>
+                    theme.id && (
+                      <SelectItem key={theme.id} value={theme.id}>
+                        {theme.name}
+                      </SelectItem>
+                    ),
+                )}
+              </SelectContent>
+            </Select>
+          </Row>
+          <CodePreview />
+        </Card>
+      );
+    case "threads":
+      return <ThreadSettings />;
+    case "notifications":
+      return (
+        <Card>
+          <Row
+            id="notificationsMuted"
+            title="Mute all notifications"
+            description="Stop new message, mail and meeting notifications. Your existing history stays available."
+          >
+            <Checkbox
+              id="notificationsMuted"
+              checked={settings.notificationsMuted}
+              onCheckedChange={(checked) =>
+                send({
+                  type: "preferences",
+                  preferences: { notificationsMuted: checked === true },
+                })
+              }
+            />
+          </Row>
+          <Row
+            id="sounds"
+            title="Message sounds"
+            description="Each sender has a distinct chime for direct messages, mentions and followed replies."
+          >
+            <Button variant="secondary" size="sm" onClick={() => chime(crypto.randomUUID())}>
+              Preview
+            </Button>
+            <Checkbox
+              id="sounds"
+              disabled={settings.notificationsMuted}
+              checked={settings.sounds && !settings.notificationsMuted}
+              onCheckedChange={(checked) =>
+                send({ type: "preferences", preferences: { sounds: checked === true } })
+              }
+            />
+          </Row>
+        </Card>
+      );
+    case "gitlab":
+      return <GitLab backend={backend} savedServer={settings.gitlabServer ?? ""} />;
+    case "providers":
+      return <Providers backend={backend} compact={compact} onModels={() => onSelect("models")} />;
+    case "models":
+      return <Models configure={() => onSelect("providers")} />;
+    case "mcp":
+      return <AgentAccess />;
+    case "advanced":
+      return (
+        <Card>
+          <Row
+            id="debug"
+            title="Debug logging"
+            description="Also log every request and server event, to find out what went wrong."
+          >
+            <Checkbox
+              id="debug"
+              checked={settings.debug}
+              onCheckedChange={(checked) =>
+                send({ type: "preferences", preferences: { debug: checked === true } })
+              }
+            />
+          </Row>
+        </Card>
+      );
+    case "mattermost":
+      return <Mattermost signIn={signIn} manual={manual} onToggle={() => setManual(!manual)} />;
+  }
 }
 
 function ThreadSettings() {
@@ -261,7 +267,7 @@ function ThreadSettings() {
         title="Auto-settle after (days)"
         description="Days of inactivity before a thread settles. Use the timer in the sidebar to turn auto-settling on or off."
       >
-        <div className="flex items-center rounded-md border border-input bg-input/30">
+        <div className="flex items-center rounded-lg bg-foreground/6 p-0.5">
           <Button
             type="button"
             size="icon-sm"
@@ -366,7 +372,7 @@ function AgentAccess() {
           </Row>
         ))}
       </Card>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-xs leading-relaxed text-muted-foreground">
         Any local process with access to this socket can use the enabled tools for the signed-in
         account. Keep Horse running and reconnect your agent after changing access.
       </p>
@@ -507,12 +513,12 @@ function Mattermost({
             </Row>
           </>
         ) : (
-          <div className="py-4 text-sm text-muted-foreground">
+          <div className="text-xs leading-relaxed text-muted-foreground">
             Choose OpenID Connect (OIDC) or another sign-in method in the server window. Horse saves
             your session in the system keychain.
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2 py-4">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="ghost"
@@ -629,7 +635,7 @@ function GitLab({ backend, savedServer }: { backend: Backend; savedServer: strin
             />
           </Row>
         )}
-        <div className="flex items-center gap-2 py-4">
+        <div className="flex items-center gap-2">
           <p role="status" className={cn("flex-1 text-xs", error && "text-destructive")}>
             {error || (saved && "Saved")}
           </p>
@@ -643,5 +649,5 @@ function GitLab({ backend, savedServer }: { backend: Backend; savedServer: strin
 }
 
 function Card({ children }: { children: ReactNode }) {
-  return <div className="divide-y divide-border/60">{children}</div>;
+  return <div className="flex flex-col gap-5">{children}</div>;
 }

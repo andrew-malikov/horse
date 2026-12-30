@@ -255,12 +255,13 @@ Then("the thread sheet shows the original message {string}", async ({ page }, te
   await expect
     .poll(() =>
       sheet.evaluate((panel) => {
-        const pane = panel.closest("main")?.getBoundingClientRect();
-        const { left, right, bottom } = panel.getBoundingClientRect();
+        const pane = panel.closest("[data-pane]")?.getBoundingClientRect();
+        const { left, right, top, bottom } = panel.getBoundingClientRect();
         return pane
           ? Math.max(
               Math.abs(pane.left - left),
               Math.abs(pane.right - right),
+              Math.abs(pane.top - top),
               Math.abs(pane.bottom - bottom),
             )
           : Infinity;

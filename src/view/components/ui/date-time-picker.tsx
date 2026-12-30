@@ -42,6 +42,33 @@ function TimeSelect({
   );
 }
 
+export function TimeFields({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const date = new Date(value);
+  return (
+    <>
+      <TimeSelect
+        label="Hour"
+        count={24}
+        value={format(date, "HH")}
+        onChange={(hour) => onChange(new Date(value).setHours(hour, date.getMinutes(), 0, 0))}
+      />
+      :
+      <TimeSelect
+        label="Minute"
+        count={60}
+        value={format(date, "mm")}
+        onChange={(minute) => onChange(new Date(value).setMinutes(minute, 0, 0))}
+      />
+    </>
+  );
+}
+
 export function DateTimePicker({
   label,
   value,
@@ -88,19 +115,7 @@ export function DateTimePicker({
         />
         <div className="flex items-center gap-2 border-t p-3 text-sm tabular-nums">
           <span className="mr-auto">Time</span>
-          <TimeSelect
-            label="Hour"
-            count={24}
-            value={format(date, "HH")}
-            onChange={(hour) => onChange(new Date(value).setHours(hour, date.getMinutes(), 0, 0))}
-          />
-          :
-          <TimeSelect
-            label="Minute"
-            count={60}
-            value={format(date, "mm")}
-            onChange={(minute) => onChange(new Date(value).setMinutes(minute, 0, 0))}
-          />
+          <TimeFields value={value} onChange={onChange} />
         </div>
       </PopoverContent>
     </Popover>

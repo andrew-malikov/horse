@@ -139,7 +139,7 @@ export function MeetSidebar() {
         ref={selection?.setSidebar}
         role="region"
         aria-label="Meeting controls"
-        className="workspace-pane mr-2 flex min-h-0 flex-1 flex-col focus-within:selected-conversation"
+        className="workspace-pane @container/panels mr-2 flex min-h-0 flex-1 flex-col max-md:ml-2"
       />
       <CalendarMeetings exclude={id} />
     </>
@@ -809,7 +809,10 @@ export function CalendarMeetings({
             ? { maxHeight: height ? `min(75%, max(112px, ${height}px))` : "min(75%, 50dvh)" }
             : undefined
         }
-        className="scroll-fade max-h-[50dvh] shrink-0 space-y-1 overflow-y-auto px-2"
+        className={cn(
+          "scroll-fade max-h-[50dvh] shrink-0 space-y-1 overflow-y-auto px-2",
+          exclude && "max-md:max-h-[32%]",
+        )}
       >
         {sessions.map(([id, session]) => (
           <MeetingSuggestion key={id} session={session} />

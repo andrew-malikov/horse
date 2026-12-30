@@ -155,6 +155,7 @@ function ChatPane({
         />
       )}
       <Conversation
+        pane={pane}
         paneIndex={index}
         id={chat.id}
         threadEditor={editor}

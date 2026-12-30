@@ -1,7 +1,8 @@
 import { ChatDrafts, type Tabs } from "./agent/chats";
+import { cn } from "@view/lib/tw";
 import { useSelection } from "@view/lib/useSelection";
 
-import { Sidebar as SidebarRoot, useSidebar, SidebarContent } from "@view/components/ui/sidebar";
+import { Sidebar as SidebarRoot, useSidebar } from "@view/components/ui/sidebar";
 import { Archive, CalendarDays, MessageSquare, Mail, Video, Timer } from "lucide-react";
 import { useState, useEffect, useEffectEvent } from "react";
 
@@ -77,7 +78,10 @@ export function Modes() {
           onClick={() => {
             if (!active) open();
           }}
-          className="disabled:pointer-events-auto max-[620px]:w-7"
+          className={cn(
+            "disabled:pointer-events-auto max-[620px]:w-7",
+            kind === "meeting" && "max-[420px]:w-6 max-[360px]:aria-pressed:hidden",
+          )}
         >
           <Icon />
         </Button>
@@ -89,15 +93,19 @@ export function Modes() {
 export function MeetingSidebar() {
   const { open, openMobile, isMobile, setOpen, setOpenMobile } = useSidebar();
   const reveal = useEffectEvent(() => {
-    if (isMobile) setOpenMobile(true);
-    else setOpen(true);
+    setOpen(true);
+    setOpenMobile(true);
   });
   useEffect(() => {
     reveal();
   }, []);
   return (
-    <SidebarRoot side="right" className="absolute h-full">
-      <SidebarContent>{(isMobile ? openMobile : open) && <MeetSidebar />}</SidebarContent>
+    <SidebarRoot
+      side="right"
+      collapsible="none"
+      className="min-h-0 shrink-0 gap-2 empty:hidden max-md:mt-2 max-md:h-[min(48%,22rem)] max-md:w-full"
+    >
+      {(isMobile ? openMobile : open) && <MeetSidebar />}
     </SidebarRoot>
   );
 }

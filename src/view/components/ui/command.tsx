@@ -34,6 +34,7 @@ function CommandDialog({
   onEscapeKeyDown,
   onCommandKeyDown,
   shouldFilter,
+  filter,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
   title?: string;
@@ -44,11 +45,15 @@ function CommandDialog({
   onEscapeKeyDown?: React.ComponentProps<typeof DialogContent>["onEscapeKeyDown"];
   onCommandKeyDown?: React.ComponentProps<typeof CommandPrimitive>["onKeyDown"];
   shouldFilter?: React.ComponentProps<typeof CommandPrimitive>["shouldFilter"];
+  filter?: React.ComponentProps<typeof CommandPrimitive>["filter"];
 }) {
   return (
     <Dialog {...props}>
       <DialogContent
-        className={cn("overflow-hidden p-0", className)}
+        className={cn(
+          "command-dialog overflow-hidden rounded-2xl border-0 bg-card p-2 shadow-2xl",
+          className,
+        )}
         showCloseButton={showCloseButton}
         onCloseAutoFocus={onCloseAutoFocus}
         onEscapeKeyDown={onEscapeKeyDown}
@@ -62,7 +67,8 @@ function CommandDialog({
           label={title}
           onKeyDown={onCommandKeyDown}
           shouldFilter={shouldFilter}
-          className="**:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5"
+          filter={filter}
+          className="rounded-none bg-card"
         >
           {children}
         </Command>
@@ -81,7 +87,7 @@ function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-10 w-full min-w-0 rounded-md bg-transparent py-3 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         {...props}
@@ -157,7 +163,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
     <kbd
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto shrink-0 rounded bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground",
+        "ml-auto shrink-0 font-sans text-xs font-medium text-muted-foreground",
         className,
       )}
       {...props}

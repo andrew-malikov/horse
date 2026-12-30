@@ -247,8 +247,9 @@ function SpaceTools({
   const waiting = routes.filter((route) => route.status === "queued").length;
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
   const unread = AppActor.useSelector((s) => s.context.routingErrorUnread);
+  const closeTools = () => setOpen(false);
   function showSettled(space: string) {
-    setOpen(false);
+    closeTools();
     send({ type: "settled", space });
   }
   const tools = (
@@ -273,8 +274,8 @@ function SpaceTools({
           <span className="space-action-label">AI routing · {aiRouting ? "On" : "Off"}</span>
         </Button>
       )}
-      <SpaceRules spaceRules={spaceRules} disabled={!connected} />
-      <RoutingActivity routes={routes} disabled={!connected} />
+      <SpaceRules spaceRules={spaceRules} disabled={!connected} onNavigate={closeTools} />
+      <RoutingActivity disabled={!connected} onNavigate={closeTools} />
       <SpacesMenu showSettled={emptySpace ? () => showSettled(emptySpace) : undefined} />
     </>
   );

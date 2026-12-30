@@ -12,6 +12,10 @@ import type { Reply } from "@domain/thread";
 import {
   Bold,
   CalendarClock,
+  Check,
+  ChevronDown,
+  Sunrise,
+  Sun,
   CircleAlert,
   Clock,
   Flag,
@@ -25,7 +29,8 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "@view/components/ui/button";
-import { DateTimePicker } from "@view/components/ui/date-time-picker";
+import { format as formatTime } from "date-fns";
+import { ScheduleForm, ScheduleInput, scheduleCard } from "../Scheduling";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { cn } from "@view/lib/tw";
 
@@ -188,6 +193,36 @@ export function DeliveryOptions({
 }) {
   const [editor] = useLexicalComposerContext();
   const [open, setOpen] = useState(false);
+  const importance = (
+    <div className="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-1">
+      <span className="text-muted-foreground pl-2 text-xs font-medium">Priority</span>
+      <div className="bg-foreground/6 flex rounded-lg p-0.5">
+        {(
+          [
+            [undefined, "Normal", Minus, "text-muted-foreground"],
+            ["important", "Important", Flag, "text-amber-600 dark:text-amber-400"],
+            ["urgent", "Urgent", CircleAlert, "text-destructive"],
+          ] as const
+        ).map(([value, label, Icon, color]) => (
+          <button
+            type="button"
+            key={label}
+            aria-pressed={priority === value}
+            className="text-muted-foreground hover:text-foreground aria-pressed:bg-popover aria-pressed:text-foreground focus-visible:ring-ring flex h-7 flex-1 items-center justify-center gap-1 rounded-md text-xs font-medium outline-none focus-visible:ring-2 aria-pressed:shadow-sm"
+            onClick={() => onPriority(value)}
+          >
+            <Icon className={cn("size-3.5 max-[365px]:hidden", color)} />
+            {label}
+          </button>
+        ))}
+      </div>
+      {threadReply && (!canSchedule || priority) && (
+        <p className="text-muted-foreground col-span-2 mx-2 mt-1 text-xs leading-relaxed">
+          Important and urgent replies start with a bold label in the message.
+        </p>
+      )}
+    </div>
+  );
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -195,7 +230,7 @@ export function DeliveryOptions({
           variant="ghost"
           size="icon-sm"
           className={cn(
-            "rounded-full",
+            "rounded-full data-[state=open]:bg-foreground/10",
             priority === "urgent"
               ? "text-destructive bg-destructive/10"
               : priority && "bg-amber-500/15 text-amber-600 dark:text-amber-400",
@@ -217,120 +252,128 @@ export function DeliveryOptions({
         align="end"
         sideOffset={8}
         collisionPadding={8}
-        className="w-80 max-w-[calc(100vw-1rem)] space-y-3 rounded-xl p-3"
+        className={cn(scheduleCard, "w-[min(23.375rem,calc(100vw-1rem))]")}
       >
-        <fieldset className="min-w-0">
-          <legend className="text-muted-foreground mb-2 text-xs font-medium">Importance</legend>
-          <div className="bg-muted flex rounded-lg p-0.5">
-            {(
-              [
-                [undefined, "Normal", Minus, "text-muted-foreground"],
-                ["important", "Important", Flag, "text-amber-600 dark:text-amber-400"],
-                ["urgent", "Urgent", CircleAlert, "text-destructive"],
-              ] as const
-            ).map(([value, label, Icon, color]) => (
-              <button
-                type="button"
-                key={label}
-                aria-pressed={priority === value}
-                className="text-muted-foreground hover:text-foreground aria-pressed:bg-popover aria-pressed:text-foreground focus-visible:ring-ring flex h-8 flex-1 items-center justify-center gap-1 rounded-md text-xs font-medium outline-none focus-visible:ring-2 aria-pressed:shadow-sm"
-                onClick={() => onPriority(value)}
-              >
-                <Icon className={cn("size-3.5", color)} />
-                {label}
-              </button>
-            ))}
-          </div>
-          {threadReply && (
-            <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
-              Important and urgent replies start with a bold label in the message.
-            </p>
-          )}
-        </fieldset>
-        {canSchedule && (
-          <ScheduleForm
+        {canSchedule ? (
+          <SendLater
             canSubmit={canSubmit}
+            onClose={() => setOpen(false)}
             onSubmit={(at) => {
               if (onSchedule(editor, at)) setOpen(false);
             }}
-          />
+          >
+            {importance}
+          </SendLater>
+        ) : (
+          importance
         )}
       </PopoverContent>
     </Popover>
   );
 }
 
-function ScheduleForm({
+function SendLater({
   canSubmit,
+  children,
+  onClose,
   onSubmit,
 }: {
   canSubmit: boolean;
+  children: ReactNode;
+  onClose: () => void;
   onSubmit: (at: number) => void;
 }) {
   const [now] = useState(Date.now);
   const later = new Date(now + 3_600_000).setSeconds(0, 0);
+  const afternoon = new Date(now).setHours(16, 0, 0, 0);
   const tomorrow = new Date(now).setHours(24 + 9, 0, 0, 0);
   const [time, setTime] = useState(later);
+  const [custom, setCustom] = useState(false);
   const [error, setError] = useState(false);
 
-  function choose(value: number) {
-    setTime(value);
+  const picks = [
+    { at: later, label: "In 1 hour", Icon: Clock },
+    ...(afternoon > later ? [{ at: afternoon, label: "This afternoon", Icon: Sun }] : []),
+    { at: tomorrow, label: "Tomorrow", Icon: Sunrise },
+  ];
+  const customTime = !picks.some(({ at }) => at === time);
+  function choose(at: number) {
+    setTime(at);
     setError(false);
   }
-
+  const row =
+    "hover:bg-foreground/5 flex h-8.5 w-full items-center gap-2.5 rounded-md px-2.5 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workspace-focus aria-pressed:bg-foreground/6 dark:aria-pressed:workspace-active [&_svg]:size-4 [&_svg]:text-muted-foreground";
   return (
-    <form
-      className="space-y-2 border-t pt-3"
-      onSubmit={(event) => {
-        event.preventDefault();
+    <ScheduleForm
+      header={
+        <>
+          <Clock />
+          Send later
+        </>
+      }
+      onClose={onClose}
+      submit="Schedule send"
+      disabled={!canSubmit}
+      onSubmit={() => {
         if (time <= Date.now()) return setError(true);
-        if (canSubmit) onSubmit(time);
+        onSubmit(time);
       }}
     >
-      <div>
-        <span className="text-muted-foreground mb-2 flex justify-between text-xs">
-          <span className="font-medium">Send later</span>
-          <span>Local time</span>
-        </span>
-        <DateTimePicker
-          label="Send at (local time)"
-          value={time}
-          invalid={error}
-          onChange={choose}
-        />
-      </div>
-      <div className="flex gap-2">
-        {(
-          [
-            [later, "In 1 hour"],
-            [tomorrow, "Tomorrow 9 AM"],
-          ] as const
-        ).map(([value, label]) => (
-          <Button
-            key={label}
+      <div className="grid grid-cols-[4rem_minmax(0,1fr)] gap-1">
+        <span className="text-muted-foreground pt-2 pl-2 text-xs font-medium">When</span>
+        <div>
+          {picks.map(({ at, label, Icon }) => {
+            const selected = !custom && time === at;
+            return (
+              <button
+                type="button"
+                key={label}
+                aria-pressed={selected}
+                className={row}
+                onClick={() => {
+                  choose(at);
+                  setCustom(false);
+                }}
+              >
+                <Icon />
+                {label}
+                <span
+                  className={cn(
+                    "ml-auto text-xs tabular-nums",
+                    !selected && "text-muted-foreground",
+                  )}
+                >
+                  {formatTime(at, "HH:mm")}
+                </span>
+                {selected && <Check />}
+              </button>
+            );
+          })}
+          <button
             type="button"
-            variant="outline"
-            size="xs"
-            className="h-7 flex-1 rounded-lg aria-pressed:bg-accent aria-pressed:border-foreground/30"
-            aria-pressed={time === value}
-            onClick={() => choose(value)}
+            aria-expanded={custom}
+            aria-pressed={custom || customTime}
+            className={row}
+            onClick={() => setCustom(!custom)}
           >
-            {label}
-          </Button>
-        ))}
+            <CalendarClock />
+            {!custom && customTime ? formatTime(time, "MMM d · HH:mm") : "Pick date and time"}
+            <ChevronDown className={cn("ml-auto", custom && "rotate-180")} />
+          </button>
+          {custom && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              <ScheduleInput type="date" label="Send date" value={time} onChange={choose} />
+              <ScheduleInput type="time" label="Send time" value={time} onChange={choose} />
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="text-destructive mt-1 text-xs">
+              Choose a future time.
+            </p>
+          )}
+        </div>
       </div>
-      {error && (
-        <p role="alert" className="text-destructive text-xs">
-          Choose a future time.
-        </p>
-      )}
-      <Button
-        type="submit"
-        disabled={!canSubmit}
-        className="mt-1 w-full rounded-lg disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-      >
-        <CalendarClock /> Schedule
-      </Button>
-    </form>
+      {children}
+    </ScheduleForm>
   );
 }

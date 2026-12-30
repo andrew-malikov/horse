@@ -39,6 +39,18 @@ Feature: Browse and organize channels
     Then the sidebar shows channel ID "design" and URL name "design-team"
     And the channel header links "Board" to "https://example.com/board"
 
+  Scenario: Referencing channel details while drafting in another conversation
+    Given the app is open
+    When I show the "Channels" list
+    And I open the channel "alice"
+    And I run the channel action "Channel details" for "design"
+    And I draft the reply "I'll share the board"
+    And I click "Select URL name"
+    Then the selected channel text is "design-team"
+    When I click "Back to channels"
+    Then focus returns to "design actions"
+    And the reply draft contains "I'll share the board"
+
   Scenario: Muting a person without channel details
     Given the app is open
     When I show the "Channels" list

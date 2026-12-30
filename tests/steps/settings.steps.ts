@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { mockBackend } from "@bun/mock";
 import { open, openCommandPalette } from "./chat";
@@ -36,9 +36,40 @@ Then("I see the settings {string}", async ({ page }, section: string) => {
   await expect(page.getByRole("dialog", { name: `Settings / ${section}` })).toBeVisible();
 });
 
+const settingsSearch = (page: Page) => page.getByRole("combobox", { name: "Search settings" });
+
+When("I open settings in a narrow window", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.getByRole("contentinfo").getByRole("button", { name: "Settings" }).click();
+});
+
+Then("I can search settings", async ({ page }) => {
+  await expect(settingsSearch(page)).toBeFocused();
+});
+
+When("I search settings for {string} and press Enter", async ({ page }, query: string) => {
+  await settingsSearch(page).fill(query);
+  await settingsSearch(page).press("Enter");
+});
+
+When("I go back to the settings index", async ({ page }) => {
+  await page.getByRole("dialog").getByRole("button", { name: "Settings", exact: true }).click();
+});
+
+When("I press Escape in settings", async ({ page }) => {
+  await page.keyboard.press("Escape");
+});
+
+When("I close settings", async ({ page }) => {
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+});
+
+When("I open the settings section {string}", async ({ page }, section: string) => {
+  await page.getByRole("option", { name: section }).click();
+});
+
 When("I choose the {string} theme", async ({ page }, theme: string) => {
-  await page.getByRole("combobox", { name: "Theme" }).click();
-  await page.getByRole("option", { name: theme }).click();
+  await page.getByRole("button", { name: theme, exact: true }).click();
 });
 
 Then("the app is light", async ({ page }) => {
@@ -49,7 +80,7 @@ When(
   "I connect to {string} with the token {string}",
   async ({ page }, server: string, token: string) => {
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: "Mattermost" }).click();
+    await dialog.getByRole("option", { name: "Mattermost" }).click();
     await dialog.getByLabel("Server").fill(server);
     await dialog.getByRole("button", { name: "Use a token" }).click();
     await dialog.getByLabel("Token").fill(token);
@@ -67,7 +98,7 @@ When("I reopen the settings", async ({ page }) => {
 
 Then("the Mattermost server is {string}", async ({ page }, server: string) => {
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Mattermost" }).click();
+  await dialog.getByRole("option", { name: "Mattermost" }).click();
   await expect(dialog.getByLabel("Server")).toHaveValue(server);
 });
 
@@ -77,13 +108,13 @@ When("I click {string}", async ({ page }, name: string) => {
 
 When("I turn on debug logging", async ({ page }) => {
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Advanced" }).click();
+  await dialog.getByRole("option", { name: "Advanced" }).click();
   await dialog.getByLabel("Debug logging").check();
 });
 
 Then("debug logging is on", async ({ page }) => {
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Advanced" }).click();
+  await dialog.getByRole("option", { name: "Advanced" }).click();
   await expect(dialog.getByLabel("Debug logging")).toBeChecked();
 });
 

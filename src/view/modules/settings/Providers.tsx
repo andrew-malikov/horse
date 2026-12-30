@@ -7,7 +7,7 @@ import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { Input } from "@view/components/ui/input";
 import { CopyButton } from "../messages/CopyButton";
-import { Row } from "./Row";
+import { cn } from "@view/lib/tw";
 
 const providers = {
   codex: {
@@ -35,7 +35,11 @@ function Command({ value, label }: { value: string; label: string }) {
 
 export function Providers({
   backend,
+  compact,
+  onModels,
 }: {
+  compact: boolean;
+  onModels: () => void;
   backend: Pick<Backend, "settings" | "installAdapter" | "routingOptions">;
 }) {
   const settings = AppActor.useSelector((s) => s.context.settings);
@@ -79,10 +83,13 @@ export function Providers({
     }
   };
 
+  const setup = (
+    <ProviderSetup provider={provider} canInstall={!!backend.installAdapter} onModels={onModels} />
+  );
   return (
-    <div className="text-sm">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex gap-1 rounded-lg bg-muted p-1">
+        <div className="inline-flex gap-1 rounded-lg bg-foreground/6 p-0.5">
           {(["codex", "claude"] as const).map((id) => (
             <Button
               key={id}
@@ -100,7 +107,7 @@ export function Providers({
             </Button>
           ))}
         </div>
-        <label className="flex items-center gap-2 text-xs font-medium">
+        <label className="flex flex-row-reverse items-center gap-2 text-xs font-medium text-muted-foreground">
           <Checkbox
             aria-label={"Enable " + name}
             checked={enabled}
@@ -121,62 +128,69 @@ export function Providers({
           {enabled ? "Enabled" : "Disabled"}
         </label>
       </div>
-      <section className="mt-4 divide-y divide-border/60 rounded-xl border">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="space-y-1">
-            <h3 className="font-medium">{adapter}</h3>
-            <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <AdapterStatus
-                progress={progress}
-                installed={installed}
-                connected={checked === runtime}
-              />
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
+      <section className="flex flex-col gap-3 rounded-xl bg-foreground/3 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-medium">{adapter}</h3>
+          <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <AdapterStatus
+              progress={progress}
+              installed={installed}
+              connected={checked === runtime}
+            />
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="bg-foreground/6"
+            title={
+              enabled
+                ? "Check installation and open a session without sending a prompt"
+                : "Check installation"
+            }
+            disabled={busy}
+            onClick={() => void check()}
+          >
+            <RefreshCw className={busy ? "motion-safe:animate-spin" : undefined} />
+            {enabled ? "Check connection" : "Check installation"}
+          </Button>
+          {backend.installAdapter && (
             <Button
               size="sm"
-              variant="ghost"
-              className="text-muted-foreground"
-              title={
-                enabled
-                  ? "Check installation and open a session without sending a prompt"
-                  : "Check installation"
-              }
+              variant={installed ? "ghost" : "default"}
               disabled={busy}
-              onClick={() => void check()}
+              onClick={() => void check(true)}
             >
-              <RefreshCw className={busy ? "motion-safe:animate-spin" : undefined} />
-              {enabled ? "Check connection" : "Check installation"}
+              {installed ? "Update" : "Install"} adapter
             </Button>
-            {backend.installAdapter && (
-              <Button
-                size="sm"
-                variant={installed ? "outline" : "default"}
-                disabled={busy}
-                onClick={() => void check(true)}
-              >
-                {installed ? "Update" : "Install"} adapter
-              </Button>
-            )}
-          </div>
-          {error && (
-            <p className="w-full break-words text-xs text-destructive" role="alert">
-              {error}
-            </p>
           )}
         </div>
-        <ProviderSetup provider={provider} canInstall={!!backend.installAdapter} />
+        {error && (
+          <p className="w-full break-words text-xs text-destructive" role="alert">
+            {error}
+          </p>
+        )}
       </section>
+      {compact && setup}
       {provider === "codex" && (
-        <section className="mt-6">
-          <h3 className="mb-2 font-medium">Codex runtime</h3>
-          <div className="divide-y divide-border/60 rounded-xl border px-4">
+        <section>
+          <h3 className="mb-3 font-medium">Codex runtime</h3>
+          <div className={cn("grid gap-3", compact && "@sm:grid-cols-2")}>
             {runtimeFields.map(({ id, field, title, description, placeholder }) => (
-              <Row key={id} id={id} title={title} description={description}>
+              <div
+                key={id}
+                className={cn(
+                  "grid content-start items-center gap-x-3 gap-y-1.5 text-xs",
+                  !compact && "@sm:grid-cols-[6rem_1fr]",
+                )}
+              >
+                <label htmlFor={id} className="font-medium">
+                  {title}
+                </label>
                 <Input
                   id={id}
-                  className="h-8 w-full font-mono text-xs md:text-xs @lg:w-60"
+                  className="h-8 font-mono"
                   spellCheck={false}
                   placeholder={placeholder}
                   value={settings[field] ?? ""}
@@ -184,11 +198,15 @@ export function Providers({
                     send({ type: "preferences", preferences: { [field]: e.target.value } })
                   }
                 />
-              </Row>
+                <p className={cn("text-muted-foreground", !compact && "@sm:col-start-2")}>
+                  {description}
+                </p>
+              </div>
             ))}
           </div>
         </section>
       )}
+      {!compact && setup}
     </div>
   );
 }
@@ -236,29 +254,40 @@ function AdapterStatus({
   );
 }
 
-function ProviderSetup({ provider, canInstall }: { provider: Provider; canInstall: boolean }) {
+function ProviderSetup({
+  provider,
+  canInstall,
+  onModels,
+}: {
+  provider: Provider;
+  canInstall: boolean;
+  onModels: () => void;
+}) {
   const settings = AppActor.useSelector((s) => s.context.settings);
   const { name, adapter, login } = providers[provider];
   return (
-    <>
-      <div className="space-y-2 px-4 py-3">
-        <h3 className="font-medium">Set up {name}</h3>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Install the adapter above, sign in with the {name} CLI, then check the connection. Choose
-          where to use {name} in Settings → Models.
+    <section className="space-y-2">
+      <h3 className="font-medium">Set up {name}</h3>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Install the adapter above, sign in with the {name} CLI, then check the connection. Choose
+        where to use {name} in{" "}
+        <button
+          type="button"
+          className="font-medium text-foreground underline underline-offset-2"
+          onClick={onModels}
+        >
+          Models
+        </button>
+        .
+      </p>
+      {provider === "codex" && (settings.codexHome?.trim() || settings.codexPath?.trim()) ? (
+        <p className="text-xs text-muted-foreground">
+          Sign in from Terminal using the binary and CODEX_HOME you configured.
         </p>
-        {provider === "codex" && (settings.codexHome?.trim() || settings.codexPath?.trim()) ? (
-          <p className="text-xs text-muted-foreground">
-            Sign in from Terminal using the binary and CODEX_HOME configured below.
-          </p>
-        ) : (
-          <>
-            <p className="text-xs text-muted-foreground">Run in Terminal</p>
-            <Command value={login} label="Copy sign-in command" />
-          </>
-        )}
-      </div>
-      <details key={provider} className="group px-4 py-3 text-xs text-muted-foreground">
+      ) : (
+        <Command value={login} label="Copy sign-in command" />
+      )}
+      <details key={provider} className="group pt-1 text-xs text-muted-foreground">
         <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-foreground">
           <ChevronRight className="size-3.5 group-open:rotate-90" />
           Manual installation
@@ -271,6 +300,6 @@ function ProviderSetup({ provider, canInstall }: { provider: Provider; canInstal
           />
         </div>
       </details>
-    </>
+    </section>
   );
 }

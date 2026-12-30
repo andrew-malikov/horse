@@ -159,7 +159,9 @@ When("I rename the {string} space to {string}", async ({ page }, name: string, r
 
 When("I delete the {string} space", async ({ page }, name: string) => {
   await chooseSpaceAction(page, name, "Delete");
-  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  const dialog = page.getByRole("dialog").filter({ hasText: name });
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Delete space" }).click();
 });
 
 When(
@@ -211,22 +213,22 @@ When(
   "I route mentions in {string} to {string}",
   async ({ page }, channels: string, destination: string) => {
     await page.getByRole("button", { name: "Add rule" }).click();
-    await page.getByRole("button", { name: "Add channels" }).last().click();
     for (const name of channels.split(", ")) {
       // oxlint-disable-next-line no-await-in-loop -- select each channel in the same picker
       await page.getByRole("option", { name, exact: true }).click();
     }
     await page.keyboard.press("Escape");
     await expect(page.getByPlaceholder("Search channels…")).toBeHidden();
+    await page.getByRole("combobox", { name: "Move to" }).last().click();
     await page
-      .getByRole("combobox", { name: "Move to" })
-      .last()
-      .selectOption({ label: destination });
+      .getByRole("option", { name: destination.replace(/ \(hidden\)$/, " Hidden"), exact: true })
+      .click();
   },
 );
 
 When("I move the second rule up and save", async ({ page }) => {
-  await page.getByRole("button", { name: "Move rule 2 up" }).click();
+  await page.getByRole("button", { name: "Rule 2 actions" }).click();
+  await page.getByRole("menuitem", { name: "Move up" }).click();
   await page.getByRole("button", { name: "Save rules" }).click();
   await expect(page.getByRole("dialog", { name: "Space rules" })).toBeHidden();
 });
@@ -234,9 +236,11 @@ When("I move the second rule up and save", async ({ page }) => {
 Then(
   "the first rule routes {string} to {string}",
   async ({ page }, channels: string, destination: string) => {
-    const rule = page.getByRole("dialog", { name: "Space rules" }).locator("section").first();
-    await expect(rule.getByRole("button", { name: /^Remove / })).toHaveText(channels.split(", "));
-    await expect(rule.locator("option:checked")).toHaveText(destination);
+    const rule = page.getByRole("listitem", { name: "Rule 1", exact: true });
+    await expect(
+      rule.getByRole("button", { name: `Channels for rule 1: ${channels}` }),
+    ).toBeVisible();
+    await expect(rule.getByRole("combobox", { name: "Move to" })).toHaveText(destination);
   },
 );
 

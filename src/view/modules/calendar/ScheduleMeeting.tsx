@@ -1,11 +1,13 @@
-import { X } from "lucide-react";
+import { Plus, Video, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import type { CalendarRange, Guest, GuestSearch } from "@domain/calendar";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
-import { DateTimePicker } from "@view/components/ui/date-time-picker";
-import { Input } from "@view/components/ui/input";
+import { cn } from "@view/lib/tw";
+import { useIsMobile } from "@view/hooks/use-mobile";
+import { ScheduleForm, scheduleCard, scheduleField } from "../Scheduling";
+import { MeetingTimeline } from "./MeetingTimeline";
 import { Popover, PopoverAnchor, PopoverContent } from "@view/components/ui/popover";
 
 function useGuestSearch(
@@ -52,7 +54,7 @@ export function ScheduleMeeting({
   onScheduled,
   onClose,
 }: {
-  backend: Pick<Backend, "calendarGuests" | "scheduleMeeting">;
+  backend: Pick<Backend, "calendarGuests" | "scheduleMeeting" | "calendarEvents">;
   anchor: RefObject<HTMLElement | null>;
   fromGrid: boolean;
   initial: CalendarRange;
@@ -62,9 +64,11 @@ export function ScheduleMeeting({
 }) {
   const titleInput = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
-  const [start, setStart] = useState(initial.start);
-  const [end, setEnd] = useState(initial.end);
+  const [range, setRange] = useState<CalendarRange>({ start: initial.start, end: initial.end });
+  const { start, end } = range;
+  const compact = useIsMobile(840);
   const [guests, setGuests] = useState<Guest[]>([]);
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
@@ -82,7 +86,6 @@ export function ScheduleMeeting({
   return (
     <Popover
       open
-      modal
       onOpenChange={(open) => {
         if (!open && !saving) onClose();
       }}
@@ -90,7 +93,7 @@ export function ScheduleMeeting({
       <PopoverAnchor virtualRef={anchor} />
       <PopoverContent
         aria-label="Schedule a meeting"
-        side={fromGrid ? "right" : "bottom"}
+        side={fromGrid && !compact ? "right" : "bottom"}
         align={fromGrid ? "center" : "start"}
         collisionPadding={12}
         sideOffset={8}
@@ -102,24 +105,28 @@ export function ScheduleMeeting({
           event.preventDefault();
           returnFocus();
         }}
-        className="flex max-h-(--radix-popover-content-available-height) w-[min(22rem,calc(100vw-1.5rem))] flex-col gap-3 overflow-y-auto rounded-xl shadow-xl"
+        className={cn(scheduleCard, "w-[min(24.75rem,calc(100vw-1.5rem))]")}
       >
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Schedule a meeting</h2>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Close"
-            onClick={onClose}
-            disabled={saving}
-          >
-            <X />
-          </Button>
-        </div>
-        <form
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (!canSubmit) return;
+        <ScheduleForm
+          header={
+            <>
+              <Video />
+              <input
+                ref={titleInput}
+                aria-label="Meeting title"
+                placeholder="Meeting title"
+                required
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                className="min-w-0 flex-1 text-[15px] outline-none placeholder:text-muted-foreground"
+              />
+            </>
+          }
+          busy={saving}
+          disabled={!canSubmit}
+          submit={saving ? "Scheduling…" : "Schedule"}
+          onClose={onClose}
+          onSubmit={async () => {
             setSaving(true);
             setError("");
             try {
@@ -137,72 +144,75 @@ export function ScheduleMeeting({
             }
           }}
         >
-          <fieldset disabled={saving} className="flex min-w-0 flex-col gap-3 text-sm">
-            <Input
-              ref={titleInput}
-              aria-label="Meeting title"
-              placeholder="Meeting title"
-              required
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-            <div className="grid grid-cols-[3rem_1fr] items-center gap-2">
-              <span>Starts</span>
-              <DateTimePicker
-                label="Starts"
-                value={start}
-                onChange={(next) => {
-                  if (valid) setEnd(next + end - start);
-                  setStart(next);
-                }}
-              />
-              <span>Ends</span>
-              <DateTimePicker label="Ends" value={end} onChange={setEnd} />
-            </div>
-            {!valid && (
-              <p role="alert" className="text-destructive text-xs">
-                End time must be after the start.
-              </p>
-            )}
+          <MeetingTimeline backend={backend} range={range} title={title} onChange={setRange} />
+          {!valid && (
+            <p role="alert" className="text-destructive px-2 text-xs">
+              End time must be after the start.
+            </p>
+          )}
+          <div className="grid grid-cols-[4rem_minmax(0,1fr)] gap-2">
+            <label
+              className="text-muted-foreground pt-2 pl-2 text-xs font-medium"
+              htmlFor="meeting-guests"
+            >
+              Guests
+            </label>
             <div className="grid gap-1">
-              <label htmlFor="meeting-guests">Guests</label>
               {guests.length > 0 && (
-                <div className="mb-1 flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1">
                   {guests.map((guest) => (
                     <Button
                       key={guest.email}
                       type="button"
                       size="xs"
                       variant="secondary"
+                      className="max-w-full"
                       aria-label={`Remove ${guest.name}`}
                       onClick={() => setGuests(guests.filter((item) => item !== guest))}
                     >
-                      {guest.name}
+                      <span className="truncate">{guest.name}</span>
                       <X />
                     </Button>
                   ))}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="icon-xs"
+                    aria-label={adding ? "Close guest search" : "Add guest"}
+                    onClick={() => {
+                      setAdding(!adding);
+                      setQuery("");
+                    }}
+                  >
+                    {adding ? <X /> : <Plus />}
+                  </Button>
                 </div>
               )}
-              <Input
-                id="meeting-guests"
-                autoComplete="off"
-                placeholder="Find people by name or email"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
+              {(guests.length === 0 || adding) && (
+                <input
+                  autoFocus={adding}
+                  className={cn(scheduleField, "h-8 w-full")}
+                  id="meeting-guests"
+                  autoComplete="off"
+                  placeholder="Find people by name or email"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              )}
               {term && valid && (
                 <div className="max-h-32 overflow-auto">
                   {suggestions.slice(0, 10).map((guest) => (
                     <button
                       key={guest.email}
                       type="button"
-                      className="hover:bg-muted flex w-full flex-wrap gap-x-2 rounded-md px-2 py-1.5 text-left"
+                      className="hover:bg-muted flex w-full flex-wrap gap-x-2 rounded-md px-2 py-1.5 text-left wrap-anywhere"
                       onClick={() => {
                         setGuests([...guests, guest]);
                         setQuery("");
+                        setAdding(false);
                       }}
                     >
-                      {guest.name}
+                      <span className="truncate">{guest.name}</span>
                       <span className="text-muted-foreground">{guest.email}</span>
                     </button>
                   ))}
@@ -210,29 +220,29 @@ export function ScheduleMeeting({
                 </div>
               )}
             </div>
+
+            <label
+              className="text-muted-foreground pt-2 pl-2 text-xs font-medium"
+              htmlFor="meeting-notes"
+            >
+              Notes
+            </label>
             <textarea
+              id="meeting-notes"
               aria-label="Meeting notes"
               placeholder="Add notes"
-              rows={2}
-              className="border-input resize-none rounded-md border px-3 py-2"
+              rows={1}
+              className={cn(scheduleField, "resize-y field-sizing-content max-h-32")}
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
             />
-            {error && (
-              <p className="text-destructive" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={!canSubmit}>
-                {saving ? "Scheduling…" : "Schedule"}
-              </Button>
-            </div>
-          </fieldset>
-        </form>
+          </div>
+          {error && (
+            <p className="text-destructive px-2 text-xs" role="alert">
+              {error}
+            </p>
+          )}
+        </ScheduleForm>
       </PopoverContent>
     </Popover>
   );

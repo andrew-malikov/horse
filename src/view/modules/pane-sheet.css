@@ -1,0 +1,35 @@
+/* Keep the covered pane mounted at its current scroll position, out of the tab order. */
+:is(nav, [data-pane]):has(> .pane-sheet) > :not(.pane-sheet) {
+  visibility: hidden;
+}
+
+nav > .pane-sheet {
+  inset-inline: 0.5rem;
+}
+
+.pane-sheet .composer-surface {
+  margin: 0 0.625rem 0.625rem;
+}
+
+.thread-replies {
+  .message-post {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+  }
+
+  .message-post [data-slot="avatar"] {
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 0.625rem;
+    border-radius: 50%;
+  }
+
+  > [data-index]:has(+ [data-index]) .message-post:has([data-slot="avatar"])::before {
+    content: "";
+    position: absolute;
+    left: 0.75rem;
+    top: 2rem;
+    bottom: -0.5rem;
+    width: 1px;
+    background: var(--border);
+  }
+}

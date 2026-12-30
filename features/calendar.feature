@@ -54,6 +54,17 @@ Feature: Calendar
     When I move the meeting end back one day
     Then the scheduler warns that the end precedes the start
 
+  Scenario: Move and extend a meeting before sending invitations
+    Given the day starts before the meeting
+    And the app is open
+    When I show the "Calendar" list
+    And I schedule from the calendar toolbar
+    And I move the proposed meeting half an hour later and extend it by a quarter hour
+    Then the scheduling popover starts at "10:30" and ends at "11:15"
+    When I schedule "Design review" with "Alice Liddell"
+    And I open "Design review" on today's timeline
+    Then the invitation for "Design review" runs from "10:30" to "11:15"
+
   Scenario: Reopening the app resumes the calendar in the chosen week mode
     Given the app is open
     When I show the "Calendar" list

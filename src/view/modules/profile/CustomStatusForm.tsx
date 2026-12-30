@@ -1,14 +1,16 @@
 import type { CustomStatus, Status } from "@domain/thread";
-import { useState } from "react";
+import { format } from "date-fns";
+import { useRef, useState } from "react";
 import { availabilityLabels, remember, statusPresets, type StatusPreset } from "@view/preferences";
-import { BookmarkCheck, BookmarkPlus, Clock, Smile, UserRound, X } from "lucide-react";
+import { BookmarkCheck, BookmarkPlus, Clock, Smile, X } from "lucide-react";
 import { useConversationServices } from "@view/backend";
 import { standardEmoji } from "@shared/emoji";
 import { AppActor } from "@view/app-machine";
 import { Button } from "@view/components/ui/button";
-import { DateTimePicker } from "@view/components/ui/date-time-picker";
+import { Calendar } from "@view/components/ui/calendar";
+import { TimeFields } from "@view/components/ui/date-time-picker";
 import { Input } from "@view/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger, popoverCard } from "@view/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -23,7 +25,9 @@ import { ReactionPicker } from "@view/modules/messages/ReactionPicker";
 import { StatusDot } from "@view/modules/messages/Avatar";
 
 const settingTrigger =
-  "w-full min-w-0 gap-1.5 border-0 px-1.5 text-sm shadow-none hover:bg-accent dark:bg-transparent dark:hover:bg-accent/50";
+  "w-full min-w-0 gap-2.5 border-0 px-2.5 text-sm shadow-none hover:bg-foreground/6 dark:bg-transparent dark:hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workspace-focus data-[size=sm]:h-8.5 *:data-[slot=select-value]:mr-auto";
+const settingRow = "grid grid-cols-1 items-start @min-[17rem]:grid-cols-[5.125rem_minmax(0,1fr)]";
+const settingLabel = "px-2.5 py-1 text-xs font-medium text-muted-foreground @min-[17rem]:py-2";
 
 function presetDuration(minutes: number) {
   const hours = Math.floor(minutes / 60);
@@ -33,15 +37,18 @@ function presetDuration(minutes: number) {
 
 export function CustomStatusForm({
   account,
+  status,
   current,
   onClose,
 }: {
   account: string;
+  status: Status;
   current?: CustomStatus;
   onClose: () => void;
 }) {
   const { emojiImage } = useConversationServices();
   const { send } = AppActor.useActorRef();
+  const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(current?.text ?? "");
   const [icon, setIcon] = useState({ emoji: current?.emoji ?? "", emojiSrc: current?.emojiSrc });
   const [picking, setPicking] = useState(false);
@@ -68,13 +75,28 @@ export function CustomStatusForm({
   const valid = !!(draft.text || icon.emoji) && !invalidTime;
   const preset = { ...draft, emojiSrc: icon.emojiSrc, minutes, availability };
 
-  function apply(status?: CustomStatus, presence?: Status) {
-    send({ type: "setCustomStatus", status, availability: presence });
+  const key = "horse.statusPresets." + account;
+  const [presets, setPresets] = useState(() => statusPresets(key));
+  const draftKey = presetKey(preset);
+  const duplicate = presets.some((saved) => presetKey(saved) === draftKey);
+
+  function savePresets(next: StatusPreset[]) {
+    setPresets(next);
+    remember(key, JSON.stringify(next));
+  }
+
+  function changeTime(next: number) {
+    setTime(next);
+    setNow(Date.now());
+  }
+
+  function apply(next?: CustomStatus, presence?: Status) {
+    send({ type: "setCustomStatus", status: next, availability: presence });
     onClose();
   }
   return (
     <form
-      className="grid grid-cols-1 gap-2"
+      className="@container grid grid-cols-1 gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         if (!valid || picking) return;
@@ -84,7 +106,36 @@ export function CustomStatusForm({
         apply({ ...draft, until: timing.until }, availability);
       }}
     >
-      <div className="border-input bg-muted/50 has-[input:focus]:border-ring flex items-center rounded-lg border p-0.5 transition-colors">
+      <div className="flex h-8.5 items-center justify-between pr-1 pl-2.5">
+        <h2 className="text-sm font-semibold">Custom status</h2>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          className="text-muted-foreground h-8 gap-1.5 disabled:opacity-75 [&_svg]:size-3.5"
+          disabled={!valid || duplicate}
+          onClick={() => {
+            const at = Date.now();
+            setNow(at);
+            const timing = timingAt(at);
+            if (timing.invalidTime) return;
+            const next = { ...preset, minutes: timing.minutes };
+            if (!presets.some((saved) => presetKey(saved) === presetKey(next)))
+              savePresets([...presets, next]);
+          }}
+        >
+          {duplicate ? (
+            <>
+              <BookmarkCheck /> Preset saved
+            </>
+          ) : (
+            <>
+              <BookmarkPlus /> Save as preset
+            </>
+          )}
+        </Button>
+      </div>
+      <div className="bg-foreground/6 flex h-10.5 items-center rounded-lg px-1.5 has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-workspace-focus has-[input:focus-visible]:ring-inset">
         <Popover open={picking} onOpenChange={setPicking} modal>
           <PopoverTrigger asChild>
             <Button
@@ -99,7 +150,8 @@ export function CustomStatusForm({
           </PopoverTrigger>
           <PopoverContent
             align="start"
-            className="flex max-h-(--radix-popover-content-available-height) p-0"
+            collisionPadding={8}
+            className={`${popoverCard} flex max-h-(--radix-popover-content-available-height) overflow-hidden p-0`}
           >
             <ReactionPicker
               onPick={(emoji) => {
@@ -120,7 +172,8 @@ export function CustomStatusForm({
           </PopoverContent>
         </Popover>
         <Input
-          className="h-8 border-0 bg-transparent pr-2 pl-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+          ref={input}
+          className="h-8 border-0 bg-transparent px-1 text-[15px] shadow-none focus-visible:ring-0 md:text-[15px] dark:bg-transparent"
           autoFocus
           aria-label="Status message"
           placeholder="What’s your status?"
@@ -128,8 +181,24 @@ export function CustomStatusForm({
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
+        {text && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Clear message"
+            className="text-muted-foreground"
+            onClick={() => {
+              setText("");
+              input.current?.focus();
+            }}
+          >
+            <X />
+          </Button>
+        )}
       </div>
-      <div>
+      <div className={settingRow}>
+        <span className={settingLabel}>Show as</span>
         <Select
           value={availability ?? "keep"}
           onValueChange={(value) =>
@@ -137,27 +206,31 @@ export function CustomStatusForm({
           }
         >
           <SelectTrigger size="sm" aria-label="Availability" className={settingTrigger}>
-            <UserRound className="size-3.5" />
-            <span className="text-muted-foreground mr-auto">Availability</span>
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="keep">Keep current</SelectItem>
+          <SelectContent className={`${popoverCard} rounded-xl p-0`}>
+            <SelectItem value="keep">
+              <StatusDot status={status} className="mx-1 size-2" /> Keep current
+            </SelectItem>
             {Object.entries(availabilityLabels).map(([value, label]) => (
               <SelectItem key={value} value={value}>
-                <StatusDot status={value as Status} className="size-2" />
+                <StatusDot status={value as Status} className="mx-1 size-2" />
                 {label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+      </div>
+      <div className={settingRow}>
+        <span className={settingLabel}>Clear after</span>
         <Select value={duration} onValueChange={setDuration}>
           <SelectTrigger size="sm" aria-label="Duration" className={settingTrigger}>
-            <Clock className="size-3.5" />
-            <span className="text-muted-foreground mr-auto">Duration</span>
-            <SelectValue>{duration === "custom" ? "Custom (local time)" : undefined}</SelectValue>
+            <Clock />
+            <SelectValue>
+              {duration === "custom" ? format(time, "MMM d · HH:mm") : undefined}
+            </SelectValue>
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent className={`${popoverCard} rounded-xl p-0`}>
             {current?.until && (
               <SelectItem value="keep">
                 <span className="truncate">Until {formatUntil(current.until)}</span>
@@ -170,25 +243,91 @@ export function CustomStatusForm({
             <SelectItem value="custom">Custom…</SelectItem>
           </SelectContent>
         </Select>
-        {duration === "custom" && (
-          <div className="mt-1 grid gap-1.5">
-            <DateTimePicker
-              label="Clear at (local time)"
-              value={time}
-              invalid={invalidTime}
-              onChange={(next) => {
-                setTime(next);
-                setNow(Date.now());
-              }}
-            />
-            {invalidTime && (
-              <span className="text-destructive px-1.5 text-xs" role="alert">
-                Choose a future date and time.
-              </span>
-            )}
-          </div>
-        )}
       </div>
+      {duration === "custom" ? (
+        <div className="bg-foreground/4 rounded-lg p-1.5">
+          <Calendar
+            mode="single"
+            required
+            weekStartsOn={1}
+            showOutsideDays={false}
+            defaultMonth={new Date(time)}
+            selected={new Date(time)}
+            startMonth={new Date(now)}
+            disabled={{ before: new Date(now) }}
+            className="w-full p-0 [--cell-size:--spacing(7)]"
+            classNames={{
+              month: "flex w-full flex-col gap-1",
+              week: "mt-0.5 flex w-full",
+              disabled: "text-muted-foreground [&_button]:opacity-70",
+              day: "group/day relative flex-1 text-center [&_button]:h-7 [&_button]:aspect-auto [&_button]:text-xs",
+            }}
+            onSelect={(day) => {
+              const date = new Date(time);
+              changeTime(new Date(day).setHours(date.getHours(), date.getMinutes(), 0, 0));
+            }}
+          />
+          <div className="flex items-center gap-1.5 px-1.5 pt-2 tabular-nums [&_button]:border-0 [&_button]:bg-foreground/6 [&_button]:px-2 [&_button]:shadow-none">
+            <span className="text-muted-foreground mr-auto text-xs">Local time</span>
+            <TimeFields value={time} onChange={changeTime} />
+          </div>
+        </div>
+      ) : (
+        presets.length > 0 && (
+          <div className={settingRow}>
+            <h3 className={settingLabel}>Presets</h3>
+            <div className="max-h-40 overflow-y-auto">
+              {presets.map((saved, index) => (
+                <div className="group flex items-center" key={presetKey(saved)}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8.5 min-w-0 flex-1 justify-start gap-2.5 px-2.5 font-normal focus-visible:ring-inset"
+                    aria-label={`Use ${saved.text || saved.emoji} preset${saved.availability ? " · " + availabilityLabels[saved.availability] : ""}`}
+                    onClick={() =>
+                      apply(
+                        {
+                          emoji: saved.emoji,
+                          text: saved.text,
+                          until: saved.minutes && Date.now() + saved.minutes * 60_000,
+                        },
+                        saved.availability ?? availability,
+                      )
+                    }
+                  >
+                    <CustomStatusEmoji {...saved} />
+                    <span className="truncate" title={saved.text}>
+                      {saved.text}
+                    </span>
+                    <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 text-xs tabular-nums">
+                      {saved.availability && (
+                        <StatusDot status={saved.availability} className="size-2" />
+                      )}
+                      {saved.minutes ? presetDuration(saved.minutes) : "No limit"}
+                    </span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive focus-visible:ring-inset pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                    aria-label={`Remove ${saved.text || saved.emoji} preset`}
+                    onClick={() => savePresets(presets.toSpliced(index, 1))}
+                  >
+                    <X />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      )}
+      {invalidTime && (
+        <p className="text-destructive px-2.5 text-xs" role="alert">
+          Choose a future date and time.
+        </p>
+      )}
       <div className="flex items-center justify-end gap-1">
         {current && (
           <Button
@@ -214,116 +353,10 @@ export function CustomStatusForm({
           Save
         </Button>
       </div>
-      <Presets
-        account={account}
-        draft={preset}
-        valid={valid}
-        preparePreset={() => {
-          const at = Date.now();
-          setNow(at);
-          const timing = timingAt(at);
-          if (!timing.invalidTime) return { ...preset, minutes: timing.minutes };
-        }}
-        onApply={(saved) =>
-          apply(
-            {
-              emoji: saved.emoji,
-              text: saved.text,
-              until: saved.minutes && Date.now() + saved.minutes * 60_000,
-            },
-            saved.availability ?? availability,
-          )
-        }
-      />
     </form>
   );
 }
 
 function presetKey({ emoji, text, minutes, availability }: StatusPreset) {
   return JSON.stringify([emoji, text, minutes, availability]);
-}
-
-function Presets({
-  account,
-  draft,
-  valid,
-  preparePreset,
-  onApply,
-}: {
-  account: string;
-  draft: StatusPreset;
-  valid: boolean;
-  preparePreset: () => StatusPreset | undefined;
-  onApply: (preset: StatusPreset) => void;
-}) {
-  const key = "horse.statusPresets." + account;
-  const [presets, setPresets] = useState(() => statusPresets(key));
-  const savePresets = (next: StatusPreset[]) => {
-    setPresets(next);
-    remember(key, JSON.stringify(next));
-  };
-  const draftKey = presetKey(draft);
-  const duplicate = presets.some((preset) => presetKey(preset) === draftKey);
-
-  return (
-    <div className="mt-1 border-t pt-2">
-      <div className="text-muted-foreground flex items-center justify-between">
-        {presets.length > 0 && <h3 className="pl-1.5 text-xs font-medium">Presets</h3>}
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost"
-          className="gap-1.5 disabled:opacity-75 [&_svg]:size-3.5"
-          disabled={!valid || duplicate}
-          onClick={() => {
-            const preset = preparePreset();
-            if (preset) savePresets([...presets, preset]);
-          }}
-        >
-          {duplicate ? (
-            <>
-              <BookmarkCheck /> Preset saved
-            </>
-          ) : (
-            <>
-              <BookmarkPlus /> Save as preset
-            </>
-          )}
-        </Button>
-      </div>
-      <div className="max-h-40 overflow-y-auto not-empty:mt-1">
-        {presets.map((preset, index) => (
-          <div className="flex items-center" key={presetKey(preset)}>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="min-w-0 flex-1 justify-start gap-2 px-1.5 font-normal focus-visible:ring-inset"
-              aria-label={`Use ${preset.text || preset.emoji} preset${preset.availability ? " · " + availabilityLabels[preset.availability] : ""}`}
-              onClick={() => onApply(preset)}
-            >
-              <CustomStatusEmoji {...preset} />
-              <span className="truncate" title={preset.text}>
-                {preset.text}
-              </span>
-              <span className="text-muted-foreground ml-auto flex shrink-0 items-center gap-2 text-xs tabular-nums">
-                {preset.availability && availabilityLabels[preset.availability]}
-                {preset.minutes && <span>{presetDuration(preset.minutes)}</span>}
-              </span>
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              className="text-muted-foreground hover:text-destructive focus-visible:ring-inset"
-              aria-label={`Remove ${preset.text || preset.emoji} preset`}
-              onClick={() => savePresets(presets.toSpliced(index, 1))}
-            >
-              <X className="size-3.5" />
-            </Button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
 }

@@ -146,9 +146,11 @@ When("I save the edit with Enter", async ({ page }) => {
 });
 
 When("I delete the message {string}", async ({ page }, text) => {
-  await messageRow(page, text).getByRole("button", { name: "Message actions" }).click();
+  await messageMenu(page, text).click();
   await page.getByRole("menuitem", { name: "Delete message" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete message" }).click();
+  const dialog = page.getByRole("dialog").filter({ hasText: text });
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Delete message" }).click();
 });
 
 Given("a long report is in the channel history", async ({ page }) => {

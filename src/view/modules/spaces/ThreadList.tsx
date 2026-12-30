@@ -25,14 +25,6 @@ import { useConversationServices } from "@view/backend";
 import { Badge } from "@view/components/ui/badge";
 import { Button } from "@view/components/ui/button";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from "@view/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuGroup,
@@ -53,6 +45,7 @@ import {
 } from "@view/components/ui/sheet";
 import { cn } from "@view/lib/tw";
 
+import { DeleteDialog } from "../DeleteDialog";
 import { formatAge } from "../messages/format";
 import { MarkdownPreview } from "../messages/Markdown";
 
@@ -349,6 +342,7 @@ export function SpaceTab({
 }) {
   const { send } = AppActor.useActorRef();
 
+  const tab = useRef<HTMLButtonElement>(null);
   const { id: space, name } = details;
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
   const [action, setAction] = useState<"rename" | "edit" | "delete" | null>(null);
@@ -378,6 +372,7 @@ export function SpaceTab({
   return (
     <>
       <button
+        ref={tab}
         type="button"
         role="radio"
         aria-label={name}
@@ -426,29 +421,25 @@ export function SpaceTab({
       <Sheet open={action === "edit"} onOpenChange={close}>
         <SpaceSheet space={details} onDone={close} />
       </Sheet>
-      <Dialog open={action === "delete"} onOpenChange={close}>
-        <DialogContent showCloseButton={false} className="sm:max-w-sm">
-          <DialogTitle>Delete {name}?</DialogTitle>
-          <DialogDescription>
-            Its threads move to Guest. Rules that move threads to this space are removed.
-          </DialogDescription>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="ghost">Cancel</Button>
-            </DialogClose>
-            <Button
-              variant="destructive"
-              autoFocus
-              onClick={() => {
-                send({ type: "spaces", change: { type: "delete", id: space } });
-                close();
-              }}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <DeleteDialog
+        open={action === "delete"}
+        target="space"
+        trigger={tab}
+        description={
+          <>
+            Threads will move to <strong className="text-foreground font-medium">Guest</strong>.
+            Rules that send threads to this space will be removed.
+          </>
+        }
+        onClose={close}
+        onDelete={() => {
+          send({ type: "spaces", change: { type: "delete", id: space } });
+          close();
+        }}
+      >
+        <Layers className="text-muted-foreground size-4 shrink-0" />
+        <span className="font-semibold">{name}</span>
+      </DeleteDialog>
     </>
   );
 }

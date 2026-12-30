@@ -120,7 +120,6 @@ export function GlobalSearch({
         ref={field}
         aria-label="Search Mattermost"
         placeholder="Search messages, channels, and people…"
-        className="pr-8"
         value={input}
         onValueChange={(value) =>
           send({ type: "edit", input: value, caret: field.current?.selectionStart ?? value.length })

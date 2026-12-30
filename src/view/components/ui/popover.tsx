@@ -2,6 +2,9 @@ import * as React from "react";
 import { cn } from "@view/lib/tw";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
+export const popoverCard =
+  "max-w-[calc(100vw-1rem)] rounded-2xl border-0 p-2 text-[13px] shadow-2xl dark:ring-1 dark:ring-white/10";
+
 function Popover({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
 }

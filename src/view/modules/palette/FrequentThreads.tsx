@@ -38,7 +38,7 @@ export function FrequentThreads({
   }, [frequentThreads, threads]);
   if (threads === null)
     return (
-      <CommandGroup heading="Most opened threads">
+      <CommandGroup heading="Frequent">
         <CommandItem value="Retry loading threads" onSelect={() => setThreads(undefined)}>
           Couldn’t load threads. Retry
         </CommandItem>
@@ -47,15 +47,12 @@ export function FrequentThreads({
   if (!threads?.length) return null;
 
   return (
-    <CommandGroup
-      heading="Most opened threads"
-      className="border-b pb-2 [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:gap-2 [&_[cmdk-group-items]]:overflow-x-auto [&_[cmdk-group-items]]:p-1"
-    >
+    <CommandGroup heading="Frequent">
       {threads.map(({ id, channel, text, emojis }) => (
         <CommandItem
           key={id}
           value={`frequent:${id}`}
-          className="w-40 shrink-0 flex-col items-start gap-1 rounded-md border data-[selected=true]:border-ring"
+          keywords={[`~${channel}`, text]}
           onSelect={() => open(id, channel)}
           onMouseDown={(event) => {
             if (event.button === 2) event.preventDefault();
@@ -69,15 +66,17 @@ export function FrequentThreads({
             ]);
           }}
         >
-          <span className="flex w-full min-w-0 items-center gap-2 font-medium">
-            <MessageSquare />
-            <span className="truncate">~{channel}</span>
-          </span>
-          {text && (
-            <span className="w-full truncate text-xs text-muted-foreground">
-              <MarkdownPreview text={text} emojis={emojis} />
+          <MessageSquare />
+          <span className="flex min-w-0 flex-1 items-center gap-2.5 @max-[24rem]:flex-col @max-[24rem]:items-stretch @max-[24rem]:gap-0">
+            <span className="truncate text-[13px] font-medium @min-[24rem]:max-w-[55%] @min-[24rem]:shrink-0">
+              ~{channel}
             </span>
-          )}
+            {text && (
+              <span className="truncate text-xs text-muted-foreground">
+                <MarkdownPreview text={text} emojis={emojis} />
+              </span>
+            )}
+          </span>
         </CommandItem>
       ))}
     </CommandGroup>

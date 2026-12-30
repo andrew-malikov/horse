@@ -275,9 +275,11 @@ When(
   async ({ page }, text: string, time: string) => {
     await activePane(page).getByRole("textbox", { name: "Reply" }).fill(text);
     await activePane(page).getByRole("button", { name: "Send later" }).click();
-    await page.getByRole("button", { name: "Tomorrow 9 AM" }).click();
-    await chooseTime(page, "Send at (local time)", time);
-    await page.getByRole("button", { name: "Schedule", exact: true }).click();
+    const delivery = page.getByRole("dialog", { name: "Delivery options" });
+    await delivery.getByRole("button", { name: /Tomorrow/ }).click();
+    await delivery.getByRole("button", { name: "Pick date and time" }).click();
+    await delivery.getByLabel("Send time").fill(time);
+    await delivery.getByRole("button", { name: "Schedule send" }).click();
     await expect(page.getByRole("listitem").filter({ hasText: text })).toHaveCount(0);
   },
 );

@@ -6,16 +6,19 @@ import {
   ArchiveRestore,
   FolderInput,
   GitPullRequest,
+  Hash,
   Rocket,
   Search,
   Settings,
 } from "lucide-react";
+import { defaultFilter } from "cmdk";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { isChatZone } from "@domain/settings";
 import { parseMR } from "@domain/reviews";
 import { doublePress } from "@shared/double-press";
 import { selectedThread } from "@view/inbox";
+import { scribbleLine } from "@view/lib/scribble";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
@@ -28,6 +31,7 @@ import {
   CommandList,
   CommandShortcut,
 } from "@view/components/ui/command";
+import type { SettingsPage } from "../settings/SettingsDialog";
 import { ThreadCollection } from "./ThreadCollection";
 import { Scheduled } from "./Scheduled";
 import { GlobalSearch } from "./GlobalSearch";
@@ -44,8 +48,16 @@ type Page =
   | { threadId: string }
   | null;
 
+function filterCommands(value: string, search: string, keywords?: string[]) {
+  if (!value.startsWith("frequent:")) return defaultFilter(value, search, keywords);
+  // Thread IDs distinguish posts in the same channel, but shouldn't match the query.
+  const preview = keywords?.join(" ").toLowerCase() ?? "";
+  const words = search.trim().toLowerCase().split(/\s+/);
+  return words.every((word) => preview.includes(word)) ? 0.1 : 0;
+}
+
 function pageDetails(page: Page, canSearch: boolean) {
-  if (!page || page === "commands") return { page, shouldFilter: true };
+  if (!page || page === "commands") return { page, shouldFilter: true, filter: filterCommands };
   if (typeof page === "object")
     return {
       page,
@@ -104,7 +116,7 @@ export function CommandPalette({
   onDraft,
 }: {
   backend: Backend;
-  onSettings: (section?: "appearance" | "gitlab") => void;
+  onSettings: (page: SettingsPage) => void;
   onDraft: (draft: { channelId: string; text: string }) => void;
 }) {
   const [page, setPage] = useState<Page>(null);
@@ -142,8 +154,11 @@ export function CommandPalette({
     close();
     action();
   };
-  const openSettings = run(onSettings);
-  const showSettings = useEffectEvent(openSettings);
+  const openSettings = run(() => onSettings({ fromCommand: true }));
+  const showSettings = useEffectEvent(() => {
+    if (page === null) onSettings({});
+    else openSettings();
+  });
   useEffect(
     () =>
       backend.subscribe((event) => {
@@ -188,13 +203,23 @@ export function CommandPalette({
           }}
           autoFocus
         />
-        <CommandList className="max-h-[min(65vh,32rem)]">
-          <CommandEmpty>No results.</CommandEmpty>
-          {page === "commands" && !typed && canSearch && (
-            <FrequentThreads frequentThreads={backend.frequentThreads} onOpen={close} />
-          )}
+        <CommandList className="command-actions scroll-fade @container max-h-[min(27.25rem,calc(100dvh-9rem))]">
+          <CommandEmpty className="grid justify-items-center gap-3 py-8 text-sm text-muted-foreground">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 180 55"
+              className="w-40 fill-none stroke-current stroke-[1.5] opacity-40"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d={scribbleLine(4, 34, [23, 19])} />
+              <path strokeDasharray="3 5" d="M62 33C114 28 100 2 86 14S91 63 135 31" />
+              <path d="M134 23 174 8 162 40 149 31 141 37 143 29Z M143 29 174 8 149 31 141 37" />
+            </svg>
+            No matches
+          </CommandEmpty>
           {threadCommands.length > 0 && (
-            <CommandGroup heading="Thread">
+            <CommandGroup heading="This thread">
               {threadCommands.map(({ label, key, Icon, run: execute }) => (
                 <CommandItem
                   key={key}
@@ -230,35 +255,35 @@ export function CommandPalette({
               </CommandItem>
             )}
           </CommandGroup>
-          {canSearch && (
-            <CommandGroup heading="Threads">
-              <CommandItem onSelect={() => setPage("Saved")}>
-                <Bookmark />
-                Saved
-              </CommandItem>
-              <CommandItem onSelect={() => setPage("Drafts")}>
-                <FilePenLine />
-                Drafts
-              </CommandItem>
-              {canManageScheduled && (
-                <CommandItem onSelect={() => setPage("Scheduled")}>
-                  <Clock />
-                  Scheduled
+          <CommandGroup heading="Go to">
+            {canSearch && (
+              <>
+                <CommandItem onSelect={() => setPage("Saved")}>
+                  <Bookmark />
+                  Saved
                 </CommandItem>
-              )}
-              <CommandItem
-                keywords={["discover", "join"]}
-                onSelect={() => {
-                  setCommand(":channel ");
-                  setPage("search");
-                }}
-              >
-                <Search />
-                Find channels
-              </CommandItem>
-            </CommandGroup>
-          )}
-          <CommandGroup heading="Horse">
+                <CommandItem onSelect={() => setPage("Drafts")}>
+                  <FilePenLine />
+                  Drafts
+                </CommandItem>
+                {canManageScheduled && (
+                  <CommandItem onSelect={() => setPage("Scheduled")}>
+                    <Clock />
+                    Scheduled
+                  </CommandItem>
+                )}
+                <CommandItem
+                  keywords={["discover", "join"]}
+                  onSelect={() => {
+                    setCommand(":channel ");
+                    setPage("search");
+                  }}
+                >
+                  <Hash />
+                  Find channels
+                </CommandItem>
+              </>
+            )}
             <CommandItem
               value="Settings"
               aria-keyshortcuts="Meta+, Control+,"
@@ -269,20 +294,24 @@ export function CommandPalette({
               <CommandShortcut aria-hidden>{shortcutPrefix},</CommandShortcut>
             </CommandItem>
           </CommandGroup>
+          {page === "commands" && canSearch && (
+            <FrequentThreads frequentThreads={backend.frequentThreads} onOpen={close} />
+          )}
         </CommandList>
         {canSearch && (
-          <div className="border-t p-1">
-            <Button
-              type="button"
-              variant="ghost"
-              className="w-full justify-start"
-              onClick={() => setPage("search")}
-            >
-              <Search />
-              Search Mattermost
-              {typed && <CommandShortcut aria-hidden>Tab</CommandShortcut>}
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            className="mt-1.5 w-full justify-start gap-2.5 bg-foreground/6 text-[13px] font-normal text-muted-foreground hover:bg-foreground/10 has-[>svg]:px-2.5"
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.stopPropagation();
+            }}
+            onClick={() => setPage("search")}
+          >
+            <Search />
+            Search Mattermost
+            {typed && <CommandShortcut aria-hidden>Tab</CommandShortcut>}
+          </Button>
         )}
       </>
     );
@@ -291,6 +320,9 @@ export function CommandPalette({
   return (
     <CommandDialog
       open={page !== null}
+      className={
+        page === "commands" ? "top-[max(1rem,calc(50dvh-17rem))] translate-y-0" : undefined
+      }
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -331,7 +363,7 @@ export function CommandPalette({
           users={backend.users}
           server={server}
           initialUrl={command}
-          onSettings={run(() => onSettings("gitlab"))}
+          onSettings={run(() => onSettings({ fromCommand: true, section: "gitlab" }))}
           onDraft={(draft) => {
             onDraft(draft);
             close();

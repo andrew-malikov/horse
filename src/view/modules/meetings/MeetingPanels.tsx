@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
   MessageSquare,
+  MonitorUp,
+  Video,
   Signal,
   Check,
   Link2,
@@ -14,6 +17,13 @@ import type { MentionUser, Upload } from "@domain/thread";
 import type { ConferenceCall } from "../../../jitsi/conference";
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogClose,
+} from "@view/components/ui/dialog";
 import { Button } from "@view/components/ui/button";
 import type { ConnectionStats } from "./meeting-session";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
@@ -23,6 +33,71 @@ import { Composer } from "../composer/Composer";
 import type { MeetingMessage } from "./meeting-call";
 import { continues } from "../messages/format";
 import { MessageItem } from "../messages/MessageItem";
+
+export function ShareScreenDialog({
+  open,
+  onOpenChange,
+  meeting,
+  room,
+  people,
+  onChoose,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  meeting: string;
+  room: string;
+  people: { id: string | null; name: string; avatar?: string }[];
+  onChoose: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="command-dialog w-[404px] max-w-[calc(100%-1.25rem)] max-h-[calc(100dvh-1.25rem)] grid-cols-1 gap-3 overflow-y-auto rounded-2xl border-0 bg-card p-2 shadow-2xl">
+        <DialogTitle className="flex h-10.5 items-center gap-2.5 rounded-lg bg-foreground/6 px-3 text-sm">
+          <MonitorUp className="text-muted-foreground size-4" />
+          Share your screen
+        </DialogTitle>
+        <dl className="grid grid-cols-[4.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-3 px-3 pt-1 text-sm font-medium max-[360px]:grid-cols-[4rem_minmax(0,1fr)]">
+          <dt className="text-muted-foreground text-xs">Meeting</dt>
+          <dd className="flex items-center gap-2">
+            <Video className="text-muted-foreground size-4 shrink-0" />
+            <span className="wrap-anywhere">{meeting}</span>
+          </dd>
+          <dt className="text-muted-foreground text-xs">Audience</dt>
+          <dd className="flex items-center gap-2">
+            <DoorOpen className="text-muted-foreground size-4 shrink-0" />
+            <span className="wrap-anywhere">{room}</span>
+            <span className="text-muted-foreground shrink-0 text-xs">
+              · {people.length === 1 ? "Just you" : people.length + " people"}
+            </span>
+            <span className="ml-auto flex shrink-0 -space-x-1.5 max-[400px]:hidden">
+              {people.slice(1, 4).map((person) => (
+                <Avatar
+                  key={person.id}
+                  name={person.name}
+                  src={person.avatar}
+                  className="bg-card ring-card size-5.5 rounded-full text-[9px] ring-2"
+                />
+              ))}
+            </span>
+          </dd>
+        </dl>
+        <DialogDescription className="px-3 text-[13px] leading-5 text-pretty">
+          Choose what to share in the next step. Nothing is shared until you confirm.
+        </DialogDescription>
+        <div className="flex flex-wrap justify-end gap-1.5 p-1 *:rounded-lg *:text-[13px] *:focus-visible:ring-workspace-focus">
+          <DialogClose asChild>
+            <Button variant="workspace">Cancel</Button>
+          </DialogClose>
+          <DialogClose asChild>
+            <Button onClick={onChoose}>
+              Choose screen <ArrowRight />
+            </Button>
+          </DialogClose>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function MeetingLink({ href, compact = false }: { href: string; compact?: boolean }) {
   const [feedback, setFeedback] = useState("");
@@ -193,7 +268,7 @@ export function RoomPicker({ call, count }: { call: ConferenceCall; count: numbe
           size="sm"
           aria-label={"Rooms · " + call.currentRoom.name}
           title={"Rooms · " + call.currentRoom.name}
-          className="min-w-8 max-w-40 shrink gap-1.5 text-[13px] data-[state=open]:workspace-active max-[700px]:px-2"
+          className="min-w-8 max-w-40 shrink gap-1.5 text-[13px] data-[state=open]:workspace-active max-[700px]:px-2 max-[420px]:w-6 max-[420px]:min-w-6 max-[420px]:px-0!"
         >
           <DoorOpen />
           <span className="truncate max-[700px]:hidden">{call.currentRoom.name}</span>
@@ -204,14 +279,15 @@ export function RoomPicker({ call, count }: { call: ConferenceCall; count: numbe
         aria-label="Rooms"
         align="start"
         collisionPadding={8}
-        className="flex max-h-(--radix-popover-content-available-height) w-72 flex-col gap-1 overflow-auto rounded-xl p-2 *:shrink-0"
+        className="flex max-h-(--radix-popover-content-available-height) w-72 flex-col gap-1 overflow-auto rounded-2xl border-0 p-2 shadow-xl dark:ring-1 dark:ring-white/10 *:shrink-0"
       >
         <div className="text-muted-foreground px-3 py-1 text-xs font-medium">Rooms</div>
-        <div className="bg-muted flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold">
+        <div className="bg-foreground/6 flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium">
+          <DoorOpen className="size-4 text-muted-foreground" />
           <span className="flex-1 truncate">
             {call.currentRoom.name} ({count})
           </span>
-          <Check aria-label="Current room" className="size-4 text-emerald-500" />
+          <Check aria-label="Current room" className="size-4" />
         </div>
         <BreakoutRooms call={call} />
       </PopoverContent>
@@ -228,14 +304,16 @@ export function BreakoutRooms({ call }: { call: ConferenceCall }) {
       {call.rooms.map((room) => (
         <div
           key={room.jid}
-          className="hover:bg-sidebar-accent/20 flex items-center gap-2 rounded-xl px-3 py-1 text-sm font-semibold"
+          className="hover:bg-foreground/5 flex items-center gap-2 rounded-lg pl-2.5 pr-1 py-0.5 text-[13px] font-medium"
         >
+          <DoorOpen className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">
             {room.name} ({room.count})
           </span>
           <Button
             size="sm"
-            variant="secondary"
+            variant="workspace"
+            className="text-xs"
             aria-label={"Join " + room.name}
             onClick={() =>
               void call.switchRoom(room.jid).catch(() => setError("Couldn’t switch rooms."))
@@ -279,7 +357,12 @@ export function BreakoutRooms({ call }: { call: ConferenceCall }) {
             </div>
           </form>
         ) : (
-          <Button variant="ghost" className="mt-auto" onClick={() => setCreating(true)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start text-[13px]"
+            onClick={() => setCreating(true)}
+          >
             <Plus />
             Create room
           </Button>
@@ -439,8 +522,8 @@ export function MeetingConnectionInfo({
           aria-label={title}
           className={
             participant
-              ? "absolute right-2 top-2 rounded-full bg-black/50 text-white hover:bg-black/75 hover:text-white"
-              : "ms-1 text-muted-foreground"
+              ? "tile-control tile-signal absolute right-2 top-2 rounded-full bg-black/50 text-white hover:bg-black/75 hover:text-white"
+              : "ms-1 text-muted-foreground max-[420px]:ms-0 max-[420px]:w-6"
           }
         >
           <Signal aria-hidden="true" />

@@ -69,6 +69,10 @@ Then(
   },
 );
 
+Then("the selected channel text is {string}", async ({ page }, text: string) => {
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(text);
+});
+
 Then("I see the channel {string}", async ({ page }, name: string) => {
   await expect(channelRow(page, name)).toBeVisible();
 });

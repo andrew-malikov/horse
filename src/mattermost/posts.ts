@@ -56,15 +56,16 @@ export function postReader(
   } = customEmojis(client, image);
   const files = (post: Post) =>
     (post.metadata?.files ?? []).map((file) => {
-      const { id, name, has_preview_image, width, height } = file;
+      const { id, name, size, has_preview_image, width, height } = file;
       const dimensions = width > 0 && height > 0 ? { width, height } : undefined;
       try {
         const source = original(file);
         if (source?.kind || !has_preview_image)
-          return { id, name, dimensions, kind: source?.kind, src: source?.src };
+          return { id, name, size, dimensions, kind: source?.kind, src: source?.src };
         return {
           id,
           name,
+          size,
           dimensions,
           src: image(client.getFilePreviewUrl(id, 0)),
           originalSrc: source?.src,

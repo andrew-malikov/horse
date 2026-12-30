@@ -1,22 +1,39 @@
-Feature: Settings from the command palette
+Feature: Settings
 
   Scenario: An action shows its keyboard shortcut in the command bar
     Given the app is open
     When I press Shift twice
     Then the "Settings" command shows a shortcut containing ","
     When I press "Control+," in the command bar
-    Then I see the settings "Appearance"
+    Then I can search settings
 
   Scenario: Double Shift opens settings through the palette
     Given the app is open
     When I press Shift twice
     And I run the command "Settings"
+    Then I can search settings
+    When I search settings for "runtime" and press Enter
+    Then I see the settings "Providers"
+    When I go back to the settings index
+    Then I can search settings
+    When I close settings
+    And I click "Settings"
     Then I see the settings "Appearance"
+
+  Scenario: A narrow workspace opens the searchable index
+    Given the app is open
+    When I open settings in a narrow window
+    Then I can search settings
+    When I search settings for "mentions" and press Enter
+    Then I see the settings "Threads"
+    When I press Escape in settings
+    Then I can search settings
 
   Scenario: Choosing the light theme
     Given the app is open
     When I press Shift twice
     And I run the command "Settings"
+    And I open the settings section "Appearance"
     And I choose the "Light" theme
     Then the app is light
 
@@ -62,5 +79,5 @@ Feature: Settings from the command palette
     Then I see the send error "Temporarily offline"
     When I press Shift twice
     And I run the command "Settings"
-    And I click "Mattermost"
+    And I open the settings section "Mattermost"
     Then the connection settings show a signed-in account without errors

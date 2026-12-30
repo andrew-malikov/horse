@@ -55,7 +55,7 @@ export function Models({ configure }: { configure: () => void }) {
     const available = hasProvider(settings, provider);
     return (
       <>
-        <div className="grid grid-cols-1 rounded-lg border border-input p-0.5 shadow-xs dark:bg-input/30 @xs:flex">
+        <div className="grid grid-cols-1 rounded-lg bg-foreground/6 p-0.5 @xs:flex">
           <AgentModel
             key={JSON.stringify([provider, model, available])}
             layout="settings"
@@ -72,20 +72,17 @@ export function Models({ configure }: { configure: () => void }) {
     );
   }
   return (
-    <div className="space-y-3 text-sm">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Models</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-xs text-muted-foreground"
-          onClick={configure}
-        >
-          <Settings2 className="size-3.5" />
-          Manage providers
-        </Button>
-      </header>
-      <div className="divide-y divide-border/60 rounded-xl border px-4">
+    <div>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="text-xs text-muted-foreground"
+        onClick={configure}
+      >
+        <Settings2 className="size-3.5" />
+        Manage providers
+      </Button>
+      <div>
         <ModelRow
           title="Private chats"
           description="New chats use your last selection. Existing chats keep their model."

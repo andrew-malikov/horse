@@ -98,6 +98,16 @@ Feature: Search Mattermost from the command palette
     And I type "nightly" in the command palette and press Tab
     Then the search groups are "Messages"
 
+  Scenario: Jump to a frequent thread by channel and message
+    Given the app is open
+    When I open the thread "Thread list on the right"
+    And I open the thread "nightly build is flaky"
+    Then the conversation is titled "~town-square"
+    When I press Shift twice
+    Then I can reopen "Thread list on the right" from the command bar
+    When I type "~design thoughts" in the command palette and press Enter
+    Then the conversation is titled "~design"
+
   Scenario: Retry most opened threads without leaving the command bar
     Given the first request for most opened threads fails
     When I open the thread "Thread list on the right"

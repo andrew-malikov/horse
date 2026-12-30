@@ -48,8 +48,9 @@ export function MessageItem({
   className,
   onEdit,
   replyCount,
+  original,
   onReply,
-}: MessageItemProps & { replyCount?: number; onReply?: () => void }) {
+}: MessageItemProps & { original?: boolean; replyCount?: number; onReply?: () => void }) {
   const author = !grouped && !m.bot && m.username ? m.authorId : undefined;
   const { watchAuthor } = useConversationServices();
   useEffect(() => (author ? watchAuthor(author) : undefined), [author, watchAuthor]);
@@ -78,13 +79,15 @@ export function MessageItem({
       tabIndex={-1}
       className={cn(
         "relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2.5",
+        original && "grid-cols-1",
+        !inImageRow && !original && "message-post",
         inImageRow && "w-max max-w-full shrink-0",
         inImageRow && grouped && "grid-cols-[0_minmax(0,1fr)] gap-x-0",
         className,
       )}
     >
       <div className="group/message relative col-span-full grid grid-cols-subgrid">
-        {grouped ? (
+        {original ? null : grouped ? (
           <div className="justify-self-center">{!inImageRow && actions}</div>
         ) : (
           <MessagePortrait message={m} presence={presence} availability={availability} />
@@ -92,6 +95,7 @@ export function MessageItem({
         <div>
           {!grouped ? (
             <div className="text-muted-foreground flex min-h-6 items-center text-xs">
+              {original && <MessageSquare className="mr-1.5 size-3.5 shrink-0" />}
               <MessageAuthor message={m} availability={availability} />
               {actions}
             </div>

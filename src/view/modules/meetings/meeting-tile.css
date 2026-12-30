@@ -1,0 +1,35 @@
+@reference "../../index.css";
+
+.meeting-tile {
+  container: tile / size;
+}
+
+/* A short stage can leave less than one toolbar's height per participant. */
+@container tile (height < 84px) or (width < 144px) {
+  .meeting-tile [data-slot="avatar"] {
+    display: none;
+  }
+
+  .meeting-tile .tile-name {
+    @apply inset-auto max-w-full px-1.5 text-[11px];
+  }
+
+  .meeting-tile > .tile-control {
+    @apply pointer-events-none top-1/2 right-1 size-6 -translate-y-1/2 opacity-0;
+  }
+
+  .meeting-tile > .tile-signal {
+    @apply right-auto left-1;
+  }
+
+  .meeting-tile:is(:hover, :focus-within) {
+    .tile-name {
+      opacity: 0;
+    }
+
+    > .tile-control {
+      pointer-events: auto;
+      opacity: 1;
+    }
+  }
+}

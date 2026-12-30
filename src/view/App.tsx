@@ -22,9 +22,9 @@ import { TodayMeetings } from "./modules/calendar/TodayMeetings";
 import { MailView } from "./modules/MailView";
 import { Calendar } from "./modules/calendar/Calendar";
 import { CommandPalette } from "./modules/palette/CommandPalette";
-import { CustomStatusButton, ProfileMenu } from "./modules/profile/ProfileMenu";
+import { ProfileMenu } from "./modules/profile/ProfileMenu";
 import { ConnectPrompt } from "./modules/settings/ConnectPrompt";
-import { type SettingsSection, SettingsDialog } from "./modules/settings/SettingsDialog";
+import { SettingsDialog, type SettingsPage } from "./modules/settings/SettingsDialog";
 import { type SignIn, useSignIn } from "./modules/settings/useSignIn";
 import { CodeTheme, useCodeThemes } from "./modules/messages/CodeBlock";
 import { useTheme } from "./modules/settings/theme";
@@ -236,7 +236,7 @@ function Layout({ backend }: { backend: Backend }) {
   const showMeetingSidebar = meetingPage && !showConnectPrompt;
   const appError = AppActor.useSelector((s) => s.context.error);
   const error = signIn.error || (connectionError(appError) ? null : appError);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
 
   useTheme(AppActor.useSelector((s) => s.context.settings.theme));
 
@@ -277,12 +277,12 @@ function Layout({ backend }: { backend: Backend }) {
               showConnectPrompt={showConnectPrompt}
               slot={setHeaderSlot}
             />
-            <div className="relative flex min-h-0 flex-1">
-              <div className="relative flex min-w-0 flex-1 flex-col">
+            <div className="relative flex min-h-0 flex-1 max-md:flex-col">
+              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                 {showConnectPrompt ? (
                   <ConnectPrompt
                     signIn={signIn}
-                    onSettings={() => setSettingsSection("mattermost")}
+                    onSettings={() => setSettingsPage({ section: "mattermost" })}
                   />
                 ) : (
                   <>
@@ -299,7 +299,7 @@ function Layout({ backend }: { backend: Backend }) {
                     )}
                     <BotPrompt value={bot.prompt}>
                       <PreparedDraft value={preparedDraft}>
-                        <ProviderSettings value={() => setSettingsSection("providers")}>
+                        <ProviderSettings value={() => setSettingsPage({ section: "providers" })}>
                           <ChatWorkspace
                             key={account}
                             header={headerSlot}
@@ -325,7 +325,7 @@ function Layout({ backend }: { backend: Backend }) {
               {showMeetingSidebar && <MeetingSidebar />}
             </div>
           </div>
-          <BottomBar onSettings={() => setSettingsSection("appearance")}>
+          <BottomBar onSettings={() => setSettingsPage({})}>
             {!showConnectPrompt && (
               <div className="flex min-[550px]:hidden">
                 <PageHistoryButtons />
@@ -335,7 +335,7 @@ function Layout({ backend }: { backend: Backend }) {
         </MeetingProvider>
         <CommandPalette
           backend={backend}
-          onSettings={(section = "appearance") => setSettingsSection(section)}
+          onSettings={setSettingsPage}
           onDraft={(draft) => {
             if (!account) return;
             setInsertion({ ...draft, account, done: () => setInsertion(null) });
@@ -345,8 +345,8 @@ function Layout({ backend }: { backend: Backend }) {
         <SettingsDialog
           backend={backend}
           signIn={signIn}
-          section={settingsSection}
-          onSection={setSettingsSection}
+          page={settingsPage}
+          onPage={setSettingsPage}
         />
       </SavedPostsProvider>
     </SidebarProvider>
@@ -407,7 +407,7 @@ function Titlebar({
         <div
           role="group"
           aria-label="Meeting status"
-          className="electrobun-webkit-app-region-no-drag ml-3 flex min-w-0 items-center border-l pl-3 max-[620px]:ml-1 max-[620px]:pl-1"
+          className="electrobun-webkit-app-region-no-drag ml-3 flex min-w-0 items-center border-l pl-3 max-[620px]:ml-1 max-[620px]:pl-1 max-[360px]:ml-0 max-[360px]:border-0 max-[360px]:pl-0"
         >
           <span className="max-w-64 truncate" title={page.name}>
             {page.name}
@@ -428,17 +428,14 @@ function Titlebar({
           <SidebarTrigger
             side="right"
             title="Toggle sidebar"
-            className="text-muted-foreground size-8"
+            className="text-muted-foreground size-8 max-[420px]:size-6"
           />
         )}
         {account && (
           <TodayMeetings key={account} account={account} calendarEvents={backend.calendarEvents} />
         )}
-        {!showConnectPrompt && <Notifications />}
-        <div className="group/profile flex items-center">
-          <CustomStatusButton />
-          <ProfileMenu signIn={signIn} />
-        </div>
+        {!showConnectPrompt && <Notifications key={`notifications:${account}`} />}
+        <ProfileMenu key={`profile:${account}`} signIn={signIn} />
       </div>
     </header>
   );

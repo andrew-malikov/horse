@@ -1,7 +1,13 @@
 import { appendStep, type AgentReply } from "@domain/agent";
 import { routingHistory } from "@domain/routing";
 import type { CalendarEvent } from "@domain/calendar";
-import { addNotice, emptyHistory, type MailNotice, recentHistory } from "@domain/notifications";
+import {
+  addNotice,
+  emptyHistory,
+  type MailNotice,
+  type Notice,
+  recentHistory,
+} from "@domain/notifications";
 import { type Connection, isConfigured, type Preferences, type Settings } from "@domain/settings";
 import type { SearchTarget } from "@domain/search";
 import {
@@ -109,6 +115,7 @@ const appSetup = setup({
       | { type: "meetingScheduled"; event: CalendarEvent }
       | { type: "expireNotifications" }
       | { type: "clearNotifications" }
+      | { type: "restoreNotifications"; notices: readonly Notice[] }
       | { type: "routingSeen" }
       | { type: "notificationsSeen" }
       | { type: "resumePage" }
@@ -933,6 +940,15 @@ export const appMachine = appSetup.createMachine({
       }),
     },
     clearNotifications: { actions: [assign(emptyHistory), "saveNotifications"] },
+    restoreNotifications: {
+      guard: ({ context }) => context.notices.length === 0,
+      actions: [
+        assign(({ event }) =>
+          recentHistory({ notices: event.notices, notificationsUnread: false }),
+        ),
+        "saveNotifications",
+      ],
+    },
     notificationsSeen: {
       guard: ({ context }) => context.notificationsUnread,
       actions: [assign({ notificationsUnread: false }), "saveNotifications"],

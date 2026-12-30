@@ -22,14 +22,6 @@ import { useConversationServices } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from "@view/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -42,6 +34,9 @@ import {
   PopoverTrigger,
 } from "@view/components/ui/popover";
 
+import { DeleteDialog } from "../DeleteDialog";
+import { Avatar } from "./Avatar";
+import { formatTime } from "./format";
 import { ReactionPicker } from "./ReactionPicker";
 
 const actionButton =
@@ -70,7 +65,7 @@ export function usePostAction() {
   const { postAction } = useConversationServices();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const run = async (action: PostAction) => {
+  const run = async (action: PostAction, onError: (message: string) => void = setError) => {
     if (pending) return false;
     setPending(true);
     setError("");
@@ -79,7 +74,7 @@ export function usePostAction() {
       if (action.type === "react" && action.active) remember(action.emoji);
       return true;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Couldn’t update this message.");
+      onError(reason instanceof Error ? reason.message : "Couldn’t update this message.");
       return false;
     } finally {
       setPending(false);
@@ -143,7 +138,7 @@ export function MessageActions({
     (snapshot) => !!message.username && snapshot.context.me?.username === message.username,
   );
   const [copyFailed, setCopyFailed] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState<{ error?: string } | null>(null);
   const [reacting, setReacting] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
   const movingFocus = useRef(false);
@@ -178,7 +173,7 @@ export function MessageActions({
           icon: Trash2,
           iconClassName: "text-destructive",
           disabled: action.pending,
-          run: () => setDeleting(true),
+          run: () => setDeleting({}),
         },
       ]
     : [];
@@ -277,47 +272,62 @@ export function MessageActions({
         />
       </Popover>
       {own && (
-        <Dialog
-          open={deleting}
-          onOpenChange={(open) => {
-            if (!open && !action.pending) setDeleting(false);
+        <DeleteDialog
+          open={deleting !== null}
+          target="message"
+          trigger={menu}
+          pending={action.pending}
+          error={deleting?.error}
+          description="This removes the message for everyone."
+          onClose={() => setDeleting(null)}
+          onDelete={async () => {
+            const deleted = await action.run({ id: message.id, type: "delete" }, (error) =>
+              setDeleting({ error }),
+            );
+            if (deleted) setDeleting(null);
           }}
         >
-          <DialogContent
-            showCloseButton={false}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              menu.current?.focus();
-            }}
-          >
-            <DialogTitle>Delete message?</DialogTitle>
-            <DialogDescription>
-              This removes the message for everyone in the conversation.
-            </DialogDescription>
-            {action.error && (
-              <p role="alert" className="text-destructive text-sm">
-                {action.error}
-              </p>
-            )}
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button variant="outline" disabled={action.pending}>
-                  Cancel
-                </Button>
-              </DialogClose>
-              <Button
-                variant="destructive"
-                disabled={action.pending}
-                onClick={async () => {
-                  if (await action.run({ id: message.id, type: "delete" })) setDeleting(false);
-                }}
-              >
-                Delete message
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          <MessagePreview message={message} />
+        </DeleteDialog>
       )}
+    </>
+  );
+}
+
+function MessagePreview({ message }: { message: Message }) {
+  const channel = AppActor.useSelector(({ context }) =>
+    context.channels
+      ?.flatMap((group) => group.channels)
+      .find((item) => item.id === message.channelId),
+  );
+  const text =
+    message.text.trim() ||
+    message.attachments?.[0]?.text ||
+    message.meeting?.title ||
+    message.meeting?.href;
+  return (
+    <>
+      <Avatar
+        name={message.user}
+        src={message.avatar}
+        className="mt-0.5 size-7.5 self-start text-[11px] max-[345px]:hidden"
+      />
+      <div className="min-w-0">
+        <div className="text-muted-foreground mb-0.5 flex flex-wrap items-baseline gap-x-2 text-xs">
+          <span className="text-foreground text-[13px] font-semibold">You</span>
+          {channel && (
+            <span>
+              {channel.direct ? "" : "~"}
+              {channel.name}
+            </span>
+          )}
+          <time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>
+        </div>
+        {text && <p className="line-clamp-3 whitespace-pre-wrap">{text}</p>}
+        {!!message.files?.length && (
+          <p className="line-clamp-2">{message.files.map((file) => file.name).join(", ")}</p>
+        )}
+      </div>
     </>
   );
 }

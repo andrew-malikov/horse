@@ -1,0 +1,42 @@
+@reference "../../index.css";
+
+@layer utilities {
+  .settings-dialog {
+    @media (max-width: 620px) {
+      .command-actions [cmdk-group]:not([hidden]) {
+        display: block;
+      }
+      .command-actions [cmdk-group-heading] {
+        @apply px-2.5 py-1;
+      }
+    }
+    :is([data-slot="input"]:not([type="number"]), [data-slot="select-trigger"]) {
+      @apply rounded-lg border-0 bg-foreground/6 text-[13px] shadow-none;
+    }
+    :is(button, input, summary):focus-visible {
+      @apply outline-none ring-2 ring-workspace-focus;
+    }
+    [data-slot="command-input-wrapper"]:focus-within {
+      @apply ring-2 ring-inset ring-workspace-focus;
+    }
+    [cmdk-input]:focus-visible {
+      @apply ring-0;
+    }
+    [data-slot="button"]:not([data-size="xs"]) {
+      @apply text-[13px];
+    }
+    [data-slot="checkbox"] {
+      @apply relative h-5 w-8 rounded-full border-0 bg-foreground/20 shadow-none data-[state=checked]:bg-primary;
+      &::before {
+        content: "";
+        @apply absolute top-0.75 left-0.75 size-3.5 rounded-full bg-card;
+      }
+      &[data-state="checked"]::before {
+        @apply translate-x-3;
+      }
+      [data-slot="checkbox-indicator"] {
+        @apply hidden;
+      }
+    }
+  }
+}

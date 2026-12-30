@@ -68,3 +68,16 @@ Feature: Notification center
     And I reload the app
     And I click "Notifications"
     Then the notification center is empty
+
+  Scenario: Undo clearing restores the history without a new alert
+    Given the app is open
+    When I open the thread "Anyone looked at why"
+    And Dave mentions me in the design thread
+    And I click "Notifications, new activity"
+    And I click "Clear all"
+    Then the notification center is empty
+    When I click "Undo clear"
+    And I reload the app
+    Then the notification bell has no new activity
+    When I click "Notifications"
+    Then Dave's notification shows the emoji

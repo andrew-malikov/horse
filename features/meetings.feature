@@ -55,6 +55,20 @@ Feature: Join and manage meetings
     And I show the "Meeting" list
     Then the full meeting still has its previous state
 
+  Scenario: Meeting chat stays available alongside the call controls in a narrow window
+    Given the conversation has a MeetZone post and a pasted meeting link
+    When I prepare to join "Release planning"
+    And I connect to "Release planning"
+    And I open the full meeting
+    Then I can use chat alongside the full meeting
+    When I set the window width to 390
+    And I click "Raise hand"
+    Then the full meeting still has its previous state
+    When I click "Close meeting panels"
+    And I click "Lower hand"
+    And I click "Toggle Sidebar"
+    Then the full meeting still has its previous state
+
   Scenario: Moderate guest requests while the meeting is collapsed
     Given the conversation has a MeetZone post and a pasted meeting link
     When I prepare to join "Release planning"

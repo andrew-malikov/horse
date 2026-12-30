@@ -33,13 +33,19 @@ export function useCodeThemes(enabled: boolean) {
 export function CodePreview() {
   const theme = useContext(CodeTheme);
   return (
-    <pre className="bg-muted rounded-md p-3 text-xs overflow-x-auto" style={codeColors(theme)}>
-      <HighlightedCode language="ts" source={'const greet = (name: string) => "Hello, " + name;'} />
+    <pre
+      className="rounded-lg bg-foreground/6 p-4 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
+      style={codeColors(theme)}
+    >
+      <HighlightedCode
+        language="ts"
+        source={'const greet = (name: string) =>\n  "Hello, " + name;'}
+      />
     </pre>
   );
 }
 
-function codeColors(theme: (typeof themes)[number] | undefined) {
+export function codeColors(theme: (typeof themes)[number] | undefined) {
   if (!theme) return;
   return {
     backgroundColor: theme.style["editor.background"],
@@ -53,17 +59,19 @@ function PlainCode({ source }: { source: string }) {
   return <code>{source}</code>;
 }
 
-const HighlightedCode = memo(function HighlightedCode({
+export const HighlightedCode = memo(function HighlightedCode({
   source,
   language,
+  lineNumbers,
 }: {
   source: string;
   language: string;
+  lineNumbers?: boolean;
 }) {
   const theme = useContext(CodeTheme);
   return (
     <Suspense fallback={<PlainCode source={source} />}>
-      <Highlighter source={source} language={language} theme={theme} />
+      <Highlighter source={source} language={language} theme={theme} lineNumbers={lineNumbers} />
     </Suspense>
   );
 });

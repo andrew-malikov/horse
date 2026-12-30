@@ -448,7 +448,12 @@ function ChannelRow({
       {!picking.ids && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuAction showOnHover className="size-7" aria-label={`${name} actions`}>
+            <SidebarMenuAction
+              showOnHover
+              className="size-7"
+              data-channel-actions={channel.id}
+              aria-label={`${name} actions`}
+            >
               <Ellipsis />
             </SidebarMenuAction>
           </DropdownMenuTrigger>

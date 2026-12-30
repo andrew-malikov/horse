@@ -6,7 +6,7 @@ import { ThreadEditor } from "../composer/PreparedDraft";
 import type { LexicalEditor } from "lexical";
 import { ThreadSpace } from "@view/modules/spaces/ThreadSpace";
 import type { ChatDestination, Message } from "@domain/thread";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import {
   Fragment,
   memo,
@@ -22,13 +22,8 @@ import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
 import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
 import { Button } from "@view/components/ui/button";
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@view/components/ui/sheet";
+import { Sheet, SheetTitle } from "@view/components/ui/sheet";
+import { PaneSheet } from "../PaneSheet";
 import { cn } from "@view/lib/tw";
 
 import { Composer, EditComposer, type MessageEdit } from "../composer/Composer";
@@ -42,6 +37,7 @@ import { BotPrompt } from "../bot/BotDialogs";
 import { padComposer, useHistoryScroller, useReadingPosition } from "./useHistoryScroller";
 
 type ConversationProps = {
+  pane: HTMLElement | null;
   paneIndex: number;
   threadEditor: React.RefObject<LexicalEditor | null>;
   docked: boolean;
@@ -57,11 +53,10 @@ type ConversationProps = {
 };
 
 function useReplySheet(
-  { id, name, space, active, wide, link, onAskThread }: ConversationProps,
+  { id, name, space, active, wide, link, onAskThread, pane }: ConversationProps,
   messages: readonly Message[] | undefined,
 ) {
   const { send } = AppActor.useActorRef();
-  const [pane, setPane] = useState<HTMLElement | null>(null);
   const [thread, setThread] = useState<{
     conversationId: string;
     rootId: string;
@@ -101,7 +96,7 @@ function useReplySheet(
     [pane, openRoot, wide, selectThread, id, link, onAskThread],
   );
 
-  return { setPane, openRoot, replies };
+  return { openRoot, replies };
 }
 
 /** A thread's or a direct message channel's messages, by its id, with the box to reply in. */
@@ -119,7 +114,7 @@ export function Conversation(props: ConversationProps) {
   const { edit, onEdit, scroller } = useMessageEdit(id, messages);
 
   const historyRef = useHistoryScroller(id, scroller, messages?.at(-1), root === undefined);
-  const { setPane, openRoot, replies } = useReplySheet(props, messages);
+  const { openRoot, replies } = useReplySheet(props, messages);
   useReadingPosition(id, link, messages, scroller, active);
   useEffect(() => {
     if (
@@ -141,7 +136,6 @@ export function Conversation(props: ConversationProps) {
   return (
     <ThreadEditor value={root && !edit ? threadEditor : null}>
       <section
-        ref={setPane}
         aria-label={name}
         // A short thread reads from the top, with its reply box just after the last post.
         // Once it fills the pane it shrinks into the same reversed scroller as a channel.
@@ -187,12 +181,6 @@ export function Conversation(props: ConversationProps) {
             destination={root ? `Thread in ${name} · ${root.text || "Original message"}` : name}
           />
         </div>
-        {openRoot && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-20 bg-black/30"
-          />
-        )}
       </section>
     </ThreadEditor>
   );
@@ -213,7 +201,8 @@ function useMessageEdit(
     ? {
         message: target.message,
         onJump: () =>
-          scroller.current
+          // In a reply sheet the original post sits alongside the scrolling history.
+          scroller.current?.parentElement
             ?.querySelector(`[data-message-id="${CSS.escape(target.message.id)}"]`)
             ?.scrollIntoView({ block: "center", inline: "nearest" }),
         onClose: () => setTarget((current) => (current === target ? undefined : current)),
@@ -579,15 +568,24 @@ function ReplySheet({
     if (thread && focused && !fetching && unread !== false)
       send({ type: "readThread", threadId: root.id });
   }, [thread, root.id, send, focused, fetching, unread]);
+  const count = replies.length + earlierCount;
   const loaded = !!thread?.length;
   const load = () => send({ type: "older", id: root.id });
   return (
     <ThreadEditor value={loaded && !edit ? threadEditor : null}>
-      <SheetContent
+      <PaneSheet
         container={pane}
-        side="bottom"
-        showCloseButton={false}
-        aria-describedby={undefined}
+        back="Close thread"
+        heading={
+          <>
+            <SheetTitle className="text-sm">Thread</SheetTitle>
+            <span className="text-muted-foreground mr-auto ml-1 text-xs">
+              {count} {count === 1 ? "reply" : "replies"}
+            </span>
+            <ThreadAgentButton open={false} paired={false} onClick={askThread} />
+            {details && <ThreadSpace threadId={root.id} place={details.place} />}
+          </>
+        }
         onEscapeKeyDown={(event) => {
           if (
             event.isComposing ||
@@ -599,42 +597,29 @@ function ReplySheet({
             event.preventDefault();
           }
         }}
-        onFocusOutside={(event) => event.preventDefault()}
-        onPointerDownOutside={(event) => {
-          if (!pane.contains(event.target as Node)) event.preventDefault();
-        }}
-        className="absolute max-h-[85%] gap-0 rounded-t-2xl border-0 bg-[color-mix(in_oklab,var(--background)_45%,var(--card))] shadow-[0_-12px_20px_-14px_#0007]"
       >
-        <SheetHeader className="flex-row items-center justify-between px-5 py-2">
-          <SheetTitle className="mr-auto">Thread</SheetTitle>
-          <ThreadAgentButton open={false} paired={false} onClick={askThread} />
-          {details && <ThreadSpace threadId={root.id} place={details.place} />}
-          <SheetClose asChild>
-            <Button variant="ghost" size="icon" aria-label="Close thread" className="size-11">
-              <X />
-            </Button>
-          </SheetClose>
-        </SheetHeader>
+        <ul
+          aria-label="Original message"
+          className="scroll-fade bg-foreground/6 mx-2.5 mb-1.5 max-h-[30%] shrink-0 overflow-y-auto overscroll-contain rounded-[10px] px-3 py-2.5"
+        >
+          <MessageItem message={root} grouped={false} original onEdit={() => onEdit(root)} />
+        </ul>
         <div
           data-history
           ref={historyRef}
-          className="isolate flex min-h-0 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
+          className="isolate flex min-h-0 flex-1 flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto overscroll-contain pb-(--composer) scroll-pb-(--composer)"
         >
-          <div className="shrink-0 overflow-x-clip px-5 py-4">
-            <ul aria-label="Original message">
-              <MessageItem message={root} grouped={false} onEdit={() => onEdit(root)} />
-            </ul>
+          <div className="mb-auto shrink-0 overflow-x-clip px-4 pb-4">
             {earlier && (
-              // Styled like the toggle above, as it extends the same list.
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="xs"
-                className="mt-4 ml-10.5 self-start rounded-full"
+                className="text-workspace-focus mt-2"
                 onClick={load}
               >
+                <ChevronUp />
                 {earlierCount > 0 && `${earlierCount} `}earlier{" "}
                 {earlierCount === 1 ? "reply" : "replies"}
-                <ChevronUp />
               </Button>
             )}
             {!thread &&
@@ -650,7 +635,7 @@ function ReplySheet({
               messages={replies}
               editing={edit?.message.id}
               label={`Replies to ${root.user}`}
-              className="mt-4"
+              className="thread-replies"
               onEdit={onEdit}
             />
           </div>
@@ -668,7 +653,7 @@ function ReplySheet({
             />
           </div>
         )}
-      </SheetContent>
+      </PaneSheet>
     </ThreadEditor>
   );
 }

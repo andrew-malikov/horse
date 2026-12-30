@@ -66,7 +66,7 @@ Feature: Private thread chats
     Given the app is open
     When I press Shift twice
     And I run the command "Settings"
-    And I click "Models"
+    And I open the settings section "Models"
     And I choose Claude for private chat titles
     And I check and disable Claude
     Then Claude is unavailable for titles and Codex is still available for chat

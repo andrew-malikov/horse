@@ -1,6 +1,7 @@
 export type MessageFile = {
   readonly id: string;
   readonly name: string;
+  readonly size?: number;
   /** Ordinary image previews only need src. */
   readonly kind?: "gif" | "html" | "text" | "video";
   readonly src?: string;
