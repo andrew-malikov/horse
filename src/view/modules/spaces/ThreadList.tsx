@@ -5,8 +5,7 @@ import { showContextMenu, copyItem, type MenuAction } from "@view/components/ui/
 import { useSavedPosts } from "../saved/SavedPosts";
 import type { Thread, Place, SpaceCounts } from "@domain/thread";
 import type { Lists } from "@view/inbox";
-import { Checkbox } from "@view/components/ui/checkbox";
-import { Pin, PinOff, Plus } from "lucide-react";
+import { CornerDownLeft, Layers, Pin, PinOff, Plus } from "lucide-react";
 import {
   SidebarInput,
   SidebarMenuAction,
@@ -52,7 +51,6 @@ import {
   SheetClose,
   SheetTrigger,
 } from "@view/components/ui/sheet";
-import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
 import { formatAge } from "../messages/format";
@@ -86,13 +84,17 @@ export function NewSpace() {
 
 function SpaceSheet({ space, onDone }: { space?: Space; onDone: () => void }) {
   return (
-    <SheetContent side="top" className="mx-auto max-h-[85vh] max-w-xl gap-0 rounded-b-xl border-x">
-      <SheetHeader className="border-b pr-12">
-        <SheetTitle>{space?.name ?? "New space"}</SheetTitle>
-        <SheetDescription>
-          {space
-            ? "Describe which threads belong here."
-            : "Give your space a name. Everything else is optional."}
+    <SheetContent
+      side="top"
+      className="space-sheet @container mx-auto max-h-[calc(100dvh-12px)] max-w-[504px] gap-0 rounded-b-2xl border-0 bg-card outline-none dark:ring-1 dark:ring-white/10"
+    >
+      <SheetHeader className="flex-row items-center gap-2.5 pt-2.5 pr-13 pb-0 pl-4.5">
+        <Layers className="size-4 shrink-0 text-muted-foreground" />
+        <SheetTitle className="flex-1 truncate text-[15px] leading-8 tracking-tight">
+          {space?.name ?? "New space"}
+        </SheetTitle>
+        <SheetDescription className={space ? "text-xs @max-[28rem]:sr-only" : "sr-only"}>
+          {space ? "Space details" : "Only a name is required."}
         </SheetDescription>
       </SheetHeader>
       <SpaceForm space={space} onDone={onDone} />
@@ -100,13 +102,32 @@ function SpaceSheet({ space, onDone }: { space?: Space; onDone: () => void }) {
   );
 }
 
+const spaceField =
+  "w-full min-w-0 rounded-lg bg-foreground/6 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-[1.5px] focus:ring-workspace-focus/70";
+const spaceRow = "grid gap-1 @min-[27.5rem]:grid-cols-[94px_minmax(0,1fr)] @min-[27.5rem]:gap-0";
+const spaceLabel =
+  "text-xs font-medium text-muted-foreground @min-[27.5rem]:pt-2.5 @min-[27.5rem]:pl-1.5";
+
 function SpaceForm({ space, onDone }: { space?: Space; onDone: () => void }) {
   const { send } = AppActor.useActorRef();
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
   const [name, setName] = useState("");
+  const [description, setDescription] = useState(space?.description ?? "");
+  const [routing, setRouting] = useState(!!space?.aiEnabled);
+  const descriptionField = useRef<HTMLTextAreaElement>(null);
   return (
     <form
       className="flex min-h-0 flex-1 flex-col text-sm"
+      onKeyDown={(event) => {
+        if (
+          event.key === "Enter" &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          event.currentTarget.requestSubmit();
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         if (!space && !name.trim()) return;
@@ -116,9 +137,9 @@ function SpaceForm({ space, onDone }: { space?: Space; onDone: () => void }) {
           .map((tag) => tag.trim())
           .filter(Boolean);
         const fields = {
-          description: String(data.get("description")).trim(),
+          description: description.trim(),
           tags: [...new Set(tags)],
-          aiEnabled: available ? data.has("ai") : !!space?.aiEnabled,
+          aiEnabled: available ? routing : !!space?.aiEnabled,
         };
         send({
           type: "spaces",
@@ -129,11 +150,13 @@ function SpaceForm({ space, onDone }: { space?: Space; onDone: () => void }) {
         onDone();
       }}
     >
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <div className="flex flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 py-3.5">
         {!space && (
-          <label className="grid gap-1.5">
-            Space name
-            <Input
+          <label className={spaceRow}>
+            <span className={spaceLabel}>Name</span>
+            <input
+              className={spaceField}
+              aria-label="Space name"
               required
               placeholder="e.g. On-call"
               value={name}
@@ -141,44 +164,76 @@ function SpaceForm({ space, onDone }: { space?: Space; onDone: () => void }) {
             />
           </label>
         )}
-        <label className="grid gap-1.5">
-          Description
+        <label className={spaceRow}>
+          <span className={spaceLabel}>Description</span>
           <textarea
-            className="min-h-24 rounded-md border bg-transparent p-2"
+            ref={descriptionField}
+            className={cn(spaceField, "h-18 resize-none")}
             aria-label="Space description"
-            name="description"
-            placeholder="e.g. On-call handoffs and supply incidents"
-            defaultValue={space?.description}
+            placeholder="Which threads belong here?"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
           />
         </label>
-        <label className="grid gap-1.5">
-          Tags
-          <Input
+        <label className={spaceRow}>
+          <span className={spaceLabel}>Tags</span>
+          <input
+            className={spaceField}
             name="tags"
             placeholder="Comma-separated tags"
             defaultValue={space?.tags?.join(", ")}
           />
         </label>
         {available && (
-          <div className="grid gap-1.5">
-            <label className="flex items-center gap-2">
-              <Checkbox name="ai" defaultChecked={space?.aiEnabled} />
-              Include in AI routing
-            </label>
-            <p className="text-muted-foreground text-xs">
-              AI routing skips spaces without a description.
-            </p>
+          <div className={spaceRow}>
+            <span className={cn(spaceLabel, "@max-[27.5rem]:hidden")}>Routing</span>
+            <div className="pt-1.5">
+              <label className="flex w-fit cursor-pointer items-center gap-2.5 text-[13px] font-medium">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={routing}
+                  onChange={(event) => setRouting(event.target.checked)}
+                  className="h-4 w-7 cursor-pointer appearance-none rounded-full bg-foreground/20 p-0.5 outline-none before:block before:size-3 before:rounded-full before:bg-card checked:bg-foreground checked:before:translate-x-3 focus-visible:ring-2 focus-visible:ring-workspace-focus focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                />
+                Include in AI routing
+              </label>
+              <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
+                {description.trim() ? (
+                  "AI uses the description to match threads to this space."
+                ) : routing ? (
+                  <>
+                    <button
+                      type="button"
+                      className="font-medium text-foreground underline underline-offset-2"
+                      onClick={() => descriptionField.current?.focus()}
+                    >
+                      Add a description
+                    </button>{" "}
+                    so AI can route threads here.
+                  </>
+                ) : (
+                  "AI routing skips spaces without a description."
+                )}
+              </p>
+            </div>
           </div>
         )}
       </div>
-      <SheetFooter className="flex-row justify-end border-t">
+      <SheetFooter className="shrink-0 flex-row justify-end gap-1.5 p-3 pt-0">
         <SheetClose asChild>
-          <Button type="button" variant="ghost">
+          <Button type="button" variant="ghost" size="sm" className="text-[13px]">
             Cancel
           </Button>
         </SheetClose>
-        <Button type="submit" disabled={!space && !name.trim()}>
+        <Button
+          type="submit"
+          size="sm"
+          className="gap-2.5 text-[13px]"
+          disabled={!space && !name.trim()}
+        >
           {space ? "Save" : "Create space"}
+          <CornerDownLeft className="size-3.5 opacity-65" />
         </Button>
       </SheetFooter>
     </form>

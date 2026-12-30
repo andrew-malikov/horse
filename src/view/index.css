@@ -175,6 +175,12 @@
   }
 }
 
+@layer utilities {
+  [data-slot="sheet-overlay"]:has(+ .space-sheet) {
+    @apply bg-neutral-500/80 dark:bg-black/80;
+  }
+}
+
 @utility workspace-pane {
   @apply bg-card overflow-clip rounded-xl;
 }
