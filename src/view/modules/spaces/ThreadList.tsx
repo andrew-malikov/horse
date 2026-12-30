@@ -1,5 +1,5 @@
 import { ListSkeleton } from "../conversations/Loading";
-import { ThreadLandscape } from "./ThreadLandscape";
+import { ThreadFade } from "./ThreadFade";
 import { usePostLink } from "../messages/MessageActions";
 import { showContextMenu, copyItem, type MenuAction } from "@view/components/ui/context-menu";
 import { useSavedPosts } from "../saved/SavedPosts";
@@ -555,7 +555,7 @@ export function ThreadList({
                 : "More threads"}
             </Button>
           )}
-          {threads.length > 0 && <ThreadLandscape />}
+          {threads.length > 0 && <ThreadFade />}
         </div>
       )}
     </nav>
