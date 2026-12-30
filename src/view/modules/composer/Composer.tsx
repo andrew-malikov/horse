@@ -45,6 +45,7 @@ import { cn } from "@view/lib/tw";
 
 import { Avatar } from "../messages/Avatar";
 import { ComposerSuggestions, suggestionAnchorClass } from "./ComposerSuggestions";
+import { UploadAction, UploadStatus } from "./UploadStatus";
 import { ComposerTools, DeliveryOptions } from "./ComposerTools";
 import { usePostAction } from "../messages/MessageActions";
 import { emptyDraft, useDraft, type ReplyDraft, type UpdateDraft } from "./useDraft";
@@ -75,6 +76,15 @@ type ComposerProps = {
 /** The message box: plain markdown text, with @mentions shown as chips that send as `@username`, and files. */
 export function Composer({ id, ...props }: ComposerProps) {
   const draft = useDraft(id);
+  if (!draft.reply && draft.sending?.uploadId)
+    return (
+      <div className="composer-surface">
+        <UploadStatus reply={draft.sending} />
+        <div className="flex justify-end p-2">
+          <UploadAction id={draft.sending.uploadId} />
+        </div>
+      </div>
+    );
   if (!draft.reply)
     return (
       // Reserve the empty editor and toolbar so cached messages stay put as the draft loads.
@@ -219,12 +229,12 @@ function ComposerStatus({
   return (
     <>
       {" "}
-      {(reading || reply?.sending) && (
+      {(reading || (reply?.sending && !reply.sending.uploadId)) && (
         <p role="status" className="text-muted-foreground px-4 pb-2 text-xs">
           {reading ? "Reading files…" : "Sending…"}
         </p>
       )}
-      {reply?.failure && (
+      {reply?.failure && !reply.failure.uploadFailed && (
         <SendFailure failure={reply.failure} disabled={disabled} onSend={submit} />
       )}
       {fileError && (
@@ -363,7 +373,8 @@ function MessageInput(props: MessageInputProps) {
       >
         {edit && <EditBanner edit={edit} />}
         <div ref={setSuggestionSlot} />
-        {reply && files.length > 0 && (
+        {reply?.sending?.uploadId && <UploadStatus reply={reply.sending} />}
+        {reply && !reply.sending?.uploadId && files.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {files.map((file, i) => (
               // oxlint-disable-next-line no-array-index-key -- two picks of one file share everything else
@@ -400,6 +411,9 @@ function MessageInput(props: MessageInputProps) {
               </div>
             ))}
           </div>
+        )}
+        {reply?.failure?.uploadFailed && (
+          <SendFailure failure={reply.failure} disabled={submitDisabled} onSend={submit} />
         )}
         <ComposerTools
           formattingAbove={formattingAbove}
@@ -480,7 +494,11 @@ function MessageInput(props: MessageInputProps) {
                 onSchedule={(editor, at) => send(editor, submit, at)}
               />
             )}
-            <SubmitButton disabled={submitDisabled} onSend={submit} editing={!!edit} />
+            {reply?.sending?.uploadId ? (
+              <UploadAction id={reply.sending.uploadId} />
+            ) : (
+              <SubmitButton disabled={submitDisabled} onSend={submit} editing={!!edit} />
+            )}
           </div>
         </ComposerTools>
         <ComposerStatus reply={reply} edit={edit} disabled={submitDisabled} submit={submit} />
@@ -567,11 +585,22 @@ function SendFailure({
   onSend: Submit;
 }) {
   const [editor] = useLexicalComposerContext();
-  const { scheduledAt, message } = failure;
+  const { scheduledAt, message, uploadFailed } = failure;
+  const summary = uploadFailed
+    ? "Upload failed."
+    : scheduledAt === undefined
+      ? "Couldn’t send."
+      : "Couldn’t schedule.";
   return (
-    <div role="alert" className="text-destructive flex items-center gap-2 px-4 pb-2 text-xs">
+    <div
+      role="alert"
+      className={cn(
+        "text-destructive flex items-center gap-2 px-4 text-xs",
+        uploadFailed ? "pt-2" : "pb-2",
+      )}
+    >
       <span className="min-w-0 break-words">
-        {scheduledAt === undefined ? "Couldn’t send." : "Couldn’t schedule."} {message}
+        {summary} {message}
       </span>
       <Button
         variant="ghost"

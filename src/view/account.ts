@@ -35,7 +35,10 @@ export type Account = MessageState &
     page: Page | null;
     emptySpace?: string;
     pageHistory: PageHistory;
-    replyErrors: Record<string, { message: string; scheduledAt?: number } | undefined>;
+    replyErrors: Record<
+      string,
+      { message: string; scheduledAt?: number; uploadFailed: boolean } | undefined
+    >;
     canSchedule: boolean;
     connectionError: string | null;
     /** Private conversations keyed by post id or thread chat UUID. */

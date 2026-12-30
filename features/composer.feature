@@ -147,6 +147,18 @@ Feature: Draft and send messages
     Then the conversation shows the file "notes.txt"
     And the conversation shows the file "changes.txt"
 
+  Scenario: Cancelling an upload keeps the attachment and text ready to send
+    Given the first upload pauses at 60 percent
+    When I attach the file "Screen Recording 2026-12-30 at 1.21.16 PM.mov"
+    And I reply "Watch this"
+    Then I see the upload progress for "Screen Recording 2026-12-30 at 1.21.16 PM.mov"
+    When I cancel the upload
+    Then the reply draft contains "Watch this"
+    And the composer has no send error
+    When I send the reply
+    Then the conversation shows the file "Screen Recording 2026-12-30 at 1.21.16 PM.mov"
+    And the reply draft is empty
+
   Scenario: A failed send keeps the draft and attachments with their thread
     Given the first reply is delayed
     When I open the thread "Anyone looked at why"

@@ -1,5 +1,6 @@
 import { Client4 } from "@mattermost/client";
 import { type Connection, defaultUserAgent } from "@domain/settings";
+import { UploadForm } from "./upload";
 import { gatewaySession } from "./cookie";
 
 // Client4 calls global fetch with the object returned by getOptions. Associate each
@@ -42,7 +43,10 @@ export function createClient(
   const session = gatewaySession(
     { session: etc, antibot, userAgent: userAgent || defaultUserAgent },
     onSession,
-    plainFetch,
+    (input, init) =>
+      init?.body instanceof UploadForm
+        ? init.body.send(plainFetch, input, init)
+        : plainFetch(input, init),
   );
   const getOptions = client.getOptions.bind(client);
   client.getOptions = (options) => {

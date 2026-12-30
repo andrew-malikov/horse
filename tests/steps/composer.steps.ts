@@ -23,6 +23,48 @@ When("I select the whole reply with Ctrl+A and type {string}", async ({ page }, 
   await page.keyboard.insertText(text);
 });
 
+async function showUpload(page: Page, uploadId: string | undefined) {
+  await page.evaluate((id) => {
+    const progress = { sent: 36_000_000, total: 60_000_000, secondsLeft: 5 };
+    window.dispatchEvent(
+      new CustomEvent("horse:update", { detail: { type: "upload", id, progress } }),
+    );
+  }, uploadId);
+}
+
+Given("the first upload pauses at 60 percent", ({ page }) => {
+  const backend = mockBackend();
+  const cancelled = Promise.withResolvers<void>();
+  let paused: string | undefined;
+  return open(page, {
+    ...backend,
+    reply: async (input) => {
+      if (paused) return backend.reply(input);
+      paused = input.uploadId;
+      await showUpload(page, paused);
+      await cancelled.promise;
+      return "cancelled";
+    },
+    cancelUpload: (id) => {
+      if (id === paused) cancelled.resolve();
+    },
+  });
+});
+
+Then("I see the upload progress for {string}", async ({ page }, name: string) => {
+  const pane = activePane(page);
+  await expect(pane.getByRole("progressbar", { name: "Uploading " + name })).toHaveAttribute(
+    "aria-valuenow",
+    "60",
+  );
+  await expect(pane.getByText("36.0 of 60 MB", { exact: false })).toBeVisible();
+});
+
+When("I cancel the upload", async ({ page }) => {
+  await activePane(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(activePane(page).getByRole("textbox", { name: "Reply" })).toBeEditable();
+});
+
 Given("the first reply is delayed", ({ page }) => {
   const backend = mockBackend();
   const gate = Promise.withResolvers<void>();
@@ -30,6 +72,7 @@ Given("the first reply is delayed", ({ page }) => {
     ...backend,
     reply: async (input) => {
       if (delayedReply.has(page)) return backend.reply(input);
+      await showUpload(page, input.uploadId);
       delayedReply.set(page, gate.resolve);
       await gate.promise;
       throw new Error("Temporarily offline");

@@ -24,7 +24,7 @@ import { reviewRequest, type Reviews } from "@domain/reviews";
 import { setMRApproval, mergeRequestTitle, previewMR } from "./gitlab";
 import { isConfigured } from "@domain/settings";
 import { connections } from "./connection";
-import type { Question } from "@domain/thread";
+import type { Question, Reply, ReplyResult } from "@domain/thread";
 import { installApplicationMenu } from "./menu";
 import type { HorseRPC } from "@shared/rpc";
 import { saveDownload } from "./download";
@@ -171,6 +171,30 @@ async function ask(question: Question) {
   }
 }
 
+const uploads = new Map<string, AbortController>();
+
+async function sendReply(params: Reply): Promise<ReplyResult> {
+  const id = params.uploadId;
+  if (!id) return (await mattermost()).reply(params);
+  const controller = new AbortController();
+  uploads.set(id, controller);
+  try {
+    const client = await mattermost();
+    return await client.reply(params, {
+      signal: controller.signal,
+      progress(progress) {
+        if (progress === "posting") uploads.delete(id);
+        rpc.send.upload({ id, progress });
+      },
+    });
+  } catch (error) {
+    if (controller.signal.aborted) return "cancelled";
+    throw error;
+  } finally {
+    uploads.delete(id);
+  }
+}
+
 // The view shows a failed request's message only; the log keeps the whole error.
 const logged = <T extends Record<string, (...args: never[]) => unknown>>(handlers: T): T =>
   Object.fromEntries(
@@ -290,7 +314,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       scheduled: async () => (await mattermost()).scheduled(),
       changeSchedule: async (change) => (await mattermost()).changeSchedule(change),
       canSchedule: async () => (await mattermost()).canSchedule(),
-      reply: async (params) => (await mattermost()).reply(params),
+      reply: sendReply,
       submitDialog: async (answer) => (await mattermost()).submitDialog(answer),
       postAction: async (params) => (await mattermost()).postAction(params),
       emojiImage: async (name) => (await mattermost()).emojiImage(name),
@@ -308,6 +332,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       mention: async ({ handle }) => (await mattermost()).mention(handle),
     }),
     messages: {
+      cancelUpload: (id) => uploads.get(id)?.abort(),
       stopAgent: (id) => runs.get(id)?.abort(new Error("Stopped")),
       showContextMenu: (items) => ContextMenu.showContextMenu(items),
       activateWindow: () => main.activate(),

@@ -46,6 +46,8 @@ import type {
   Profile,
   Quote,
   Reply,
+  ReplyResult,
+  UploadProgress,
   SaveMessages,
   SavedMessagePage,
   SavedDraft,
@@ -149,8 +151,8 @@ export type HorseRPC = {
       scheduled: { params: void; response: ScheduledList };
       changeSchedule: { params: ScheduleChange; response: void };
       canSchedule: { params: void; response: boolean };
-      /** Returns the posted message, or null when Mattermost accepted it for later. */
-      reply: { params: Reply; response: Message | null };
+      /** Null means scheduled. A cancelled upload keeps the draft. */
+      reply: { params: Reply; response: ReplyResult };
       submitDialog: { params: DialogAnswer; response: DialogResult };
       postAction: { params: PostAction; response: void };
       emojiImage: { params: string; response: string | undefined };
@@ -172,6 +174,7 @@ export type HorseRPC = {
       mention: { params: { handle: string }; response: MentionTarget };
     };
     messages: {
+      cancelUpload: string;
       stopAgent: string;
       activateWindow: undefined;
       startWindowDrag: undefined;
@@ -194,6 +197,7 @@ export type HorseRPC = {
       synced: { threads: Thread[]; removed: string[] };
       online: boolean;
       routing: RoutingEvent;
+      upload: { id: string; progress: UploadProgress };
       typing: Record<string, string[]>;
       presence: Record<string, Status>;
       notification: MessageNotification;

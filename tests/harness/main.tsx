@@ -94,6 +94,7 @@ declare global {
     horseChangeSchedule: Host["changeSchedule"];
     horseCanSchedule: Host["canSchedule"];
     horseReply: Host["reply"];
+    horseCancelUpload: Host["cancelUpload"];
     horseSubmitDialog: Host["submitDialog"];
     horsePostAction: Host["postAction"];
     horseEmojiImage: Host["emojiImage"];
@@ -174,6 +175,7 @@ const app = (
       changeSchedule: (change) => window.horseChangeSchedule(change),
       canSchedule: () => window.horseCanSchedule(),
       reply: (p) => window.horseReply(p),
+      cancelUpload: window.horseCancelUpload,
       submitDialog: (answer) => window.horseSubmitDialog(answer),
       postAction: async (p) => {
         await window.horsePostAction(p);

@@ -54,6 +54,7 @@ import type { Filed, openStore, Stored } from "../bun/store";
 
 import { isSystemPost, postReader, visiblePost } from "./posts";
 import { liveUpdates } from "./live-updates";
+import { UploadForm, type Transfer } from "./upload";
 import { createClient, plainFetch } from "./session";
 import { userPresence } from "./presence";
 import { directory, fullName, userProfiles, userStatus } from "./directory";
@@ -132,14 +133,21 @@ export async function connectMattermost(
   const image = (src: string) =>
     previews.image(src, (options) => authenticatedRequest(src, options));
   const avatar = (id: string) => (id ? image(client.getProfilePictureUrl(id, 0)) : undefined);
-  async function uploadFiles(channel_id: string, uploads: readonly Upload[]) {
-    const form = new FormData();
-    form.append("channel_id", channel_id);
+  async function uploadFiles(channel_id: string, uploads: readonly Upload[], transfer?: Transfer) {
+    if (!uploads.length) return [];
+    transfer?.signal.throwIfAborted();
     const blobs = await Promise.all(
       uploads.map(async ({ data }) => (await plainFetch(data)).blob()),
     );
+    const form = transfer
+      ? new UploadForm(
+          transfer,
+          blobs.reduce((size, blob) => size + blob.size, 0),
+        )
+      : new FormData();
+    form.append("channel_id", channel_id);
     blobs.forEach((blob, i) => form.append("files", blob, uploads[i]!.name));
-    return uploads.length > 0 ? (await client.uploadFile(form)).file_infos : [];
+    return (await client.uploadFile(form)).file_infos;
   }
   const toMentionUser = async (user: UserProfile): Promise<MentionUser> => ({
     id: user.id,
@@ -1345,7 +1353,10 @@ export async function connectMattermost(
       if (!response.ok) throw new Error(`Could not download the file (HTTP ${response.status}).`);
       return response;
     },
-    reply: async ({ threadId, text, files: uploads = [], scheduledAt, priority }: Reply) => {
+    reply: async (
+      { threadId, text, files: uploads = [], scheduledAt, priority }: Reply,
+      transfer?: Transfer,
+    ) => {
       if (
         scheduledAt !== undefined &&
         !(scheduledAt > Date.now() && Number.isSafeInteger(scheduledAt))
@@ -1355,7 +1366,10 @@ export async function connectMattermost(
       const top = direct.has(threadId);
       const channel_id = top ? threadId : channels.get(threadId);
       if (!channel_id) throw new Error(`No thread ${threadId}`);
-      const uploaded = await uploadFiles(channel_id, uploads);
+      const uploaded = await uploadFiles(channel_id, uploads, transfer);
+      // Stop accepting cancellations before handing the post to Mattermost.
+      transfer?.signal.throwIfAborted();
+      transfer?.progress("posting");
       const file_ids = uploaded.map(({ id }) => id);
       const importance = priority && {
         priority: priority === "urgent" ? PostPriority.URGENT : PostPriority.IMPORTANT,

@@ -324,9 +324,14 @@ export type DraftRequest = {
   patch?: { state?: string | null; files?: Upload[] };
 };
 
+/** One multipart upload per reply, followed by the post or schedule request. */
+export type UploadProgress = { sent: number; total: number; secondsLeft?: number } | "posting";
+export type ReplyResult = Message | null | "cancelled";
+
 /** A message destined for a thread or channel, optionally at a future Unix time in milliseconds. */
 export type Reply = {
   threadId: string;
+  uploadId?: string;
   text: string;
   files?: readonly Upload[];
   scheduledAt?: number;

@@ -9,13 +9,14 @@ import {
   type Category,
   type ChannelMute,
   type ChatDestination,
-  type Message,
   type MessagePage,
   type Place,
   type ThreadPlacement,
   type CustomStatusChange,
   type Profile,
   type Reply,
+  type ReplyResult,
+  type UploadProgress,
   type Status,
   type Question,
   guest,
@@ -99,7 +100,7 @@ const appSetup = setup({
   types: {
     context: {} as Account & {
       focused: boolean;
-      pending: { reply: Reply; onSent?: () => void } | null;
+      pending: { reply: Reply; progress?: UploadProgress; onSent?: () => void } | null;
       error: string | null;
     },
     events: {} as
@@ -351,7 +352,7 @@ const appSetup = setup({
       return () => clearInterval(timer);
     }),
     updates: fromCallback<Update>(() => () => {}),
-    reply: fromPromise<Message | null, Reply>(async () => {
+    reply: fromPromise<ReplyResult, Reply>(async () => {
       throw new Error("No backend");
     }),
     ask: fromPromise<AgentReply, Question>(async () => {
@@ -1217,6 +1218,7 @@ export const appMachine = appSetup.createMachine({
                     threadId: event.threadId ?? context.page!.id,
                     text: event.text.trim(),
                     files: event.files,
+                    uploadId: event.files?.length ? crypto.randomUUID() : undefined,
                     scheduledAt: event.scheduledAt,
                     priority: event.priority,
                   },
@@ -1228,6 +1230,17 @@ export const appMachine = appSetup.createMachine({
           },
         },
         sending: {
+          on: {
+            upload: {
+              guard: ({ context, event }) => context.pending?.reply.uploadId === event.id,
+              actions: assign({
+                pending: ({ context, event }) => ({
+                  ...context.pending!,
+                  progress: event.progress,
+                }),
+              }),
+            },
+          },
           invoke: {
             src: "reply",
             input: ({ context }) => context.pending!.reply,
@@ -1235,9 +1248,12 @@ export const appMachine = appSetup.createMachine({
               target: "idle",
               // The reply belongs to the thread it was sent from, even if the user moved on.
               actions: [
-                ({ context }) => context.pending!.onSent?.(),
+                ({ context, event }) => {
+                  if (event.output !== "cancelled") context.pending!.onSent?.();
+                },
                 assign(({ context, event }) => ({
                   ...(event.output &&
+                    event.output !== "cancelled" &&
                     receive(context, context.pending!.reply.threadId, event.output)),
                   pending: null,
                 })),
@@ -1250,7 +1266,12 @@ export const appMachine = appSetup.createMachine({
                   const { threadId, scheduledAt } = context.pending!.reply;
                   return {
                     ...context.replyErrors,
-                    [threadId]: { message: String(event.error), scheduledAt },
+                    [threadId]: {
+                      message:
+                        event.error instanceof Error ? event.error.message : String(event.error),
+                      scheduledAt,
+                      uploadFailed: typeof context.pending!.progress === "object",
+                    },
                   };
                 },
                 pending: null,

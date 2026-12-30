@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 
 import { Client4 } from "@mattermost/client";
 import { directory } from "../mattermost/directory";
-import type { MessageNotification, Thread } from "@domain/thread";
+import type { MessageNotification, Thread, UploadProgress } from "@domain/thread";
 import { connections } from "./connection";
 import { verifyBrowserLogin } from "../mattermost/session";
 import { connectMattermost } from "./mattermost";
@@ -1152,6 +1152,88 @@ it("uses root counts for collapsed channels and falls back to legacy membership 
 
 const fixtureJson = (value: unknown, init?: ResponseInit) =>
   Response.json(value, { ...init, headers: { "Content-Type": "application/json" } });
+
+it("keeps cancelled uploads out of the channel and replays the multipart body on session renewal", async () => {
+  const controller = new AbortController();
+  const progress: UploadProgress[] = [];
+  const posts: unknown[] = [];
+  const received: string[][] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      switch (new URL(request.url).pathname) {
+        case "/api/v4/users/me":
+          return fixtureJson({ id: "me", username: "me" });
+        case "/api/v4/users/me/teams":
+          return fixtureJson([]);
+        case "/api/v4/channels/chat/posts":
+          return fixtureJson({ posts: {}, order: [] });
+        case "/api/v4/files": {
+          const data = await request.formData();
+          const files = data.getAll("files") as File[];
+          received.push([
+            String(data.get("channel_id")),
+            ...(await Promise.all(files.map((f) => f.text()))),
+          ]);
+          if (received.length === 1) controller.abort();
+          else if (!request.headers.get("Cookie")?.includes("__Secure-ETC=fresh"))
+            return new Response(null, {
+              status: 307,
+              headers: { "Set-Cookie": "__Secure-ETC=fresh; Path=/" },
+            });
+          return fixtureJson({ file_infos: files.map((f) => ({ id: f.name, name: f.name })) });
+        }
+        case "/api/v4/posts": {
+          const post = (await request.json()) as object;
+          posts.push(post);
+          return fixtureJson({ ...post, id: "sent", user_id: "me", type: "", create_at: 10 });
+        }
+        default:
+          return fixtureJson({ status_code: 404 }, { status: 404 });
+      }
+    },
+  });
+  const noop = () => {};
+  const client = await connectMattermost(
+    { server: server.url.origin, token: "fixture", session: "", antibot: "", userAgent: "" },
+    openStore(":memory:"),
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+    noop,
+  );
+  try {
+    await client.posts("chat");
+    const send = (signal: AbortSignal) =>
+      client.reply(
+        {
+          threadId: "chat",
+          text: "Two files",
+          files: [
+            { name: "one.txt", data: "data:text/plain,one" },
+            { name: "two.txt", data: "data:text/plain,two" },
+          ],
+        },
+        { signal, progress: (value) => progress.push(value) },
+      );
+    await expect(send(controller.signal)).rejects.toThrow();
+    expect(posts).toHaveLength(0);
+    expect(progress).not.toContain("posting");
+    progress.length = 0;
+    await send(new AbortController().signal);
+    expect(received).toHaveLength(3);
+    for (const body of received) expect(body).toEqual(["chat", "one", "two"]);
+    expect(progress).toContainEqual({ sent: 6, total: 6, secondsLeft: undefined });
+    expect(progress.at(-1)).toBe("posting");
+    expect(posts).toMatchObject([{ channel_id: "chat", file_ids: ["one.txt", "two.txt"] }]);
+  } finally {
+    client.close();
+    server.stop(true);
+  }
+});
 
 it("shows uploaded files even when the posted message omits file metadata", async () => {
   let previews = 0;

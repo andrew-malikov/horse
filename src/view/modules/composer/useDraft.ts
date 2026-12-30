@@ -69,7 +69,9 @@ export async function discardDraft(accessDraft: Backend["draft"], owner: string,
 export function useDraft(id: string) {
   const { draft: accessDraft } = useConversationServices();
   const failure = AppActor.useSelector((s) => s.context.replyErrors[id]);
-  const sending = AppActor.useSelector((s) => s.context.pending?.reply.threadId === id);
+  const sending = AppActor.useSelector(({ context: { pending } }) =>
+    pending?.reply.threadId === id ? pending.reply : undefined,
+  );
   const owner = useDraftOwner();
   const key = JSON.stringify([owner, id]);
   const draftCache = useRef(new Map<string, Draft>());

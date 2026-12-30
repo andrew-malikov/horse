@@ -49,6 +49,8 @@ import type {
   Profile,
   Quote,
   Reply,
+  ReplyResult,
+  UploadProgress,
   SaveMessages,
   SavedMessagePage,
   SavedDraft,
@@ -130,7 +132,8 @@ export type Backend = {
   readonly changeSchedule: (change: ScheduleChange) => Promise<void>;
   readonly canSchedule: () => Promise<boolean>;
   /** Returns the posted message, or null when Mattermost accepted it for later. */
-  readonly reply: (params: Reply) => Promise<Message | null>;
+  readonly reply: (params: Reply) => Promise<ReplyResult>;
+  readonly cancelUpload?: (id: string) => void;
   readonly submitDialog: (answer: DialogAnswer) => Promise<DialogResult>;
   readonly postAction: (params: PostAction) => Promise<void>;
   readonly emojiImage: (name: string) => Promise<string | undefined>;
@@ -165,6 +168,7 @@ export type Update =
   | { type: "postsChanged"; ids?: string[] }
   | { type: "synced"; threads: Thread[]; removed: string[] }
   | { type: "routing"; event: RoutingEvent }
+  | { type: "upload"; id: string; progress: UploadProgress }
   | { type: "typing"; typing: Record<string, string[]> }
   | { type: "presence"; statuses: Record<string, Status> }
   | { type: "online"; online: boolean }
@@ -176,6 +180,7 @@ export type Update =
 export const ConversationServices = createContext<Pick<
   Backend,
   | "routingOptions"
+  | "cancelUpload"
   | "stopAgent"
   | "openAgentApp"
   | "callAgentApp"
