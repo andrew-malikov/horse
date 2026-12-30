@@ -131,6 +131,7 @@ export function fileThread(
   return {
     lists,
     ...visitPage(context, page),
+    ...(context.page && !page && { emptySpace: context.page.space }),
     ...((context.threadDetails[id] ||
       context.fetching[id] ||
       (context.page?.kind === "thread" && context.page.id === id)) && {
@@ -179,6 +180,7 @@ export function removeThreads(
       ]),
     ),
     page,
+    ...(context.page && !page && { emptySpace: context.page.space }),
     pageHistory: {
       back: keep(context.pageHistory.back),
       forward: keep(context.pageHistory.forward),

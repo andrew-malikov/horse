@@ -547,7 +547,17 @@ export const appMachine = appSetup.createMachine({
       }),
     },
     settled: {
-      actions: [assign({ settled: ({ context }) => !context.settled, lists: {} }), "list"],
+      actions: [
+        assign(({ context }) => {
+          const thread = selectedThread(context);
+          return {
+            settled: !context.settled,
+            lists: {},
+            ...(thread && { ...visitPage(context, null), emptySpace: thread.space }),
+          };
+        }),
+        "list",
+      ],
     },
     more: {
       actions: enqueueActions(({ context, event, enqueue }) => {

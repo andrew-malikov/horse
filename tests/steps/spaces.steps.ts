@@ -15,6 +15,24 @@ async function openSpaceDescription(page: Page, name: string) {
   return page.getByRole("dialog", { name });
 }
 
+Given("the app starts with one open thread", async ({ page }) => {
+  const backend = mockBackend(undefined, { followDesign: false });
+  await backend.place({ threadId: "t3", space: "guest", settled: true });
+  await open(page, backend);
+  await expect(threadButton(page, "Anyone looked at why")).toBeVisible();
+});
+
+Then("I am caught up in {string}", async ({ page }, name: string) => {
+  await expect(page.getByRole("button", { name: "Punch your break pass" })).toBeVisible();
+  await expect(space(page, name)).toBeChecked();
+  await expect(page.getByRole("textbox", { name: "Filter threads" })).toBeHidden();
+});
+
+When("I show settled threads from the spaces menu", async ({ page }) => {
+  await page.getByRole("button", { name: "Spaces", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Show settled threads" }).click();
+});
+
 Given("the app is open without providers", async ({ page }) => {
   const backend = mockBackend();
   await open(page, {

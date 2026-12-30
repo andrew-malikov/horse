@@ -77,6 +77,15 @@ Feature: Organize threads in spaces
     And I run the command "Later"
     Then the "Later" space lists the thread "Thread list on the right"
 
+  Scenario: Returning to the last thread after clearing a space
+    Given the app starts with one open thread
+    When I click the thread header button "Settle"
+    Then I am caught up in "Guest"
+    When I show settled threads from the spaces menu
+    Then I see the thread "Anyone looked at why"
+    When I click "Settled"
+    Then I am caught up in "Guest"
+
   Scenario: Empty spaces hide on request
     Given the app is open
     Then I see the space "Imbox"

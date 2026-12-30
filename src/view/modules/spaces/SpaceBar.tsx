@@ -225,14 +225,23 @@ export function SpaceBar({
         </div>
         <WindowDragSpace start={backend.startWindowDrag} />
       </div>
-      <SpaceTools spaceRules={backend.spaceRules} inline={layout === "inline"} />
+      <SpaceTools
+        spaceRules={backend.spaceRules}
+        inline={layout === "inline"}
+        empty={deck.emptyThreads && !settled}
+      />
     </>,
     header,
   );
 }
 
-function SpaceTools({ spaceRules, inline }: Pick<Backend, "spaceRules"> & { inline: boolean }) {
+function SpaceTools({
+  spaceRules,
+  inline,
+  empty,
+}: Pick<Backend, "spaceRules"> & { inline: boolean; empty: boolean }) {
   const { send } = AppActor.useActorRef();
+  const [open, setOpen] = useState(false);
   const connected = AppActor.useSelector((s) => s.matches("ready"));
   const available = AppActor.useSelector((s) => hasProvider(s.context.settings));
   const routes = AppActor.useSelector((s) => s.context.routing);
@@ -240,6 +249,10 @@ function SpaceTools({ spaceRules, inline }: Pick<Backend, "spaceRules"> & { inli
   const waiting = routes.filter((route) => route.status === "queued").length;
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
   const unread = AppActor.useSelector((s) => s.context.routingErrorUnread);
+  function showSettled() {
+    setOpen(false);
+    send({ type: "settled" });
+  }
   const tools = (
     <>
       {available && (
@@ -264,7 +277,7 @@ function SpaceTools({ spaceRules, inline }: Pick<Backend, "spaceRules"> & { inli
       )}
       <SpaceRules spaceRules={spaceRules} disabled={!connected} />
       <RoutingActivity routes={routes} disabled={!connected} />
-      <SpacesMenu />
+      <SpacesMenu showSettled={empty ? showSettled : undefined} />
     </>
   );
   return (
@@ -278,7 +291,7 @@ function SpaceTools({ spaceRules, inline }: Pick<Backend, "spaceRules"> & { inli
       >
         {tools}
       </div>
-      <Popover>
+      <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
             size="sm"

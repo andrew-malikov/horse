@@ -13,6 +13,7 @@ import { Button } from "@view/components/ui/button";
 
 import { MeetSidebar, CalendarMeetings, useJoinedMeeting } from "./meetings/Meeting";
 import { ChannelList } from "./channels/ChannelList";
+import { BreakPass } from "./spaces/BreakPass";
 import { SpaceBar } from "./spaces/SpaceBar";
 import { useDeck, isChannelSpace, type Chat } from "./conversations/deck";
 import { ConversationStrip } from "./conversations/ConversationStrip";
@@ -132,18 +133,43 @@ export function ChatWorkspace({
       send({ type: "place", threadId, place: { space: destination, settled } });
     select(null);
   };
+  const bar = visible && header && (
+    <SpaceBar
+      header={header}
+      backend={backend}
+      deck={deck}
+      selection={selection}
+      select={select}
+      move={move}
+    />
+  );
+  if (deck.emptyThreads) {
+    return (
+      <div className={visible ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+        {bar}
+        <main aria-label="Conversations" className="flex min-h-0 flex-1 overflow-auto">
+          {settled ? (
+            <div className="text-muted-foreground m-auto text-center text-sm">
+              <p>No settled threads</p>
+              <Button variant="link" size="sm" onClick={() => send({ type: "settled" })}>
+                Show open threads
+              </Button>
+            </div>
+          ) : (
+            <BreakPass key={space} />
+          )}
+        </main>
+        {visible && (
+          <div className="max-w-72">
+            <CalendarMeetings chat />
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className={visible ? "flex min-h-0 flex-1" : "hidden"}>
-      {visible && header && (
-        <SpaceBar
-          header={header}
-          backend={backend}
-          deck={deck}
-          selection={selection}
-          select={select}
-          move={move}
-        />
-      )}
+      {bar}
       <aside
         aria-label="Conversation list"
         className="bg-sidebar flex w-[clamp(8.5rem,28vw,18rem)] shrink-0 flex-col overflow-hidden @container"

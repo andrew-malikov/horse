@@ -104,7 +104,10 @@ export function useDeck(current: Chat | null) {
     const items = contents(id, target);
     choose(id, items.find((p) => p.id === target.focus) ?? items[0]);
   }
+  const list = lists[space];
   return {
+    emptyThreads:
+      panes.length === 0 && list?.listing === null && !list.failed && list.cursor === undefined,
     space,
     tabs,
     ...usePanes(layout, panes, current?.id, (chat) => choose(space, chat)),

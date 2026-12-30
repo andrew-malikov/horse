@@ -34,6 +34,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuContent,
   DropdownMenuTrigger,
@@ -557,7 +558,7 @@ export function ThreadList({
   );
 }
 
-export function SpacesMenu() {
+export function SpacesMenu({ showSettled }: { showSettled?: () => void }) {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const { hidden, hideEmpty } = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
@@ -601,6 +602,9 @@ export function SpacesMenu() {
           >
             Hide empty spaces
           </DropdownMenuCheckboxItem>
+          {showSettled && (
+            <DropdownMenuItem onSelect={showSettled}>Show settled threads</DropdownMenuItem>
+          )}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
