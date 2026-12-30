@@ -120,11 +120,11 @@ export async function connectMattermost(
 ) {
   const { token, session: etc, antibot } = connection;
   const { url, client, session, authenticatedRequest } = createClient(connection, onSession);
-  const me = await client.getMe();
+  const [me, teams] = await Promise.all([client.getMe(), client.getMyTeams()]);
   if (typeof me?.id !== "string" || !me.id)
     throw new Error("Mattermost could not verify this session.");
-  const teams = await client.getMyTeams();
   const userById = userProfiles(client);
+  userById.set(me.id, me);
   const username = cached(async (id) => fullName(await userById(id)));
   const download = (id: string, options: RequestInit = {}) =>
     authenticatedRequest(client.getFileUrl(encodeURIComponent(id), 0), options);
@@ -1194,18 +1194,19 @@ export async function connectMattermost(
         messages: await Promise.all(
           page
             .filter((post) => !post.root_id && visiblePost(post))
-            .map(async (post) =>
-              Object.assign(await toMessage(post), {
-                replies: post.reply_count,
-                // Without the extended flag the server sends each participant as just an id.
-                participants: await Promise.all(
+            .map(async (post) => {
+              // Batch participants with authors and reactions in the same profile lookup.
+              const [message, participants] = await Promise.all([
+                toMessage(post),
+                Promise.all(
                   ((post.participants ?? []) as { id: string }[]).map(async ({ id }) => ({
                     name: await username(id),
                     avatar: avatar(id),
                   })),
                 ),
-              }),
-            ),
+              ]);
+              return Object.assign(message, { replies: post.reply_count, participants });
+            }),
         ),
         cursor: order.length === pageSize ? page[0]!.id : undefined,
       };
@@ -1348,6 +1349,7 @@ export async function connectMattermost(
     emojiImage,
     reactionEmojis,
     videoUrl: previews.videoUrl,
+    videoPoster: previews.videoPoster,
     download: async (id: string, signal?: AbortSignal) => {
       const response = await download(id, { signal });
       if (!response.ok) throw new Error(`Could not download the file (HTTP ${response.status}).`);

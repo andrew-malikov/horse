@@ -6,8 +6,32 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
   type Resource = { type?: string; load: (options: RequestInit) => Promise<Response> };
   const files = new Map<string, Resource>();
   const urls = new Map<string, { src: string; kind: string }>();
+  // Virtualized rows remount often. Keep small previews in this session only, off disk.
+  const images = new Map<
+    Resource,
+    { bytes: Uint8Array<ArrayBuffer>; headers: Headers; expires: number }
+  >();
+  let imageBytes = 0;
+  const posters = new Map<string, Promise<string | null>>();
   let server: ReturnType<typeof start> | undefined;
   let closed = false;
+  async function rememberImage(file: Resource, response: Response, headers: Headers) {
+    const size = Number(headers.get("content-length"));
+    if (!(size > 0 && size <= 1024 * 1024)) return;
+    const bytes = await response
+      .clone()
+      .bytes()
+      .catch(() => null);
+    if (closed || bytes?.length !== size || images.has(file)) return;
+    // Avatars can change behind the same URL.
+    images.set(file, { bytes, headers, expires: Date.now() + 5 * 60_000 });
+    imageBytes += size;
+    while (imageBytes > 16 * 1024 * 1024) {
+      const oldest = images.keys().next().value!;
+      imageBytes -= images.get(oldest)!.bytes.length;
+      images.delete(oldest);
+    }
+  }
   function start() {
     return Bun.serve({
       hostname: "127.0.0.1",
@@ -16,6 +40,13 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
         const file = files.get(new URL(request.url).pathname);
         if (!file || request.method !== "GET") return new Response(null, { status: 404 });
         const range = request.headers.get("range");
+        const image = !range && images.get(file);
+        if (image) {
+          if (Date.now() < image.expires)
+            return new Response(image.bytes, { headers: image.headers });
+          imageBytes -= image.bytes.length;
+          images.delete(file);
+        }
         const response = await file
           .load({
             signal: request.signal,
@@ -43,6 +74,8 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
           const value = response.headers.get(key);
           if (value && !response.headers.has("content-encoding")) headers.set(key, value);
         }
+        if (!range && response.status === 200 && type.startsWith("image/"))
+          void rememberImage(file, response, headers);
         return new Response(response.body, { status: response.status, headers });
       },
     });
@@ -56,6 +89,11 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
     const src = new URL(path, server.url).href;
     urls.set(key, { src, kind });
     return src;
+  }
+  function videoUrl(id: string) {
+    const video = urls.get(id);
+    if (video?.kind !== "video") throw new Error("Unknown video");
+    return video.src;
   }
   return {
     image(key: string, load: Resource["load"]) {
@@ -76,14 +114,23 @@ export function filePreviews(download: (id: string, options: RequestInit) => Pro
       const src = issue(id, kind ?? "image", { type, load: (options) => download(id, options) });
       return { id, name, kind, src };
     },
-    videoUrl(id: string) {
-      const video = urls.get(id);
-      if (video?.kind !== "video") throw new Error("Unknown video");
-      return video.src;
+    videoUrl,
+    videoPoster(id: string, generate: (src: string) => Promise<string | null> | null) {
+      const existing = posters.get(id);
+      if (existing) return existing;
+      const poster = Promise.resolve(generate(videoUrl(id))).catch(() => null);
+      posters.set(id, poster);
+      if (posters.size > 24) posters.delete(posters.keys().next().value!);
+      void poster.then((result) => {
+        if (!result && posters.get(id) === poster) posters.delete(id);
+      });
+      return poster;
     },
     close() {
       closed = true;
       void server?.stop(true);
+      images.clear();
+      posters.clear();
       files.clear();
       urls.clear();
     },

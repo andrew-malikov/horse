@@ -21,6 +21,11 @@ class Layout extends PaneLayout<Chat> {
 
 export function useDeck(current: Chat | null) {
   const actor = AppActor.useActorRef();
+  const loadingChannels = AppActor.useSelector(
+    (s) =>
+      !s.context.channels &&
+      (!s.context.me || s.children.channels?.getSnapshot().status === "active"),
+  );
   const categories = AppActor.useSelector((s) => s.context.channels);
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const lists = AppActor.useSelector((s) => s.context.lists);
@@ -105,6 +110,7 @@ export function useDeck(current: Chat | null) {
   }
   const list = lists[space];
   return {
+    loading: isChannelSpace(space) ? loadingChannels : !!list?.listing && !list.threads.length,
     layoutKey: key(space),
     settled: list?.settled ?? false,
     emptyThreads:

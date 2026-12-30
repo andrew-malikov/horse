@@ -1,3 +1,4 @@
+import { MessageSkeleton } from "./Loading";
 import { MessageSquare } from "lucide-react";
 import { ThreadAgent, ThreadAgentButton } from "../agent/ThreadAgent";
 import type { LexicalEditor } from "lexical";
@@ -13,7 +14,7 @@ import { ChannelDetails } from "../channels/ChannelDetails";
 import { useThreadHeader } from "../threads/ThreadHeader";
 import { Conversation } from "./Conversation";
 
-import type { Deck } from "./deck";
+import { isChannelSpace, type Deck } from "./deck";
 import { ReadingPositions } from "./useHistoryScroller";
 import { Pane, PaneStrip, type PanePosition } from "../PaneStrip";
 
@@ -30,7 +31,13 @@ export function ConversationStrip({ deck, visible }: { deck: Deck; visible: bool
         label="Conversations"
         besideChannel={panes[index]?.kind === "thread" && panes[index - 1]?.kind === "channel"}
         empty={
-          <p className="text-muted-foreground m-auto text-sm">No conversations in this space.</p>
+          deck.loading ? (
+            <div className="workspace-pane flex flex-1 flex-col">
+              <MessageSkeleton thread={!isChannelSpace(deck.space)} className="flex-1" />
+            </div>
+          ) : (
+            <p className="text-muted-foreground m-auto text-sm">No conversations in this space.</p>
+          )
         }
       >
         {(position) => (

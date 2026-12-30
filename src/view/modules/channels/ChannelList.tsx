@@ -1,3 +1,4 @@
+import { ListSkeleton } from "../conversations/Loading";
 import {
   showContextMenu,
   copyItem,
@@ -180,6 +181,7 @@ export function ChannelList({
           Couldn’t update the remaining channels. Try again.
         </p>
       )}
+      {deck.loading && <ListSkeleton />}
       <div
         className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2"
         ref={(node) => {
@@ -213,7 +215,7 @@ export function ChannelList({
             }}
           />
         ))}
-        {shown?.length === 0 && (
+        {!deck.loading && shown?.length === 0 && (
           <p role="status" className="text-muted-foreground px-3 py-4 text-sm">
             {filtering ? "No matching channels" : "No channels"}
           </p>

@@ -319,7 +319,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       postAction: async (params) => (await mattermost()).postAction(params),
       emojiImage: async (name) => (await mattermost()).emojiImage(name),
       reactionEmojis: async (term) => (await mattermost()).reactionEmojis(term),
-      videoPoster: async (id) => videoPoster((await mattermost()).videoUrl(id)),
+      videoPoster: async (id) => (await mattermost()).videoPoster(id, videoPoster),
       playVideo: async ({ id, name, poster }): Promise<void> =>
         playVideo(main, (await mattermost()).videoUrl(id), name, poster),
       download: async ({ id, name }) =>

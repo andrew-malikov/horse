@@ -117,10 +117,6 @@ export function ChatWorkspace({
   const [chats] = useState(() => new Map<string, Tabs>());
   const { space, settled } = deck;
   const { send } = AppActor.useActorRef();
-  const needsChannels = AppActor.useSelector((s) => !!s.context.me && !s.context.channels);
-  useEffect(() => {
-    if (needsChannels) send({ type: "channels" });
-  }, [needsChannels, send]);
   const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
   const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
   const activeId = AppActor.useSelector((s) =>

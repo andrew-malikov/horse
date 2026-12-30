@@ -1,3 +1,4 @@
+import { ListSkeleton } from "../conversations/Loading";
 import { usePostLink } from "../messages/MessageActions";
 import { showContextMenu, copyItem, type MenuAction } from "@view/components/ui/context-menu";
 import { useSavedPosts } from "../saved/SavedPosts";
@@ -417,6 +418,7 @@ export function ThreadList({
       <ListFilter kind="thread" {...filter} selecting={!!selection}>
         {children}
       </ListFilter>
+      {deck.loading && <ListSkeleton threads />}
       {list && (
         <div
           className="scroll-fade min-h-0 flex-1 overflow-y-auto px-2 pb-2"

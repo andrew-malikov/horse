@@ -85,7 +85,11 @@ export function postReader(
     });
     if (typeof quoted === "string") return { id, origin: url, unavailable: quoted };
     if (quoted.delete_at) return { id, origin: url, unavailable: "not-found" };
-    const author = await userById(quoted.user_id);
+    const [author, icons, source] = await Promise.all([
+      userById(quoted.user_id),
+      emojis(quoted),
+      channelOf(quoted.channel_id),
+    ]);
     return {
       id,
       origin: url,
@@ -94,8 +98,8 @@ export function postReader(
       username: author.username,
       avatar: avatar(quoted.user_id),
       text: postText(quoted),
-      emojis: await emojis(quoted),
-      channel: (await channelOf(quoted.channel_id)).channel,
+      emojis: icons,
+      channel: source.channel,
     };
   };
   const quotes = async (text: string, post?: Post) => {

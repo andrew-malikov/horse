@@ -48,6 +48,7 @@ const start = (
     messages = async () => ({ messages: [] }),
     posts = async () => ({ messages: [] }),
     channels = async () => [],
+    canSchedule = async () => false,
     read = async ({ threadId }) => thread(threadId),
     viewChannel = async () => {},
     counts = async () => ({}),
@@ -71,6 +72,7 @@ const start = (
     messages?: (input: { threadId: string; cursor?: string }) => Promise<MessagePage>;
     posts?: (input: { channelId: string; cursor?: string }) => Promise<MessagePage>;
     channels?: () => Promise<Category[]>;
+    canSchedule?: () => Promise<boolean>;
   } = {},
 ) =>
   createActor(
@@ -107,7 +109,6 @@ const start = (
             routing,
             asks: {},
             counts: {},
-            canSchedule: false as boolean,
             spaces: [...defaultSpaces],
             me: {
               name: "Me",
@@ -123,6 +124,7 @@ const start = (
           fetchConversation({ posts, messages }, input, signal),
         ),
         channels: fromPromise(() => channels()),
+        canSchedule: fromPromise(() => canSchedule()),
         place: fromPromise(async ({ input: { threadId, ...place } }) => thread(threadId, place)),
         read: fromPromise(({ input }) => read(input)),
         viewChannel: fromPromise(({ input }) => viewChannel(input)),
@@ -529,6 +531,16 @@ describe("appMachine reconnecting", () => {
     expect(loggedOut.context.asks).toEqual({});
   });
 
+  it("opens conversations while scheduling availability is still unknown", async () => {
+    const availability = Promise.withResolvers<boolean>();
+    const actor = start(noReply, undefined, { canSchedule: () => availability.promise });
+    await waitFor(actor, (s) => !!s.context.messages.a);
+    expect(actor.getSnapshot().context.canSchedule).toBe(false);
+    availability.resolve(true);
+    await waitFor(actor, (s) => s.context.canSchedule);
+    actor.stop();
+  });
+
   it("shows the first channel list during a burst of changes, then refreshes it once", async () => {
     const initial = Promise.withResolvers<Category[]>();
     const updated = Promise.withResolvers<Category[]>();
@@ -538,7 +550,6 @@ describe("appMachine reconnecting", () => {
       .mockReturnValue(updated.promise);
     const actor = start(noReply, undefined, { channels });
     await waitFor(actor, (s) => s.matches("ready"));
-    actor.send({ type: "channels" });
     actor.send({ type: "channelsChanged" });
     actor.send({ type: "channelsChanged" });
     expect(channels).toHaveBeenCalledTimes(1);
@@ -560,7 +571,6 @@ describe("appMachine reconnecting", () => {
       channels: async () => servers.shift()!,
     });
     await waitFor(actor, (s) => s.matches("ready"));
-    actor.send({ type: "channels" });
     await waitFor(actor, (s) => s.context.channels !== undefined);
 
     // Act
@@ -574,10 +584,7 @@ describe("appMachine reconnecting", () => {
         userAgent: "",
       },
     });
-    // The channel list asks again once a reconnect drops them.
-    await waitFor(actor, (s) => s.matches("ready") && s.context.channels === undefined);
-    actor.send({ type: "channels" });
-    await waitFor(actor, (s) => s.context.channels !== undefined);
+    await waitFor(actor, (s) => s.context.channels?.[0]?.name === "new");
 
     // Assert
     expect(actor.getSnapshot().context.channels?.map((c) => c.name)).toEqual(["new"]);

@@ -63,12 +63,11 @@ export function App({ backend }: { backend: Backend }) {
             return input;
           }),
           load: fromPromise(async ({ input: server }) => {
-            const [asks, counts, me, spaces, canSchedule, routing] = await Promise.all([
+            const [asks, counts, me, spaces, routing] = await Promise.all([
               backend.asks(),
               backend.counts(),
               backend.me(),
               backend.spaces(),
-              backend.canSchedule().catch(() => false),
               backend.routingHistory(),
             ]);
             const owner = accountKey(server, me);
@@ -79,10 +78,12 @@ export function App({ backend }: { backend: Backend }) {
               counts,
               me,
               spaces,
-              canSchedule,
               page: lastPage(owner),
             };
           }),
+          canSchedule: fromPromise(
+            async ({ input: connected }) => connected && backend.canSchedule().catch(() => false),
+          ),
           threads: fromPromise(({ input }) => backend.threads(input)),
           place: fromPromise(({ input }) => backend.place(input)),
           read: fromPromise(({ input }) => backend.read(input)),

@@ -12,7 +12,6 @@ export type Loaded = NotificationHistory & {
   counts: SpaceCounts;
   me: Profile;
   spaces: Space[];
-  canSchedule: boolean;
 };
 
 export type Account = MessageState &
@@ -107,7 +106,7 @@ export function loadedAccount(loaded: Loaded, liveRoutes: RoutingEvent[]) {
     counts: loaded.counts,
     spaces: loaded.spaces,
     me: loaded.me,
-    canSchedule: loaded.canSchedule,
+    canSchedule: false,
     page: loaded.page ?? null,
     asks: loaded.asks,
     error: null,

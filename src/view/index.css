@@ -213,6 +213,51 @@
   @apply mx-5 mb-4 rounded-xl transition-shadow focus-within:ring-2 focus-within:ring-workspace-focus;
 }
 
+/* Fast requests finish before the placeholders become visible. */
+@keyframes loading-placeholder {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Sweep once across the whole group so avatars and text catch the same light. */
+@keyframes skeleton-shine {
+  from {
+    mask-position: 100% 0;
+  }
+  to {
+    mask-position: 0 0;
+  }
+}
+
+.loading-placeholder {
+  --shade: #000;
+  --shine: #0003;
+  mask-image: linear-gradient(98deg, var(--shade) 40%, var(--shine) 50%, var(--shade) 60%);
+  mask-size: 300% 100%;
+  animation:
+    loading-placeholder 160ms ease-out 120ms backwards,
+    skeleton-shine 1.8s linear infinite;
+
+  .dark & {
+    --shade: #0008;
+    --shine: #000;
+  }
+
+  [data-slot="skeleton"] {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-placeholder {
+    animation: loading-placeholder 0s 120ms backwards;
+  }
+}
+
 /* Radix waits for a distinct exit animation before unmounting. */
 @keyframes surface-in {
   from {

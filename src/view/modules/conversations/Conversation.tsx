@@ -1,3 +1,4 @@
+import { MessageSkeleton } from "./Loading";
 import { PreviewStrip } from "../attachments/PreviewStrip";
 import { ThreadAgentButton } from "../agent/ThreadAgent";
 import { ThreadEditor } from "../composer/PreparedDraft";
@@ -68,6 +69,7 @@ export function Conversation({
   const { send } = AppActor.useActorRef();
   // Undefined while they load.
   const messages = AppActor.useSelector((s) => s.context.messages[id]);
+  const loading = AppActor.useSelector((s) => !s.context.messages[id] && !!s.context.fetching[id]);
   const original =
     rootText === undefined ? undefined : messages?.find((message) => message.id === id);
   const root = useMemo(
@@ -149,6 +151,7 @@ export function Conversation({
           className="flex min-h-0 flex-auto flex-col-reverse scroll-fade scroll-fade-reverse overflow-x-hidden overflow-y-auto pb-(--composer) scroll-pb-(--composer)"
           inert={!!openRoot}
         >
+          {loading && <MessageSkeleton thread={!!root} />}
           <MessageList
             active={active}
             id={id}
@@ -608,9 +611,7 @@ function Replies({
                 )}
                 {!thread &&
                   (fetching ? (
-                    <p role="status" className="text-muted-foreground mt-4 text-sm">
-                      Loading replies…
-                    </p>
+                    <MessageSkeleton thread className="px-0" />
                   ) : (
                     <Button
                       variant="secondary"

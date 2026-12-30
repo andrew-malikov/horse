@@ -88,3 +88,41 @@ it("loads only issued raster images, and rejects a login page returned instead",
   }
   expect(previews.image("avatar", async () => new Response())).toBeUndefined();
 });
+
+it("reuses a small preview when returning to a conversation, but retries failures", async () => {
+  const previews = filePreviews(async () => new Response(null, { status: 404 }));
+  let requests = 0;
+  try {
+    const src = previews.image("thumbnail", async () => {
+      if (!requests++) return new Response(null, { status: 503 });
+      return new Response("photo", {
+        headers: { "Content-Type": "image/jpeg", "Content-Length": "5" },
+      });
+    })!;
+    expect((await fetch(src)).status).toBe(503);
+    expect(await (await fetch(src)).text()).toBe("photo");
+    const cached = await fetch(src);
+    expect(cached.headers.get("content-type")).toBe("image/jpeg");
+    expect(await cached.text()).toBe("photo");
+    expect(requests).toBe(2);
+  } finally {
+    previews.close();
+  }
+});
+
+it("shares a pending video poster and retries when generation failed", async () => {
+  const previews = filePreviews(async () => new Response());
+  try {
+    previews.preview({ id: "clip", name: "clip.mov" });
+    expect(await previews.videoPoster("clip", () => null)).toBeNull();
+    const pending = Promise.withResolvers<string>();
+    const first = previews.videoPoster("clip", () => pending.promise);
+    const second = previews.videoPoster("clip", () => null);
+    pending.resolve("poster");
+    expect(await first).toBe("poster");
+    expect(await second).toBe("poster");
+    expect(await previews.videoPoster("clip", () => null)).toBe("poster");
+  } finally {
+    previews.close();
+  }
+});

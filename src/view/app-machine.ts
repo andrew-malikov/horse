@@ -315,6 +315,7 @@ const appSetup = setup({
     load: fromPromise<Loaded, string>(async () => {
       throw new Error("No backend");
     }),
+    canSchedule: fromPromise<boolean, boolean>(async () => false),
     threads: fromPromise<ThreadPage, Place & { cursor?: string }>(async () => ({
       threads: [],
     })),
@@ -413,6 +414,7 @@ const loadAccount = (failure: "offline" | "offline.paused") =>
         actions: [
           assign(({ context, event }) => loadedAccount(event.output, context.routing)),
           "list",
+          raise({ type: "channels" }),
           raise({ type: "resumePage" }),
         ],
       },
@@ -1178,7 +1180,14 @@ export const appMachine = appSetup.createMachine({
       },
     },
     ready: {
-      invoke: { src: "profileTimer" },
+      invoke: [
+        { src: "profileTimer" },
+        {
+          src: "canSchedule",
+          input: ({ context }) => !!context.me,
+          onDone: { actions: assign({ canSchedule: ({ event }) => event.output }) },
+        },
+      ],
       on: {
         pollProfile: {
           actions: enqueueActions(({ context, self, enqueue }) => {

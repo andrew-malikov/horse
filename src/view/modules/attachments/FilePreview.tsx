@@ -2,6 +2,7 @@ import { showContextMenu, copyItem } from "@view/components/ui/context-menu";
 import type { MessageFile } from "@domain/file";
 import { ChevronDown, ChevronRight, Play, X } from "lucide-react";
 import { useEffect, useState, type Ref } from "react";
+import { Skeleton } from "@view/components/ui/skeleton";
 import { Button } from "@view/components/ui/button";
 import {
   Dialog,
@@ -138,7 +139,13 @@ function VideoPreview({
   }, [id, native, videoPoster]);
   if (!native || poster === null)
     return <Preview trigger={trigger} src={src} name={name} kind="video" />;
-  if (!poster) return <p className="text-muted-foreground text-xs">Loading…</p>;
+  if (!poster)
+    return (
+      <div className="loading-placeholder w-80 max-w-full" role="status">
+        <span className="sr-only">Loading video preview</span>
+        <Skeleton style={{ height: mediaPreviewLimit }} />
+      </div>
+    );
   return (
     <button
       ref={trigger}
@@ -214,6 +221,7 @@ function Preview({
 }) {
   const { text, notice } = useTextPreview(kind === "text" ? src : undefined);
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   if (failed || (kind === "text" && !text))
     return (
       <p
@@ -248,19 +256,27 @@ function Preview({
             <PlayIcon />
           </>
         ) : (
-          <img
-            src={src}
-            alt={name}
-            loading="lazy"
-            width={
-              dimensions &&
-              Math.round(dimensions.width * Math.min(1, mediaPreviewLimit / dimensions.height))
-            }
-            height={dimensions && Math.min(dimensions.height, mediaPreviewLimit)}
-            onError={() => setFailed(true)}
-            style={{ maxHeight: mediaPreviewLimit }}
-            className="max-w-full object-contain"
-          />
+          <>
+            {!loaded && (
+              <div aria-hidden className="loading-placeholder absolute inset-0">
+                <Skeleton className="size-full" />
+              </div>
+            )}
+            <img
+              src={src}
+              alt={name}
+              loading="lazy"
+              onLoad={() => setLoaded(true)}
+              width={
+                dimensions &&
+                Math.round(dimensions.width * Math.min(1, mediaPreviewLimit / dimensions.height))
+              }
+              height={dimensions && Math.min(dimensions.height, mediaPreviewLimit)}
+              onError={() => setFailed(true)}
+              style={{ maxHeight: mediaPreviewLimit }}
+              className="max-w-full object-contain"
+            />
+          </>
         )}
       </DialogTrigger>
       <DialogContent
