@@ -11,8 +11,8 @@ async function launch(signal: AbortSignal) {
       "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     ],
   };
-  // Prefer a cached shell or a system browser. Packaged Horse ships Playwright and
-  // its CLI, so a machine without either can fetch the pinned shell once.
+  // Ubuntu can allow system Chrome to sandbox even when the cached shell cannot.
+  let launchError: Error | undefined;
   for (const channel of [undefined, "chrome", "msedge"]) {
     signal.throwIfAborted();
     try {
@@ -20,10 +20,15 @@ async function launch(signal: AbortSignal) {
       return await chromium.launch({ ...options, channel });
     } catch (error) {
       if (!/doesn't exist|is not found/.test(String(error)))
-        throw new Error("Cannot launch a sandboxed browser for HTML preview.", { cause: error });
+        launchError ??= new Error("Cannot launch a sandboxed browser for HTML preview.", {
+          cause: error,
+        });
     }
   }
   signal.throwIfAborted();
+  if (launchError) throw launchError;
+
+  // Only download the pinned shell if no browser was installed.
   const root = dirname(Bun.resolveSync("playwright-core/package.json", import.meta.dir));
   const installer = Bun.spawn(
     [process.execPath, join(root, "cli.js"), "install", "--only-shell", "chromium"],
@@ -68,6 +73,8 @@ export async function previewHtml({ html, width, theme }: Preview, turn: AbortSi
     page.on("console", (message) => {
       if (message.type() === "error" || message.type() === "warning") report(message.text());
     });
+    // Full Chrome can crash creating a sandboxed srcdoc iframe on the initial about:blank.
+    await page.goto("data:text/html,");
     await page.setContent(visualDocument(html));
     const { contentHeight, contentWidth } = await page
       .frameLocator("iframe")
