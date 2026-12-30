@@ -101,6 +101,19 @@ Feature: Calendar
     Then "Release planning" appears in the week and daily timeline
     And I can expand and collapse the invitation for "Release planning"
 
+  Scenario: Keep the selected meeting in view when two weeks become one
+    Given today is Monday, May 31
+    And the app is open
+    And "Release review" is scheduled for Monday, June 7
+    When I set the window width to 2000
+    And I show the "Calendar" list
+    And I choose "Work week"
+    And I open "Release review" on the weekly grid
+    And I press Escape
+    Then the weekly grid includes "Monday, May 31"
+    When I set the window width to 1200
+    Then "Release review" appears in the week and daily timeline
+
   Scenario: A pending meeting sits below the timeline
     Given the app is open
     And "Release planning" is on today's calendar

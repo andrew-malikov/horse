@@ -13,6 +13,29 @@ Given("today is Friday, January 1", async ({ page }) => {
   await page.clock.setFixedTime(new Date(2027, 0, 1, 10, 15));
 });
 
+Given("today is Monday, May 31", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2027, 4, 31, 10, 15));
+});
+
+Given("{string} is scheduled for Monday, June 7", async ({ page }, meetingTitle: string) => {
+  await page.evaluate(async (title) => {
+    const start = +new Date(2027, 5, 7, 11);
+    await window.horseScheduleMeeting({
+      title,
+      start,
+      end: start + 3_600_000,
+      guests: [],
+      notes: "",
+    });
+  }, meetingTitle);
+});
+
+Then("the weekly grid includes {string}", async ({ page }, day: string) => {
+  await expect(
+    page.getByLabel("Weekly calendar").getByRole("button", { name: day, exact: true }),
+  ).toBeVisible();
+});
+
 When("I select {string} in the monthly calendar", async ({ page }, day: string) => {
   await page
     .getByRole("navigation", { name: "Monthly calendar" })

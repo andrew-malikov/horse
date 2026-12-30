@@ -179,6 +179,27 @@
   @apply bg-card overflow-clip rounded-xl;
 }
 
+/* Keep the inner corners at the viewport edges while both weeks scroll together. */
+.calendar-week-gap {
+  @apply bg-sidebar absolute inset-y-0 left-1/2 z-10 ml-6 w-2;
+
+  &::before,
+  &::after {
+    @apply pointer-events-none absolute inset-y-0 w-3;
+    content: "";
+    box-shadow: 0 0 0 1rem var(--sidebar);
+    clip-path: inset(0);
+  }
+
+  &::before {
+    @apply right-full rounded-r-xl;
+  }
+
+  &::after {
+    @apply left-full rounded-l-xl;
+  }
+}
+
 @utility selected-conversation {
   --card: var(--selected-conversation);
   --muted: color-mix(in srgb, var(--foreground) 6%, var(--card));

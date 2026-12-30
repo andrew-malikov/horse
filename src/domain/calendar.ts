@@ -44,6 +44,12 @@ export function dayOf(date: Date, offset = 0) {
 
 export const monday = (date: Date) => dayOf(date, -((date.getDay() + 6) % 7));
 
+export function calendarDays(start: Date, workWeek: boolean, twoWeeks: boolean) {
+  const count = workWeek ? 5 : 7;
+  const days = Array.from({ length: count }, (_, i) => dayOf(start, i));
+  return twoWeeks ? [...days, ...days.map((day) => dayOf(day, 7))] : days;
+}
+
 export function eventsOn(events: CalendarEvent[], date: Date) {
   const start = dayOf(date).getTime();
   const end = dayOf(date, 1).getTime();

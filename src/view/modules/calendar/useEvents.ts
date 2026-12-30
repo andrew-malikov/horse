@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { dayOf, type CalendarEvent } from "@domain/calendar";
+import { dayOf, type CalendarEvent, type CalendarRange } from "@domain/calendar";
 import type { Backend } from "@view/backend";
 
-export function useEvents(calendarEvents: Backend["calendarEvents"], monthStart?: number) {
+export function useEvents(calendarEvents: Backend["calendarEvents"], range?: CalendarRange) {
   const [result, setResult] = useState<{
     start: number;
     end: number;
@@ -12,12 +12,11 @@ export function useEvents(calendarEvents: Backend["calendarEvents"], monthStart?
   const [now, setNow] = useState(() => new Date());
   const refresh = useCallback(() => setNow(new Date()), []);
 
-  const start = monthStart ?? dayOf(now).getTime();
-  const days = monthStart === undefined ? 7 : 42;
+  const start = range?.start ?? +dayOf(now);
+  const end = range?.end ?? +dayOf(now, 7);
 
   useEffect(() => {
     let current = true;
-    const end = dayOf(new Date(start), days).getTime();
     void calendarEvents({ start, end }).then(
       (events) => {
         if (current)
@@ -40,11 +39,11 @@ export function useEvents(calendarEvents: Backend["calendarEvents"], monthStart?
       window.removeEventListener("focus", refresh);
       window.clearTimeout(timer);
     };
-  }, [calendarEvents, start, days, now, refresh]);
+  }, [calendarEvents, start, end, now, refresh]);
 
   // Keep overlapping days mounted while a week straddling two months reloads.
   return {
-    result: result?.start === start ? result : undefined,
+    result: result?.start === start && result.end === end ? result : undefined,
     events: result?.events ?? [],
     refresh,
     now,
