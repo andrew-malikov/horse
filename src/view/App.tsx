@@ -236,7 +236,7 @@ function Layout({ backend }: { backend: Backend }) {
       !s.context.me &&
       (s.matches("ready") || s.matches({ opening: "offline" }) || !!s.context.error),
   );
-  const [spaceBar, setSpaceBar] = useState<HTMLDivElement | null>(null);
+  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   const showMeetingSidebar = meetingPage && !showConnectPrompt;
   const appError = AppActor.useSelector((s) => s.context.error);
   const error = signIn.error || (connectionError(appError) ? null : appError);
@@ -314,9 +314,9 @@ function Layout({ backend }: { backend: Backend }) {
                   <MeetingHeaderStatus id={page.id} />
                 </div>
               )}
-              {showConversation && !showConnectPrompt ? (
+              {(showConversation || calendarPage) && !showConnectPrompt ? (
                 <div
-                  ref={setSpaceBar}
+                  ref={setHeaderSlot}
                   className="@container/spaces flex min-w-0 flex-1 items-center self-stretch"
                 />
               ) : (
@@ -355,6 +355,7 @@ function Layout({ backend }: { backend: Backend }) {
                   <>
                     {calendarPage && account && (
                       <Calendar
+                        header={headerSlot}
                         appointment={page.appointment}
                         account={account}
                         backend={backend}
@@ -368,7 +369,7 @@ function Layout({ backend }: { backend: Backend }) {
                         <ProviderSettings value={() => setSettingsSection("providers")}>
                           <ChatWorkspace
                             key={account}
-                            header={spaceBar}
+                            header={headerSlot}
                             current={conversation}
                             visible={showConversation}
                             backend={backend}

@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, CalendarPlus } from "lucide-react";
+import { createPortal } from "react-dom";
 import { ToggleGroup } from "radix-ui";
 import { type RefObject, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 
@@ -25,6 +26,7 @@ const shortDay = new Intl.DateTimeFormat("en", { weekday: "short" });
 const fullDay = new Intl.DateTimeFormat("en", { weekday: "long", month: "long", day: "numeric" });
 const shortMonth = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
 const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
+const shortWeek = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 const week = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const weekend = (date: Date) => date.getDay() === 0 || date.getDay() === 6;
 const dayPercent = (minutes: number) => (100 * minutes) / (24 * 60) + "%";
@@ -176,10 +178,12 @@ function revealDay(node: HTMLButtonElement | null) {
 }
 
 export function Calendar({
+  header,
   appointment,
   account,
   backend,
 }: {
+  header: HTMLDivElement | null;
   appointment?: { id: string; start: number };
   account: string;
   backend: Backend;
@@ -231,55 +235,69 @@ export function Calendar({
 
   return (
     <section aria-label="Calendar" className="@container flex min-h-0 flex-1 flex-col">
-      <div
-        aria-label="Calendar controls"
-        role="group"
-        className="mx-2 flex h-11 shrink-0 items-center gap-1.5 @min-[45rem]:gap-2"
-      >
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Schedule a meeting"
-          title="Schedule a meeting"
-          className="electrobun-webkit-app-region-no-drag"
-          onClick={({ currentTarget }) => {
-            const initial = dayOf(date);
-            initial.setHours(+date === +today ? now.getHours() + 1 : 9);
-            gridProps.setSchedule({
-              start: +initial,
-              end: +initial + 30 * 60_000,
-              trigger: currentTarget,
-            });
-          }}
-        >
-          <CalendarPlus />
-        </Button>
-        <h2 title={weekRange} className="min-w-0 truncate text-xs @min-[45rem]:text-sm">
-          {weekRange}
-        </h2>
-        <WindowDragSpace start={backend.startWindowDrag} />
-        <div className="electrobun-webkit-app-region-no-drag ml-auto shrink-0">
-          <ToggleGroup.Root
-            type="single"
-            aria-label="Week view"
-            value={workWeek ? "work" : "whole"}
-            onValueChange={(value) => {
-              if (!value) return;
-              if (value === "work" && weekend(date)) select(start);
-              setWorkWeek(value === "work");
-              remember(weekKey, value);
-            }}
-            className="flex gap-1"
+      {header &&
+        createPortal(
+          <div
+            aria-label="Calendar controls"
+            role="group"
+            className="flex min-w-0 flex-1 items-center self-stretch @min-[19rem]:gap-1"
           >
-            <ToggleGroup.Item value="work" aria-label="Work week" className="workspace-tab">
-              Work<span className="hidden @min-[38rem]:inline"> week</span>
-            </ToggleGroup.Item>
-            <ToggleGroup.Item value="whole" aria-label="Whole week" className="workspace-tab">
-              Whole<span className="hidden @min-[38rem]:inline"> week</span>
-            </ToggleGroup.Item>
-          </ToggleGroup.Root>
-        </div>
-      </div>
+            <div className="electrobun-webkit-app-region-no-drag flex h-5 items-center @min-[12rem]:ml-3 @min-[12rem]:border-l @min-[12rem]:pl-2">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Schedule a meeting"
+                title="Schedule a meeting"
+                onClick={({ currentTarget }) => {
+                  const initial = dayOf(date);
+                  initial.setHours(+date === +today ? now.getHours() + 1 : 9);
+                  gridProps.setSchedule({
+                    start: +initial,
+                    end: +initial + 30 * 60_000,
+                    trigger: currentTarget,
+                  });
+                }}
+              >
+                <CalendarPlus />
+              </Button>
+            </div>
+            <h2 title={weekRange} className="truncate text-[13px] font-medium @max-[19rem]:sr-only">
+              <span className="@max-[24rem]:sr-only">{weekRange}</span>
+              <span aria-hidden className="@min-[24rem]:hidden">
+                {shortWeek.format(start)} – {shortWeek.format(days.at(-1)!)}
+              </span>
+            </h2>
+            <WindowDragSpace start={backend.startWindowDrag} />
+            <div className="electrobun-webkit-app-region-no-drag flex h-5 shrink-0 items-center @min-[12rem]:mr-1.5 @min-[12rem]:border-r @min-[12rem]:pr-2.5">
+              <ToggleGroup.Root
+                type="single"
+                aria-label="Week view"
+                value={workWeek ? "work" : "whole"}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  if (value === "work" && weekend(date)) select(start);
+                  setWorkWeek(value === "work");
+                  remember(weekKey, value);
+                }}
+                className="flex gap-px"
+              >
+                <ToggleGroup.Item value="work" aria-label="Work week" className="workspace-tab">
+                  <span className="@max-[11rem]:hidden">
+                    Work<span className="hidden @min-[30rem]:inline"> week</span>
+                  </span>
+                  <span className="@min-[11rem]:hidden">5d</span>
+                </ToggleGroup.Item>
+                <ToggleGroup.Item value="whole" aria-label="Whole week" className="workspace-tab">
+                  <span className="@max-[11rem]:hidden">
+                    Whole<span className="hidden @min-[30rem]:inline"> week</span>
+                  </span>
+                  <span className="@min-[11rem]:hidden">7d</span>
+                </ToggleGroup.Item>
+              </ToggleGroup.Root>
+            </div>
+          </div>,
+          header,
+        )}
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-[clamp(14rem,32vw,20rem)] shrink-0 flex-col overflow-hidden">
           <div className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto">
