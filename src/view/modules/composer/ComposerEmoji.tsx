@@ -1,12 +1,6 @@
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import {
-  LexicalTypeaheadMenuPlugin,
-  MenuOption,
-  PUNCTUATION,
-  type MenuRenderFn,
-  useBasicTypeaheadTriggerMatch,
-} from "@lexical/react/LexicalTypeaheadMenuPlugin";
-import { $createTextNode, COMMAND_PRIORITY_NORMAL, KEY_ESCAPE_COMMAND } from "lexical";
+import { MenuOption, type MenuRenderFn } from "@lexical/react/LexicalTypeaheadMenuPlugin";
+import { $createTextNode, KEY_ESCAPE_COMMAND } from "lexical";
 import { Smile } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
@@ -15,10 +9,8 @@ import { Input } from "@view/components/ui/input";
 import { cn } from "@view/lib/tw";
 
 import { PickerImage } from "../messages/PickerImage";
-import { ComposerSuggestions, suggestionAnchorClass } from "./ComposerSuggestions";
+import { ComposerSuggestions, ComposerTypeahead } from "./ComposerSuggestions";
 import { useEmojiSearch, type PickerEmoji } from "../messages/useEmojiSearch";
-
-const punctuation = PUNCTUATION.replace("\\-", "").replace("_", "");
 
 class EmojiOption extends MenuOption {
   get text() {
@@ -63,7 +55,6 @@ export function ComposerEmoji({ box, disabled, onPick }: PickerProps) {
   const [editor] = useLexicalComposerContext();
   const [mode, setMode] = useState<"browse" | "type" | null>(null);
   const [query, setQuery] = useState<string | null>(null);
-  const trigger = useBasicTypeaheadTriggerMatch(":", { minLength: 2, punctuation });
   const startTyping = useCallback(() => setMode("type"), []);
   const stopTyping = useCallback(
     () => setMode((current) => (current === "type" ? null : current)),
@@ -140,12 +131,10 @@ export function ComposerEmoji({ box, disabled, onPick }: PickerProps) {
           }}
         />
       )}
-      <LexicalTypeaheadMenuPlugin
-        anchorClassName={suggestionAnchorClass}
+      <ComposerTypeahead
+        trigger=":"
         options={options}
-        triggerFn={trigger}
         onQueryChange={setQuery}
-        commandPriority={COMMAND_PRIORITY_NORMAL}
         onOpen={startTyping}
         onClose={stopTyping}
         onSelectOption={(option, typed, close) => {

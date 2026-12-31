@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { exchange, mailbox } from "./mail";
+import { exchange, mailbox } from "./exchange";
 
 test("only a successful inbox read replaces saved credentials, and disconnect clears them", async () => {
   let value: string | null = null;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { createServer, type Socket } from "node:net";
 import { createInterface } from "node:readline";
-import relay from "./agent-app-relay.mjs" with { type: "text" };
+import relay from "./app-relay.mjs" with { type: "text" };
 
 export type NativeCall = { call: string } & (
   | {

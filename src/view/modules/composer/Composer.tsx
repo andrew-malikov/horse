@@ -7,12 +7,7 @@ import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
-import {
-  LexicalTypeaheadMenuPlugin,
-  MenuOption,
-  PUNCTUATION,
-  useBasicTypeaheadTriggerMatch,
-} from "@lexical/react/LexicalTypeaheadMenuPlugin";
+import { MenuOption } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import {
   $createParagraphNode,
   $createTextNode,
@@ -20,7 +15,6 @@ import {
   $getRoot,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_LOW,
-  COMMAND_PRIORITY_NORMAL,
   type EditorConfig,
   type EditorState,
   KEY_ENTER_COMMAND,
@@ -44,7 +38,7 @@ import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 
 import { Avatar } from "../messages/Avatar";
-import { ComposerSuggestions, suggestionAnchorClass } from "./ComposerSuggestions";
+import { ComposerSuggestions, ComposerTypeahead } from "./ComposerSuggestions";
 import { UploadAction, UploadStatus } from "./UploadStatus";
 import { ComposerTools, DeliveryOptions } from "./ComposerTools";
 import { usePostAction } from "../messages/MessageActions";
@@ -743,19 +737,13 @@ function ChannelMentions({ box }: { box: HTMLElement | null }) {
   useEffect(() => {
     if (query !== null && !categories) dispatch({ type: "channels" });
   }, [query, categories, dispatch]);
-  const trigger = useBasicTypeaheadTriggerMatch("~", {
-    minLength: 0,
-    punctuation: PUNCTUATION.replace("_", "").replace("\\-", ""),
-  });
   const options = useMemo(() => channelOptions(categories, query), [categories, query]);
 
   return (
-    <LexicalTypeaheadMenuPlugin
-      anchorClassName={suggestionAnchorClass}
+    <ComposerTypeahead
+      trigger="~"
       options={options}
-      triggerFn={trigger}
       onQueryChange={setQuery}
-      commandPriority={COMMAND_PRIORITY_NORMAL}
       onSelectOption={$insertMention}
       menuRenderFn={(_, menu) =>
         suggestions("Channel", box, options, menu, ({ name, key }) => (
@@ -778,10 +766,6 @@ class UserOption extends MenuOption {
 function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null }) {
   const [query, setQuery] = useState<string | null>(null);
   const [found, setFound] = useState<MentionUser[]>([]);
-  const trigger = useBasicTypeaheadTriggerMatch("@", {
-    minLength: 0,
-    punctuation: PUNCTUATION.replace("_", "").replace("\\-", "").replace("\\.", ""),
-  });
   const options = useMemo(() => found.map((user) => new UserOption(user)), [found]);
 
   useEffect(() => {
@@ -803,12 +787,10 @@ function Mentions({ users, box }: { users: FindUsers; box: HTMLElement | null })
   }, [users, query]);
 
   return (
-    <LexicalTypeaheadMenuPlugin
-      anchorClassName={suggestionAnchorClass}
+    <ComposerTypeahead
+      trigger="@"
       options={options}
-      triggerFn={trigger}
       onQueryChange={setQuery}
-      commandPriority={COMMAND_PRIORITY_NORMAL}
       onSelectOption={$insertMention}
       menuRenderFn={(_, menu) =>
         suggestions("Mention", box, options, menu, ({ user }) => (

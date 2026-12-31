@@ -8,8 +8,8 @@ import {
 } from "@agentclientprotocol/sdk";
 import { expect, it } from "bun:test";
 import { homedir } from "node:os";
-import { registerHtmlTools } from "./agent-html";
-import { agentPrompt } from "./thread-agent";
+import { registerHtmlTools } from "./html";
+import { agentPrompt } from "./thread";
 import { adapterEnvironment, createChatSessions, routeSession } from "./acp";
 
 const option = (id: string, value: string) => ({

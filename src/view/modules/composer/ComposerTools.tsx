@@ -30,8 +30,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "@view/components/ui/button";
 import { format as formatTime } from "date-fns";
-import { ScheduleForm, ScheduleInput, scheduleCard } from "../Scheduling";
-import { Popover, PopoverContent, PopoverTrigger } from "@view/components/ui/popover";
+import { ScheduleForm, ScheduleInput, SchedulePopoverContent } from "../Scheduling";
+import { Popover, PopoverTrigger } from "@view/components/ui/popover";
 import { cn } from "@view/lib/tw";
 
 import { $prefixLines } from "./ComposerTools.lines";
@@ -246,13 +246,12 @@ export function DeliveryOptions({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent
+      <SchedulePopoverContent
         aria-label="Delivery options"
         side="top"
         align="end"
-        sideOffset={8}
         collisionPadding={8}
-        className={cn(scheduleCard, "w-[min(23.375rem,calc(100vw-1rem))]")}
+        className="w-[min(23.375rem,calc(100vw-1rem))]"
       >
         {canSchedule ? (
           <SendLater
@@ -267,8 +266,32 @@ export function DeliveryOptions({
         ) : (
           importance
         )}
-      </PopoverContent>
+      </SchedulePopoverContent>
     </Popover>
+  );
+}
+
+function SendLaterOption({
+  selected,
+  expanded,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  expanded?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      aria-expanded={expanded}
+      className="hover:bg-foreground/5 flex h-8.5 w-full items-center gap-2.5 rounded-md px-2.5 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workspace-focus aria-pressed:bg-foreground/6 dark:aria-pressed:workspace-active [&_svg]:size-4 [&_svg]:text-muted-foreground"
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -301,8 +324,6 @@ function SendLater({
     setTime(at);
     setError(false);
   }
-  const row =
-    "hover:bg-foreground/5 flex h-8.5 w-full items-center gap-2.5 rounded-md px-2.5 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workspace-focus aria-pressed:bg-foreground/6 dark:aria-pressed:workspace-active [&_svg]:size-4 [&_svg]:text-muted-foreground";
   return (
     <ScheduleForm
       header={
@@ -325,11 +346,9 @@ function SendLater({
           {picks.map(({ at, label, Icon }) => {
             const selected = !custom && time === at;
             return (
-              <button
-                type="button"
+              <SendLaterOption
                 key={label}
-                aria-pressed={selected}
-                className={row}
+                selected={selected}
                 onClick={() => {
                   choose(at);
                   setCustom(false);
@@ -346,20 +365,18 @@ function SendLater({
                   {formatTime(at, "HH:mm")}
                 </span>
                 {selected && <Check />}
-              </button>
+              </SendLaterOption>
             );
           })}
-          <button
-            type="button"
-            aria-expanded={custom}
-            aria-pressed={custom || customTime}
-            className={row}
+          <SendLaterOption
+            expanded={custom}
+            selected={custom || customTime}
             onClick={() => setCustom(!custom)}
           >
             <CalendarClock />
             {!custom && customTime ? formatTime(time, "MMM d · HH:mm") : "Pick date and time"}
             <ChevronDown className={cn("ml-auto", custom && "rotate-180")} />
-          </button>
+          </SendLaterOption>
           {custom && (
             <div className="mt-1 flex flex-wrap gap-1">
               <ScheduleInput type="date" label="Send date" value={time} onChange={choose} />

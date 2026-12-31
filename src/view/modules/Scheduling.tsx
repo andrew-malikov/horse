@@ -1,13 +1,28 @@
 import { format } from "date-fns";
 import { Globe, X } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@view/components/ui/button";
+import { PopoverContent } from "@view/components/ui/popover";
 import { cn } from "@view/lib/tw";
 
-export const scheduleCard =
-  "max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain rounded-2xl border-0 p-2 text-[13px] shadow-2xl dark:ring-1 dark:ring-white/10";
 export const scheduleField =
   "min-w-0 rounded-lg bg-foreground/6 px-2.5 py-2 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-workspace-focus focus-visible:ring-inset";
+
+export function SchedulePopoverContent({
+  className,
+  ...props
+}: ComponentProps<typeof PopoverContent>) {
+  return (
+    <PopoverContent
+      sideOffset={8}
+      className={cn(
+        "max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain rounded-2xl border-0 p-2 text-[13px] shadow-2xl dark:ring-1 dark:ring-white/10",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 
 export function ScheduleForm({
   header,

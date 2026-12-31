@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { join } from "node:path";
-import { createAgentApps, callAgentApp, openAgentApp } from "./agent-apps";
+import { createAgentApps, callAgentApp, openAgentApp } from "./apps";
 
 const fixture = join(import.meta.dir, "../../tests/fixtures/agent-app-cli.ts");
 async function start(provider: "codex" | "claude", variant = "normal") {

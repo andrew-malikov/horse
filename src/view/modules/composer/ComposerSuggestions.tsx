@@ -1,9 +1,37 @@
+import {
+  LexicalTypeaheadMenuPlugin,
+  type MenuOption,
+  PUNCTUATION,
+  type TypeaheadMenuPluginProps,
+  useBasicTypeaheadTriggerMatch,
+} from "@lexical/react/LexicalTypeaheadMenuPlugin";
+import { COMMAND_PRIORITY_NORMAL } from "lexical";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-// We render into the composer slot. Keep Lexical's empty caret anchor from
-// resizing inside its own ResizeObserver as the query grows.
-export const suggestionAnchorClass = "pointer-events-none max-w-0";
+const punctuation = PUNCTUATION.replace("_", "").replace("\\-", "");
+
+export function ComposerTypeahead<T extends MenuOption>({
+  trigger,
+  ...props
+}: Omit<TypeaheadMenuPluginProps<T>, "triggerFn" | "anchorClassName" | "commandPriority"> & {
+  trigger: "@" | "~" | ":";
+}) {
+  const triggerFn = useBasicTypeaheadTriggerMatch(trigger, {
+    minLength: trigger === ":" ? 2 : 0,
+    punctuation: trigger === "@" ? punctuation.replace("\\.", "") : punctuation,
+  });
+  // We render into the composer slot. Keep Lexical's empty caret anchor from
+  // resizing inside its own ResizeObserver as the query grows.
+  return (
+    <LexicalTypeaheadMenuPlugin
+      {...props}
+      triggerFn={triggerFn}
+      commandPriority={COMMAND_PRIORITY_NORMAL}
+      anchorClassName="pointer-events-none max-w-0"
+    />
+  );
+}
 
 export function ComposerSuggestions({
   anchor,

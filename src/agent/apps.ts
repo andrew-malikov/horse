@@ -3,7 +3,7 @@ import type { SessionUpdate, ToolCallUpdate } from "@agentclientprotocol/sdk";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { AppCall, AppRef, AppView } from "@shared/agent-app";
 import { z } from "zod";
-import { appTransport, type NativeCall, type Request } from "./agent-app-transport";
+import { appTransport, type NativeCall, type Request } from "./app-transport";
 
 const object = z.record(z.string(), z.unknown());
 const inventory = z.array(

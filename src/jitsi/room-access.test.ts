@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { openRoom } from "../jitsi/room";
+import { openRoom } from "./room";
 
 const server = "https://chatzone.o3t.ru";
 const href = server + "/meet/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";

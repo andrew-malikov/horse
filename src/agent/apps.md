@@ -20,4 +20,4 @@ Only self-contained `ui://` HTML with `text/html;profile=mcp-app` up to 5 MiB is
 
 Only an opaque reference persists with the tool row. Closing a session invalidates it. A mounted app can remain visible, but actions and reopening require the live session. Ordinary tool activity remains available. Windows, unresolved adapter layouts, and hosts without a usable Node or Bun launcher fall back to ordinary tool activity.
 
-Run `bun test src/bun/agent-apps.test.ts` for the deterministic native protocol fixtures and `bun run test:features -- features/agent-apps.feature` for the browser scenarios.
+Run `bun test src/agent/apps.bun.test.ts` for the deterministic native protocol fixtures and `bun run test:features -- features/agent-apps.feature` for the browser scenarios.

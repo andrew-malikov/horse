@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { exchange } from "./mail";
+import { exchange } from "./exchange";
 
 const login = { email: "test@example.org", password: "code:password" };
 function response(operation: string, content: string, code = "NoError") {

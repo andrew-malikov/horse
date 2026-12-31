@@ -2,8 +2,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AgentVisual } from "@domain/agent";
-import type { registerHtmlTools } from "./agent-html";
-import { panelSyntax, threadPageSize } from "./thread-agent";
+import type { registerHtmlTools } from "./html";
+import { panelSyntax, threadPageSize } from "./thread";
 import { z } from "zod";
 
 export type ChatImages = {

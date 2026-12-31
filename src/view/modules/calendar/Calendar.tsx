@@ -24,7 +24,7 @@ import { showContextMenu } from "@view/components/ui/context-menu";
 import { EventPopover, eventCopyItems, time, timeRange } from "./AgendaItem";
 import { Agenda, type AgendaSelection } from "./Agenda";
 import { useEvents } from "./useEvents";
-import { ResizeHandles, useReschedule } from "./RescheduleMeeting";
+import { RescheduleOverlay, ResizeHandles, useReschedule } from "./RescheduleMeeting";
 import { ScheduleMeeting } from "./ScheduleMeeting";
 
 const monthName = new Intl.DateTimeFormat("en", { month: "short" });
@@ -694,7 +694,7 @@ function TimeGrid({
               </EventPopover>
             );
           })}
-          {edit.overlay(day)}
+          <RescheduleOverlay edit={edit} day={day} />
           {+day === +today && (
             <div
               aria-hidden="true"

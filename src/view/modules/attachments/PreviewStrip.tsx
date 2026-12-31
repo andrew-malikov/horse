@@ -3,6 +3,30 @@ import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 
+function PreviewArrow({
+  direction,
+  step,
+}: {
+  direction: "previous" | "next";
+  step: (forward: boolean) => void;
+}) {
+  const forward = direction === "next";
+  return (
+    <Button
+      variant="secondary"
+      size="icon-sm"
+      className={cn(
+        "absolute top-1/2 -translate-y-1/2 rounded-full border bg-background text-foreground shadow-md hover:bg-muted",
+        forward ? "right-2" : "left-2",
+      )}
+      aria-label={forward ? "Next preview" : "Previous preview"}
+      onClick={() => step(forward)}
+    >
+      {forward ? <ChevronRight /> : <ChevronLeft />}
+    </Button>
+  );
+}
+
 export function PreviewStrip({
   children,
   posts = false,
@@ -46,8 +70,6 @@ export function PreviewStrip({
     node.scrollTo({ left: left ?? (forward ? node.scrollWidth : 0) });
   }
 
-  const button =
-    "absolute top-1/2 -translate-y-1/2 rounded-full border bg-background text-foreground shadow-md hover:bg-muted";
   return (
     <div className={cn("relative", posts ? "-mx-5" : "mt-2 -ms-15.5 -me-5")}>
       <Row
@@ -62,28 +84,8 @@ export function PreviewStrip({
       >
         {children}
       </Row>
-      {before && (
-        <Button
-          variant="secondary"
-          size="icon-sm"
-          className={cn(button, "left-2")}
-          aria-label="Previous preview"
-          onClick={() => step(false)}
-        >
-          <ChevronLeft />
-        </Button>
-      )}
-      {after && (
-        <Button
-          variant="secondary"
-          size="icon-sm"
-          className={cn(button, "right-2")}
-          aria-label="Next preview"
-          onClick={() => step(true)}
-        >
-          <ChevronRight />
-        </Button>
-      )}
+      {before && <PreviewArrow direction="previous" step={step} />}
+      {after && <PreviewArrow direction="next" step={step} />}
     </div>
   );
 }

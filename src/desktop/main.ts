@@ -1,40 +1,41 @@
-import * as ContextMenu from "electrobun/main/context-menu";
 import { homedir } from "node:os";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { BrowserView } from "electrobun/main/browser-view";
 import { BrowserWindow } from "electrobun/main/browser-window";
+import * as ContextMenu from "electrobun/main/context-menu";
 import { Updater } from "electrobun/main/updater";
 import { type ElectrobunEvent, electrobunEventEmitter } from "electrobun/main/events";
 import { openExternal, paths, quit, screenCapture } from "electrobun/main/utils";
 
-import { agentPrompt, chatTitle } from "./thread-agent";
+import { reviewRequest, type Reviews } from "@domain/reviews";
+import { isConfigured, type ModelChoice, type Provider } from "@domain/settings";
+import type { Question, Reply, ReplyResult } from "@domain/thread";
+import type { HorseRPC } from "@shared/rpc";
+
 import {
   classify,
   createChatSessions,
   installAdapter,
   installedAdapters,
   routingOptions,
-} from "./acp";
-import { callAgentApp, createAgentApps, openAgentApp } from "./agent-apps";
-import { registerHtmlTools } from "./agent-html";
-import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "./mcp";
-import { reviewRequest, type Reviews } from "@domain/reviews";
-import { setMRApproval, mergeRequestTitle, previewMR } from "./gitlab";
-import { isConfigured, type ModelChoice, type Provider } from "@domain/settings";
-import { connections } from "./connection";
-import type { Question, Reply, ReplyResult } from "@domain/thread";
-import { installApplicationMenu } from "./menu";
-import type { HorseRPC } from "@shared/rpc";
-import { saveDownload } from "./download";
+} from "../agent/acp";
+import { callAgentApp, createAgentApps, openAgentApp } from "../agent/apps";
+import { registerHtmlTools } from "../agent/html";
+import { channelServer, serveChannels, spaceTools, statusTools, reviewTools } from "../agent/mcp";
+import { agentPrompt, chatTitle } from "../agent/thread";
+import { saveDownload } from "../files/download";
+import { setMRApproval, mergeRequestTitle, previewMR } from "../gitlab/merge-requests";
 import { log, openLog, setDebug } from "../log";
+import { mailbox } from "../mail/exchange";
+import { connections } from "../mattermost/connection";
+import { connectMattermost } from "../mattermost/host";
 import { verifyBrowserLogin } from "../mattermost/session";
-import { connectMattermost } from "./mattermost";
+import { signIn } from "../mattermost/sign-in";
+import { openStore } from "../storage/store";
+import { installApplicationMenu } from "./menu";
 import { configureWindows, playVideo, startWindowDrag, videoPoster } from "./windows";
-import { signIn } from "./sign-in";
-import { mailbox } from "./mail";
-import { openStore } from "./store";
 
 const channel = await Updater.localInfo.channel();
 openLog(paths.userLogs, { echo: channel === "dev" });

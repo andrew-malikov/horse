@@ -34,10 +34,6 @@ function revealSelected(element: HTMLElement | null) {
 }
 
 const levels = [SignalLow, SignalMedium, SignalHigh, Signal];
-const menu =
-  "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] flex-col rounded-xl p-1.5 shadow-lg";
-const row =
-  "rounded-md px-2.5 py-1.5 text-[13px] data-[current=true]:bg-muted data-[current=true]:font-medium";
 
 function useModelOptions({ provider, model }: ModelChoice, available: boolean) {
   const { routingOptions } = useConversationServices();
@@ -85,13 +81,6 @@ function ChoiceTrigger({
   className?: string;
   children: ReactNode;
 }) {
-  const trigger = cn(
-    "min-w-0 gap-1.5 text-foreground/85 data-[state=open]:bg-accent hover:bg-foreground/5",
-    inSettings
-      ? "h-auto min-h-8 justify-start py-1 text-[13px] has-[>svg]:px-2.5"
-      : "h-7 shrink rounded-lg",
-  );
-  const text = inSettings ? "mr-auto text-left wrap-anywhere whitespace-normal" : "truncate";
   return (
     <DropdownMenuTrigger asChild>
       <Button
@@ -99,13 +88,78 @@ function ChoiceTrigger({
         size="xs"
         aria-label={label}
         title={title}
-        className={cn(trigger, className)}
+        className={cn(
+          "min-w-0 gap-1.5 text-foreground/85 data-[state=open]:bg-accent hover:bg-foreground/5",
+          inSettings
+            ? "h-auto min-h-8 justify-start py-1 text-[13px] has-[>svg]:px-2.5"
+            : "h-7 shrink rounded-lg",
+          className,
+        )}
       >
         {icon}
-        <span className={text}>{children}</span>
+        <span
+          className={inSettings ? "mr-auto text-left wrap-anywhere whitespace-normal" : "truncate"}
+        >
+          {children}
+        </span>
         <ChevronDown className="text-muted-foreground" />
       </Button>
     </DropdownMenuTrigger>
+  );
+}
+
+function ChoiceMenuContent({
+  inSettings,
+  className,
+  children,
+}: {
+  inSettings: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenuContent
+      align="start"
+      side={inSettings ? "bottom" : "top"}
+      collisionPadding={8}
+      className={cn(
+        "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] flex-col rounded-xl p-1.5 shadow-lg",
+        className,
+      )}
+    >
+      {children}
+    </DropdownMenuContent>
+  );
+}
+
+function ChoiceItem({
+  name,
+  current,
+  reveal,
+  icon,
+  children,
+  ...props
+}: {
+  name: string;
+  current?: boolean;
+  reveal?: boolean;
+  icon?: ReactNode;
+  disabled?: boolean;
+  onSelect?: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <DropdownMenuItem
+      {...props}
+      data-current={current}
+      className="rounded-md px-2.5 py-1.5 text-[13px] data-[current=true]:bg-muted data-[current=true]:font-medium"
+      ref={reveal && current ? revealSelected : undefined}
+    >
+      {icon}
+      <span className="truncate">{name}</span>
+      {children}
+      {current && <Check className="ml-auto size-3.5 text-workspace-focus" />}
+    </DropdownMenuItem>
   );
 }
 
@@ -141,12 +195,7 @@ export function AgentModel({
           {inSettings && <span className="text-muted-foreground">{names[provider]} / </span>}
           {name || (inSettings ? "Default" : names[provider])}
         </ChoiceTrigger>
-        <DropdownMenuContent
-          align="start"
-          side={inSettings ? "bottom" : "top"}
-          collisionPadding={8}
-          className={cn(menu, "w-64 max-w-[calc(100vw-1rem)]")}
-        >
+        <ChoiceMenuContent inSettings={inSettings} className="w-64 max-w-[calc(100vw-1rem)]">
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted/70 p-1">
             {(["codex", "claude"] as const).map((p) => (
               <DropdownMenuItem
@@ -168,26 +217,20 @@ export function AgentModel({
               <DropdownMenuLabel className="px-2.5">Model</DropdownMenuLabel>
               <div className="min-h-0 overflow-y-auto overscroll-contain">
                 {missing && (
-                  <DropdownMenuItem disabled className={row}>
-                    <span className="truncate">{model}</span>
+                  <ChoiceItem disabled name={model}>
                     {!status && "Unavailable"}
-                  </DropdownMenuItem>
+                  </ChoiceItem>
                 )}
                 {[{ name: "Provider default", value: "" }, ...models].map((m) => (
-                  <DropdownMenuItem
+                  <ChoiceItem
                     key={m.value}
-                    data-current={model === m.value}
-                    className={row}
-                    ref={model === m.value ? revealSelected : undefined}
+                    name={m.name}
+                    current={model === m.value}
+                    reveal
                     onSelect={() => {
                       if (m.value !== model) change({ provider, model: m.value, effort: "" });
                     }}
-                  >
-                    <span className="truncate">{m.name}</span>
-                    {model === m.value && (
-                      <Check className="ml-auto size-3.5 text-workspace-focus" />
-                    )}
-                  </DropdownMenuItem>
+                  />
                 ))}
                 {status && (
                   <div className="p-2 text-xs text-muted-foreground wrap-anywhere">{status}</div>
@@ -211,7 +254,7 @@ export function AgentModel({
               </DropdownMenuItem>
             </div>
           )}
-        </DropdownMenuContent>
+        </ChoiceMenuContent>
       </DropdownMenu>
       {available && (
         <EffortMenu config={config} change={change} efforts={efforts} inSettings={inSettings} />
@@ -250,29 +293,21 @@ function EffortMenu({
       >
         {effortName}
       </ChoiceTrigger>
-      <DropdownMenuContent
-        align="start"
-        side={inSettings ? "bottom" : "top"}
-        collisionPadding={8}
-        className={cn(menu, "w-48 overflow-y-auto")}
-      >
+      <ChoiceMenuContent inSettings={inSettings} className="w-48 overflow-y-auto">
         <DropdownMenuLabel>Reasoning effort</DropdownMenuLabel>
         {[{ name: "Auto", value: "" }, ...efforts].map((e, i) => {
           const Level = i ? (levels[i - 1] ?? Signal) : WandSparkles;
           return (
-            <DropdownMenuItem
+            <ChoiceItem
               key={e.value}
-              data-current={effort === e.value}
-              className={row}
+              name={e.name}
+              current={effort === e.value}
+              icon={<Level className="size-3.5" />}
               onSelect={() => change({ ...config, effort: e.value })}
-            >
-              <Level className="size-3.5" />
-              <span className="truncate">{e.name}</span>
-              {effort === e.value && <Check className="ml-auto size-3.5 text-workspace-focus" />}
-            </DropdownMenuItem>
+            />
           );
         })}
-      </DropdownMenuContent>
+      </ChoiceMenuContent>
     </DropdownMenu>
   );
 }

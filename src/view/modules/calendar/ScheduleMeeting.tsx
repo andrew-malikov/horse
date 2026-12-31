@@ -8,9 +8,9 @@ import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
 import { useIsMobile } from "@view/hooks/use-mobile";
-import { ScheduleForm, scheduleCard, scheduleField } from "../Scheduling";
+import { ScheduleForm, SchedulePopoverContent, scheduleField } from "../Scheduling";
 import { MeetingTimeline } from "./MeetingTimeline";
-import { Popover, PopoverAnchor, PopoverContent } from "@view/components/ui/popover";
+import { Popover, PopoverAnchor } from "@view/components/ui/popover";
 
 function useGuestSearch(
   backend: Pick<Backend, "calendarGuests">,
@@ -97,12 +97,11 @@ export function ScheduleMeeting({
       }}
     >
       <PopoverAnchor virtualRef={anchor} />
-      <PopoverContent
+      <SchedulePopoverContent
         aria-label="Schedule a meeting"
         side={fromGrid && !compact ? "right" : "bottom"}
         align={fromGrid ? "center" : "start"}
         collisionPadding={12}
-        sideOffset={8}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           titleInput.current?.focus();
@@ -111,7 +110,7 @@ export function ScheduleMeeting({
           event.preventDefault();
           returnFocus();
         }}
-        className={cn(scheduleCard, "w-[min(24.75rem,calc(100vw-1.5rem))]")}
+        className="w-[min(24.75rem,calc(100vw-1.5rem))]"
       >
         <ScheduleForm
           header={
@@ -250,7 +249,7 @@ export function ScheduleMeeting({
             </p>
           )}
         </ScheduleForm>
-      </PopoverContent>
+      </SchedulePopoverContent>
     </Popover>
   );
 }

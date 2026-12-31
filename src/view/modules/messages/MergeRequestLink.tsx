@@ -113,21 +113,11 @@ function PreviewLabel({
   repo: string;
   failed: boolean;
 }) {
-  const lines = info?.lines;
-  const signs = lines && changeSigns(lines);
   return (
     <>
       <StateIcon state={info?.state} />
       <span className="max-w-[36ch] truncate font-medium">{label || info?.title || repo}</span>
-      {signs && (
-        <span
-          className="shrink-0 font-mono text-xs font-bold"
-          aria-label={`${lines.added} additions, ${lines.removed} deletions`}
-        >
-          <span className={green}>{signs.plus}</span>
-          <span className={red}>{signs.minus}</span>
-        </span>
-      )}
+      <DiffStats lines={info?.lines} compact />
       <Pipeline status={info?.pipeline} />
       {failed && <TriangleAlert aria-label="Preview unavailable" className="size-3 shrink-0" />}
     </>
@@ -291,6 +281,29 @@ function Status({ info }: { info: MRPreview }) {
   );
 }
 
+function DiffStats({ lines, compact }: { lines: MRPreview["lines"]; compact?: boolean }) {
+  if (!lines) return null;
+  const stats = compact
+    ? changeSigns(lines)
+    : { plus: `+${lines.added}`, minus: `−${lines.removed}` };
+  if (!stats) return null;
+  const counts = (
+    <>
+      <span className={green}>{stats.plus}</span>
+      <span className={red}>{stats.minus}</span>
+    </>
+  );
+  if (!compact) return counts;
+  return (
+    <span
+      className="shrink-0 font-mono text-xs font-bold"
+      aria-label={`${lines.added} additions, ${lines.removed} deletions`}
+    >
+      {counts}
+    </span>
+  );
+}
+
 function Changes({
   info,
   mr,
@@ -320,12 +333,7 @@ function Changes({
           {info.files} {info.files === "1" ? "file" : "files"}
         </a>
       )}
-      {info.lines && (
-        <>
-          <span className={green}>+{info.lines.added}</span>
-          <span className={red}>−{info.lines.removed}</span>
-        </>
-      )}
+      <DiffStats lines={info.lines} />
       {sha && (
         <Button
           size="sm"

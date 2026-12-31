@@ -8,7 +8,7 @@ import { channelServer, reviewTools, serveChannels, spaceTools, statusTools } fr
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connectMattermost } from "../mattermost/connect";
-import { openStore } from "./store";
+import { openStore } from "../storage/store";
 
 it("organizes the signed-in sidebar through MCP without changing unrelated channels", async () => {
   let categories = [{ id: "old", display_name: "Old", type: "custom", channel_ids: ["a", "b"] }];

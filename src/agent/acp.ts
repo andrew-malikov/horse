@@ -22,9 +22,9 @@ import {
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { createAgentApps } from "./agent-apps";
-import type { registerHtmlTools } from "./agent-html";
-import { serveChatTools, type ChatImages } from "./agent-images";
+import type { createAgentApps } from "./apps";
+import type { registerHtmlTools } from "./html";
+import { serveChatTools, type ChatImages } from "./images";
 import type { Classify } from "../mattermost/routing";
 
 const PATH = [

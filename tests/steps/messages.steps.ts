@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
-import { mockBackend } from "@bun/mock";
+import { mockBackend } from "../fixtures/mock";
 import { editBox, message as findMessage, messageMenu, messageRow, open } from "./chat";
 import { pendingMeetings } from "./meeting-fixture";
 

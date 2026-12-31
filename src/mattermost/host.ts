@@ -1,5 +1,5 @@
-import { classify } from "./acp";
-import { connectMattermost as connect } from "../mattermost/connect";
+import { classify } from "../agent/acp";
+import { connectMattermost as connect } from "./connect";
 
 export const connectMattermost = connect.bind(null, {
   classify,

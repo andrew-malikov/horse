@@ -1,12 +1,12 @@
 import { expect, it } from "bun:test";
 
 import { Client4 } from "@mattermost/client";
-import { directory } from "../mattermost/directory";
+import { directory } from "./directory";
 import type { MessageNotification, Thread, UploadProgress } from "@domain/thread";
 import { connections } from "./connection";
-import { verifyBrowserLogin } from "../mattermost/session";
-import { connectMattermost } from "./mattermost";
-import { openStore } from "./store";
+import { verifyBrowserLogin } from "./session";
+import { connectMattermost } from "./host";
+import { openStore } from "../storage/store";
 
 it("pages saved posts in server order and resolves links only to joined direct conversations", async () => {
   const user = { id: "me", username: "me" };

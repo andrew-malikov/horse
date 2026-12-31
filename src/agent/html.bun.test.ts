@@ -4,7 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { AgentVisual } from "@domain/agent";
-import { registerHtmlTools } from "./agent-html";
+import { registerHtmlTools } from "./html";
 
 async function tools() {
   const identity = { name: "test", version: "1" };

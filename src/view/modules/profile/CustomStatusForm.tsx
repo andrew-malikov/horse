@@ -1,6 +1,6 @@
 import type { CustomStatus, Status } from "@domain/thread";
 import { format } from "date-fns";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { availabilityLabels, remember, statusPresets, type StatusPreset } from "@view/preferences";
 import { BookmarkCheck, BookmarkPlus, Clock, Smile, X } from "lucide-react";
 import { useConversationServices } from "@view/backend";
@@ -24,10 +24,59 @@ import { CustomStatusEmoji } from "@view/modules/messages/Markdown";
 import { ReactionPicker } from "@view/modules/messages/ReactionPicker";
 import { StatusDot } from "@view/modules/messages/Avatar";
 
-const settingTrigger =
-  "w-full min-w-0 gap-2.5 border-0 px-2.5 text-sm shadow-none hover:bg-foreground/6 dark:bg-transparent dark:hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workspace-focus data-[size=sm]:h-8.5 *:data-[slot=select-value]:mr-auto";
-const settingRow = "grid grid-cols-1 items-start @min-[17rem]:grid-cols-[5.125rem_minmax(0,1fr)]";
-const settingLabel = "px-2.5 py-1 text-xs font-medium text-muted-foreground @min-[17rem]:py-2";
+function StatusField({
+  label,
+  heading,
+  children,
+}: {
+  label: string;
+  heading?: boolean;
+  children: ReactNode;
+}) {
+  const Label = heading ? "h3" : "span";
+  return (
+    <div className="grid grid-cols-1 items-start @min-[17rem]:grid-cols-[5.125rem_minmax(0,1fr)]">
+      <Label className="px-2.5 py-1 text-xs font-medium text-muted-foreground @min-[17rem]:py-2">
+        {label}
+      </Label>
+      {children}
+    </div>
+  );
+}
+
+function StatusSelect({
+  label,
+  ariaLabel,
+  value,
+  onValueChange,
+  icon,
+  displayValue,
+  children,
+}: {
+  label: string;
+  ariaLabel: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  icon?: ReactNode;
+  displayValue?: string;
+  children: ReactNode;
+}) {
+  return (
+    <StatusField label={label}>
+      <Select value={value} onValueChange={onValueChange}>
+        <SelectTrigger
+          size="sm"
+          aria-label={ariaLabel}
+          className="w-full min-w-0 gap-2.5 border-0 px-2.5 text-sm shadow-none hover:bg-foreground/6 dark:bg-transparent dark:hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workspace-focus data-[size=sm]:h-8.5 *:data-[slot=select-value]:mr-auto"
+        >
+          {icon}
+          <SelectValue>{displayValue}</SelectValue>
+        </SelectTrigger>
+        <SelectContent className={`${popoverCard} rounded-xl p-0`}>{children}</SelectContent>
+      </Select>
+    </StatusField>
+  );
+}
 
 function presetDuration(minutes: number) {
   const hours = Math.floor(minutes / 60);
@@ -197,53 +246,41 @@ export function CustomStatusForm({
           </Button>
         )}
       </div>
-      <div className={settingRow}>
-        <span className={settingLabel}>Show as</span>
-        <Select
-          value={availability ?? "keep"}
-          onValueChange={(value) =>
-            setAvailability(value === "keep" ? undefined : (value as Status))
-          }
-        >
-          <SelectTrigger size="sm" aria-label="Availability" className={settingTrigger}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className={`${popoverCard} rounded-xl p-0`}>
-            <SelectItem value="keep">
-              <StatusDot status={status} className="mx-1 size-2" /> Keep current
-            </SelectItem>
-            {Object.entries(availabilityLabels).map(([value, label]) => (
-              <SelectItem key={value} value={value}>
-                <StatusDot status={value as Status} className="mx-1 size-2" />
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className={settingRow}>
-        <span className={settingLabel}>Clear after</span>
-        <Select value={duration} onValueChange={setDuration}>
-          <SelectTrigger size="sm" aria-label="Duration" className={settingTrigger}>
-            <Clock />
-            <SelectValue>
-              {duration === "custom" ? format(time, "MMM d · HH:mm") : undefined}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent className={`${popoverCard} rounded-xl p-0`}>
-            {current?.until && (
-              <SelectItem value="keep">
-                <span className="truncate">Until {formatUntil(current.until)}</span>
-              </SelectItem>
-            )}
-            <SelectItem value="never">No limit</SelectItem>
-            <SelectItem value="30">30 minutes</SelectItem>
-            <SelectItem value="60">1 hour</SelectItem>
-            <SelectItem value="240">4 hours</SelectItem>
-            <SelectItem value="custom">Custom…</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <StatusSelect
+        label="Show as"
+        ariaLabel="Availability"
+        value={availability ?? "keep"}
+        onValueChange={(value) => setAvailability(value === "keep" ? undefined : (value as Status))}
+      >
+        <SelectItem value="keep">
+          <StatusDot status={status} className="mx-1 size-2" /> Keep current
+        </SelectItem>
+        {Object.entries(availabilityLabels).map(([value, label]) => (
+          <SelectItem key={value} value={value}>
+            <StatusDot status={value as Status} className="mx-1 size-2" />
+            {label}
+          </SelectItem>
+        ))}
+      </StatusSelect>
+      <StatusSelect
+        label="Clear after"
+        ariaLabel="Duration"
+        value={duration}
+        onValueChange={setDuration}
+        icon={<Clock />}
+        displayValue={duration === "custom" ? format(time, "MMM d · HH:mm") : undefined}
+      >
+        {current?.until && (
+          <SelectItem value="keep">
+            <span className="truncate">Until {formatUntil(current.until)}</span>
+          </SelectItem>
+        )}
+        <SelectItem value="never">No limit</SelectItem>
+        <SelectItem value="30">30 minutes</SelectItem>
+        <SelectItem value="60">1 hour</SelectItem>
+        <SelectItem value="240">4 hours</SelectItem>
+        <SelectItem value="custom">Custom…</SelectItem>
+      </StatusSelect>
       {duration === "custom" ? (
         <div className="bg-foreground/4 rounded-lg p-1.5">
           <Calendar
@@ -274,8 +311,7 @@ export function CustomStatusForm({
         </div>
       ) : (
         presets.length > 0 && (
-          <div className={settingRow}>
-            <h3 className={settingLabel}>Presets</h3>
+          <StatusField label="Presets" heading>
             <div className="max-h-40 overflow-y-auto">
               {presets.map((saved, index) => (
                 <div className="group flex items-center" key={presetKey(saved)}>
@@ -320,7 +356,7 @@ export function CustomStatusForm({
                 </div>
               ))}
             </div>
-          </div>
+          </StatusField>
         )
       )}
       {invalidTime && (

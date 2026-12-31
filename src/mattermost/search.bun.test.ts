@@ -1,8 +1,8 @@
-import { mockBackend } from "./mock";
+import { mockBackend } from "../../tests/fixtures/mock";
 import { expect, it } from "bun:test";
 import { Client4 } from "@mattermost/client";
 import { searchQuery } from "@domain/search";
-import { searchMattermost, suggestSearchValues } from "../mattermost/search";
+import { searchMattermost, suggestSearchValues } from "./search";
 
 it("searches across teams and keeps post results when another search endpoint fails", async () => {
   const requested: Record<string, unknown> = {};

@@ -13,7 +13,7 @@ async function collect() {
   const unit =
     await $`vp test run --coverage --coverage.reporter=lcovonly --coverage.reportsDirectory=${directory}/unit`.nothrow();
   const host =
-    await $`bun test src/bun --coverage --coverage-reporter=lcov --coverage-dir=${directory}/host`.nothrow();
+    await $`bun test .bun.test.ts --coverage --coverage-reporter=lcov --coverage-dir=${directory}/host`.nothrow();
   const browser = await $`HORSE_QUALITY=${scenarios} bun run test:features`.nothrow();
   return [unit, host, browser].some((result) => result.exitCode !== 0);
 }

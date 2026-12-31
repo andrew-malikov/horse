@@ -452,12 +452,6 @@ function QuoteLink({
   const { quote, copy, retry, retrying, canRetry, feedback } = useQuote(href, initial);
   const card = standalone && !quote.unavailable;
   const hideChannel = card && channelId !== undefined && quote.channelId === channelId;
-  const buttonClass = cn(
-    "min-w-0 shrink justify-start text-left leading-tight font-normal",
-    card
-      ? "grid h-auto min-h-16 flex-1 grid-cols-1 content-center gap-y-0.5 px-2.5 py-2"
-      : "h-full gap-1.5 rounded-e-none px-1.5 py-0 text-[0.875em] has-[>svg]:px-1.5",
-  );
   return (
     <span
       role="group"
@@ -467,29 +461,36 @@ function QuoteLink({
         card ? "relative my-0.5 w-full max-w-96" : "h-[1lh] max-w-[min(100%,24rem)]",
       )}
     >
-      {quote.unavailable ? (
-        <Button
-          type="button"
-          aria-disabled={!canRetry || undefined}
-          title="Retry message preview"
-          onClick={retry}
-          variant="ghost"
-          className={buttonClass}
-        >
-          {retrying ? (
-            <LoaderCircle aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
-          ) : (
-            <TriangleAlert
-              aria-hidden="true"
-              className="size-3.5 text-amber-600 dark:text-amber-400"
-            />
-          )}
-          <span className="truncate">
-            {quote.unavailable === "forbidden" ? "no access to the thread" : "thread unavailable"}
-          </span>
-        </Button>
-      ) : (
-        <Button asChild variant="ghost" className={buttonClass}>
+      <Button
+        asChild
+        variant="ghost"
+        className={cn(
+          "min-w-0 shrink justify-start text-left leading-tight font-normal",
+          card
+            ? "grid h-auto min-h-16 flex-1 grid-cols-1 content-center gap-y-0.5 px-2.5 py-2"
+            : "h-full gap-1.5 rounded-e-none px-1.5 py-0 text-[0.875em] has-[>svg]:px-1.5",
+        )}
+      >
+        {quote.unavailable ? (
+          <button
+            type="button"
+            aria-disabled={!canRetry || undefined}
+            title="Retry message preview"
+            onClick={retry}
+          >
+            {retrying ? (
+              <LoaderCircle aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
+            ) : (
+              <TriangleAlert
+                aria-hidden="true"
+                className="size-3.5 text-amber-600 dark:text-amber-400"
+              />
+            )}
+            <span className="truncate">
+              {quote.unavailable === "forbidden" ? "no access to the thread" : "thread unavailable"}
+            </span>
+          </button>
+        ) : (
           <a
             href={href}
             target="_blank"
@@ -498,8 +499,8 @@ function QuoteLink({
           >
             <QuoteContent quote={quote} card={card} hideChannel={hideChannel} label={label} />
           </a>
-        </Button>
-      )}
+        )}
+      </Button>
       <Button
         type="button"
         variant="ghost"

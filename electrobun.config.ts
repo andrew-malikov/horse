@@ -8,7 +8,7 @@ export default {
     version: process.env.HORSE_VERSION || "0.0.0",
   },
   build: {
-    bun: { entrypoint: "src/bun/main.ts", external: ["playwright-core"] },
+    bun: { entrypoint: "src/desktop/main.ts", external: ["playwright-core"] },
     copy: {
       "node_modules/playwright-core": "node_modules/playwright-core",
       "dist/index.html": "views/mainview/index.html",

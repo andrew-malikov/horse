@@ -62,8 +62,10 @@ export default defineConfig({
     ],
   },
   build: { outDir: "dist" },
-  // The host process runs on Bun, so its tests run under `bun test`.
-  test: { include: ["src/**/*.test.ts"], exclude: ["src/bun/**"] },
+  test: {
+    include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
+    exclude: ["**/*.bun.test.ts"],
+  },
   lint: {
     plugins: ["typescript", "oxc", "react", "vitest"],
     categories: { correctness: "error", suspicious: "error", perf: "error" },

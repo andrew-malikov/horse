@@ -1,8 +1,8 @@
 import { routingHistory, type RoutingEvent } from "@domain/routing";
 import { it, expect } from "bun:test";
-import { connectMattermost } from "../mattermost/connect";
-import { openStore } from "./store";
-import { destinations, type Classify } from "../mattermost/routing";
+import { connectMattermost } from "./connect";
+import { openStore } from "../storage/store";
+import { destinations, type Classify } from "./routing";
 import type { Thread } from "@domain/thread";
 
 it("tags a group reply, honors direct mentions and channel rules, and routes only unmatched Guest mentions", async () => {

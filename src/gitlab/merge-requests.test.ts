@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { setMRApproval, previewMR } from "./gitlab";
+import { setMRApproval, previewMR } from "./merge-requests";
 
 it("summarizes GitLab changes and keeps the MR when optional stats are unavailable", async () => {
   const host = "https://git.example.org/git";

@@ -1,6 +1,6 @@
 import { threadMutes } from "./thread-mutes";
 import { inProgress, type RoutingEvent, type RoutingResult } from "@domain/routing";
-import { filePreviews } from "../bun/file-previews";
+import { filePreviews } from "../files/previews";
 import { typingUsers } from "./typing";
 import { ClientError } from "@mattermost/client";
 import type { ChannelMembership, ServerChannel } from "@mattermost/types/channels";
@@ -50,7 +50,7 @@ import { postText } from "./attachments";
 import { chatZoneSchedules, schedules } from "./scheduled";
 import { searchMattermost, suggestSearchValues } from "./search";
 import { log } from "../log";
-import type { Filed, openStore, Stored } from "../bun/store";
+import type { Filed, openStore, Stored } from "../storage/store";
 
 import { isSystemPost, postReader, visiblePost } from "./posts";
 import { liveUpdates } from "./live-updates";

@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { filePreviews } from "./file-previews";
+import { filePreviews } from "./previews";
 
 it("fetches the original image only when its URL is used", async () => {
   const requests: string[] = [];

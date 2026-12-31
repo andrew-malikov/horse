@@ -1,4 +1,4 @@
-import type { openStore } from "../bun/store";
+import type { openStore } from "../storage/store";
 import { log } from "../log";
 
 type Account = ReturnType<ReturnType<typeof openStore>["account"]>;

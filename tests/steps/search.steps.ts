@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
-import { mockBackend } from "@bun/mock";
+import { mockBackend } from "../fixtures/mock";
 import { activePane, open, openCommandPalette } from "./chat";
 
 const { Given, When, Then } = createBdd();

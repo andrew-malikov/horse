@@ -5,9 +5,10 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "prepare": "effect-tsgo patch --typescript",
     "check": "vp lint . && vp fmt --check . && bun run typecheck && bun run test",
     "quality": "bun scripts/quality.ts",
-    "test": "vp test run && bun test src/bun",
+    "test": "vp test run && bun test .bun.test.ts",
     "test:features": "bddgen && playwright test",
     "typecheck": "electrobun prepare && tsc",
     "lint": "vp lint .",
@@ -56,6 +57,7 @@
   "devDependencies": {
     "@babel/parser": "7",
     "@babel/traverse": "7",
+    "@effect/tsgo": "0.81.1",
     "@effect/vitest": "4.1.5",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",

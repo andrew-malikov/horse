@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { Client4 } from "@mattermost/client";
-import { chatZoneSchedules, schedules } from "../mattermost/scheduled";
+import { chatZoneSchedules, schedules } from "./scheduled";
 
 it("edits a pending thread reply without losing files, rejects stale edits and cancels once", async () => {
   const at = Date.now() + 3600000;

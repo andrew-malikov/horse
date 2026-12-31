@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
-import { threadMutes } from "../mattermost/thread-mutes";
-import { openStore } from "./store";
+import { threadMutes } from "./thread-mutes";
+import { openStore } from "../storage/store";
 
 function fixture(statuses: number[] = []) {
   const store = openStore(":memory:").account("me");

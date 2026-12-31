@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import type { Message, ThreadChat } from "@domain/thread";
-import { openStore } from "./store";
-import { agentPrompt, chatTitle } from "./thread-agent";
+import { openStore } from "../storage/store";
+import { agentPrompt, chatTitle } from "./thread";
 
 const chat: ThreadChat = { threadId: "root", provider: "claude", model: "sonnet", effort: "high" };
 const question = { messageId: "first", text: "Who took it?", chat };

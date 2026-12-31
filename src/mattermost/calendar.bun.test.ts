@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { calendar } from "../mattermost/calendar";
+import { calendar } from "./calendar";
 
 const owner = "me@example.org";
 const range = { start: 0, end: 900_000 };

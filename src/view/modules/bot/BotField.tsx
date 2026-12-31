@@ -7,8 +7,6 @@ import { BotMenu } from "./BotMenu";
 
 const control =
   "w-full min-w-0 rounded-lg bg-foreground/6 px-2.5 text-[13px] outline-none placeholder:text-muted-foreground disabled:opacity-50 aria-invalid:ring-1 aria-invalid:ring-destructive focus-visible:ring-2 focus-visible:ring-workspace-focus";
-const row =
-  "grid grid-cols-1 gap-1 @min-[19rem]:grid-cols-[5.5rem_minmax(0,1fr)] @min-[19rem]:gap-2 @min-[26rem]:grid-cols-[6.5rem_minmax(0,1fr)]";
 
 export function required(field: DialogElement) {
   return !field.optional && field.type !== "bool";
@@ -59,7 +57,7 @@ export function BotField({
   };
   const checkbox = field.type === "bool";
   return (
-    <div className={cn(row, "wrap-anywhere")}>
+    <div className="grid grid-cols-1 gap-1 wrap-anywhere @min-[19rem]:grid-cols-[5.5rem_minmax(0,1fr)] @min-[19rem]:gap-2 @min-[26rem]:grid-cols-[6.5rem_minmax(0,1fr)]">
       {!checkbox && (
         <label
           htmlFor={props.id}

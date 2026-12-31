@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import {
@@ -117,40 +118,33 @@ function Media({
   );
 }
 
-const callButton =
-  "hover:bg-[#ffffff20] hover:text-white dark:hover:bg-[#ffffff20] data-[state=open]:bg-[#ffffff20]";
-const mutedButton =
-  "bg-[#ff50661f] text-[#ff7582] hover:bg-[#ff506633] hover:text-[#ff7582] dark:hover:bg-[#ff506633]";
-
 function Control({
-  panel = false,
   label,
-  children,
-  active,
-  click,
-}: {
-  panel?: boolean;
+  panel,
+  muted,
+  className,
+  ...props
+}: ComponentProps<"button"> & {
   label: string;
-  children: ReactNode;
-  active?: boolean;
-  click: () => void;
+  panel?: boolean;
+  muted?: boolean;
 }) {
   return (
     <Button
       size="icon-sm"
       variant={panel ? "workspace" : "ghost"}
-      className={
+      className={cn(
         panel
           ? "w-auto gap-1.5 px-2 text-[13px] aria-pressed:bg-foreground/8"
-          : cn(callButton, "aria-pressed:bg-[#288cff38] aria-pressed:text-[#80c4ff]")
-      }
+          : muted
+            ? "bg-[#ff50661f] text-[#ff7582] hover:bg-[#ff506633] hover:text-[#ff7582] dark:hover:bg-[#ff506633]"
+            : "hover:bg-[#ffffff20] hover:text-white dark:hover:bg-[#ffffff20] data-[state=open]:bg-[#ffffff20] aria-pressed:bg-[#288cff38] aria-pressed:text-[#80c4ff]",
+        className,
+      )}
       title={label}
       aria-label={label}
-      aria-pressed={active}
-      onClick={click}
-    >
-      {children}
-    </Button>
+      {...props}
+    />
   );
 }
 
@@ -254,30 +248,21 @@ function CallControls({
   return (
     <>
       {inputControls(state).map(({ device, label, muted, disabled, Icon }) => (
-        <Button
+        <Control
           key={device}
-          size="icon-sm"
-          variant="ghost"
-          className={muted ? mutedButton : callButton}
+          label={label}
+          muted={muted}
           disabled={disabled}
-          title={label}
-          aria-label={label}
           onClick={() => activity.toggleMedia(device)}
         >
           <Icon />
-        </Button>
+        </Control>
       ))}
       <Popover>
         <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={cn(callButton, "w-5! @max-[570px]:h-10.5!")}
-            title="Meeting devices"
-            aria-label="Meeting devices"
-          >
+          <Control label="Meeting devices" className="w-5! @max-[570px]:h-10.5!">
             <ChevronDown />
-          </Button>
+          </Control>
         </PopoverTrigger>
         <PopoverContent className="w-64 rounded-2xl p-1.5 shadow-lg">
           <MeetingDevices
@@ -308,29 +293,23 @@ function CallControls({
       </Popover>
       <Control
         label={call.sharing ? "Stop sharing" : "Share screen"}
-        click={() => void call.toggle("desktop")}
-        active={call.sharing}
+        onClick={() => void call.toggle("desktop")}
+        aria-pressed={call.sharing}
       >
         {call.sharing ? <MonitorOff /> : <MonitorUp />}
       </Control>
       <Control
         label={call.raised ? "Lower hand" : "Raise hand"}
-        active={call.raised}
-        click={() => call.toggleHand()}
+        aria-pressed={call.raised}
+        onClick={() => call.toggleHand()}
       >
         <Hand />
       </Control>
       <Popover>
         <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={callButton}
-            aria-label="React"
-            title="React"
-          >
+          <Control label="React">
             <Smile />
-          </Button>
+          </Control>
         </PopoverTrigger>
         <PopoverContent className="flex w-auto gap-1 p-1">
           {Object.entries(reactions).map(([key, icon]) => (
@@ -585,15 +564,9 @@ function MeetingOptions({
   return (
     <Popover open={menu} onOpenChange={setMenu}>
       <PopoverTrigger asChild>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          className={callButton}
-          aria-label="Meeting options"
-          title="Meeting options"
-        >
+        <Control label="Meeting options">
           <Ellipsis />
-        </Button>
+        </Control>
       </PopoverTrigger>
       <PopoverContent className="flex w-56 flex-col items-stretch p-1 [&_button]:justify-start">
         <Button variant="ghost" onClick={switchView}>
@@ -984,8 +957,8 @@ export function MeetingStage({
               <Control
                 panel
                 label="Meeting chat"
-                active={panel === "chat"}
-                click={() => selectPanel("chat")}
+                aria-pressed={panel === "chat"}
+                onClick={() => selectPanel("chat")}
               >
                 <MessageSquare />
                 Chat
@@ -998,15 +971,20 @@ export function MeetingStage({
               <Control
                 panel
                 label="Participants"
-                active={panel === "people"}
-                click={() => selectPanel("people")}
+                aria-pressed={panel === "people"}
+                onClick={() => selectPanel("people")}
               >
                 <Users /> People
                 <span className="bg-foreground/10 rounded-md px-1.5 text-[11px] tabular-nums">
                   {people.length}
                 </span>
               </Control>
-              <Control panel label="Focus mode" active={focus} click={() => selectPanel("focus")}>
+              <Control
+                panel
+                label="Focus mode"
+                aria-pressed={focus}
+                onClick={() => selectPanel("focus")}
+              >
                 <Focus />
               </Control>
               <Button

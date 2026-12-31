@@ -15,7 +15,14 @@ import {
 } from "lucide-react";
 import { useEmojiUsage } from "./useEmojiSearch";
 import { useSavedPosts } from "../saved/SavedPosts";
-import { type RefObject, useImperativeHandle, useContext, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type RefObject,
+  useImperativeHandle,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 
 import { AppActor } from "@view/app-machine";
 import { useConversationServices } from "@view/backend";
@@ -38,9 +45,6 @@ import { DeleteDialog } from "../DeleteDialog";
 import { Avatar } from "./Avatar";
 import { formatTime } from "./format";
 import { ReactionPicker } from "./ReactionPicker";
-
-const actionButton =
-  "opacity-0 group-hover/message:opacity-100 group-has-focus-visible/message:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100";
 
 export function usePostLink() {
   const server = AppActor.useSelector((s) => s.context.settings.server);
@@ -118,6 +122,25 @@ function useSaveAction(id: string): MessageAction {
   };
 }
 
+function ActionButton({
+  hoverOnly,
+  className,
+  ...props
+}: ComponentProps<"button"> & { hoverOnly?: boolean }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      className={cn(
+        hoverOnly &&
+          "opacity-0 group-hover/message:opacity-100 group-has-focus-visible/message:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 export function MessageActions({
   message,
   action,
@@ -186,18 +209,16 @@ export function MessageActions({
       {!joined && (
         <>
           {replies.map(({ label, icon: Icon, run }) => (
-            <Button
+            <ActionButton
               key={label}
               type="button"
-              variant="ghost"
-              size="icon-xs"
-              className={actionButton}
+              hoverOnly
               title={label}
               aria-label={label}
               onClick={run}
             >
               <Icon />
-            </Button>
+            </ActionButton>
           ))}
           {Object.keys(message.reactions ?? {}).length === 0 && (
             <AddReactionButton message={message} action={action} hoverOnly />
@@ -218,16 +239,14 @@ export function MessageActions({
         >
           <DropdownMenuTrigger asChild>
             <PopoverAnchor asChild>
-              <Button
+              <ActionButton
                 ref={menu}
-                variant="ghost"
-                size="icon-xs"
-                className={reacting ? undefined : actionButton}
+                hoverOnly={!reacting}
                 aria-label="Message actions"
                 disabled={!joined && action.pending}
               >
                 <Ellipsis />
-              </Button>
+              </ActionButton>
             </PopoverAnchor>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -345,15 +364,14 @@ export function AddReactionButton({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className={hoverOnly ? actionButton : "rounded-full"}
+        <ActionButton
+          hoverOnly={hoverOnly}
+          className={hoverOnly ? undefined : "rounded-full"}
           aria-label="Add reaction"
           disabled={action.pending}
         >
           <SmilePlus />
-        </Button>
+        </ActionButton>
       </PopoverTrigger>
       <ReactionPopover
         message={message}

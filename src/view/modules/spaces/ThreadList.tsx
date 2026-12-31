@@ -96,11 +96,33 @@ function SpaceSheet({ space, onDone }: { space?: Space; onDone: () => void }) {
   );
 }
 
-const spaceField =
+const spaceControl =
   "w-full min-w-0 rounded-lg bg-foreground/6 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-[1.5px] focus:ring-workspace-focus/70";
-const spaceRow = "grid gap-1 @min-[27.5rem]:grid-cols-[94px_minmax(0,1fr)] @min-[27.5rem]:gap-0";
-const spaceLabel =
-  "text-xs font-medium text-muted-foreground @min-[27.5rem]:pt-2.5 @min-[27.5rem]:pl-1.5";
+
+function SpaceField({
+  label,
+  group,
+  children,
+}: {
+  label: string;
+  group?: boolean;
+  children: ReactNode;
+}) {
+  const Row = group ? "div" : "label";
+  return (
+    <Row className="grid gap-1 @min-[27.5rem]:grid-cols-[94px_minmax(0,1fr)] @min-[27.5rem]:gap-0">
+      <span
+        className={cn(
+          "text-xs font-medium text-muted-foreground @min-[27.5rem]:pt-2.5 @min-[27.5rem]:pl-1.5",
+          group && "@max-[27.5rem]:hidden",
+        )}
+      >
+        {label}
+      </span>
+      {children}
+    </Row>
+  );
+}
 
 function SpaceForm({ space, onDone }: { space?: Space; onDone: () => void }) {
   const { send } = AppActor.useActorRef();
@@ -146,41 +168,37 @@ function SpaceForm({ space, onDone }: { space?: Space; onDone: () => void }) {
     >
       <div className="flex flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 py-3.5">
         {!space && (
-          <label className={spaceRow}>
-            <span className={spaceLabel}>Name</span>
+          <SpaceField label="Name">
             <input
-              className={spaceField}
+              className={spaceControl}
               aria-label="Space name"
               required
               placeholder="e.g. On-call"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
-          </label>
+          </SpaceField>
         )}
-        <label className={spaceRow}>
-          <span className={spaceLabel}>Description</span>
+        <SpaceField label="Description">
           <textarea
             ref={descriptionField}
-            className={cn(spaceField, "h-18 resize-none")}
+            className={cn(spaceControl, "h-18 resize-none")}
             aria-label="Space description"
             placeholder="Which threads belong here?"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
-        </label>
-        <label className={spaceRow}>
-          <span className={spaceLabel}>Tags</span>
+        </SpaceField>
+        <SpaceField label="Tags">
           <input
-            className={spaceField}
+            className={spaceControl}
             name="tags"
             placeholder="Comma-separated tags"
             defaultValue={space?.tags?.join(", ")}
           />
-        </label>
+        </SpaceField>
         {available && (
-          <div className={spaceRow}>
-            <span className={cn(spaceLabel, "@max-[27.5rem]:hidden")}>Routing</span>
+          <SpaceField label="Routing" group>
             <div className="pt-1.5">
               <label className="flex w-fit cursor-pointer items-center gap-2.5 text-[13px] font-medium">
                 <input
@@ -211,7 +229,7 @@ function SpaceForm({ space, onDone }: { space?: Space; onDone: () => void }) {
                 )}
               </p>
             </div>
-          </div>
+          </SpaceField>
         )}
       </div>
       <SheetFooter className="shrink-0 flex-row justify-end gap-1.5 p-3 pt-0">
