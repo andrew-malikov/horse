@@ -5,17 +5,27 @@ Feature: Browse and organize channels
     When I show the "Channels" list
     Then I see the channel "design"
 
-  Scenario: Remember whether to show muted channels
+  Scenario: Muted channels stay in Mentioned until the last thread mention is read
     Given the app is open
     When I show the "Channels" list
     And I run the channel action "Mute channel" for "design"
     Then "design" has the channel status "Muted. 2 unread mentions"
-    When I click "Unmuted channels only"
+    When I click "Unmuted channels and mentions"
     And I reload the app
     And I show the "Channels" list
-    Then I see the channel "agents"
+    Then the first channel category is "Mentioned"
+    And "design" has the channel status "Muted. 2 unread mentions"
+    When I filter channels for "design-team"
+    Then the first channel category is "Mentioned"
+    And I see the channel "design"
+    When I clear the channel filter
+    And I open the channel "design"
+    Then "design" has the channel status "Muted. 1 unread mention"
+    When I click "3 replies"
+    And I click "Go back"
+    Then the first channel category is "Channels"
     And I do not see the channel "design"
-    When I click "Unmuted channels only"
+    When I click "Unmuted channels and mentions"
     And I reload the app
     And I show the "Channels" list
     Then I see the channel "design"
@@ -73,18 +83,34 @@ Feature: Browse and organize channels
     And I show the "Channels" list
     Then the first channel category is "Direct Messages"
 
-  Scenario: Category choices survive reloads with muted channels hidden
+  Scenario: Mentioned and the original category collapse independently across reloads
     Given the app is open
     When I show the "Channels" list
-    And I click "Unmuted channels only"
+    And I click "Unmuted channels and mentions"
     And I toggle the "Channels" category
     And I reload the app
     And I show the "Channels" list
-    Then I do not see the channel "design"
+    Then I do not see the channel "agents"
+    And I see the channel "design"
+    When I toggle the "Mentioned" category
+    Then the "Mentioned" category is collapsed with 2 unread mentions
+    And I do not see the channel "design"
     When I toggle the "Channels" category
     And I reload the app
     And I show the "Channels" list
-    Then I see the channel "design"
+    Then I see the channel "agents"
+    And I do not see the channel "design"
+
+  Scenario: An unmuted channel returns to its usual position after reading all mentions
+    Given the app is open
+    When I show the "Channels" list
+    And I click "Unmuted channels and mentions"
+    Then "design" appears before "town-square" in the channel list
+    When I open the channel "design"
+    And I click "3 replies"
+    And I click "Go back"
+    Then the first channel category is "Channels"
+    And "town-square" appears before "design" in the channel list
 
   Scenario: Filtering finds channels in collapsed categories
     Given the app is open

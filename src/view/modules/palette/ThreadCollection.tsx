@@ -1,7 +1,7 @@
 import { useSelection } from "@view/lib/useSelection";
 import { ArrowLeft, BookmarkMinus, Square, SquareCheck, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { DraftSummary, SavedMessage } from "@domain/thread";
+import type { SavedMessage } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
@@ -11,23 +11,10 @@ import { usePostLink } from "../messages/MessageActions";
 import { MarkdownPreview } from "../messages/Markdown";
 import { useSavedPosts } from "../saved/SavedPosts";
 import { formatAge, formatTime } from "../messages/format";
-import { discardDraft, listDrafts, useDraftOwner } from "../composer/useDraft";
+import { discardDraft, draftText, listDrafts, useDraftOwner } from "../composer/useDraft";
 
 type CollectionItem = Pick<SavedMessage, "id" | "text" | "emojis"> &
   Partial<Pick<SavedMessage, "at" | "user" | "channel">>;
-
-type Node = { text?: string; type: string; children?: Node[] };
-function draftText({ state, filenames }: DraftSummary) {
-  function read(node: Node): string {
-    if (node.type === "linebreak") return " ";
-    return node.text ?? node.children?.map(read).join(node.type === "root" ? " " : "") ?? "";
-  }
-  try {
-    return [state && read(JSON.parse(state).root), ...filenames].filter(Boolean).join(" · ");
-  } catch {
-    return "Couldn’t preview draft";
-  }
-}
 
 const collections = {
   Drafts: {

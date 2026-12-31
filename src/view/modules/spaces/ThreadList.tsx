@@ -1,12 +1,14 @@
+import { useDraftPreviews } from "../composer/useDraft";
 import { ListSkeleton } from "../conversations/Loading";
-import { ListFade } from "../conversations/ListFade";
 import { usePostLink } from "../messages/MessageActions";
 import { showContextMenu, copyItem, type MenuAction } from "@view/components/ui/context-menu";
 import { useSavedPosts } from "../saved/SavedPosts";
 import type { Thread, Place, SpaceCounts } from "@domain/thread";
 import type { Lists } from "@view/inbox";
-import { CornerDownLeft, Layers, Pin, PinOff, Plus } from "lucide-react";
+import { ChevronRight, CornerDownLeft, Layers, Pin, Plus } from "lucide-react";
 import {
+  SidebarGroup,
+  SidebarGroupLabel,
   SidebarInput,
   SidebarMenuAction,
   SidebarMenu,
@@ -14,7 +16,7 @@ import {
   SidebarMenuItem,
 } from "@view/components/ui/sidebar";
 import { Eye, MessageSquare, Square, SquareCheck } from "lucide-react";
-import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { hasProvider } from "@domain/settings";
 import { guest, type Space } from "@domain/thread";
@@ -28,7 +30,6 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuGroup,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuContent,
   DropdownMenuTrigger,
@@ -295,7 +296,6 @@ function LatestReply({ id, lastAt }: { id: string; lastAt: number }) {
 }
 
 function spaceTotal(space: string, list: Lists[string] | undefined, count: SpaceCounts[string]) {
-  if (list?.settled) return { total: count?.settled ?? 0, partial: false };
   // Guest can have more pages than the count fetched at startup.
   if (space === guest && list) {
     const more = list.cursor !== undefined;
@@ -444,7 +444,15 @@ export function SpaceTab({
   );
 }
 
-function ThreadPreview({ thread, checked }: { thread: Thread; checked?: boolean }) {
+function ThreadPreview({
+  thread,
+  checked,
+  draft,
+}: {
+  thread: Thread;
+  checked?: boolean;
+  draft?: string;
+}) {
   const Mark = checked ? SquareCheck : Square;
   const { replies } = thread;
   return (
@@ -476,7 +484,13 @@ function ThreadPreview({ thread, checked }: { thread: Thread; checked?: boolean 
       <div className={cn("truncate", thread.unread ? "font-semibold" : "font-medium")}>
         <MarkdownPreview text={thread.text} emojis={thread.emojis} />
       </div>
-      {replies > 0 && <LatestReply key={thread.lastAt} id={thread.id} lastAt={thread.lastAt} />}
+      {draft ? (
+        <div className="text-muted-foreground truncate text-xs">
+          <span className="font-medium text-orange-700 dark:text-orange-300">Draft</span> · {draft}
+        </div>
+      ) : (
+        replies > 0 && <LatestReply key={thread.lastAt} id={thread.id} lastAt={thread.lastAt} />
+      )}
       {!!thread.tags?.length && (
         <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
           {thread.tags.map((tag) => (
@@ -499,124 +513,203 @@ export function ThreadList({
   selection,
   move,
   toggleItem,
+  toggleSettled,
   children,
-}: SelectionProps<string[] | undefined> & { deck: Deck; children: ReactNode }) {
-  const { space, layout } = deck;
+}: SelectionProps<string[] | undefined> & {
+  deck: Deck;
+  toggleSettled: () => void;
+  children: ReactNode;
+}) {
+  const { space, layout, archive } = deck;
   const { send } = AppActor.useActorRef();
   const list = AppActor.useSelector((s) => s.context.lists[space]);
   const selectedId = deck.panes[deck.index]?.id;
   const threadMenu = useThreadActions();
   const filter = useListFilter(layout);
-  const term = filter.query.trim().toLowerCase();
-  const threads =
-    list?.threads.filter(
-      (t) =>
-        !term ||
-        [t.text, t.channel, ...(t.tags ?? [])].some((value) => value.toLowerCase().includes(term)),
-    ) ?? [];
+  const term = deck.emptyThreads ? "" : filter.query.trim().toLowerCase();
+  const drafts = useDraftPreviews();
+  const count =
+    AppActor.useSelector((s) => s.context.counts[space]?.settled) ?? archive?.threads.length ?? 0;
+  const settledId = useId();
+  const [collapsedSearch, setCollapsedSearch] = useState("");
+  const expanded = term ? collapsedSearch !== term : deck.expanded;
+  useEffect(() => {
+    if (term && count && !archive) send({ type: "more", space, settled: true });
+  }, [term, count, archive, send, space]);
+  function matches(t: Thread) {
+    return (
+      !term ||
+      [t.text, t.channel, drafts.get(t.id), ...(t.tags ?? [])].some((value) =>
+        value?.toLowerCase().includes(term),
+      )
+    );
+  }
+  // Stable within each group, including pinned threads that also have drafts.
+  const priority = (t: Thread) => (t.pinned ? 0 : drafts.get(t.id) ? 1 : 2);
+  const open = list?.threads.filter(matches).sort((a, b) => priority(a) - priority(b)) ?? [];
+  const settled = expanded ? (archive?.threads.filter(matches) ?? []) : [];
+  const threads = [...open, ...settled];
+  function rows(page: Lists[string], items: Thread[]) {
+    return (
+      <>
+        <SidebarMenu className="shrink-0">
+          {items.map((thread) => {
+            const pinLabel = thread.pinned ? "Unpin thread" : "Pin thread";
+            const checked = selection?.includes(thread.id);
+            return (
+              <SidebarMenuItem
+                key={thread.id}
+                onContextMenu={(event) =>
+                  showContextMenu(
+                    event,
+                    threadMenu(
+                      thread,
+                      checked && selection
+                        ? (destination) => move(destination, selection)
+                        : undefined,
+                    ),
+                  )
+                }
+              >
+                <SidebarMenuButton
+                  draggable={checked ?? true}
+                  aria-pressed={checked}
+                  onDragStart={(event) => startDrag(event, "threads", thread.id)}
+                  isActive={checked ?? thread.id === selectedId}
+                  title={thread.text}
+                  aria-current={thread.id === selectedId}
+                  onClick={(event) =>
+                    selection || event.shiftKey
+                      ? toggleItem(thread.id, event.shiftKey ? threads.map((t) => t.id) : undefined)
+                      : thread.settled && !deck.expanded
+                        ? send({ type: "select", threadId: thread.id, space })
+                        : deck.select(thread.id)
+                  }
+                  className="h-auto flex-col items-stretch gap-1 px-2 py-1.5"
+                >
+                  <ThreadPreview thread={thread} checked={checked} draft={drafts.get(thread.id)} />
+                </SidebarMenuButton>
+                {!selection && (
+                  <SidebarMenuAction
+                    className="peer-data-[size=default]/menu-button:top-1"
+                    showOnHover={!thread.pinned}
+                    title={pinLabel}
+                    aria-label={pinLabel}
+                    onClick={() =>
+                      send({
+                        type: "place",
+                        threadId: thread.id,
+                        place: { space, settled: thread.settled, pinned: !thread.pinned },
+                      })
+                    }
+                  >
+                    <Pin className={thread.pinned ? "fill-current" : undefined} />
+                  </SidebarMenuAction>
+                )}
+              </SidebarMenuItem>
+            );
+          })}
+        </SidebarMenu>
+        {(page.failed || page.cursor !== undefined) && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground w-full"
+            disabled={page.listing !== null}
+            onClick={() => send({ type: "more", space, settled: page.settled })}
+          >
+            {page.failed
+              ? page.listing
+                ? "Retrying…"
+                : "Couldn’t load threads. Retry"
+              : page.settled
+                ? "More settled threads"
+                : "More threads"}
+          </Button>
+        )}
+      </>
+    );
+  }
   return (
     <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col">
-      <ListFilter kind="thread" {...filter} selecting={!!selection}>
-        {children}
-      </ListFilter>
-      {deck.loading && <ListSkeleton threads />}
-      {list && (
-        <div
-          className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
-          ref={(node) => {
-            if (node) node.scrollTop = layout.top;
-          }}
-          onScroll={(event) => {
-            layout.scrollList(event.currentTarget.scrollTop);
-          }}
-        >
-          {!threads.length && !list.listing && !list.failed && (
-            <p className="text-muted-foreground px-2 py-4 text-sm">
-              {term ? "No matching threads" : "No threads"}
-            </p>
-          )}
-          <SidebarMenu className="shrink-0">
-            {threads.map((thread) => {
-              const pinLabel = thread.pinned ? "Unpin thread" : "Pin thread";
-              const checked = selection?.includes(thread.id);
-              return (
-                <SidebarMenuItem
-                  key={thread.id}
-                  onContextMenu={(event) =>
-                    showContextMenu(
-                      event,
-                      threadMenu(
-                        thread,
-                        checked && selection
-                          ? (destination) => move(destination, selection)
-                          : undefined,
-                      ),
-                    )
-                  }
-                >
-                  <SidebarMenuButton
-                    draggable={checked ?? true}
-                    aria-pressed={checked}
-                    onDragStart={(event) => startDrag(event, "threads", thread.id)}
-                    isActive={checked ?? thread.id === selectedId}
-                    title={thread.text}
-                    aria-current={thread.id === selectedId}
-                    onClick={(event) =>
-                      selection || event.shiftKey
-                        ? toggleItem(
-                            thread.id,
-                            event.shiftKey ? threads.map((t) => t.id) : undefined,
-                          )
-                        : deck.select(thread.id)
-                    }
-                    className="h-auto flex-col items-stretch gap-1 px-2 py-1.5"
-                  >
-                    <ThreadPreview thread={thread} checked={checked} />
-                  </SidebarMenuButton>
-                  {!selection && (
-                    <SidebarMenuAction
-                      className="peer-data-[size=default]/menu-button:top-1"
-                      showOnHover={!thread.pinned}
-                      title={pinLabel}
-                      aria-label={pinLabel}
-                      onClick={() =>
-                        send({
-                          type: "place",
-                          threadId: thread.id,
-                          place: { space, settled: thread.settled, pinned: !thread.pinned },
-                        })
-                      }
-                    >
-                      {thread.pinned ? <PinOff /> : <Pin />}
-                    </SidebarMenuAction>
-                  )}
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
-          {(list.failed || list.cursor !== undefined) && (
-            <Button
-              variant="ghost"
-              size="xs"
-              className="text-muted-foreground w-full"
-              disabled={list.listing !== null}
-              onClick={() => send({ type: "more", space })}
-            >
-              {list.failed
-                ? list.listing
-                  ? "Retrying…"
-                  : "Couldn’t load threads. Retry"
-                : "More threads"}
-            </Button>
-          )}
-          {threads.length > 0 && <ListFade space={space} />}
-        </div>
+      {!deck.emptyThreads && (
+        <ListFilter kind="thread" {...filter} selecting={!!selection}>
+          {children}
+        </ListFilter>
       )}
+      {deck.loading && <ListSkeleton threads />}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {list && (
+          <div
+            className="scroll-fade flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
+            ref={(node) => {
+              if (node) node.scrollTop = layout.top;
+            }}
+            onScroll={(event) => {
+              layout.scrollList(event.currentTarget.scrollTop);
+            }}
+          >
+            {!deck.emptyThreads &&
+              !threads.length &&
+              !list.listing &&
+              !list.failed &&
+              !archive?.listing && (
+                <p className="text-muted-foreground px-2 py-4 text-sm">
+                  {term ? "No matching threads" : "No threads"}
+                </p>
+              )}
+            {rows(list, open)}
+          </div>
+        )}
+        {(count > 0 || archive?.failed || !!archive?.threads.length) && (
+          <SidebarGroup
+            className={cn(
+              "min-h-0 shrink-0 pt-0 pb-1",
+              open.length || list?.cursor || list?.failed ? "max-h-1/2" : "max-h-full",
+            )}
+          >
+            <SidebarGroupLabel asChild className="hover:bg-sidebar-accent gap-1.5 uppercase">
+              <button
+                type="button"
+                aria-label="Settled"
+                aria-expanded={expanded}
+                aria-controls={settledId}
+                aria-describedby={`${settledId}-count`}
+                onClick={() => {
+                  if (term) setCollapsedSearch(expanded ? term : "");
+                  else toggleSettled();
+                }}
+              >
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn("size-3.5", expanded && "rotate-90")}
+                />
+                <span className="truncate">Settled</span>
+                <span id={`${settledId}-count`} className="ml-auto font-normal tabular-nums">
+                  {count}
+                </span>
+              </button>
+            </SidebarGroupLabel>
+            <div
+              id={settledId}
+              hidden={!expanded}
+              className="scroll-fade min-h-0 overflow-y-auto overscroll-contain"
+            >
+              {expanded && archive && rows(archive, settled)}
+              {expanded && archive?.listing && !archive.threads.length && (
+                <p role="status" className="text-muted-foreground px-2 py-3 text-xs">
+                  Loading settled threads…
+                </p>
+              )}
+            </div>
+          </SidebarGroup>
+        )}
+      </div>
     </nav>
   );
 }
 
-export function SpacesMenu({ showSettled }: { showSettled?: () => void }) {
+export function SpacesMenu() {
   const spaces = AppActor.useSelector((s) => s.context.spaces);
   const { hidden, hideEmpty } = AppActor.useSelector((s) => s.context.settings);
   const { send } = AppActor.useActorRef();
@@ -660,9 +753,6 @@ export function SpacesMenu({ showSettled }: { showSettled?: () => void }) {
           >
             Hide empty spaces
           </DropdownMenuCheckboxItem>
-          {showSettled && (
-            <DropdownMenuItem onSelect={showSettled}>Show settled threads</DropdownMenuItem>
-          )}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

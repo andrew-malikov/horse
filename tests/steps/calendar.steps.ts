@@ -102,7 +102,7 @@ Then("the invitation shows a profile photo for {string}", async ({ page }, name:
 });
 
 Then("I see the invitation participants and their replies", async ({ page }) => {
-  const invitation = page.getByRole("dialog", { name: "Release planning" });
+  const invitation = page.getByRole("group", { name: "Release planning" });
   await expect(invitation.getByText("Organized by Alice Liddell")).toBeVisible();
   await expect(
     invitation.getByRole("paragraph").filter({ hasText: "Organized by" }).locator("img"),
@@ -122,7 +122,9 @@ Then("I see the invitation participants and their replies", async ({ page }) => 
 });
 
 Then("my invitation response is {string}", async ({ page }, name: string) => {
-  const dialog = page.getByRole("dialog", { name: "Release planning" });
+  const dialog = page
+    .getByRole("dialog", { name: "Release planning" })
+    .or(page.getByRole("group", { name: "Release planning" }));
   await expect(dialog.getByRole("button", { name, pressed: true })).toBeVisible();
   await expect(dialog.getByRole("listitem").filter({ hasText: "You" })).toContainText(name);
 });
@@ -137,7 +139,7 @@ Then("my invitation response failed", async ({ page }) => {
 
 When("I prepare to join {string} from its details", async ({ page }, title: string) => {
   await page
-    .getByRole("dialog", { name: title })
+    .getByRole("group", { name: title })
     .getByRole("link", { name: "Join meeting" })
     .click();
 });
@@ -215,47 +217,47 @@ When("I schedule {string} with {string}", async ({ page }, title: string, name: 
   await expect(popover).toBeHidden();
 });
 
-Then("{string} appears in the week and daily timeline", async ({ page }, title: string) => {
+Then("{string} appears in the week and agenda", async ({ page }, title: string) => {
   await expect(
     page.getByLabel("Weekly calendar").getByRole("button", { name: title }),
   ).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "Daily timeline" }).getByRole("button", { name: title }),
+    page.getByRole("region", { name: "Agenda" }).getByRole("button", { name: title }),
   ).toBeVisible();
 });
 
-Then("{string} is absent from the daily timeline", async ({ page }, title: string) => {
-  const timeline = page.getByRole("region", { name: "Daily timeline" });
-  await expect(timeline).toBeVisible();
-  await expect(timeline.getByRole("button", { name: title })).toHaveCount(0);
+Then("{string} is absent from the agenda", async ({ page }, title: string) => {
+  const agenda = page.getByRole("region", { name: "Agenda" });
+  await expect(agenda).toBeVisible();
+  await expect(agenda.getByRole("button", { name: title })).toHaveCount(0);
 });
 
-Then("I can scroll down to the earlier meeting without moving the timeline", async ({ page }) => {
+Then("I can scroll down to the earlier meeting without moving the agenda", async ({ page }) => {
   await page.setViewportSize({ width: 1120, height: 640 });
   const meetings = page.getByRole("region", { name: "Meetings", exact: true });
-  const timeline = page.getByRole("region", { name: "Daily timeline" });
+  const agenda = page.getByRole("region", { name: "Agenda" });
   const earlier = meetings.getByRole("listitem").filter({ hasText: "Release planning" });
   const devices = earlier.getByRole("group", { name: "Meeting devices" });
   await expect(devices).not.toBeInViewport();
-  const before = await timeline.boundingBox();
+  const before = await agenda.boundingBox();
   await meetings.hover();
   await page.mouse.wheel(0, 300);
   await expect(devices).toBeInViewport({ ratio: 1 });
-  expect((await timeline.boundingBox())!.y).toBeCloseTo(before!.y);
+  expect((await agenda.boundingBox())!.y).toBeCloseTo(before!.y);
 });
 
-Then("the pending meeting appears below the daily timeline in the sidebar", async ({ page }) => {
-  const timeline = page.getByRole("region", { name: "Daily timeline" });
+Then("the pending meeting appears below the agenda in the sidebar", async ({ page }) => {
+  const agenda = page.getByRole("region", { name: "Agenda" });
   const pending = page.getByRole("region", { name: "Meetings", exact: true });
   await expect(pending.getByRole("button", { name: "Connect" })).toBeVisible();
-  await timeline.scrollIntoViewIfNeeded();
-  const [timelineBounds, pendingBounds, toolbar] = await Promise.all([
-    timeline.boundingBox(),
+  await agenda.scrollIntoViewIfNeeded();
+  const [agendaBounds, pendingBounds, toolbar] = await Promise.all([
+    agenda.boundingBox(),
     pending.boundingBox(),
     page.getByRole("contentinfo").boundingBox(),
   ]);
-  expect(pendingBounds!.x).toBeCloseTo(timelineBounds!.x);
-  expect(pendingBounds!.y).toBeGreaterThanOrEqual(timelineBounds!.y + timelineBounds!.height);
+  expect(pendingBounds!.x).toBeCloseTo(agendaBounds!.x);
+  expect(pendingBounds!.y).toBeGreaterThanOrEqual(agendaBounds!.y + agendaBounds!.height);
   expect(pendingBounds!.y + pendingBounds!.height).toBeCloseTo(toolbar!.y);
 });
 
@@ -335,7 +337,7 @@ Given("the clock starts at 10:29", async ({ page }) => {
   await page.clock.install({ time: new Date(2026, 5, 15, 10, 29) });
 });
 
-When("a minute passes in chat", async ({ page }) => {
+When("a minute passes", async ({ page }) => {
   await page.clock.fastForward(60_000);
 });
 
@@ -353,26 +355,20 @@ Then("the Meetings sidebar confirms the scheduled time", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Scheduled for" })).toBeVisible();
 });
 
-When("I open {string} on today's timeline", async ({ page }, title: string) => {
-  await page
-    .getByRole("region", { name: "Daily timeline" })
-    .getByRole("button", { name: title })
-    .click();
+When("I open {string} in the agenda", async ({ page }, title: string) => {
+  await page.getByRole("region", { name: "Agenda" }).getByRole("button", { name: title }).click();
 });
 
 Then("I can join {string} from its details", async ({ page }, title: string) => {
-  const details = page.getByRole("dialog", { name: title });
+  const details = page.getByRole("group", { name: title });
   await expect(details.getByRole("link", { name: "Join meeting" })).toBeVisible();
   await page.keyboard.press("Escape");
-  const timeline = page.getByRole("region", { name: "Daily timeline" });
-  await expect(timeline.getByRole("button", { name: title })).toBeFocused();
+  const agenda = page.getByRole("region", { name: "Agenda" });
+  await expect(agenda.getByRole("button", { name: title })).toBeFocused();
 });
 
-When("I choose {string} on today's timeline with the keyboard", async ({ page }, time: string) => {
-  await page
-    .getByRole("region", { name: "Daily timeline" })
-    .getByRole("button", { name: new RegExp(` at ${time}$`) })
-    .press("Enter");
+When("I choose {string} on Monday with the keyboard", async ({ page }, time: string) => {
+  await mondaySlot(page, time).press("Enter");
 });
 
 When(
@@ -397,7 +393,7 @@ When(
 Then(
   "the invitation for {string} runs from {string} to {string}",
   async ({ page }, title: string, start: string, end: string) => {
-    await expect(page.getByRole("dialog", { name: title })).toContainText(start + " – " + end);
+    await expect(page.getByRole("group", { name: title })).toContainText(start + " – " + end);
   },
 );
 
@@ -460,3 +456,14 @@ Then("the calendar remembers the size of pending meetings", async ({ page }) => 
   await divider.dblclick();
   await expect.poll(height).toBe(initial);
 });
+
+Then(
+  "{string} appears in the agenda under {string}",
+  async ({ page }, title: string, day: string) => {
+    const agenda = page.getByRole("region", { name: "Agenda" });
+    const group = agenda
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("heading").filter({ hasText: day }) });
+    await expect(group.getByRole("button", { name: title })).toBeVisible();
+  },
+);

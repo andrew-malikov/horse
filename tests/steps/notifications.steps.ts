@@ -32,8 +32,8 @@ When("Dave mentions me in the design thread", async ({ page }) => {
   });
 });
 
-Then("the daily timeline is in view", async ({ page }) => {
-  await expect(page.getByRole("region", { name: "Daily timeline" })).toBeInViewport();
+Then("the agenda is in view", async ({ page }) => {
+  await expect(page.getByRole("region", { name: "Agenda" })).toBeInViewport();
 });
 
 Then("picture-in-picture is disabled", async ({ page }) => {

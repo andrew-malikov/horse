@@ -82,7 +82,7 @@ export type Preferences = {
   readonly channelOrder: readonly { name: string; ids: readonly string[] }[];
   /** Ids of the spaces the list leaves out; never the guest space. */
   readonly hidden: readonly string[];
-  /** Spaces showing settled threads instead of open ones. */
+  /** Spaces with the settled section expanded. */
   readonly settledSpaces: readonly string[];
   /** Leaves out the spaces with no threads in the shown list. */
   readonly hideEmpty: boolean;

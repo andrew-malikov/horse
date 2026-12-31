@@ -86,3 +86,17 @@ export function dayLayout(events: CalendarEvent[], day: Date) {
   }
   return slots;
 }
+
+// Events arrive in start order. Show a meeting spanning midnight just once,
+// including it on the first day if it began before the agenda.
+export function agendaDays(events: CalendarEvent[], date: Date, end: number) {
+  const days = new Map<number, CalendarEvent[]>([[+date, []]]);
+  for (const event of events) {
+    if (event.cancelled || event.end <= +date || event.start >= end) continue;
+    const day = Math.max(+date, +dayOf(new Date(event.start)));
+    const group = days.get(day);
+    if (group) group.push(event);
+    else days.set(day, [event]);
+  }
+  return days;
+}

@@ -755,7 +755,13 @@ function accountStore(
      */
     threads: async (
       teamIds: readonly string[],
-      { space, settled, cursor, limit = pageSize }: Place & { cursor?: string; limit?: number },
+      {
+        space,
+        settled,
+        cursor,
+        limit = pageSize,
+        includeDrafts,
+      }: Place & { cursor?: string; limit?: number; includeDrafts?: boolean },
       older: Older,
       onRouted?: (rows: Map<string, Filed>) => Promise<void>,
     ): Promise<{ threads: Filed[]; cursor?: string }> => {
@@ -787,6 +793,23 @@ function accountStore(
         const full = rows.length === limit;
         if (full || !edge) {
           const last = full && rows.at(-1);
+          // Surface older drafts immediately without moving the activity pagination boundary.
+          if (includeDrafts && !settled && !cursor && last) {
+            rows.push(
+              ...db
+                .query<
+                  Row & { id: string; last_at: number },
+                  [string, string, number, number, string]
+                >(
+                  `select id, last_at, ${columns} from threads
+               where owner = ?1 and space = ?2 and settled = 0
+                 and id in (select id from drafts where owner = ?1)
+                 and (pinned, last_at, id) < (?3, ?4, ?5)
+               order by pinned desc, last_at desc, id desc`,
+                )
+                .all(owner, space, last.pinned, last.last_at, last.id),
+            );
+          }
           return {
             threads: rows.map(filed),
             cursor: last

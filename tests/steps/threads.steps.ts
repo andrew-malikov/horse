@@ -141,6 +141,6 @@ When("I reply with a link to {string}", async ({ page }, text) => {
   await messageRow(page, text).getByRole("button", { name: "Reply with message link" }).click();
 });
 
-When("I show the settled threads", async ({ page }) => {
-  await page.getByRole("button", { name: "Settled" }).click();
+When(/^I (?:show|hide) the settled threads$/, async ({ page }) => {
+  await page.getByRole("button", { name: "Settled", exact: true }).click();
 });

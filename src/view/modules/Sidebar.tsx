@@ -3,7 +3,7 @@ import { cn } from "@view/lib/tw";
 import { useSelection } from "@view/lib/useSelection";
 
 import { Sidebar as SidebarRoot, useSidebar } from "@view/components/ui/sidebar";
-import { Archive, CalendarDays, MessageSquare, Mail, Video, Timer } from "lucide-react";
+import { CalendarDays, MessageSquare, Mail, Video, Timer } from "lucide-react";
 import { useState, useEffect, useEffectEvent } from "react";
 
 import { isChatZone, settleInterval } from "@domain/settings";
@@ -123,7 +123,7 @@ export function ChatWorkspace({
 }) {
   const deck = useDeck(current);
   const [chats] = useState(() => new Map<string, Tabs>());
-  const { space, settled } = deck;
+  const { space, archive } = deck;
   const { send } = AppActor.useActorRef();
   const interval = AppActor.useSelector((s) => settleInterval(s.context.settings.autoSettleDays));
   const autoSettle = AppActor.useSelector((s) => s.context.settings.autoSettle !== false);
@@ -133,7 +133,11 @@ export function ChatWorkspace({
   const { selection, select, toggleItem } = useSelection(activeId);
   const move = (destination: string, items: string[]) => {
     for (const threadId of items)
-      send({ type: "place", threadId, place: { space: destination, settled } });
+      send({
+        type: "place",
+        threadId,
+        place: { space: destination, settled: !!archive?.threads.some((t) => t.id === threadId) },
+      });
     select(null);
   };
   const bar = visible && header && (
@@ -146,30 +150,6 @@ export function ChatWorkspace({
       move={move}
     />
   );
-  if (deck.emptyThreads) {
-    return (
-      <div className={visible ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-        {bar}
-        <main aria-label="Conversations" className="flex min-h-0 flex-1 overflow-auto">
-          {settled ? (
-            <div className="text-muted-foreground m-auto text-center text-sm">
-              <p>No settled threads</p>
-              <Button variant="link" size="sm" onClick={() => send({ type: "settled", space })}>
-                Show open threads
-              </Button>
-            </div>
-          ) : (
-            <EmptySpace key={space} space={space} recentlySettled={backend.recentlySettled} />
-          )}
-        </main>
-        {visible && (
-          <div className="max-w-72">
-            <CalendarMeetings chat />
-          </div>
-        )}
-      </div>
-    );
-  }
   return (
     <div className={visible ? "flex min-h-0 flex-1" : "hidden"}>
       {bar}
@@ -181,11 +161,15 @@ export function ChatWorkspace({
           <ChannelList key={space} deck={deck} setChannelMuted={backend.setChannelMuted} />
         ) : (
           <ThreadList
-            key={deck.layoutKey}
+            key={space}
             deck={deck}
             selection={selection}
             move={move}
             toggleItem={toggleItem}
+            toggleSettled={() => {
+              select(null);
+              send({ type: "settled", space });
+            }}
           >
             <Button
               variant="workspace"
@@ -199,25 +183,19 @@ export function ChatWorkspace({
             >
               <Timer />
             </Button>
-            <Button
-              variant="workspace"
-              size="icon-sm"
-              aria-label="Settled"
-              aria-pressed={settled}
-              onClick={() => {
-                select(null);
-                send({ type: "settled", space });
-              }}
-            >
-              <Archive />
-            </Button>
           </ThreadList>
         )}
         {visible && <CalendarMeetings chat />}
       </aside>
-      <ChatDrafts value={chats}>
-        <ConversationStrip key={deck.layoutKey} deck={deck} visible={visible} />
-      </ChatDrafts>
+      {deck.emptyThreads ? (
+        <main aria-label="Conversations" className="flex min-h-0 flex-1 overflow-auto">
+          <EmptySpace key={space} space={space} recentlySettled={backend.recentlySettled} />
+        </main>
+      ) : (
+        <ChatDrafts value={chats}>
+          <ConversationStrip key={space} deck={deck} visible={visible} />
+        </ChatDrafts>
+      )}
     </div>
   );
 }

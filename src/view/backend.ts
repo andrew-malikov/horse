@@ -198,6 +198,7 @@ export const ConversationServices = createContext<Pick<
   | "playVideo"
   | "download"
   | "draft"
+  | "listDrafts"
   | "mentionPeople"
   | "users"
   | "setMRApproval"

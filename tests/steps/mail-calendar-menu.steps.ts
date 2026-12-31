@@ -28,12 +28,9 @@ Then("the email {string} is closed", async ({ page }, subject) => {
 });
 
 When("I use {string} on today's event {string}", ({ page }, action, title) =>
-  choose(
-    page.getByRole("region", { name: "Daily timeline" }).getByRole("button", { name: title }),
-    action,
-  ),
+  choose(page.getByRole("region", { name: "Agenda" }).getByRole("button", { name: title }), action),
 );
 
 Then("the event {string} is closed", async ({ page }, title) => {
-  await expect(page.getByRole("dialog", { name: title })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: title })).toHaveCount(0);
 });

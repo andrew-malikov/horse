@@ -17,6 +17,7 @@ import type {
 } from "@domain/thread";
 import { defaultSpaces } from "@domain/thread";
 import { appMachine } from "./app-machine";
+import { listKey } from "./inbox";
 import { fetchConversation } from "./backend";
 
 const chat: Question["chat"] = { threadId: "a", provider: "codex", model: "", effort: "" };
@@ -885,7 +886,7 @@ describe("appMachine with a live server", () => {
     await waitFor(actor, (s) => guest(s)?.length === 2);
 
     actor.send({ type: "settled", space: "imbox" });
-    await waitFor(actor, (s) => s.context.lists.imbox?.listing === null);
+    await waitFor(actor, (s) => s.context.lists[listKey("imbox", true)]?.listing === null);
     actor.send({ type: "thread", thread: thread("c", { space: "imbox", settled: true }) });
     actor.send({ type: "thread", thread: thread("d", { space: "imbox" }) });
     actor.send({ type: "thread", thread: thread("e") });
@@ -893,11 +894,12 @@ describe("appMachine with a live server", () => {
     const snapshot = actor.getSnapshot();
     expect(snapshot.context.page?.id).toBe("a");
     expect(guest(snapshot)).toEqual(["e", "a", "b"]);
-    expect(snapshot.context.lists.imbox?.threads.map((t) => t.id)).toEqual(["c"]);
+    expect(snapshot.context.lists.imbox?.threads.map((t) => t.id)).toEqual(["d"]);
+    expect(snapshot.context.lists[listKey("imbox", true)]?.threads.map((t) => t.id)).toEqual(["c"]);
     actor.stop();
   });
 
-  it("drops a page still on the way when a space switches to settled threads", async () => {
+  it("keeps the active thread and both pages when settled threads expand during pagination", async () => {
     // Arrange
     const pending: ((page: ThreadPage) => void)[] = [];
     const actor = start(noReply, undefined, {
@@ -918,11 +920,16 @@ describe("appMachine with a live server", () => {
     actor.send({ type: "settled", space: "guest" });
     pending[1]!({ threads: [thread("s", { settled: true })] });
     pending[0]!({ threads: [thread("c")] });
-    await waitFor(actor, (s) => s.context.lists.guest?.listing === null);
-    await new Promise((r) => setTimeout(r));
+    const key = listKey("guest", true);
+    const snapshot = await waitFor(
+      actor,
+      (s) => s.context.lists.guest?.listing === null && s.context.lists[key]?.listing === null,
+    );
 
-    // Assert
-    expect(guest(actor.getSnapshot())).toEqual(["s"]);
+    expect(guest(snapshot)).toEqual(["a", "b", "c"]);
+    expect(snapshot.context.lists[key]?.threads.map((t) => t.id)).toEqual(["s"]);
+    expect(snapshot.context.page?.id).toBe("a");
+    actor.stop();
   });
 
   it("marks the open thread read and counts the unread threads again", async () => {

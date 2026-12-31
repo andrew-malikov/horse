@@ -2,7 +2,14 @@ import { useLayoutEffect, useMemo, useState } from "react";
 import type { Preferences } from "@domain/settings";
 import { guest, type Space } from "@domain/thread";
 import { AppActor } from "@view/app-machine";
-import { recentChannels, selectedThread, type Anchor, type Lists, type Page } from "@view/inbox";
+import {
+  listKey,
+  recentChannels,
+  selectedThread,
+  type Anchor,
+  type Lists,
+  type Page,
+} from "@view/inbox";
 import { PaneLayout, reconcile, usePanes } from "../panes";
 import { arrangeChannels } from "../channels/channel-order";
 
@@ -20,11 +27,23 @@ class Layout extends PaneLayout<Chat> {
   }
 }
 
-function visibleTabs(spaces: Space[], lists: Lists, { hidden, hideEmpty }: Preferences) {
+function visibleTabs(
+  spaces: Space[],
+  lists: Lists,
+  { hidden, hideEmpty, settledSpaces }: Preferences,
+) {
   const visible = spaces.filter(({ id }) => {
     if (hidden.includes(id)) return false;
     const list = lists[id];
-    return !hideEmpty || !list || list.failed || list.listing || list.threads.length > 0;
+    const archive = settledSpaces.includes(id) && lists[listKey(id, true)];
+    return (
+      !hideEmpty ||
+      !list ||
+      list.failed ||
+      list.listing ||
+      list.threads.length > 0 ||
+      (archive && (archive.listing || archive.failed || archive.threads.length > 0))
+    );
   });
   return hidden.includes(recent.id) ? [channels, ...visible] : [recent, channels, ...visible];
 }
@@ -73,15 +92,16 @@ export function useDeck(current: Chat | null) {
         name: (c.direct ? "@" : "~") + c.name,
       }));
     }
-    return (lists[id]?.threads ?? []).map((t) => ({
+    const open = lists[id]?.threads ?? [];
+    const archive = settings.settledSpaces.includes(id) ? lists[listKey(id, true)] : undefined;
+    return [...open, ...(archive?.threads ?? [])].map((t) => ({
       kind: "thread",
       id: t.id,
       name: "~" + t.channel,
     }));
   }
-  const key = (id: string) => JSON.stringify([id, lists[id]?.settled ?? false]);
   function layoutFor(id: string): Layout {
-    return layouts.get(key(id)) ?? new Layout();
+    return layouts.get(id) ?? new Layout();
   }
   function contents(id: string, layout: Layout, chat?: Chat) {
     const rows = members(id);
@@ -97,7 +117,7 @@ export function useDeck(current: Chat | null) {
   const layout = layoutFor(space);
   const panes = contents(space, layout, current ?? undefined);
   useLayoutEffect(() => {
-    layouts.set(key(space), layout);
+    layouts.set(space, layout);
   });
   function choose(id: string, chat?: Chat) {
     const target = layoutFor(id);
@@ -116,12 +136,18 @@ export function useDeck(current: Chat | null) {
     choose(id, items.find((p) => p.id === target.focus) ?? items[0]);
   }
   const list = lists[space];
+  const expanded = settings.settledSpaces.includes(space);
+  const archive = lists[listKey(space, true)];
   return {
     loading: isChannelSpace(space) ? loadingChannels : !!list?.listing && !list.threads.length,
-    layoutKey: key(space),
-    settled: list?.settled ?? false,
+    expanded,
+    archive,
     emptyThreads:
-      panes.length === 0 && list?.listing === null && !list.failed && list.cursor === undefined,
+      panes.length === 0 &&
+      list?.listing === null &&
+      !list.failed &&
+      list.cursor === undefined &&
+      (!expanded || (archive?.listing === null && !archive.failed && archive.cursor === undefined)),
     space,
     tabs,
     ...usePanes(layout, panes, current?.id, (chat) => choose(space, chat)),

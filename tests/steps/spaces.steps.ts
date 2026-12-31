@@ -48,11 +48,6 @@ When("I revisit {string} from the recently settled threads", async ({ page }, te
     .click();
 });
 
-When("I show settled threads from the spaces menu", async ({ page }) => {
-  await page.getByRole("button", { name: "Spaces", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Show settled threads" }).click();
-});
-
 Given("the app is open without providers", async ({ page }) => {
   const backend = mockBackend();
   await open(page, {

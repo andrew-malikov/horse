@@ -73,7 +73,11 @@ Feature: Read and reply in threads
     Then I do not see the thread "Thread list on the right"
     When I show the settled threads
     Then I see the thread "Thread list on the right"
-    And the "Guest" space shows "1" items
+    And I see the thread "Anyone looked at why"
+    And the "Guest" space shows "1+" items
+    When I hide the settled threads
+    Then I do not see the thread "Thread list on the right"
+    And I see the thread "Anyone looked at why"
 
   Scenario: Opening a thread marks it read
     Given the app is open

@@ -848,7 +848,9 @@ export async function connectMattermost(
     ((await client.getUserPreferences(me.id)) ?? [])
       .filter(({ category }) => category === "flagged_post")
       .map(({ name }) => name);
-  const threadRows = (query: Place & { cursor?: string; limit?: number }) =>
+  const threadRows = (
+    query: Place & { cursor?: string; limit?: number; includeDrafts?: boolean },
+  ) =>
     store.threads(
       teamIds,
       query,
@@ -1031,7 +1033,7 @@ export async function connectMattermost(
     },
     /** A page of the threads filed at the place, newest first. */
     threads: async (query: Place & { cursor?: string }): Promise<ThreadPage> => {
-      const page = await threadRows(query);
+      const page = await threadRows({ ...query, includeDrafts: true });
       return {
         threads: await Promise.all(page.threads.map((t) => toThread(JSON.parse(t.data), t))),
         cursor: page.cursor,

@@ -101,13 +101,14 @@ export function EventPopover({
   );
 }
 
-function AgendaItem({
+export function AgendaItem({
   event,
   backend,
   onResponded,
   onPrepare,
-}: EventDetails & { onPrepare: () => void }) {
-  const [expanded, setExpanded] = useState(false);
+  inline = false,
+}: EventDetails & { onPrepare: () => void; inline?: boolean }) {
+  const [expanded, setExpanded] = useState(inline);
   const [info, setInfo] = useState<CalendarDetails | null>();
   const { id, changeKey } = event;
   useEffect(() => {
@@ -131,36 +132,44 @@ function AgendaItem({
 
   return (
     <>
-      <div className="scroll-fade overflow-y-auto overscroll-contain px-4 pt-4 last:pb-4">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={toggle}
-          onContextMenu={(e) =>
-            showContextMenu(e, [
-              { label: expanded ? "Hide details" : "Show details", run: toggle },
-              "separator",
-              ...eventCopyItems(event),
-            ])
-          }
-          className="group grid w-full cursor-pointer grid-cols-[1fr_auto] items-start gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <span className="min-w-0 text-base leading-snug font-semibold text-pretty wrap-anywhere">
-            {event.title}
-          </span>
-          <ChevronDown
-            aria-hidden="true"
-            className="text-muted-foreground group-hover:bg-accent group-hover:text-foreground size-6 shrink-0 rounded-md p-0.5 transition-transform group-aria-expanded:rotate-180"
-          />
-          <span className="text-muted-foreground col-span-2 flex items-start gap-2 text-[13px] tabular-nums">
-            <CalendarDays aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span>
-              {eventDate.formatRange(event.start, event.end)}
-              <span className="@max-[14rem]:hidden"> · </span>
-              <span className="@max-[14rem]:block">{timeRange(event)}</span>
+      <div
+        className={
+          inline
+            ? "px-3 pb-3"
+            : "scroll-fade overflow-y-auto overscroll-contain px-4 pt-4 last:pb-4"
+        }
+      >
+        {!inline && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={toggle}
+            onContextMenu={(e) =>
+              showContextMenu(e, [
+                { label: expanded ? "Hide details" : "Show details", run: toggle },
+                "separator",
+                ...eventCopyItems(event),
+              ])
+            }
+            className="group grid w-full cursor-pointer grid-cols-[1fr_auto] items-start gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="min-w-0 text-base leading-snug font-semibold text-pretty wrap-anywhere">
+              {event.title}
             </span>
-          </span>
-        </button>
+            <ChevronDown
+              aria-hidden="true"
+              className="text-muted-foreground group-hover:bg-accent group-hover:text-foreground size-6 shrink-0 rounded-md p-0.5 transition-transform group-aria-expanded:rotate-180"
+            />
+            <span className="text-muted-foreground col-span-2 flex items-start gap-2 text-[13px] tabular-nums">
+              <CalendarDays aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span>
+                {eventDate.formatRange(event.start, event.end)}
+                <span className="@max-[14rem]:hidden"> · </span>
+                <span className="@max-[14rem]:block">{timeRange(event)}</span>
+              </span>
+            </span>
+          </button>
+        )}
         {event.location && event.location !== event.meeting?.href && (
           <p className="text-muted-foreground mt-1.5 flex items-start gap-2 text-[13px] wrap-anywhere">
             <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -187,9 +196,9 @@ function AgendaItem({
             Loading invitation…
           </p>
         )}
-        {expanded && info && (
+        {expanded && info && (!inline || notes) && (
           <div
-            ref={revealDetails}
+            ref={inline ? undefined : revealDetails}
             className="mt-3 space-y-2 border-t pt-3 text-[13px] leading-relaxed wrap-anywhere"
             aria-live="polite"
           >

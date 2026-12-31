@@ -54,6 +54,7 @@ import {
   fileThread,
   isConversation,
   listing,
+  listKey,
   newestFirst,
   pageName,
   removeThreads,
@@ -144,7 +145,7 @@ const appSetup = setup({
       | { type: "go"; direction: keyof PageHistory }
       | { type: "openLink"; href: string }
       | { type: "openSearchResult"; result: SearchTarget }
-      | { type: "more"; space: string }
+      | { type: "more"; space: string; settled?: boolean }
       | { type: "spaces"; change?: SpaceChange }
       | { type: "settled"; space: string }
       | { type: "place"; threadId: string; place: Place; follow?: boolean }
@@ -258,21 +259,14 @@ const appSetup = setup({
       else if (atLatest(page) && selectedThread(context)?.unread)
         enqueue.raise({ type: "readThread", threadId });
     }),
-    /** Load new spaces and replace only lists whose filter changed. */
     list: enqueueActions(({ context, enqueue }) => {
-      const lists = { ...context.lists };
       const { hidden, settledSpaces } = context.settings;
       for (const { id: space } of context.spaces) {
-        const settled = settledSpaces.includes(space);
-        if (lists[space]?.settled === settled || hidden.includes(space)) continue;
-        const id = listPrefix + crypto.randomUUID();
-        lists[space] = { settled, threads: [], cursor: undefined, listing: id };
-        enqueue.spawnChild("threads", {
-          id,
-          input: { space, settled },
-        });
+        if (hidden.includes(space)) continue;
+        if (!context.lists[space]) enqueue.raise({ type: "more", space });
+        if (settledSpaces.includes(space) && !context.lists[listKey(space, true)])
+          enqueue.raise({ type: "more", space, settled: true });
       }
-      enqueue.assign({ lists });
     }),
     count: enqueueActions(({ enqueue }) => {
       enqueue.stopChild(countsId);
@@ -556,15 +550,22 @@ export const appMachine = appSetup.createMachine({
     settled: {
       actions: enqueueActions(({ context, event: { space }, enqueue }) => {
         const { settledSpaces } = context.settings;
-        if (
-          context.page?.kind === "thread" &&
-          (context.page.space ?? selectedThread(context)?.space) === space
-        )
-          enqueue.raise({ type: "emptySpace", space });
+        const selected = selectedThread(context);
+        const closing = settledSpaces.includes(space);
+        const cached = context.lists[listKey(space, true)]?.threads[0];
+        if (!closing && !context.page && context.emptySpace === space && cached) {
+          enqueue.raise({ type: "select", threadId: cached.id, space });
+        }
+        if (closing && selected?.space === space && selected.settled) {
+          const first = context.lists[space]?.threads[0];
+          enqueue.raise(
+            first ? { type: "select", threadId: first.id, space } : { type: "emptySpace", space },
+          );
+        }
         enqueue.raise({
           type: "preferences",
           preferences: {
-            settledSpaces: settledSpaces.includes(space)
+            settledSpaces: closing
               ? settledSpaces.filter((id) => id !== space)
               : [...settledSpaces, space],
           },
@@ -573,35 +574,32 @@ export const appMachine = appSetup.createMachine({
     },
     more: {
       actions: enqueueActions(({ context, event, enqueue }) => {
-        const list = context.lists[event.space];
-        if (!list || list.listing !== null || (list.cursor === undefined && !list.failed)) return;
+        const { space, settled = false } = event;
+        const key = listKey(space, settled);
+        const list = context.lists[key];
+        if (list && (list.listing !== null || (list.cursor === undefined && !list.failed))) return;
         const id = listPrefix + crypto.randomUUID();
         enqueue.assign({
-          lists: { ...context.lists, [event.space]: { ...list, listing: id } },
-        });
-        enqueue.spawnChild("threads", {
-          id,
-          input: {
-            space: event.space,
-            settled: list.settled,
-            cursor: list.cursor,
+          lists: {
+            ...context.lists,
+            [key]: { settled, threads: [], cursor: undefined, ...list, listing: id },
           },
         });
+        enqueue.spawnChild("threads", { id, input: { space, settled, cursor: list?.cursor } });
       }),
     },
     "xstate.done.actor.list.*": {
       actions: [
         enqueueActions(({ context, event, enqueue }) => {
-          if (
-            !context.lists[guest]?.settled &&
-            context.counts[guest]?.openPartial &&
-            context.lists[guest]?.listing === event.actorId
-          )
+          if (context.counts[guest]?.openPartial && context.lists[guest]?.listing === event.actorId)
             enqueue("count");
         }),
         assign(({ context, event }) => {
           const [space, list] = listing(context.lists, event.actorId) ?? [];
           if (!space || !list) return {};
+          const known = new Set(
+            Object.values(context.lists).flatMap((l) => l.threads.map((t) => t.id)),
+          );
           const lists = {
             ...context.lists,
             [space]: {
@@ -609,16 +607,26 @@ export const appMachine = appSetup.createMachine({
               // Threads that arrived over the websocket meanwhile are listed already.
               threads: [
                 ...list.threads,
-                ...event.output.threads.filter((t) => !list.threads.some((l) => l.id === t.id)),
+                ...event.output.threads.filter((t) => !known.has(t.id)),
               ].sort(newestFirst),
               cursor: event.output.cursor,
               listing: null,
             },
           };
           // Once the user has picked a space, a late list must not take them elsewhere.
+          function firstIn(id: string) {
+            const open = lists[id];
+            if (!open || open.listing) return;
+            return (
+              open.threads[0] ??
+              (context.settings.settledSpaces.includes(id)
+                ? lists[listKey(id, true)]?.threads[0]
+                : undefined)
+            );
+          }
           const first = context.emptySpace
-            ? lists[context.emptySpace]?.threads[0]
-            : context.spaces.map((s) => lists[s.id]?.threads[0]).find(Boolean);
+            ? firstIn(context.emptySpace)
+            : context.spaces.map((s) => firstIn(s.id)).find(Boolean);
           return {
             lists,
             ...(!context.page && first && visitPage(context, threadPage(first))),
@@ -758,9 +766,14 @@ export const appMachine = appSetup.createMachine({
         assign(({ context, event }) => {
           const spaces = event.output;
           const lists = { ...context.lists };
-          const gone = Object.keys(lists).filter((id) => !spaces.some((s) => s.id === id));
+          const gone = context.spaces
+            .filter(({ id }) => !spaces.some((s) => s.id === id))
+            .map((s) => s.id);
           // A deleted space's threads moved to the guest space, so that one lists again too.
-          for (const id of gone.length > 0 ? [...gone, guest] : []) delete lists[id];
+          for (const id of gone.length > 0 ? [...gone, guest] : []) {
+            delete lists[id];
+            delete lists[listKey(id, true)];
+          }
           return { spaces, lists };
         }),
         "list",

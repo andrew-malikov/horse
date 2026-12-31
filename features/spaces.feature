@@ -21,6 +21,18 @@ Feature: Organize threads in spaces
     When I unpin the thread "Thread list on the right"
     Then "Anyone looked at why" precedes "Thread list on the right" in spaces
 
+  Scenario: Drafts surface behind pins even when the draft is on an older page
+    Given the app is open
+    When I show more threads in the "Guest" space
+    And I open the thread "Who's writing the release notes"
+    And I draft the reply "Count me in"
+    Then "Count me in" precedes "Anyone looked at why" in spaces
+    When I pin the thread "Thread list on the right"
+    Then "Thread list on the right" precedes "Count me in" in spaces
+    When I reload the app
+    Then "Thread list on the right" precedes "Count me in" in spaces
+    And "Count me in" precedes "Anyone looked at why" in spaces
+
   Scenario: Moving a thread files it under its space
     Given the app is open
     When I open the thread "Thread list on the right"
@@ -95,15 +107,17 @@ Feature: Organize threads in spaces
     Given the app starts with one open thread
     When I click the thread header button "Settle"
     Then I am caught up in "Guest"
-    When I show settled threads from the spaces menu
+    When I show the settled threads
     Then I see the thread "Anyone looked at why"
-    When I click "Settled"
+    When I hide the settled threads
     Then I am caught up in "Guest"
+    When I show the settled threads
+    Then I see the message "Nice, can you open a PR?"
 
   Scenario: Browsing settled threads when their preview cards are unavailable
     Given the app starts with one open thread and unavailable previews
     When I click the thread header button "Settle"
-    And I click "View settled threads"
+    And I show the settled threads
     Then I see the thread "Anyone looked at why"
     And I see the thread "release notes"
 
@@ -112,7 +126,7 @@ Feature: Organize threads in spaces
     When I click the thread header button "Settle"
     And I revisit "release notes" from the recently settled threads
     Then I see the message "On it, 14 PRs merged so far."
-    When I click "Settled"
+    When I hide the settled threads
     Then I am caught up in "Guest"
 
   Scenario: Empty spaces hide on request

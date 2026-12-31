@@ -8,7 +8,6 @@ import {
 import { Bell, BellOff, ChevronRight, Ellipsis, Square, SquareCheck, Users } from "lucide-react";
 import { type DragEvent, useId, useState } from "react";
 
-import { ListFade } from "../conversations/ListFade";
 import { ListFilter, useListFilter } from "../conversations/ListFilter";
 import { type Deck, recent } from "../conversations/deck";
 import type { Category, ListedChannel } from "@domain/thread";
@@ -35,7 +34,7 @@ import { cn } from "@view/lib/tw";
 import { AuthorStatus } from "../messages/AuthorStatus";
 import { ChannelAvatar } from "./ChannelAvatar";
 import { ChannelDetails } from "./ChannelDetails";
-import { moveChannel } from "./channel-order";
+import { filterChannels, moveChannel } from "./channel-order";
 
 const categoryDrag = "application/x-horse-category";
 const channelDrag = "application/x-horse-channel";
@@ -60,8 +59,8 @@ function useChannelFilter(deck: Deck) {
     ? { icon: Users, label: "People in recents", title: enabled ? "Hide people" : "Show people" }
     : {
         icon: Bell,
-        label: "Unmuted channels only",
-        title: enabled ? "Show all channels" : "Show unmuted channels only",
+        label: "Unmuted channels and mentions",
+        title: enabled ? "Show all channels" : "Show unmuted channels and mentions",
       };
   const collapsed = AppActor.useSelector((s) => s.context.settings.collapsedChannelCategories);
   const categories = recentOnly
@@ -70,18 +69,8 @@ function useChannelFilter(deck: Deck) {
   const term = filter.query.trim().toLowerCase();
   const filtering = !!term || unmuted;
   const header = recentOnly ? "none" : term ? "label" : "toggle";
-  function matches(channel: ListedChannel) {
-    if (unmuted && channel.muted) return false;
-    return (
-      !term ||
-      [channel.name, channel.slug, channel.id].some((value) => value?.toLowerCase().includes(term))
-    );
-  }
-  const shown = categories?.flatMap(({ name, channels }) => {
-    const rows = filtering ? channels.filter(matches) : channels;
-    if (filtering && !rows.length) return [];
-    return [{ name, channels: rows, open: header !== "toggle" || !collapsed.includes(name) }];
-  });
+  const shown =
+    categories && filterChannels(categories, term, unmuted, header === "toggle" ? collapsed : []);
   return {
     filter,
     categories,
@@ -190,7 +179,7 @@ export function ChannelList({
       >
         {shown?.map((category, index) => (
           <ChannelCategory
-            key={category.name}
+            key={category.key}
             category={category}
             picking={picking}
             filtering={filtering || header === "none"}
@@ -212,7 +201,6 @@ export function ChannelList({
             }}
           />
         ))}
-        {shown?.some(({ channels }) => channels.length > 0) && <ListFade space={deck.space} />}
         {!deck.loading && shown?.length === 0 && (
           <p role="status" className="text-muted-foreground px-3 py-4 text-sm">
             {filtering ? "No matching channels" : "No channels"}
@@ -231,7 +219,7 @@ export function ChannelList({
 }
 
 function ChannelCategory({
-  category: { name, channels, open },
+  category: { key, name, channels, open },
   picking,
   filtering,
   header,
@@ -239,7 +227,7 @@ function ChannelCategory({
   moveCategory,
   onMove,
 }: {
-  category: Category & { open: boolean };
+  category: Category & { key: string; open: boolean };
   picking: ChannelSelection;
   moveCategory: (name: string, gap: number) => void;
   filtering: boolean;
@@ -302,7 +290,10 @@ function ChannelCategory({
       {header === "toggle" && (
         <SidebarGroupLabel
           asChild
-          className="hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent h-8 min-w-0 cursor-grab active:cursor-grabbing gap-1.5 px-2 uppercase"
+          className={cn(
+            "hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent h-8 min-w-0 gap-1.5 px-2 uppercase",
+            !filtering && "cursor-grab active:cursor-grabbing",
+          )}
           data-active={typeof gap === "number" && (!open || !channels.length)}
         >
           <button
@@ -316,7 +307,7 @@ function ChannelCategory({
               event.dataTransfer.effectAllowed = "move";
               event.dataTransfer.setData(categoryDrag, name);
             }}
-            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+            aria-keyshortcuts={filtering ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
             onKeyDown={(event) => {
               if (filtering || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key))
                 return;
@@ -328,8 +319,8 @@ function ChannelCategory({
                 type: "preferences",
                 preferences: {
                   collapsedChannelCategories: open
-                    ? [...collapsed, name]
-                    : collapsed.filter((category) => category !== name),
+                    ? [...collapsed, key]
+                    : collapsed.filter((category) => category !== key),
                 },
               })
             }

@@ -78,6 +78,23 @@ it("remembers settlements by space even when the last thread settled has older m
   expect(store.recentlySettled("else").map((row) => row.data)).toEqual(["2"]);
 });
 
+it("includes older drafts on the first page without skipping the next activity", async () => {
+  const db = openStore(":memory:");
+  const store = db.account("me");
+  for (const lastAt of [1, 2, 3, 4])
+    store.saveThread({ id: String(lastAt), lastAt, data: JSON.stringify(lastAt) });
+  db.draft({ owner: "me", id: "1", patch: { state: "draft" } });
+  db.draft({ owner: "other", id: "2", patch: { state: "private" } });
+  const page = (cursor?: string) =>
+    store.threads([], { ...guest, limit: 1, includeDrafts: true, cursor }, async () => ({
+      threads: [],
+      before: null,
+    }));
+  const first = await page();
+  expect(first.threads.map((t) => t.data)).toEqual(["4", "1"]);
+  expect((await page(first.cursor)).threads.map((t) => t.data)).toEqual(["3"]);
+});
+
 it("keeps pins ahead of newer threads across restarts and page boundaries", async () => {
   const path = `${process.env.TMPDIR ?? "/tmp"}/horse-${crypto.randomUUID()}.sqlite`;
   const store = openStore(path).account("me");

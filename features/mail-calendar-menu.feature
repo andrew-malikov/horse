@@ -19,7 +19,8 @@ Feature: Email and calendar context menus
     And I see the email preview "Here is the agenda."
 
   Scenario: Copy a meeting link without opening the event
-    Given the app is open
+    Given the day starts before the meeting
+    And the app is open
     And "Release planning" is on today's calendar
     When I show the "Calendar" list
     And I use "Copy meeting link" on today's event "Release planning"

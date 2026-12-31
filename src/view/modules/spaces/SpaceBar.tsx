@@ -223,21 +223,13 @@ export function SpaceBar({
         </div>
         <WindowDragSpace start={backend.startWindowDrag} />
       </div>
-      <SpaceTools
-        spaceRules={backend.spaceRules}
-        inline={layout === "inline"}
-        emptySpace={deck.emptyThreads && !deck.settled ? space : undefined}
-      />
+      <SpaceTools spaceRules={backend.spaceRules} inline={layout === "inline"} />
     </>,
     header,
   );
 }
 
-function SpaceTools({
-  spaceRules,
-  inline,
-  emptySpace,
-}: Pick<Backend, "spaceRules"> & { inline: boolean; emptySpace?: string }) {
+function SpaceTools({ spaceRules, inline }: Pick<Backend, "spaceRules"> & { inline: boolean }) {
   const { send } = AppActor.useActorRef();
   const [open, setOpen] = useState(false);
   const connected = AppActor.useSelector((s) => s.matches("ready"));
@@ -248,10 +240,6 @@ function SpaceTools({
   const aiRouting = AppActor.useSelector((s) => s.context.settings.aiRouting ?? false);
   const unread = AppActor.useSelector((s) => s.context.routingErrorUnread);
   const closeTools = () => setOpen(false);
-  function showSettled(space: string) {
-    closeTools();
-    send({ type: "settled", space });
-  }
   const tools = (
     <>
       {available && (
@@ -276,7 +264,7 @@ function SpaceTools({
       )}
       <SpaceRules spaceRules={spaceRules} disabled={!connected} onNavigate={closeTools} />
       <RoutingActivity disabled={!connected} onNavigate={closeTools} />
-      <SpacesMenu showSettled={emptySpace ? () => showSettled(emptySpace) : undefined} />
+      <SpacesMenu />
     </>
   );
   return (

@@ -1,4 +1,4 @@
-import type { Reply, DraftRequest, SavedDraft } from "@domain/thread";
+import type { Reply, DraftRequest, DraftSummary, SavedDraft } from "@domain/thread";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppActor } from "@view/app-machine";
 import { type Backend, useConversationServices } from "@view/backend";
@@ -31,7 +31,55 @@ export function useDraftOwner() {
   );
 }
 
+type Node = { text?: string; type: string; children?: Node[] };
+export function draftText({ state, filenames }: DraftSummary) {
+  function read(node: Node): string {
+    if (node.type === "linebreak") return " ";
+    return node.text ?? node.children?.map(read).join(node.type === "root" ? " " : "") ?? "";
+  }
+  try {
+    return [state && read(JSON.parse(state).root), ...filenames].filter(Boolean).join(" · ");
+  } catch {
+    return "Couldn’t preview draft";
+  }
+}
+
 const discarded = new EventTarget();
+const draftChanges = new Set<(owner: string, id: string, draft: SavedDraft) => void>();
+
+export function useDraftPreviews() {
+  const owner = useDraftOwner();
+  const backend = useConversationServices();
+  const [previews, setPreviews] = useState<{ owner: string; texts: Map<string, string> }>();
+  useEffect(() => {
+    const texts = new Map<string, string>();
+    if (!owner) return;
+    // A composer can change or discard a draft while the initial read is in flight.
+    const change = (account: string, id: string, draft: SavedDraft) => {
+      if (account !== owner) return;
+      const text = draftText({
+        id,
+        state: draft.state ?? null,
+        filenames: draft.files.map((f) => f.name),
+      }).trim();
+      if (texts.get(id) === text) return;
+      texts.set(id, text);
+      setPreviews({ owner, texts: new Map(texts) });
+    };
+    draftChanges.add(change);
+    void listDrafts(backend, owner)
+      .then((rows) => {
+        if (!draftChanges.has(change)) return;
+        for (const row of rows) if (!texts.has(row.id)) texts.set(row.id, draftText(row).trim());
+        setPreviews({ owner, texts: new Map(texts) });
+      })
+      .catch(() => {});
+    return () => {
+      draftChanges.delete(change);
+    };
+  }, [backend, owner]);
+  return previews?.owner === owner ? previews.texts : new Map<string, string>();
+}
 
 export async function listDrafts(backend: Pick<Backend, "draft" | "listDrafts">, owner: string) {
   await Promise.all(fileReads.values());
@@ -64,6 +112,7 @@ export async function discardDraft(accessDraft: Backend["draft"], owner: string,
   await accessDraft({ owner, id, patch: { state: null, files: [] } });
   writes?.delete(key);
   discarded.dispatchEvent(new Event(key));
+  for (const change of draftChanges) change(owner, id, emptyDraft);
 }
 
 export function useDraft(id: string) {
@@ -145,6 +194,7 @@ export function useDraft(id: string) {
           () => ({ state: snapshot.state, files: snapshot.files }),
         );
       writes.set(key, write);
+      for (const change of draftChanges) change(owner, id, snapshot);
       void write.then((unsaved) => {
         if (writes.get(key) !== write) return;
         if (!unsaved) writes.delete(key);

@@ -10,7 +10,8 @@ type List = {
   listing: string | null;
   failed?: boolean;
 };
-/** The threads listed per space id; a space gets its list once first expanded. */
+/** Keep the open list at the space id. Settled pages load independently on expansion. */
+export const listKey = (space: string, settled = false) => (settled ? `settled:${space}` : space);
 export type Lists = Record<string, List>;
 export type Anchor = { messageId: string; offset: number; at?: number };
 export type Page =
@@ -143,7 +144,7 @@ export function fileThread(
 function updateLists(current: Lists, page: Page | null, thread: Thread, manual: boolean) {
   const lists = { ...current };
   for (const [space, list] of Object.entries(current)) {
-    if (space === thread.space && thread.settled === list.settled) {
+    if (space === listKey(thread.space, thread.settled)) {
       lists[space] = { ...list, threads: upsert(list.threads, thread) };
       continue;
     }

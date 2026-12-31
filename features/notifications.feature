@@ -37,17 +37,17 @@ Feature: Notification center
     And I open today's meeting badge
     And I dismiss today's meetings
     And another meeting "Design review" is added today
-    And a minute passes in chat
+    And a minute passes
     And I click "Notifications, new activity"
     And I click "Meeting scheduled Design review"
-    Then "Design review" appears in the week and daily timeline
+    Then "Design review" appears in the week and agenda
 
   Scenario: Configure picture-in-picture before joining a meeting
     Given the app is open
     When I open the thread "Anyone looked at why"
     And I click "Picture-in-picture"
     And I show the "Calendar" list
-    Then the daily timeline is in view
+    Then the agenda is in view
     And picture-in-picture is disabled
     When I click "Settings"
     Then I see the settings "Appearance"

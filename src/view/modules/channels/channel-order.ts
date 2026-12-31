@@ -1,7 +1,34 @@
 import type { Preferences } from "@domain/settings";
-import type { Category } from "@domain/thread";
+import type { Category, ListedChannel } from "@domain/thread";
 
 type Order = Preferences["channelOrder"];
+
+export function filterChannels(
+  categories: readonly Category[],
+  term: string,
+  unmuted: boolean,
+  collapsed: readonly string[],
+) {
+  function group(name: string, channels: readonly ListedChannel[], key = name) {
+    return { key, name, channels, open: !collapsed.includes(key) };
+  }
+
+  const matches = (value?: string) => value?.toLowerCase().includes(term);
+  const mentioned: ListedChannel[] = [];
+  const groups = categories.flatMap(({ name, channels }) => {
+    if (!term && !unmuted) return [group(name, channels)];
+    const rows: ListedChannel[] = [];
+    for (const channel of channels) {
+      if (term && ![channel.name, channel.slug, channel.id].some(matches)) continue;
+      if (unmuted && channel.mentions > 0) mentioned.push(channel);
+      else if (!unmuted || !channel.muted) rows.push(channel);
+    }
+    return rows.length ? [group(name, rows)] : [];
+  });
+  // Reserve the empty key so a real category named "Mentioned" collapses independently.
+  if (mentioned.length) groups.unshift(group("Mentioned", mentioned, ""));
+  return groups;
+}
 
 export function arrangeChannels(categories: readonly Category[], order: Order) {
   if (!order.length) return categories;

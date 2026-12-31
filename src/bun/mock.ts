@@ -545,8 +545,19 @@ export function mockBackend(
       filed.sort((a, b) => Number(!!placeOf(b.id).pinned) - Number(!!placeOf(a.id).pinned));
       const from = Number(cursor ?? 0);
       const next = from + 2;
+      const page = filed.slice(from, next);
+      if (!cursor && !settled) {
+        const owner = JSON.stringify([
+          URL.parse(settings.server)?.origin ?? settings.server,
+          profile.id ?? profile.username,
+        ]);
+        for (const thread of filed.slice(next)) {
+          const draft = drafts.get(JSON.stringify([owner, thread.id]));
+          if (draft?.state || draft?.files.length) page.push(thread);
+        }
+      }
       return {
-        threads: filed.slice(from, next).map((t) => summary(t, placeOf(t.id))),
+        threads: page.map((t) => summary(t, placeOf(t.id))),
         cursor: next < filed.length ? String(next) : undefined,
       };
     },

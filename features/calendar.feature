@@ -1,11 +1,24 @@
 Feature: Calendar
 
+  Scenario: Keep the next meeting visible when the current one ends
+    Given the clock starts at 10:29
+    And the app is open
+    And "Release planning" is on today's calendar
+    And another meeting "Design review" is added today
+    When I show the "Calendar" list
+    Then "Release planning" appears in the agenda under "Today"
+    When a minute passes
+    Then "Release planning" is absent from the agenda
+    And "Design review" appears in the agenda under "Today"
+    When I toggle past meetings
+    Then "Release planning" appears in the agenda under "Today"
+
   Scenario: Review an upcoming invitation and answer it without joining
     Given the day starts before the meeting
     And the app is open
     And "Release planning" is on today's calendar
     When I show the "Calendar" list
-    And I open "Release planning" on today's timeline
+    And I open "Release planning" in the agenda
     Then I see the invitation participants and their replies
     When I click "Tentative"
     Then my invitation response is "Tentative"
@@ -27,27 +40,29 @@ Feature: Calendar
     And I click "This meeting"
     Then my invitation response failed
     When I click "This meeting"
-    Then "Release planning" is absent from the daily timeline
+    Then "Release planning" is absent from the agenda
 
-  Scenario: Schedule a meeting from today’s timeline without an active call
-    Given the app is open
+  Scenario: Schedule a meeting from the weekly grid without an active call
+    Given the day starts before the meeting
+    And the app is open
     When I show the "Calendar" list
-    And I choose "11:15" on today's timeline with the keyboard
+    And I choose "11:15" on Monday with the keyboard
     Then the scheduling popover focuses the title
     When I schedule "Design review" with "Alice Liddell"
     Then the Meetings sidebar confirms the scheduled time
-    When I open "Design review" on today's timeline
+    When I open "Design review" in the agenda
     Then the invitation shows a profile photo for "Alice Liddell"
 
   Scenario: Review a meeting and choose a free slot today
-    Given the app is open
+    Given the day starts before the meeting
+    And the app is open
     And "Release planning" is on today's calendar
     When I show the "Calendar" list
     And I click "Next week"
     And I click "Today"
-    And I open "Release planning" on today's timeline
+    And I open "Release planning" in the agenda
     Then I can join "Release planning" from its details
-    When I choose "11:15" on today's timeline with the keyboard
+    When I choose "11:15" on Monday with the keyboard
     Then the scheduling popover starts at "11:15" and ends at "11:30"
     When I move the meeting start to "23:55"
     Then the scheduling popover starts at "23:55" and ends at "00:10"
@@ -62,7 +77,7 @@ Feature: Calendar
     And I move the proposed meeting half an hour later and extend it by a quarter hour
     Then the scheduling popover starts at "10:30" and ends at "11:15"
     When I schedule "Design review" with "Alice Liddell"
-    And I open "Design review" on today's timeline
+    And I open "Design review" in the agenda
     Then the invitation for "Design review" runs from "10:30" to "11:15"
 
   Scenario: Reopening the app resumes the calendar in the chosen week mode
@@ -75,16 +90,17 @@ Feature: Calendar
     And I reload the app
     Then the calendar shows "Whole week"
 
-  Scenario: Cancelled meetings stay on the grid and off the daily timeline
+  Scenario: Cancelled meetings stay on the grid and off the agenda
     Given the app is open
     And "Release planning" is on today's calendar
     And today's meetings are cancelled
     When I show the "Calendar" list
     Then "Release planning" appears in the weekly grid
-    And "Release planning" is absent from the daily timeline
+    And "Release planning" is absent from the agenda
 
   Scenario: Schedule a meeting in the selected week
-    Given the app is open
+    Given the day starts before the meeting
+    And the app is open
     When I show the "Calendar" list
     And I click "Next week"
     And I schedule from the calendar toolbar
@@ -95,11 +111,11 @@ Feature: Calendar
     When I drag Monday from "10:30" to "11:15"
     Then the scheduling popover starts at "10:30" and ends at "11:15"
     When I schedule "Design review" with "Alice Liddell"
-    Then "Design review" appears in the week and daily timeline
+    Then "Design review" appears in the week and agenda
     When I click "Previous week"
-    Then "Design review" is absent from the daily timeline
+    Then "Design review" appears in the agenda under "Monday"
     When I click "Next week"
-    Then "Design review" appears in the week and daily timeline
+    Then "Design review" appears in the week and agenda
 
   Scenario: Read an invitation across a month boundary without preparing to join
     Given today is Friday, January 1
@@ -107,9 +123,9 @@ Feature: Calendar
     And "Release planning" is on today's calendar
     When I show the "Calendar" list
     And I select "Thursday, December 31" in the monthly calendar
-    Then "Release planning" is absent from the daily timeline
+    Then "Release planning" appears in the agenda under "Today"
     When I open "Release planning" on the weekly grid
-    Then "Release planning" appears in the week and daily timeline
+    Then "Release planning" appears in the week and agenda
     And I can expand and collapse the invitation for "Release planning"
 
   Scenario: Keep the selected meeting in view when two weeks become one
@@ -123,18 +139,19 @@ Feature: Calendar
     And I press Escape
     Then the weekly grid includes "Monday, May 31"
     When I set the window width to 1200
-    Then "Release review" appears in the week and daily timeline
+    Then "Release review" appears in the week and agenda
 
-  Scenario: A pending meeting sits below the timeline
-    Given the app is open
+  Scenario: A pending meeting sits below the agenda
+    Given the day starts before the meeting
+    And the app is open
     And "Release planning" is on today's calendar
     When I show the "Calendar" list
-    And I open "Release planning" on today's timeline
+    And I open "Release planning" in the agenda
     And I prepare to join "Release planning" from its details
     Then the event "Release planning" is closed
-    And the pending meeting appears below the daily timeline in the sidebar
+    And the pending meeting appears below the agenda in the sidebar
     When I dismiss the pending meeting "Release planning"
-    Then "Release planning" appears in the week and daily timeline
+    Then "Release planning" appears in the week and agenda
 
   Scenario: Drag up to schedule a quarter hour
     Given the app is open
@@ -147,11 +164,11 @@ Feature: Calendar
     When I prepare to join "Release planning"
     And I prepare to join "Pasted meeting"
     And I show the "Calendar" list
-    Then I can scroll down to the earlier meeting without moving the timeline
+    Then I can scroll down to the earlier meeting without moving the agenda
     And the calendar remembers the size of pending meetings
     When I dismiss the pending meeting "Release planning"
     And I dismiss the pending meeting "Pasted meeting"
-    Then "Pasted meeting" is absent from the daily timeline
+    Then "Pasted meeting" is absent from the agenda
 
   Scenario: Manage a joined meeting alongside a pending meeting on the calendar
     Given the conversation has a MeetZone post and a pasted meeting link
@@ -175,7 +192,7 @@ Feature: Calendar
     And I open today's meeting badge
     Then today's popover lists "Release planning" at "10:00 – 10:30"
     When I dismiss today's meetings
-    And a minute passes in chat
+    And a minute passes
     Then the meeting badge is hidden
 
   Scenario: Discover a new meeting without leaving chat
@@ -187,7 +204,7 @@ Feature: Calendar
     Then today's popover lists "Release planning" at "10:00 – 10:30"
     When I dismiss today's meetings
     And another meeting "Design review" is added today
-    And a minute passes in chat
+    And a minute passes
     Then the header flags one new meeting
     When I open today's meeting badge
     Then today's popover lists "Design review" at "14:00 – 14:30"
