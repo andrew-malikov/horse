@@ -168,13 +168,13 @@ export function mockBackend(
     server: "https://mock.example.com",
     token: "mock",
   },
-  { followDesign = true } = {},
+  { followDesign = true, threads: seed }: { followDesign?: boolean; threads?: Mocked[] } = {},
 ) {
   const designThreadId = "e".repeat(26);
   const designReplyId = "f".repeat(26);
   const designReply = "Feels odd at first, but the reading area gets the prime spot.";
   // All unread, so opening one leaves the other two counted.
-  const threads: Mocked[] = [
+  const threads: Mocked[] = seed ?? [
     {
       id: "t1",
       channel: "town-square",
@@ -365,7 +365,7 @@ export function mockBackend(
           label,
           at: post.at,
           author: author?.name ?? post.user,
-          avatar: author?.avatar,
+          avatar: author?.avatar ?? post.avatar,
           channel: thread.channel,
         });
       }

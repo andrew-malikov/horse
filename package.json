@@ -8,6 +8,7 @@
     "prepare": "effect-tsgo patch --typescript",
     "check": "vp lint . && vp fmt --check . && bun run typecheck && bun run test",
     "quality": "bun scripts/quality.ts",
+    "screenshots": "bun tests/showcase/capture.ts",
     "test": "vp test run && bun test .bun.test.ts",
     "test:features": "bddgen && playwright test",
     "typecheck": "electrobun prepare && tsc",
