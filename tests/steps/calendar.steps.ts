@@ -69,6 +69,7 @@ Given("{string} is on today's calendar", async ({ page }, title: string) => {
         changeKey: "revision",
         start,
         end,
+        response,
         title: meetingTitle,
         meeting: { id, href: `https://chatzone.o3t.ru/meet/${id}` },
       },
@@ -121,6 +122,14 @@ Then("I see the invitation participants and their replies", async ({ page }) => 
   );
 });
 
+Then(
+  "the weekly grid shows my reply to {string} as {string}",
+  async ({ page }, title: string, reply: string) => {
+    const meeting = page.getByLabel("Weekly calendar").getByRole("button", { name: title });
+    await expect(meeting).toHaveAccessibleName(new RegExp(reply));
+  },
+);
+
 Then("my invitation response is {string}", async ({ page }, name: string) => {
   const dialog = page
     .getByRole("dialog", { name: "Release planning" })
@@ -163,10 +172,13 @@ When("I close the scheduling popover", async ({ page }) => {
   await expect(toolbarSchedule(page)).toBeFocused();
 });
 
-const mondaySlot = (page: Page, time: string) =>
-  page
+function calendarSlot(page: Page, day: string, time: string) {
+  return page
     .getByLabel("Weekly calendar")
-    .getByRole("button", { name: new RegExp(`^Schedule Monday, .+ at ${time}$`) });
+    .getByRole("button", { name: new RegExp("^Schedule " + day + ", .+ at " + time + "$") });
+}
+
+const mondaySlot = (page: Page, time: string) => calendarSlot(page, "Monday", time);
 
 When("I click Monday at {string} on the weekly grid", async ({ page }, time: string) => {
   await mondaySlot(page, time).click();
@@ -215,6 +227,54 @@ When("I schedule {string} with {string}", async ({ page }, title: string, name: 
   await popover.getByRole("button", { name }).click();
   await popover.getByRole("button", { name: "Schedule", exact: true }).click();
   await expect(popover).toBeHidden();
+});
+
+When("I repeat on Wednesday and Friday for three meetings", async ({ page }) => {
+  const form = page.getByRole("dialog", { name: "Schedule a meeting" });
+  await form.getByRole("button", { name: /^Repeat:/ }).click();
+  await page.getByRole("menuitem", { name: "Custom…" }).click();
+  const days = form.getByRole("group", { name: "Repeat on" });
+  await days.getByRole("button", { name: "Wednesday" }).click();
+  await days.getByRole("button", { name: "Friday" }).click();
+  await days.getByRole("button", { name: "Monday" }).click();
+  await form.getByRole("spinbutton", { name: "Number of meetings" }).fill("3");
+});
+
+Then("the series preview shows June 17, 19 and 24 at 11:15", async ({ page }) => {
+  const form = page.getByRole("dialog", { name: "Schedule a meeting" });
+  await expect(
+    form.getByRole("button", { name: "Wednesday, June 17", pressed: true }),
+  ).toBeVisible();
+  await form.getByRole("button", { name: /View meeting dates/ }).click();
+  const dates = page.getByRole("dialog", { name: "Series dates" });
+  await expect(dates.getByRole("listitem")).toHaveText([
+    /Wed, Jun 17, 2026.*11:15/,
+    /Fri, Jun 19, 2026.*11:15/,
+    /Wed, Jun 24, 2026.*11:15/,
+  ]);
+  await page.keyboard.press("Escape");
+});
+
+When("I schedule the series as {string}", async ({ page }, title: string) => {
+  const form = page.getByRole("dialog", { name: "Schedule a meeting" });
+  await form.getByLabel("Meeting title").fill(title);
+  await form.getByRole("button", { name: "Schedule series" }).click();
+  await expect(form).toBeHidden();
+});
+
+Then("{string} is scheduled on June 17, 19 and 24 only", async ({ page }, title: string) => {
+  const agenda = page.getByRole("region", { name: "Agenda" });
+  await expect(agenda.getByRole("button", { name: title })).toHaveCount(3);
+  const meetings = await page.evaluate(async (name) => {
+    const events = await window.horseCalendarEvents({
+      start: +new Date(2026, 5, 15),
+      end: +new Date(2026, 6, 1),
+    });
+    return events.filter((e) => e.title === name && e.recurring).map((e) => [e.start, e.end]);
+  }, title);
+  expect(meetings).toEqual(
+    [17, 19, 24].map((day) => [+new Date(2026, 5, day, 11, 15), +new Date(2026, 5, day, 11, 30)]),
+  );
 });
 
 Then("{string} appears in the week and agenda", async ({ page }, title: string) => {
@@ -465,5 +525,95 @@ Then(
       .getByRole("listitem")
       .filter({ has: page.getByRole("heading").filter({ hasText: day }) });
     await expect(group.getByRole("button", { name: title })).toBeVisible();
+  },
+);
+
+Given(
+  "I organize {string} every Monday and the first reschedule will fail",
+  async ({ page }, title: string) => {
+    await page.evaluate((name) => {
+      const events = [15, 22].map((day) => ({
+        id: String(day),
+        changeKey: "v1",
+        title: name,
+        hosting: true,
+        recurring: true,
+        start: +new Date(2026, 5, day, 10),
+        end: +new Date(2026, 5, day, 10, 30),
+      }));
+      window.horseCalendarEvents = async () => events;
+      window.horseRescheduleMeeting = async (change) => {
+        const count = Number(sessionStorage.getItem("reschedules")) + 1;
+        sessionStorage.setItem("reschedules", String(count));
+        if (count === 1) throw new Error("Calendar offline");
+        const event = events.find(
+          (item) => item.id === change.id && item.changeKey === change.changeKey,
+        )!;
+        const shift = change.start - event.start;
+        for (const item of events)
+          if (change.series || item === event) {
+            item.start += shift;
+            item.end = item.start + (change.end - change.start);
+            item.changeKey = "v2";
+          }
+      };
+    }, title);
+  },
+);
+
+When("I drag {string} to Tuesday at {string}", async ({ page }, title: string, time: string) => {
+  const meeting = page.getByLabel("Weekly calendar").getByRole("button", { name: title });
+  await meeting.hover();
+  const target = (await calendarSlot(page, "Tuesday", time).boundingBox())!;
+  const block = (await meeting.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + block.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByRole("dialog", { name: "Confirm meeting change" })).toBeVisible();
+});
+
+Then("the proposed change defaults to this occurrence", async ({ page }) => {
+  await expect(page.getByRole("radio", { name: "This occurrence" })).toBeChecked();
+});
+
+When("I extend the proposed meeting by half an hour", async ({ page }) => {
+  const draft = page.getByRole("button", { name: /^Adjust / });
+  const block = (await draft.boundingBox())!;
+  const x = block.x + block.width / 2;
+  const y = block.y + block.height - 1;
+  const slot = (await calendarSlot(page, "Tuesday", "11:00").boundingBox())!;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + slot.height * 2, { steps: 6 });
+  await page.mouse.up();
+});
+
+Then("no reschedule was submitted", async ({ page }) => {
+  expect(await page.evaluate(() => sessionStorage.getItem("reschedules"))).toBeNull();
+});
+
+Then("the series change is still pending for {string}", async ({ page }, range: string) => {
+  const dialog = page.getByRole("dialog", { name: "Confirm meeting change" });
+  await expect(dialog).toContainText(range);
+  await expect(dialog.getByRole("radio", { name: "Entire series" })).toBeChecked();
+  expect(await page.evaluate(() => sessionStorage.getItem("reschedules"))).toBeNull();
+});
+
+Then("the reschedule failed and the draft is still editable", async ({ page }) => {
+  await expect(page.getByRole("alert")).toContainText("Calendar offline");
+  await expect(page.getByRole("button", { name: "Reschedule", exact: true })).toBeEnabled();
+});
+
+Then(
+  "the weekly grid shows {string} on {word} at {string}",
+  async ({ page }, title: string, day: string, range: string) => {
+    await expect(page.getByRole("dialog", { name: "Confirm meeting change" })).toBeHidden();
+    const meeting = page.getByLabel("Weekly calendar").getByRole("button", { name: title });
+    await expect(meeting).toContainText(range);
+    const slot = (await calendarSlot(page, day, range.slice(0, 5)).boundingBox())!;
+    const block = (await meeting.boundingBox())!;
+    expect(block.x).toBeGreaterThanOrEqual(slot.x);
+    expect(block.x).toBeLessThan(slot.x + slot.width);
+    expect(Math.abs(block.y - slot.y)).toBeLessThan(2);
   },
 );

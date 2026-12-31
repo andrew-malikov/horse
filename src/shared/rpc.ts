@@ -17,6 +17,7 @@ import type {
   CalendarReply,
   Guest,
   GuestSearch,
+  MeetingChange,
   MeetingDraft,
 } from "@domain/calendar";
 import type { Connection, Preferences, RoutingOptions, Settings } from "@domain/settings";
@@ -125,6 +126,7 @@ export type HorseRPC = {
       calendarDetails: { params: CalendarItem; response: CalendarDetails };
       respondToEvent: { params: CalendarReply; response: void };
       calendarGuests: { params: GuestSearch; response: Guest[] };
+      rescheduleMeeting: { params: MeetingChange; response: void };
       scheduleMeeting: { params: MeetingDraft; response: void };
       savedIds: { params: void; response: string[] };
       setSaved: { params: SaveMessages; response: void };

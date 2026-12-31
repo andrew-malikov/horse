@@ -1,3 +1,4 @@
+import { meetingDates, type Recurrence } from "@domain/recurrence";
 import type { ScheduledList, ScheduleChange } from "@domain/scheduled";
 import {
   gitlabServer,
@@ -14,7 +15,13 @@ import {
   type HistoryRequest,
   type NotificationHistory,
 } from "@domain/notifications";
-import type { CalendarEvent, CalendarRange, GuestSearch, MeetingDraft } from "@domain/calendar";
+import type {
+  CalendarEvent,
+  CalendarRange,
+  GuestSearch,
+  MeetingChange,
+  MeetingDraft,
+} from "@domain/calendar";
 import type { Connection, Preferences, Settings } from "@domain/settings";
 import { parseMeetingLink } from "@domain/meeting";
 import {
@@ -416,7 +423,19 @@ export function mockBackend(
     customStatus: { emoji: "palm_tree", text: "On holiday" },
   };
 
-  const events: (CalendarEvent & { notes: string; guests: string[] })[] = [];
+  type Event = CalendarEvent & { notes: string; guests: string[] };
+  const events: Event[] = [];
+  const series: (Event & { recurrence: Recurrence })[] = [];
+  function calendarEvents({ start, end }: CalendarRange) {
+    const result = events.filter((event) => event.start < end && event.end > start);
+    for (const item of series) {
+      for (const at of meetingDates(item.start, item.recurrence, Infinity, end)) {
+        const until = at + (item.end - item.start);
+        if (until > start) result.push({ ...item, id: item.id + ":" + at, start: at, end: until });
+      }
+    }
+    return result;
+  }
   const contacts = team.map(({ name, username }) => ({
     name,
     username,
@@ -453,13 +472,15 @@ export function mockBackend(
               '<p>Here is the <strong>agenda.</strong></p><a href="https://example.org/agenda">View agenda</a>',
           }
         : { html: false, content: "Review the new designs." },
-    calendarEvents: async ({ start, end }: CalendarRange) =>
-      events.filter((event) => event.start < end && event.end > start),
+    calendarEvents: async (range: CalendarRange) => calendarEvents(range),
     calendarDetails: async ({ id }: { id: string }) => {
-      const event = events.find((item) => item.id === id);
+      const event =
+        events.find((item) => item.id === id) ??
+        series.find((item) => item.id === id.split(":")[0]);
       return {
         organizer: { name: profile.name, username: profile.username },
         description: event?.notes ?? "",
+        recurring: event?.recurring,
         attendees: contacts.filter((contact) => event?.guests.includes(contact.email)),
       };
     },
@@ -468,8 +489,15 @@ export function mockBackend(
     },
     calendarGuests: async ({ query }: GuestSearch) =>
       contacts.filter((person) => person.name.toLowerCase().includes(query.toLowerCase())),
-    scheduleMeeting: async ({ title, start, end, notes, guests }: MeetingDraft) => {
-      events.push({ id: crypto.randomUUID(), title, start, end, notes, guests });
+    rescheduleMeeting: async ({ id, changeKey, start, end }: MeetingChange) => {
+      const item = events.find((event) => event.id === id && event.changeKey === changeKey);
+      if (!item?.hosting || item.cancelled) throw new Error("Meeting unavailable.");
+      Object.assign(item, { start, end, changeKey: crypto.randomUUID() });
+    },
+    scheduleMeeting: async ({ recurrence, ...draft }: MeetingDraft) => {
+      const event = { ...draft, id: crypto.randomUUID(), hosting: true, recurring: !!recurrence };
+      if (recurrence) series.push({ ...event, recurrence });
+      else events.push({ ...event, changeKey: crypto.randomUUID() });
     },
     savedIds: async () => [...saved],
     setSaved: async ({ ids, saved: active }: SaveMessages) => {

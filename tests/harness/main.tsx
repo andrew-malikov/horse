@@ -75,6 +75,7 @@ declare global {
     horseCalendarDetails: Host["calendarDetails"];
     horseRespondToEvent: Host["respondToEvent"];
     horseCalendarGuests: Host["calendarGuests"];
+    horseRescheduleMeeting: Host["rescheduleMeeting"];
     horseScheduleMeeting: Host["scheduleMeeting"];
     horseSavedIds: Host["savedIds"];
     horseSetSaved: Host["setSaved"];
@@ -150,6 +151,7 @@ const app = (
       calendarDetails: (params) => window.horseCalendarDetails(params),
       respondToEvent: (params) => window.horseRespondToEvent(params),
       calendarGuests: (params) => window.horseCalendarGuests(params),
+      rescheduleMeeting: (params) => window.horseRescheduleMeeting(params),
       scheduleMeeting: (params) => window.horseScheduleMeeting(params),
       savedIds: () => window.horseSavedIds(),
       setSaved: (params) => window.horseSetSaved(params),

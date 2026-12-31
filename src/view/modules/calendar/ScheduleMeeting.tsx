@@ -2,6 +2,8 @@ import { Plus, Video, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import type { CalendarRange, Guest, GuestSearch } from "@domain/calendar";
+import { meetingPreview, type Recurrence } from "@domain/recurrence";
+import { RepeatField } from "./RepeatField";
 import type { Backend } from "@view/backend";
 import { Button } from "@view/components/ui/button";
 import { cn } from "@view/lib/tw";
@@ -66,6 +68,10 @@ export function ScheduleMeeting({
   const [title, setTitle] = useState("");
   const [range, setRange] = useState<CalendarRange>({ start: initial.start, end: initial.end });
   const { start, end } = range;
+  const [recurrence, setRecurrence] = useState<Recurrence>();
+  const preview = meetingPreview(start, recurrence);
+  const first = preview[0] ?? start;
+  const meeting = { start: first, end: first + (end - start) };
   const compact = useIsMobile(840);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [adding, setAdding] = useState(false);
@@ -78,10 +84,10 @@ export function ScheduleMeeting({
 
   const { suggestions, notice } = useGuestSearch(
     backend,
-    { start, end, query: valid ? term : "" },
+    { ...meeting, query: valid ? term : "" },
     guests,
   );
-  const canSubmit = title.trim() && valid && !term && !saving;
+  const canSubmit = title.trim() && valid && preview.length > 0 && !term && !saving;
 
   return (
     <Popover
@@ -124,32 +130,33 @@ export function ScheduleMeeting({
           }
           busy={saving}
           disabled={!canSubmit}
-          submit={saving ? "Scheduling…" : "Schedule"}
+          submit={saving ? "Scheduling…" : recurrence ? "Schedule series" : "Schedule"}
           onClose={onClose}
           onSubmit={async () => {
             setSaving(true);
             setError("");
             try {
               await backend.scheduleMeeting({
-                start,
-                end,
+                ...meeting,
+                recurrence,
                 title: title.trim(),
                 guests: guests.map((guest) => guest.email),
                 notes,
               });
-              onScheduled(new Date(start));
+              onScheduled(new Date(first));
             } catch (reason) {
               setError(String(reason));
               setSaving(false);
             }
           }}
         >
-          <MeetingTimeline backend={backend} range={range} title={title} onChange={setRange} />
+          <MeetingTimeline backend={backend} range={meeting} title={title} onChange={setRange} />
           {!valid && (
             <p role="alert" className="text-destructive px-2 text-xs">
               End time must be after the start.
             </p>
           )}
+          <RepeatField start={start} rule={recurrence} setRule={setRecurrence} preview={preview} />
           <div className="grid grid-cols-[4rem_minmax(0,1fr)] gap-2">
             <label
               className="text-muted-foreground pt-2 pl-2 text-xs font-medium"

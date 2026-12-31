@@ -65,6 +65,20 @@ test("cancelled events and meetings I organize do not offer an RSVP", async () =
   );
 });
 
+test.each([
+  [{ status: "Accept" }, "accepted"],
+  [{ status: "Tentative" }, "tentative"],
+  [{ status: "Decline" }, "declined"],
+  [{ status: "NoResponseReceived" }, "pending"],
+  [{}, undefined],
+  [{ status: "Accept", isCancelled: true }, undefined],
+  [{ status: "NoResponseReceived", isFromMe: true }, undefined],
+] as const)("weekly invitation %j has reply %s", async (view, expected) => {
+  const meeting = { itemId: { id: "meeting" }, start: "2026-01-01", end: "2026-01-02", ...view };
+  const [event] = await fixture({ views: [meeting] }).calendarEvents(range);
+  expect(event!.response).toBe(expected);
+});
+
 test("look up and answer the listed version of an invitation, preserving the chosen scope", async () => {
   const itemId = { id: "item+/=", changeKey: "version+/=" };
   const replies: unknown[] = [];
@@ -146,4 +160,172 @@ test("calendar distinguishes an HTML fallback from a failed request", async () =
   await expect(html.calendarEvents(range)).rejects.toThrow("unavailable");
   const failed = calendar(async () => new Response(null, { status: 403 }), owner, Bun.escapeHTML);
   await expect(failed.calendarEvents(range)).rejects.toThrow("HTTP 403");
+});
+
+test("rescheduling keeps the version, guests, room and description and sends the chosen scope", async () => {
+  const itemId = { id: "weekly+/=", changeKey: "current+/=" };
+  const body = { type: "BODY_HTML", data: "<p>Keep the link &amp; notes</p>" };
+  const room = { name: "North", address: "north@example.org" };
+  const event = {
+    itemId,
+    subject: "Planning",
+    body,
+    room,
+    location: "North",
+    isFromMe: true,
+    isRecurring: true,
+    start: "2026-06-15T09:00:00Z",
+    end: "2026-06-15T10:00:00Z",
+    organizer: { email: owner },
+    requiredAttendees: [{ email: owner }, { email: "guest@example.org" }],
+  };
+  const updates: unknown[] = [];
+  const api = calendar(
+    async (path, options) => {
+      const url = new URL(path, "https://example.org");
+      if (url.pathname.endsWith("/my")) return Response.json({ views: [event] });
+      if (options.method === "GET") {
+        expect(url.searchParams.get("itemId.id")).toBe(itemId.id);
+        expect(url.searchParams.get("itemId.changeKey")).toBe(itemId.changeKey);
+        return Response.json(event);
+      }
+      expect(options.method).toBe("PUT");
+      expect(path).toBe("/api/v5/calendar/event");
+      updates.push(JSON.parse(String(options.body)));
+      return new Response(null, { status: 204 });
+    },
+    owner,
+    Bun.escapeHTML,
+  );
+  const [meeting] = await api.calendarEvents(range);
+  expect(meeting).toMatchObject({ hosting: true, recurring: true });
+  const start = Date.parse(event.start) + 900000;
+  const end = Date.parse(event.end) + 1800000;
+  await api.rescheduleMeeting({ ...itemId, start, end, series: false });
+  await api.rescheduleMeeting({ ...itemId, start, end, series: true });
+  expect(updates).toHaveLength(2);
+  for (const [index, update] of updates.entries())
+    expect(update).toMatchObject({
+      itemId,
+      body,
+      room,
+      subject: event.subject,
+      location: event.location,
+      attendeesRequired: [owner, "guest@example.org"],
+      isRecurring: index === 1,
+      start: "2026-06-15T09:15:00.000Z",
+      end: "2026-06-15T10:30:00.000Z",
+    });
+});
+
+test("a stale, cancelled or invited meeting cannot be overwritten", async () => {
+  const itemId = { id: "meeting", changeKey: "before" };
+  await Promise.all(
+    [
+      { isFromMe: false },
+      { isCancelled: true },
+      { itemId: { ...itemId, changeKey: "newer" } },
+      { allDay: true },
+      { isRecurring: false },
+    ].map(async (details) => {
+      const methods: string[] = [];
+      const api = calendar(
+        async (_, options) => {
+          methods.push(options.method!);
+          return Response.json({ itemId, isFromMe: true, isRecurring: true, ...details });
+        },
+        owner,
+        Bun.escapeHTML,
+      );
+      await expect(api.rescheduleMeeting({ ...itemId, ...range, series: true })).rejects.toThrow();
+      expect(methods).toEqual(["GET"]);
+    }),
+  );
+});
+
+test("creates one series with UTC weekdays even when the local meeting is near midnight", async () => {
+  const requests: unknown[] = [];
+  const api = calendar(
+    async (_, options) => {
+      requests.push(JSON.parse(String(options.body)));
+      return new Response(null, { status: 204 });
+    },
+    owner,
+    Bun.escapeHTML,
+  );
+  const start = +new Date(2026, 5, 15, 0, 15);
+  const utcDay = new Intl.DateTimeFormat("en", { timeZone: "UTC", weekday: "long" });
+  await api.scheduleMeeting({
+    start,
+    end: start + 900000,
+    title: "Sync",
+    notes: "",
+    guests: ["alice@example.org"],
+    recurrence: { unit: "week", every: 2, days: [0, 2], end: "after", count: 5 },
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({
+    isRecurring: true,
+    pattern: "weekly",
+    interval: 2,
+    days: [
+      utcDay.format(start).toLowerCase(),
+      utcDay.format(new Date(2026, 5, 17, 0, 15)).toLowerCase(),
+    ],
+    numberOfOccurrences: 5,
+    endRecurrence: null,
+    attendeesRequired: [owner, "alice@example.org"],
+  });
+});
+
+test("a date limit and an open-ended meeting use distinct recurrence ranges", async () => {
+  const requests: unknown[] = [];
+  const api = calendar(
+    async (_, options) => {
+      requests.push(JSON.parse(String(options.body)));
+      return new Response(null, { status: 204 });
+    },
+    owner,
+    Bun.escapeHTML,
+  );
+  const draft = { ...range, title: "Review", notes: "", guests: [] };
+  await api.scheduleMeeting({
+    ...draft,
+    recurrence: { unit: "day", every: 3, days: [], end: "on", until: "2026-07-31" },
+  });
+  await api.scheduleMeeting({
+    ...draft,
+    recurrence: { unit: "month", every: 1, days: [], end: "never" },
+  });
+  expect(requests[0]).toMatchObject({
+    pattern: "daily",
+    interval: 3,
+    endRecurrence: expect.stringMatching(/^2026-07-31T/),
+    numberOfOccurrences: null,
+  });
+  expect(requests[1]).toMatchObject({
+    pattern: "monthly",
+    interval: 1,
+    endRecurrence: null,
+    numberOfOccurrences: 0,
+  });
+});
+
+test("a repeat rule with no valid date fails before sending invitations", async () => {
+  const api = calendar(
+    async () => {
+      throw new Error("unexpected request");
+    },
+    owner,
+    Bun.escapeHTML,
+  );
+  await expect(
+    api.scheduleMeeting({
+      ...range,
+      title: "Review",
+      guests: [],
+      notes: "",
+      recurrence: { unit: "week", every: 1, days: [], end: "on", until: "1969-01-01" },
+    }),
+  ).rejects.toThrow("repeat");
 });

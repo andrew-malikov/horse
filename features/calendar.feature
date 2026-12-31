@@ -18,16 +18,21 @@ Feature: Calendar
     And the app is open
     And "Release planning" is on today's calendar
     When I show the "Calendar" list
-    And I open "Release planning" in the agenda
+    Then the weekly grid shows my reply to "Release planning" as "No response"
+    When I open "Release planning" in the agenda
     Then I see the invitation participants and their replies
     When I click "Tentative"
     Then my invitation response is "Tentative"
+    And the weekly grid shows my reply to "Release planning" as "Tentative"
     When I press Escape
     Then the event "Release planning" is closed
     When I open "Release planning" on the weekly grid
     Then my invitation response is "Tentative"
     When I click "Accept"
     Then my invitation response is "Accepted"
+    And the weekly grid shows my reply to "Release planning" as "Accepted"
+    When I click "Decline"
+    Then the weekly grid shows my reply to "Release planning" as "Declined"
 
   Scenario: Retry a declined occurrence without declining the series
     Given the day starts before the meeting
@@ -39,6 +44,7 @@ Feature: Calendar
     And I click "Decline"
     And I click "This meeting"
     Then my invitation response failed
+    And the weekly grid shows my reply to "Release planning" as "No response"
     When I click "This meeting"
     Then "Release planning" is absent from the agenda
 
@@ -52,6 +58,16 @@ Feature: Calendar
     Then the Meetings sidebar confirms the scheduled time
     When I open "Design review" in the agenda
     Then the invitation shows a profile photo for "Alice Liddell"
+
+  Scenario: Preview and schedule a series starting on the first selected weekday
+    Given the day starts before the meeting
+    And the app is open
+    When I show the "Calendar" list
+    And I choose "11:15" on Monday with the keyboard
+    And I repeat on Wednesday and Friday for three meetings
+    Then the series preview shows June 17, 19 and 24 at 11:15
+    When I schedule the series as "Design sync"
+    Then "Design sync" is scheduled on June 17, 19 and 24 only
 
   Scenario: Review a meeting and choose a free slot today
     Given the day starts before the meeting
@@ -222,3 +238,46 @@ Feature: Calendar
     When today's meetings are cancelled
     And the window regains focus
     Then the meeting badge is hidden
+
+  Scenario: Move and resize a recurring meeting before committing a single change
+    Given the day starts before the meeting
+    And the app is open
+    And I organize "Planning" every Monday and the first reschedule will fail
+    When I show the "Calendar" list
+    And I drag "Planning" to Tuesday at "11:00"
+    Then the proposed change defaults to this occurrence
+    When I choose "Entire series"
+    And I extend the proposed meeting by half an hour
+    Then the series change is still pending for "11:00 – 12:00"
+    When I click "Reschedule"
+    Then the reschedule failed and the draft is still editable
+    When I click "Reschedule"
+    Then "Planning" appears in the agenda under "Tomorrow"
+    And the weekly grid shows "Planning" on Tuesday at "11:00 – 12:00"
+    When I click "Next week"
+    Then the weekly grid shows "Planning" on Tuesday at "11:00 – 12:00"
+
+  Scenario: Discard a reschedule without changing the invitation
+    Given the day starts before the meeting
+    And the app is open
+    And I organize "Planning" every Monday and the first reschedule will fail
+    When I show the "Calendar" list
+    And I drag "Planning" to Tuesday at "11:00"
+    And I extend the proposed meeting by half an hour
+    And I press Escape
+    Then the weekly grid shows "Planning" on Monday at "10:00 – 10:30"
+    And no reschedule was submitted
+
+  Scenario: Move a one-time meeting I created to another day
+    Given the day starts before the meeting
+    And the app is open
+    When I show the "Calendar" list
+    And I choose "10:00" on Monday with the keyboard
+    And I schedule "Interview" with "Alice Liddell"
+    And I drag "Interview" to Tuesday at "11:00"
+    And I extend the proposed meeting by half an hour
+    And I click "Reschedule"
+    Then the weekly grid shows "Interview" on Tuesday at "11:00 – 11:45"
+    When I open "Interview" in the agenda
+    Then the invitation for "Interview" runs from "11:00" to "11:45"
+    And the invitation shows a profile photo for "Alice Liddell"

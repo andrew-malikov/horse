@@ -306,6 +306,7 @@ const rpc = BrowserView.defineRPC<HorseRPC>({
       calendarDetails: async (params) => (await mattermost()).calendarDetails(params),
       respondToEvent: async (params) => (await mattermost()).respondToEvent(params),
       calendarGuests: async (params) => (await mattermost()).calendarGuests(params),
+      rescheduleMeeting: async (params) => (await mattermost()).rescheduleMeeting(params),
       scheduleMeeting: async (params) => (await mattermost()).scheduleMeeting(params),
       savedIds: async () => (await mattermost()).savedIds(),
       setSaved: async (params) => (await mattermost()).setSaved(params),

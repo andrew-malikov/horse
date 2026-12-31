@@ -20,6 +20,7 @@ import type {
   CalendarReply,
   Guest,
   GuestSearch,
+  MeetingChange,
   MeetingDraft,
 } from "@domain/calendar";
 import type { Connection, Preferences, RoutingOptions, Settings } from "@domain/settings";
@@ -109,6 +110,7 @@ export type Backend = {
   readonly calendarDetails: (params: CalendarItem) => Promise<CalendarDetails>;
   readonly respondToEvent: (params: CalendarReply) => Promise<void>;
   readonly calendarGuests: (params: GuestSearch) => Promise<Guest[]>;
+  readonly rescheduleMeeting: (params: MeetingChange) => Promise<void>;
   readonly scheduleMeeting: (params: MeetingDraft) => Promise<void>;
   readonly savedIds: () => Promise<string[]>;
   readonly setSaved: (params: SaveMessages) => Promise<void>;

@@ -55,7 +55,7 @@ export function MeetingTimeline({
   );
 
   useLayoutEffect(() => {
-    if (!drag.current && track.current) track.current.scrollTop = minutes(new Date(start)) - 50;
+    if (!drag.current && track.current) track.current.scrollTop = minutes(new Date(start)) - 40;
   }, [start]);
 
   function chooseDay(date: Date) {
@@ -101,7 +101,7 @@ export function MeetingTimeline({
       </div>
       <div
         ref={track}
-        className="bg-foreground/6 h-44 overflow-y-auto overscroll-contain rounded-lg py-2 pr-2.5 pl-12 tabular-nums [scrollbar-width:thin]"
+        className="bg-foreground/6 h-36 overflow-y-auto overscroll-contain rounded-lg py-2 pr-2.5 pl-12 tabular-nums [scrollbar-width:thin]"
         aria-label="Meeting timeline"
         aria-busy={!result}
       >

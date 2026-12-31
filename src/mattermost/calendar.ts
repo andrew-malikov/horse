@@ -1,3 +1,5 @@
+import { formatRFC3339, parseISO } from "date-fns";
+import { meetingDates, selectedDays, type Recurrence } from "@domain/recurrence";
 import type {
   CalendarDetails,
   CalendarEvent,
@@ -6,6 +8,7 @@ import type {
   CalendarReply,
   Guest,
   GuestSearch,
+  MeetingChange,
   MeetingDraft,
 } from "@domain/calendar";
 import { parseMeetingLink } from "@domain/meeting";
@@ -15,9 +18,12 @@ type EventView = {
   start: string;
   end: string;
   subject: string;
+  status?: string;
   Location?: string;
   meetingUri?: string;
   isCancelled?: boolean;
+  isFromMe?: boolean;
+  isRecurring?: boolean;
 };
 
 type User = {
@@ -29,6 +35,11 @@ type User = {
 };
 
 type Invitation = {
+  itemId: CalendarItem;
+  subject: string;
+  allDay: boolean;
+  location?: string;
+  room?: { name: string; address: string };
   body?: { data: string; type: string };
   organizer?: User;
   requiredAttendees?: User[];
@@ -104,6 +115,43 @@ function invitationDetails(event: Invitation, myEmail: string): CalendarDetails 
   };
 }
 
+// The calendar API uses these defaults even when editing an existing series.
+// On PUT, isRecurring selects the scope of the edit, not a new repeat pattern.
+function timedEvent(start: number, end: number) {
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end).toISOString(),
+    allDay: false,
+    endRecurrence: null,
+    interval: 1,
+    pattern: "daily",
+    numberOfOccurrences: 0,
+  };
+}
+
+const utcDays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+function repeatPattern(start: number, rule: Recurrence) {
+  const pattern = { day: "daily", week: "weekly", month: "monthly" }[rule.unit];
+  if (!pattern || meetingDates(start, rule, 1)[0] !== start)
+    throw new Error("Check the repeat days and end date.");
+
+  // Calendar expects English weekdays in UTC, even when local midnight is a different day.
+  const first = new Date(start);
+  const shift = first.getUTCDay() - first.getDay();
+  const days =
+    rule.unit === "week"
+      ? selectedDays(rule, start).map((day) => utcDays[(day + 1 + shift + 7) % 7])
+      : undefined;
+  return {
+    pattern,
+    days,
+    interval: rule.every,
+    endRecurrence: rule.end === "on" ? formatRFC3339(parseISO(rule.until)) : null,
+    numberOfOccurrences: rule.end === "on" ? null : rule.end === "after" ? rule.count : 0,
+  };
+}
+
 const replyStatus = { accepted: "accept", tentative: "tentatively", declined: "decline" };
 
 export function calendar(
@@ -111,9 +159,9 @@ export function calendar(
   myEmail: string,
   escapeHTML: (text: string) => string,
 ) {
-  async function send(path: string, body?: object) {
+  async function send(path: string, body?: object, method = body ? "POST" : "GET") {
     const response = await request(`/api/v5/calendar/${path}`, {
-      method: body ? "POST" : "GET",
+      method,
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
@@ -122,6 +170,13 @@ export function calendar(
     if (response.headers.get("Content-Type")?.includes("text/html"))
       throw new Error("Calendar is unavailable on this server.");
     return response;
+  }
+
+  async function invitation({ id, changeKey }: CalendarItem): Promise<Invitation> {
+    const params = new URLSearchParams({ "itemId.id": id });
+    if (changeKey) params.set("itemId.changeKey", changeKey);
+    const response = await send(`event?${params}`);
+    return response.json();
   }
 
   return {
@@ -141,13 +196,50 @@ export function calendar(
         location: view.Location,
         meeting: parseMeetingLink(view.meetingUri),
         cancelled: view.isCancelled,
+        hosting: view.isFromMe,
+        recurring: view.isRecurring,
+        response: view.isFromMe || view.isCancelled ? undefined : responseOf(view.status),
       }));
     },
-    async calendarDetails({ id, changeKey }: CalendarItem): Promise<CalendarDetails> {
-      const params = new URLSearchParams({ "itemId.id": id });
-      if (changeKey) params.set("itemId.changeKey", changeKey);
-      const response = await send(`event?${params}`);
-      return invitationDetails(await response.json(), myEmail);
+    async calendarDetails(item: CalendarItem): Promise<CalendarDetails> {
+      return invitationDetails(await invitation(item), myEmail);
+    },
+    async rescheduleMeeting({ id, changeKey, start, end, series }: MeetingChange) {
+      if (!id || !changeKey || !Number.isFinite(start) || !Number.isFinite(end) || start >= end)
+        throw new Error("Check the meeting and its times.");
+
+      // The calendar replaces the invitation on PUT. Only reuse data from the version the user edited.
+      const event = await invitation({ id, changeKey });
+      if (event.itemId?.id !== id || event.itemId.changeKey !== changeKey)
+        throw new Error("The meeting changed. Refresh the calendar and try again.");
+      if (
+        event.isFromMe !== true ||
+        event.isCancelled ||
+        event.allDay ||
+        (series && !event.isRecurring)
+      )
+        throw new Error("This meeting cannot be rescheduled.");
+      const required = [
+        event.organizer?.email || myEmail,
+        ...(event.requiredAttendees ?? []).map((user) => user.email),
+      ];
+      if (required.some((email) => !email))
+        throw new Error("A meeting participant has no email address.");
+
+      await send(
+        "event",
+        {
+          itemId: { id, changeKey },
+          subject: event.subject,
+          ...timedEvent(start, end),
+          body: event.body ?? { data: "", type: "BODY_HTML" },
+          attendeesRequired: [...new Set(required)],
+          location: event.location ?? "",
+          room: event.room,
+          isRecurring: series,
+        },
+        "PUT",
+      );
     },
     async respondToEvent({ id, changeKey, response, series }: CalendarReply) {
       await send("event/response", {
@@ -175,22 +267,17 @@ export function calendar(
           : [],
       );
     },
-    async scheduleMeeting({ start, end, title, guests, notes }: MeetingDraft) {
+    async scheduleMeeting({ start, end, title, guests, notes, recurrence }: MeetingDraft) {
       if (!title.trim() || !(start < end)) throw new Error("Check the meeting title and times.");
       const html = escapeHTML(notes).replaceAll("\n", "<br>");
       await send("event", {
         subject: title.trim(),
-        start: new Date(start).toISOString(),
-        end: new Date(end).toISOString(),
-        allDay: false,
+        ...timedEvent(start, end),
         body: { data: html, type: "BODY_HTML" },
         attendeesRequired: [...new Set([myEmail, ...guests].filter(Boolean))],
-        isRecurring: false,
-        endRecurrence: null,
-        interval: 1,
-        pattern: "daily",
+        isRecurring: !!recurrence,
+        ...(recurrence && repeatPattern(start, recurrence)),
         location: "",
-        numberOfOccurrences: 0,
         channel: { use: false },
       });
     },

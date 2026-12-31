@@ -1,14 +1,16 @@
-import { ChevronLeft, ChevronRight, CalendarPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, CalendarPlus, Repeat2, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ToggleGroup } from "radix-ui";
 import { type RefObject, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 
 import {
   calendarDays,
+  canReschedule,
   dayLayout,
   dayOf,
   eventsOn,
   monday,
+  slotMinutes,
   type CalendarEvent,
   type CalendarRange,
 } from "@domain/calendar";
@@ -22,6 +24,7 @@ import { showContextMenu } from "@view/components/ui/context-menu";
 import { EventPopover, eventCopyItems, time, timeRange } from "./AgendaItem";
 import { Agenda, type AgendaSelection } from "./Agenda";
 import { useEvents } from "./useEvents";
+import { ResizeHandles, useReschedule } from "./RescheduleMeeting";
 import { ScheduleMeeting } from "./ScheduleMeeting";
 
 const monthName = new Intl.DateTimeFormat("en", { month: "short" });
@@ -34,7 +37,6 @@ const week = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", 
 const weekend = (date: Date) => date.getDay() === 0 || date.getDay() === 6;
 const dayPercent = (minutes: number) => (100 * minutes) / (24 * 60) + "%";
 const hours = Array.from({ length: 24 }, (_, hour) => hour);
-const slotMinutes = 15;
 const slots = Array.from({ length: (24 * 60) / slotMinutes }, (_, index) => {
   const minutes = index * slotMinutes;
   const hour = Math.floor(minutes / 60);
@@ -422,6 +424,7 @@ export function Calendar({
             <div
               ref={scroller}
               aria-label="Weekly calendar"
+              data-week
               aria-busy={!result}
               className={cn(
                 "scroll-fade min-h-0 flex-1 scroll-pl-14 overflow-auto [--fade-top:0px]!",
@@ -438,7 +441,7 @@ export function Calendar({
                       ref={+day === +date ? revealDay : undefined}
                       aria-label={fullDay.format(day)}
                       aria-pressed={+day === +date}
-                      className="hover:bg-foreground/5 aria-pressed:bg-foreground/3 flex flex-wrap items-center justify-center gap-1 rounded-t-lg py-2 text-xs focus-visible:ring-2 focus-visible:ring-workspace-focus focus-visible:ring-inset outline-none"
+                      className="hover:bg-foreground/5 aria-pressed:bg-foreground/3 flex flex-wrap items-center justify-center gap-1 border-l border-foreground/8 py-2 text-xs focus-visible:ring-2 focus-visible:ring-workspace-focus focus-visible:ring-inset outline-none"
                       onClick={() => showDay(day)}
                     >
                       <span className="text-muted-foreground">{shortDay.format(day)}</span>
@@ -457,6 +460,7 @@ export function Calendar({
                   ))}
                 </div>
                 <TimeGrid
+                  key={+start + "-" + days.length}
                   backend={backend}
                   onResponded={refresh}
                   days={days}
@@ -479,7 +483,12 @@ export function Calendar({
 
 type CalendarBackend = Pick<
   Backend,
-  "calendarDetails" | "respondToEvent" | "calendarGuests" | "scheduleMeeting" | "calendarEvents"
+  | "calendarDetails"
+  | "respondToEvent"
+  | "rescheduleMeeting"
+  | "calendarGuests"
+  | "scheduleMeeting"
+  | "calendarEvents"
 >;
 
 function useScheduling(backend: CalendarBackend, onScheduled: (day: Date) => void) {
@@ -508,6 +517,37 @@ function columnsFor(days: Date[]) {
   return split ? `3.5rem ${columns} [gap] 0.5rem ${columns}` : `3.5rem ${columns}`;
 }
 
+const invited =
+  "border-teal-500 bg-teal-100 text-teal-950 ring-teal-500 dark:bg-[#103937] dark:text-teal-100";
+const eventStyles = {
+  invited: { label: "Invited", color: invited },
+  accepted: { label: "Accepted", color: invited },
+  tentative: {
+    label: "Tentative",
+    color: `${invited} bg-[repeating-linear-gradient(-45deg,transparent_0_4px,#14b8a629_4px_6px)]`,
+  },
+  pending: {
+    label: "No response",
+    color:
+      "border-teal-500 bg-card text-teal-800 dark:text-teal-200 inset-ring inset-ring-teal-600/65 ring-teal-500",
+  },
+  declined: {
+    label: "Declined",
+    color:
+      "border-neutral-400 dark:border-neutral-600 bg-foreground/2 text-muted-foreground ring-neutral-500",
+  },
+  hosting: {
+    label: "You organize",
+    color:
+      "border-blue-500 bg-blue-100 text-blue-950 ring-blue-500 dark:bg-blue-950 dark:text-blue-100",
+  },
+  cancelled: {
+    label: "Cancelled",
+    color:
+      "border-neutral-500 bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400 line-through opacity-60",
+  },
+};
+
 function TimeGrid({
   backend,
   onResponded,
@@ -531,6 +571,10 @@ function TimeGrid({
   events: CalendarEvent[];
 } & ReturnType<typeof useScheduling>["gridProps"]) {
   const today = dayOf(now);
+  const edit = useReschedule(backend.rescheduleMeeting, (day) => {
+    select(day);
+    onResponded();
+  });
   const currentTime = dayPercent(now.getHours() * 60 + now.getMinutes());
   return (
     <div
@@ -551,6 +595,7 @@ function TimeGrid({
       {days.map((day) => (
         <div
           key={+day}
+          data-calendar-day={+day}
           className={cn(
             "relative grid auto-rows-fr overflow-hidden border-l border-foreground/8",
             +day === +date && "bg-foreground/3",
@@ -566,16 +611,32 @@ function TimeGrid({
             }}
           />
           {dayLayout(events, day).map(({ event, top, bottom, column, columns }) => {
+            const editable = canReschedule(event);
+            const status = event.cancelled
+              ? "cancelled"
+              : event.hosting
+                ? "hosting"
+                : (event.response ?? "invited");
+            const label = [
+              event.title,
+              timeRange(event),
+              eventStyles[status].label,
+              event.recurring ? "Recurring" : "One-time meeting",
+            ].join(" · ");
             const block = (
               <button
                 key={event.id}
-                title={event.title + " · " + timeRange(event)}
+                title={label}
+                aria-label={label}
+                {...(editable && edit.handlers(event))}
                 disabled={event.cancelled}
                 aria-pressed={selected === event.id}
                 className={cn(
-                  "@container absolute flex flex-col overflow-hidden rounded-sm border-l-2 border-blue-500 bg-blue-100 px-1.5 text-left text-xs leading-[15px] text-blue-950 hover:brightness-95 ring-blue-500 ring-inset aria-pressed:ring-2 data-[state=open]:ring-2 dark:bg-blue-950 dark:text-blue-100",
+                  "group/event @container absolute flex flex-col rounded-sm border-l-2 px-1.5 text-left text-xs leading-[15px] select-none hover:brightness-110 ring-inset aria-pressed:ring-2 data-[state=open]:ring-2 focus-visible:ring-2",
                   bottom - top < 30 ? "justify-center" : "pt-px",
-                  event.cancelled && "line-through opacity-60",
+                  eventStyles[status].color,
+                  editable && "touch-none cursor-grab hover:z-1 active:cursor-grabbing",
+                  edit.active === event.id && "pointer-events-none opacity-30",
                 )}
                 style={{
                   top: dayPercent(top),
@@ -596,13 +657,21 @@ function TimeGrid({
                   ]);
                 }}
               >
-                <span
-                  className={cn(
-                    "w-full shrink-0 font-medium",
-                    bottom - top >= 45 ? "line-clamp-2 wrap-anywhere" : "truncate",
+                <span className="flex w-full shrink-0 items-start gap-1">
+                  {status === "declined" && (
+                    <X aria-hidden className="mt-px size-[13px] shrink-0" />
                   )}
-                >
-                  {event.title}
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 font-medium",
+                      bottom - top >= 45 ? "line-clamp-2 wrap-anywhere" : "truncate",
+                    )}
+                  >
+                    {event.title}
+                  </span>
+                  {event.recurring && (
+                    <Repeat2 aria-hidden className="mt-px size-[13px] shrink-0 opacity-85" />
+                  )}
                 </span>
                 {bottom - top >= 30 && (
                   <span className="w-full truncate text-[11px] opacity-75">
@@ -610,6 +679,7 @@ function TimeGrid({
                     <span className="hidden @min-[5rem]:inline"> – {time.format(event.end)}</span>
                   </span>
                 )}
+                {editable && <ResizeHandles short={bottom - top < 30} />}
               </button>
             );
             if (event.cancelled) return block;
@@ -624,6 +694,7 @@ function TimeGrid({
               </EventPopover>
             );
           })}
+          {edit.overlay(day)}
           {+day === +today && (
             <div
               aria-hidden="true"

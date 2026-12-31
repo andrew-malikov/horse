@@ -1,3 +1,4 @@
+import type { Recurrence } from "./recurrence";
 import type { Meeting } from "./meeting";
 
 export type CalendarRange = { start: number; end: number };
@@ -8,7 +9,15 @@ export type CalendarEvent = CalendarRange &
     location?: string;
     meeting?: Meeting;
     cancelled?: boolean;
+    hosting?: boolean;
+    recurring?: boolean;
+    response?: RSVP | "pending";
   };
+export type MeetingChange = CalendarRange & {
+  id: string;
+  changeKey: string;
+  series: boolean;
+};
 export type RSVP = "accepted" | "tentative" | "declined";
 export type CalendarReply = {
   id: string;
@@ -33,6 +42,7 @@ export type CalendarDetails = {
 export type Guest = { name: string; email: string };
 export type GuestSearch = CalendarRange & { query: string };
 export type MeetingDraft = CalendarRange & {
+  recurrence?: Recurrence;
   title: string;
   guests: string[];
   notes: string;
@@ -58,15 +68,18 @@ export function eventsOn(events: CalendarEvent[], date: Date) {
 
 const minutes = (date: Date) => date.getHours() * 60 + date.getMinutes();
 
+export function timeBlock(range: CalendarRange, day: Date) {
+  const top = range.start <= +dayOf(day) ? 0 : minutes(new Date(range.start));
+  const bottom = range.end >= +dayOf(day, 1) ? 1440 : minutes(new Date(range.end));
+  return { top, bottom: Math.max(top + slotMinutes, bottom) };
+}
+
 // Place overlapping meetings side by side. Each connected group shares a column count.
 export function dayLayout(events: CalendarEvent[], day: Date) {
-  const start = dayOf(day).getTime();
-  const end = dayOf(day, 1).getTime();
   const slots = eventsOn(events, day)
     .map((event) => {
-      const top = event.start <= start ? 0 : minutes(new Date(event.start));
-      const bottom = event.end >= end ? 1440 : minutes(new Date(event.end));
-      return { event, top, bottom: Math.max(top + 15, bottom), column: 0, columns: 1 };
+      const { top, bottom } = timeBlock(event, day);
+      return { event, top, bottom, column: 0, columns: 1 };
     })
     .sort((a, b) => a.top - b.top || b.bottom - a.bottom);
   let group = 0;
@@ -99,4 +112,48 @@ export function agendaDays(events: CalendarEvent[], date: Date, end: number) {
     else days.set(day, [event]);
   }
   return days;
+}
+
+export const slotMinutes = 15;
+export type MeetingEdge = "start" | "end";
+
+export function canReschedule(event: CalendarEvent) {
+  const day = dayOf(new Date(event.start));
+  const midnight = +dayOf(day, 1);
+  return (
+    event.hosting === true &&
+    !!event.changeKey &&
+    !event.cancelled &&
+    event.start < event.end &&
+    event.end <= midnight &&
+    !(event.start === +day && event.end === midnight)
+  );
+}
+
+// Move a timed block as a unit. A resize leaves the opposite edge in place.
+export function adjustMeeting(
+  range: CalendarRange,
+  day: Date,
+  deltaMinutes: number,
+  edge?: MeetingEdge,
+): CalendarRange {
+  const { start, end } = range;
+  const minute = 60_000;
+  const delta = deltaMinutes * minute;
+  const first = +dayOf(day);
+  const last = +dayOf(day, 1);
+  if (edge === "start")
+    return { start: Math.max(first, Math.min(start + delta, end - slotMinutes * minute)), end };
+  if (edge === "end")
+    return { start, end: Math.min(last, Math.max(end + delta, start + slotMinutes * minute)) };
+  const origin = new Date(start);
+  const duration = end - start;
+  const local = dayOf(day).setHours(
+    origin.getHours(),
+    origin.getMinutes(),
+    origin.getSeconds(),
+    origin.getMilliseconds(),
+  );
+  const next = Math.max(first, Math.min(last - duration, local + delta));
+  return { start: next, end: next + duration };
 }

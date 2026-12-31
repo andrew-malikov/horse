@@ -78,7 +78,11 @@ export function Invitation({
       {organizer && (
         <p className="text-muted-foreground mt-1.5 flex items-start gap-2 text-[13px] wrap-anywhere">
           <CalendarAvatar person={organizer} small />
-          <span>Organized by {organizer.name}</span>
+          <span>
+            Organized by {organizer.name}
+            {details.recurring !== undefined &&
+              (details.recurring ? " · Recurring" : " · One-time meeting")}
+          </span>
         </p>
       )}
       {current === "declined" ? (

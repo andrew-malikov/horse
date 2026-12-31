@@ -129,6 +129,7 @@ const app = (
       calendarDetails: (params) => rpc.request.calendarDetails(params),
       respondToEvent: (params) => rpc.request.respondToEvent(params),
       calendarGuests: (params) => rpc.request.calendarGuests(params),
+      rescheduleMeeting: (params) => rpc.request.rescheduleMeeting(params),
       scheduleMeeting: (params) => rpc.request.scheduleMeeting(params),
       savedIds: () => rpc.request.savedIds(),
       setSaved: (params) => rpc.request.setSaved(params),
